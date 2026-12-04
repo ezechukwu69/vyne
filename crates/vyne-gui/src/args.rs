@@ -21,7 +21,8 @@ Built with the `capture` feature, to check what is drawn without showing a windo
 --capture PNG      Draw to this file, then leave
 --keys KEYS        First press these keys, in GPUI's notation, or click at a place
                    in pixels: \"ctrl-x b click:200,480\", or drag from one
-                   place to another: \"drag:450,300:300,300\"
+                   place to another: \"drag:450,300:300,300\", or wait for what the
+                   server does in the background, in milliseconds: \"wait:1500\", or until some text shows: \"wait-for:Log+of\"
 --size WxH         The window's size in pixels, 900x600 if not given
 --appearance NAME  light or dark, whatever the system's is";
 

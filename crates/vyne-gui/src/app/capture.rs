@@ -16,6 +16,42 @@ const CLICK: &str = "click:";
 /// `drag:200,300:200,400`.
 const DRAG: &str = "drag:";
 
+/// What a step that waits begins with, before the milliseconds: `wait:1500`. For what the
+/// server does in the background, such as running `git`, which no key waits for.
+const WAIT: &str = "wait:";
+
+/// What a step that waits for text begins with, before the text, in which `+` is a space:
+/// `wait-for:Log+of`. It waits until a window shows the text, or the message area says it.
+const WAIT_FOR: &str = "wait-for:";
+
+/// All the text the windows show and the message under them.
+fn shown(editor: &Editor, cx: &App) -> String {
+    fn walk(element: &vyne_protocol::Element, out: &mut String) {
+        match element {
+            vyne_protocol::Element::Window(window) => {
+                out.push_str(&window.name);
+                out.push('\n');
+                for line in &window.lines {
+                    out.push_str(&line.text);
+                    out.push('\n');
+                }
+            }
+            vyne_protocol::Element::Node(node) => {
+                for child in &node.children {
+                    walk(child, out);
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    if let Some(view) = editor.frontend.model().view.as_ref() {
+        walk(&view.root, &mut out);
+        out.extend(view.message.as_deref());
+    }
+    let _ = cx;
+    out
+}
+
 fn place_of(place: &str) -> Result<Point<Pixels>, String> {
     let parsed = place.split_once(',').and_then(|(x, y)| {
         let (x, y): (f32, f32) = (x.parse().ok()?, y.parse().ok()?);
@@ -25,7 +61,7 @@ fn place_of(place: &str) -> Result<Point<Pixels>, String> {
 }
 
 /// How long the server has to answer each step.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(45);
 
 pub(super) fn start(cx: &mut App, window: WindowHandle<Editor>, capture: Capture) {
     cx.spawn(async move |cx| {
@@ -75,7 +111,37 @@ async fn take(
     settle(cx, window).await?;
     for key in &capture.keys {
         // As though typed or clicked, so that it goes the way the real thing does.
-        if let Some(place) = key.strip_prefix(CLICK) {
+        if let Some(text) = key.strip_prefix(WAIT_FOR) {
+            let wanted = text.replace('+', " ");
+            let deadline = Instant::now() + PATIENCE;
+            loop {
+                settle(cx, window).await?;
+                let all = cx
+                    .update_window(window.into(), |view, _, cx| {
+                        let editor = view.downcast::<Editor>().ok()?;
+                        Some(shown(editor.read(cx), cx))
+                    })
+                    .map_err(|error| error.to_string())?
+                    .unwrap_or_default();
+                if all.contains(&wanted) {
+                    break;
+                }
+                if Instant::now() > deadline {
+                    let head: String = all.chars().take(400).collect();
+                    return Err(format!("the window never showed {wanted:?}, but {head:?}"));
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
+        } else if let Some(millis) = key.strip_prefix(WAIT) {
+            let millis: u64 = millis
+                .parse()
+                .map_err(|_| format!("not a time to wait: {millis:?}"))?;
+            cx.background_executor()
+                .timer(Duration::from_millis(millis))
+                .await;
+        } else if let Some(place) = key.strip_prefix(CLICK) {
             let position = place_of(place)?;
             cx.update_window(window.into(), |_, window, cx| {
                 let press = MouseDownEvent {
