@@ -56,7 +56,8 @@ keyboard; `q` or `C-g` puts it away. See
 | `q` | Leave help: put the popup away, or close a window a [display rule](display-rules.md) made for it |
 
 You can move, search and copy in help but not change it. Names that lead to their own help
-are underlined as links.
+are underlined as links, and a click on one follows it as `RET` does, in the window
+and in the terminal client.
 
 ## Where something is defined
 
@@ -150,7 +151,7 @@ as written. A link shows its text only.
 - Code of yours inside another form, or in files your code loads, has no source to show.
   A file's lines are those it had when evaluated: edit it, and `o` may land elsewhere
   until it is evaluated again.
-- Links cannot be clicked, and are not underlined during a search. Names in the middle of a
+- Links are not underlined during a search. Names in the middle of a
   description are not marked, though `RET` works on them.
 - Documentation at the cursor is for lists in brackets only, looks 4,096 bytes back at
   most, and a source is a fixed table: it cannot work a line out when asked. It does not

@@ -171,6 +171,8 @@ const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
 const RUN_LENS: &str = "run-code-lens";
 /// The command run after a click in a read-only buffer, which opens a link it is on.
 const CLICK_LINK: &str = "open-link-clicked";
+/// The command a click runs on a link the editor wrote into a buffer, as Return would.
+const FOLLOW_LINK: &str = "help-follow";
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -3156,7 +3158,15 @@ impl Editor {
                     .get(&session)
                     .filter(|state| state.window.id == window);
                 let open = shown.and_then(|state| self.buffers.get(&state.window.buffer));
-                if open.is_some_and(|open| open.read_only)
+                // A link the editor wrote is followed as Return does.
+                let on_link = open.zip(shown).is_some_and(|(open, state)| {
+                    let head = open.buffer().selection(state.window.view);
+                    let head = head.map(|selection| selection.primary().head);
+                    head.is_some_and(|head| open.links().iter().any(|link| link.contains(&head)))
+                });
+                if on_link && self.registry.get(FOLLOW_LINK).is_some() {
+                    self.run(session, FOLLOW_LINK, Asked::Nothing, effects);
+                } else if open.is_some_and(|open| open.read_only)
                     && self.registry.get(CLICK_LINK).is_some()
                 {
                     self.run(session, CLICK_LINK, Asked::Nothing, effects);

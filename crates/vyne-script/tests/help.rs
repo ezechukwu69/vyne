@@ -171,6 +171,38 @@ fn names_are_links_and_their_source_is_shown() {
     assert_eq!(heading(&s), "twice is defined in your code, line 1:");
 }
 
+#[test]
+fn a_click_on_a_link_follows_it_as_return_does() {
+    let mut s = Server::new();
+    s.run("C-h b");
+    let at = s.text().find("find-file").expect("the keys list it");
+    let window = s.editor.session(A).unwrap().window().clone();
+    assert!(
+        s.editor
+            .buffer(window.buffer)
+            .unwrap()
+            .links()
+            .iter()
+            .any(|link| link.contains(&at))
+    );
+    let line = s.text()[..at].matches('\n').count() as u64;
+    let column = (at - s.text()[..at].rfind('\n').map_or(0, |start| start + 1)) as u64;
+    // Beside a link a click only puts the cursor there.
+    let click = |s: &mut Server, line, column| {
+        s.send(vyne_core::Event::Click {
+            session: A,
+            window: window.id,
+            line,
+            column,
+        });
+        s.settle();
+    };
+    click(&mut s, 0, 0);
+    assert!(!heading(&s).starts_with("find-file"));
+    click(&mut s, line, column + 1);
+    assert!(heading(&s).starts_with("find-file"), "{}", heading(&s));
+}
+
 /// The name and line shown at A's cursor.
 fn hint(s: &Server) -> Option<(String, String)> {
     let hint = s.editor.hint(A);

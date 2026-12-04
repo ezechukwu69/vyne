@@ -2231,7 +2231,9 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       were already moved by their milestones)
 - [x] Directory editor (M3): the tree explorer is a `ui-tree` surface in the side panel (done 2026-12-02; the
       dired-style listing stays text, since its names are edited in place, see the inventory)
-- [ ] Help and documentation at the cursor, with links that can be clicked
+- [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
+      links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
+      the framework's `ui-link` element)
 - [ ] Transient menus, which-key, prompts and the command menu (M2)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
