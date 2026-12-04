@@ -104,6 +104,13 @@
   ""
   "{\"provideFormatter\": true}")
 
+;; Asked for its settings and given none, each of these finds nothing wrong, as an
+;; editor that has them gives them with their defaults.
+(set-language-server-settings! "html"
+  "{\"html\": {\"validate\": {\"scripts\": true, \"styles\": true}}, \"css\": {\"validate\": true}, \"javascript\": {\"validate\": true}}")
+(set-language-server-settings! "css"
+  "{\"css\": {\"validate\": true}, \"scss\": {\"validate\": true}, \"less\": {\"validate\": true}}")
+
 (define-language-server! "json" (list "vscode-json-language-server" "--stdio")
   (list (list "json-mode" "json") (list "jsonc-mode" "jsonc"))
   (list "package.json" ".git")

@@ -93,13 +93,15 @@ pub(super) fn announce(documents: &mut Value, workspace: &mut Value) {
 #[derive(Default)]
 pub(super) struct Registrations {
     all: BTreeMap<String, Registered>,
+    /// What the server offered of a capability before any registration of it.
+    offered: BTreeMap<&'static str, Value>,
     watching: Option<Watching>,
 }
 
 enum Registered {
     /// Files to tell of.
     Files(Vec<Watcher>),
-    /// A capability, and what the server offered before.
+    /// A capability, with the options it was registered with.
     Capability(&'static str, Value),
     /// Something the editor does nothing for.
     Left,
@@ -193,12 +195,14 @@ impl Client {
                 self.offers = json!({});
             }
             let before = self.offers[*key].take();
-            self.offers[*key] = match options {
+            self.registrations.offered.entry(key).or_insert(before);
+            let options = match options {
                 Value::Object(_) => options.clone(),
                 _ => json!({}),
             };
+            self.offers[*key] = options.clone();
             self.settled();
-            Registered::Capability(key, before)
+            Registered::Capability(key, options)
         } else {
             Registered::Left
         };
@@ -226,14 +230,30 @@ impl Client {
         let Some(gone) = self.registrations.all.remove(id) else {
             return;
         };
-        if let Registered::Capability(key, before) = gone {
-            match before {
+        if let Registered::Capability(key, _) = gone {
+            // What is left registered of it stands, else what there was before.
+            let left = self
+                .registrations
+                .all
+                .values()
+                .rev()
+                .find_map(|one| match one {
+                    Registered::Capability(other, options) if *other == key => {
+                        Some(options.clone())
+                    }
+                    _ => None,
+                });
+            let left = match left {
+                Some(options) => options,
+                None => self.registrations.offered.remove(key).unwrap_or_default(),
+            };
+            match left {
                 Value::Null => {
                     if let Some(offers) = self.offers.as_object_mut() {
                         offers.remove(key);
                     }
                 }
-                before => self.offers[key] = before,
+                options => self.offers[key] = options,
             }
             self.settled();
         }

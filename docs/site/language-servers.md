@@ -29,6 +29,14 @@ Install the server so that the command below is on your `PATH`.
 
 If a command is missing, a message says so the first time.
 
+Python's (Pyright 1.1.414), shell's (bash-language-server), HTML's and CSS's (the
+`vscode-*-language-server` programs) were run for real on small projects, as were
+the others above that are installed here: each gave diagnostics or, for shell without
+ShellCheck, hover. Shell's server finds mistakes only through [ShellCheck](https://www.shellcheck.net),
+so install that too. HTML's and CSS's servers are given their settings as they ask,
+as they check nothing without them. `cargo test -p vyne-server --test language -- --ignored
+the_servers_installed` runs this again for those installed (`ONLY=pyright-langserver` for one).
+
 ## Keys
 
 What you ask of a language server is under `C-c c`, for "code". Type `C-c c` and then:

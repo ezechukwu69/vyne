@@ -3605,8 +3605,12 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       renamed or deleted, and telling a server only of the files its registered filters
       match (2026-12-03; tested with fake servers in `vyne-server/tests/language.rs`)
 - [ ] Debug lenses (wait for the debugger, M16)
-- [ ] Running the default configs of Python, shell, HTML and CSS (waits on the owner
-      agreeing to install those servers)
+- [x] Running the default configs of Python, shell, HTML and CSS (done 2026-12-04, see
+      [What you need](docs/site/language-servers.md#what-you-need): all four ran for real
+      from their defaults. Pyright gave nothing until what it registers while running
+      was taken (it asks for diagnostics by registering them after it starts); HTML's
+      and CSS's find nothing unless given settings, which are now their defaults; shell's
+      needs ShellCheck for diagnostics, and answers hover without it)
 - [ ] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
       list them: a catalogue of each one's grammar source (for `install-grammar`, so
       none is compiled into Vyne), queries, major mode, file patterns, comment form and

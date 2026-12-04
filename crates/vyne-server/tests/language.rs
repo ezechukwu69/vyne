@@ -439,6 +439,21 @@ fn what_a_server_registers_is_taken_and_the_files_it_watches_are_told_of() {
     // The formatting it registered is asked for.
     a.run("C-c c f");
     fake.expect_request("textDocument/formatting");
+    // One registered again under another number, and the first then dropped, as
+    // pyright does, is still registered.
+    fake.say(
+        json!({ "id": 72, "method": "client/registerCapability", "params": {
+        "registrations": [{ "id": "f2", "method": "textDocument/formatting" }],
+    } }),
+    );
+    fake.say(
+        json!({ "id": 73, "method": "client/unregisterCapability", "params": {
+        "unregisterations": [{ "id": "f", "method": "textDocument/formatting" }],
+    } }),
+    );
+    assert_eq!(fake.expect_reply(73), Value::Null);
+    a.run("C-c c f");
+    fake.expect_request("textDocument/formatting");
 
     std::fs::create_dir(d.0.join("docs")).unwrap();
     std::fs::write(d.0.join("new.txt"), "x").unwrap();
@@ -522,6 +537,12 @@ fn a_server_that_keeps_stopping_is_left_until_it_is_asked_for() {
     fake.expect("textDocument/didOpen");
 }
 
+/// Whether a program is on the path.
+fn installed(program: &str) -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|place| place.join(program).is_file())
+}
+
 /// The servers declared by default, run as installed on this machine. Each one there is
 /// is given a small project of its own with a mistake in it, and is to find it.
 #[test]
@@ -557,6 +578,16 @@ fn the_servers_installed_here_work_as_declared() {
             ("main.dart", "void main() {\n  missing();\n}\n"),
         ),
         (
+            "pyright-langserver",
+            ("pyproject.toml", ""),
+            ("a.py", "x: int = \"a\"\n"),
+        ),
+        (
+            "bash-language-server",
+            (".git", ""),
+            ("a.sh", "echo hi\nif true; then\n  echo\n"),
+        ),
+        (
             "vscode-html-language-server",
             ("package.json", "{}"),
             ("a.html", "<style>\n  a { colour }\n</style>\n"),
@@ -578,9 +609,13 @@ fn the_servers_installed_here_work_as_declared() {
         ),
         ("taplo", ("taplo.toml", ""), ("a.toml", "a = \n")),
     ];
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    // `ONLY=gopls` runs one.
+    let only = std::env::var("ONLY").ok();
     for (program, (marker, marks), (name, source)) in projects {
-        if !std::env::split_paths(&path).any(|place| place.join(program).is_file()) {
+        if only.as_deref().is_some_and(|only| only != program) {
+            continue;
+        }
+        if !installed(program) {
             println!("{program}: not installed");
             continue;
         }
@@ -591,6 +626,16 @@ fn the_servers_installed_here_work_as_declared() {
         let server = common::isolated(Options::default()).unwrap();
         let mut a = TestClient::new(&server);
         a.open(&path);
+        // Bash's finds mistakes only through ShellCheck, so without it what it says
+        // of the command at the cursor is looked for instead.
+        if program == "bash-language-server" && !installed("shellcheck") {
+            a.until(|client| {
+                let view = client.view.as_ref();
+                view.is_some_and(|view| view.documentation.is_some())
+            });
+            println!("{program}: no ShellCheck; hover answered");
+            continue;
+        }
         a.until(|client| client.view.is_some() && !marked(client).is_empty());
         a.run("C-n C-n C-n C-n M-g n");
         let said = a.said.join("; ");
