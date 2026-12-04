@@ -1649,7 +1649,19 @@ pub(crate) fn focus_line(text: &str, starts: &[usize], file: usize, new_line: us
     found
 }
 
+/// A path with the home directory written `~`, for showing: a path elsewhere is as it was.
+fn under_home(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(home.trim_end_matches('/')) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 pub(crate) fn register(engine: &mut Engine) {
+    engine.register_fn("vc-home-path", |path: String| under_home(&path));
     engine.register_fn("vc-root", |path: String| {
         let found = find(absolute(&path)?);
         Ok::<_, String>(found.map(|(root, kind)| vec![root, kind.to_owned()]))

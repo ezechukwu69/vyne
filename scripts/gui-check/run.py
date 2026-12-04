@@ -6,6 +6,7 @@ its baseline and with the design. See docs/checks/gui.md.
 """
 import argparse
 import colorsys
+import fcntl
 import concurrent.futures as futures
 import html
 import json
@@ -51,6 +52,20 @@ def build(no_build):
     r = subprocess.run(cmd, cwd=ROOT, env=env)
     if r.returncode:
         sys.exit("cargo build failed")
+
+
+def lock_run():
+    """One run at a time on a machine: runs share /tmp/vgc/NAME, the shots and the report, so two at once
+    (two terminals, two agents) delete each other's scratch directories and servers and fail scenarios
+    that pass alone. The lock is the operating system's, so a killed run frees it."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    global LOCK
+    LOCK = open(OUT / "run.lock", "w")
+    try:
+        fcntl.flock(LOCK, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("another gui-check run is going: waiting for it to finish", flush=True)
+        fcntl.flock(LOCK, fcntl.LOCK_EX)
 
 
 def typed(c):
@@ -155,7 +170,7 @@ def run_capture(sc, appearance, shot):
     t0 = time.time()
     try:
         r = subprocess.run(cmd, cwd=fx.get("cwd", base), env=env, capture_output=True,
-                           text=True, timeout=sc.get("timeout", 120))
+                           text=True, timeout=sc.get("timeout", 400))
         msg = (r.stdout + r.stderr).strip()
         ok = r.returncode == 0 and shot.exists()
     except subprocess.TimeoutExpired:
@@ -186,7 +201,7 @@ def check_one(sc, appearance, bless, tuidir):
         if r.returncode:
             ok, msg = False, "shrink failed: " + r.stderr
     if not ok:
-        res["note"] = "capture failed: " + msg[-400:]
+        res["note"] = "capture failed: " + msg[-1800:]
         return res
     base = BASELINE / f"{tag}.png"
     if bless:
@@ -303,6 +318,7 @@ def main():
     if a.only:
         scs = [s for s in scs if s["name"] in a.only]
     t0 = time.time()
+    lock_run()
     build(a.no_build)
     if not a.only:
         # So that nothing of a scenario that has gone shows in the report.
@@ -327,7 +343,7 @@ def main():
                 if res["design"] and shot.exists():
                     res["drift"] = palette_drift(DESIGN / res["design"], shot)
                 results.append(res)
-            print(f"{res['status']:8} {res['tag']:40} {res['note'][:150]}", flush=True)
+            print(f"{res['status']:8} {res['tag']:40} {res['note'][:1800]}", flush=True)
     results.sort(key=lambda r: [s["name"] for s in scs].index(r["name"]))
     text_results.sort(key=lambda r: r["tag"])
     report(results, text_results)

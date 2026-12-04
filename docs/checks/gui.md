@@ -81,7 +81,9 @@ Keys are GPUI's notation (`ctrl-x`, `alt-x`, `enter`, `down`), a click is `click
 `wait-for:TEXT` (`+` is a space) waits until a window or the message area shows the text.
 Prefer `wait-for` to `wait`: git and the forge run in the background, and a key pressed
 too early is the usual cause of a capture that differs between runs. A table drawn as a
-surface (branches, worktrees) has its text in the surface, so wait for the buffer's name.
+surface (branches, worktrees, a key bar) has its text in the surface, which `wait-for` reads
+too (the cells of its rows as well). Only one run goes at a time: another waits on
+`target/gui-check/run.lock`, as runs sharing the working directory would clobber each other.
 Something that changes with the clock (ages such as `2w`) is masked, or made fixed in the
 fixture. To find the keys of a feature see `docs/site/keys.md`.
 

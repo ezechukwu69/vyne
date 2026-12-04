@@ -120,6 +120,12 @@
             "Return the root of the repository that holds the directory or file at a full path, and its kind, as a list of two strings: \"git\", or \"jj\" if the root has a .jj directory, even if it has a .git too. Return #f outside a repository."
             "(vc-root \"/work/vyne\")")
 
+(%document! "vc-home-path"
+            "git"
+            "path"
+            "Return a path as text for showing: with the home directory written ~ where the path is under it, else as it was."
+            "(vc-home-path \"/Users/ada/work/vyne\")")
+
 (%document! "vc-git-status"
             "git"
             "root"

@@ -1010,6 +1010,20 @@ Example:
 (lambda () (vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n"))
 ```
 
+## `vc-home-path`
+
+```scheme
+(vc-home-path path)
+```
+
+Return a path as text for showing: with the home directory written ~ where the path is under it, else as it was.
+
+Example:
+
+```scheme
+(vc-home-path "/Users/ada/work/vyne")
+```
+
 ## `vc-hunk-draw`
 
 ```scheme

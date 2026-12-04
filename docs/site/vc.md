@@ -44,11 +44,11 @@ repository never holds up typing.
 
 ## The key bar
 
-While a vc buffer is in front, a panel at the bottom shows the keys. The first row, "Here", is what the
+While a vc buffer is in front, a panel at the bottom shows the keys as key caps, six to a line. The first line is what the
 keys do at point (`s stage 2 lines` with a region in a hunk, `s stage`, `u unstage`, `k discard…`, `TAB fold`, `RET visit
-line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff`, `l log`, `b branches`, `Z worktrees`, `R review` and `? all actions`. In the commit message it shows
+line 43`, `g refresh`); the next, in a status buffer, is `c commit`, `l log`, `d diff`, `b branch`, `P push` and `? all actions` (the rest are in `?`). In the commit message it shows
 `C-c C-c`, `C-c C-k` and `M-p`. It opens with the first vc buffer, closes when the buffer in front is not one, and is
-drawn again once a second (or at once with `.`) while it is shown. A terminal shows it as text, a key in the key's colour.
+drawn again once a second (or at once with `.`) while it is shown. A terminal shows a key cap as a key in the key's colour on a raised background.
 The status line of a vc buffer also shows the repository, the branch, `↑N` when ahead, and `N lines chosen` while a region
 lies in a hunk; in a commit message, the length of the summary line out of 72.
 
@@ -601,8 +601,10 @@ resolved and outdated.
 | `?` | Everything a review does, as a menu |
 
 The details also name the reviewers (`✓ ada  approved`, `● ben  requested`), the labels and whether
-the pull request can be merged, in the forge's words. When no token is found, a sign-in screen lists
-the ways: the tool's own sign-in (`gh auth login`, `glab auth login`, `tea login add`), a variable
+the pull request can be merged, in the forge's words. When no token is found, a sign-in screen takes the
+review's place: the four forges (the one of `origin` marked, with what its tool says), then the ways, `g` (what the tool
+runs, said in the message line to run in a terminal), `t` (a token kept in the keychain), `r` to read again and `n` or `C-g`
+for not now: the tool's own sign-in (`gh auth login`, `glab auth login`, `tea login add`), a variable
 (`VYNE_FORGE_TOKEN_GITHUB_COM`, or `GH_TOKEN` for github.com) or the system keychain. Vyne takes no
 token typed or pasted into it.
 | `q` | Leave |

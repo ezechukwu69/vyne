@@ -295,6 +295,16 @@ impl Editor {
             else {
                 continue;
             };
+            // A command that is running has its outcome taken as the one running: a
+            // tick starting another would leave that outcome unclaimed and lost. The
+            // timer fires again after its period.
+            if self
+                .sessions
+                .get(&session)
+                .is_some_and(|state| state.running.is_some())
+            {
+                continue;
+            }
             let happened = Happened {
                 element: 0,
                 event,

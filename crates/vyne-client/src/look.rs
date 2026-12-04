@@ -251,7 +251,7 @@ impl<'a> Palette<'a> {
         let like = match name {
             "ui-muted" => Some("muted"),
             "ui-border" => Some("border"),
-            "ui-selected" => Some("selection"),
+            "ui-selected" => Some("menu-selected"),
             "ui-heading" => Some("mention"),
             "ui-progress" => Some("git-added"),
             "ui-button" => Some("link"),

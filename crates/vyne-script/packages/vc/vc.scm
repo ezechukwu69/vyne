@@ -1718,20 +1718,21 @@
                          (if (equal? behind "0") "0" (string-append "↓" behind)))]))
 
 (define (vc-branch-row cells)
-  (ui-table-row (string-append (car cells) ":" (list-ref cells 1))
-                (vc-branch-label cells)
-                (if (equal? (car cells) "local")
-                    (if (equal? (list-ref cells 2) "") "none" (list-ref cells 2))
-                    "")
-                (vc-branch-track cells)
-                (list-ref cells 6)
-                (list-ref cells 8)))
+  (define remote (equal? (car cells) "remote"))
+  (define track (vc-branch-track cells))
+  (list (string-append (car cells) ":" (list-ref cells 1)) "" (vc-branch-label cells) "" #f (if remote "info" "text")
+        (if remote
+            (list "" "text")
+            (if (equal? (list-ref cells 2) "") (list "none" "muted") (list (list-ref cells 2) "info")))
+        (list track (cond [(starts-with? track "↑") "success"] [(or (starts-with? track "0 ↓") (equal? track "gone")) "warning"] [else "muted"]))
+        (list (list-ref cells 6) "text")
+        (list (list-ref cells 8) "muted")))
 
 ;; The rows of the table under headings, as the canvas has them: "Local", then each remote
 ;; (origin, ...). A heading is a row marked as having children and the branches name it as
 ;; their parent, so that sorting and filtering keep each group together (vyne-core's ui.rs).
 (define (vc-branch-heading key text)
-  (list key "" text "" #t "ui-heading" "" "" "" ""))
+  (list key "" text "" #t "vc-heading" "" "" "" ""))
 
 (define (vc-branch-member head cells)
   (define row (vc-branch-row cells))
@@ -1772,7 +1773,7 @@
   (lambda (state)
     (column
      (list 'gap 1)
-     (text (hash-ref state 'title) 'face 'ui-heading)
+     (text (hash-ref state 'title) 'face 'ui-muted)
      (ui-table "branches" (list "Branch" "Upstream" "↑ ↓" "Last commit" "When")
                'label "Branches" 'rows 22 'on-activate "vc-branch-activate")
      (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
@@ -2230,11 +2231,20 @@
                  (if (equal? (list-ref cells 6) "") "" (string-append "stale: " (list-ref cells 6)))))
    " · "))
 
+;; A worktree's row: its path, then its branch in green and its state, in a colour for what needs a look.
+(define (vc-tree-row cells)
+  (define state (vc-tree-state cells))
+  (list (car cells) "" (vc-home-path (car cells)) "" #f "text"
+        (list (vc-tree-branch cells) "success")
+        (list state (cond [(string-contains? state "changed") "warning"]
+                          [(or (string-contains? state "locked") (string-contains? state "stale")) "muted"]
+                          [else "text"]))))
+
 (define-component "vc-worktrees"
   (lambda (state)
     (column
      (list 'gap 1)
-     (text (hash-ref state 'title) 'face 'ui-heading)
+     (text (hash-ref state 'title) 'face 'ui-muted)
      (ui-table "worktrees" (list "Path" "Branch" "State")
                'label "Worktrees" 'rows 14 'on-activate "vc-worktree-activate")
      (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
@@ -2268,13 +2278,13 @@
                [(pair? here) (car (car here))]
                [else ""]))
        (ui-model-set! cx name "worktrees"
-                      (map (lambda (c) (ui-table-row (car c) (car c) (vc-tree-branch c) (vc-tree-state c))) cells))
+                      (map vc-tree-row cells))
        (unless (equal? keep "") (ui-model-view! cx name "worktrees" keep (list)))
        (ui-set-state! cx name
                       (hash 'what "worktrees" 'root root
                             'title (string-append (number->string (length cells)) " worktree" (if (= (length cells) 1) "" "s")
-                                                  " of " (vc-repo-name root))
-                            'note "RET opens the status of one · k removes it · Z menu · g reads again"
+                                                  " of " (vc-home-path root))
+                            'note ""
                             'rows cells))])))
 
 (define (vc-worktrees-open! cx root)
@@ -7045,29 +7055,41 @@
   (define tool (car (of "tool")))
   (define keychain (car (of "keychain")))
   (define host (vc-rf forge 1))
-  (define envs (of "env"))
+  (define kind (vc-rf forge 0))
+  (define login (vc-rf forge 2))
+  (define envs (map (lambda (record) (vc-rf record 0)) (of "env")))
+  ;; What Vyne can say of a forge's tool: only the one of origin is asked.
+  (define (state-of) (if (equal? (vc-rf tool 1) "has a token") "signed in" "not signed in here"))
+  (define (row n mark name shown tool-says)
+    (string-append (if mark "▸" " ") " " n "  " (vc-pad name 15) (vc-pad shown 18) tool-says))
+  (define (forge-row n mark name own-kind default-host tool-name)
+    (if (equal? kind own-kind)
+        (row n #t name host (string-append tool-name ": " (state-of)))
+        (row n #f name default-host tool-name)))
   (append
-   (list (string-append "Sign in to " (vc-review-forge-name view) " (" host ")")
-         (string-append "origin: " host "/" (hash-ref view "repo"))
-         "Vyne reads pull requests and writes reviews. Nothing is sent until you submit one."
+   (list (string-append "Sign in to a forge  origin: " host "/" (hash-ref view "repo"))
          ""
-         "Ways to sign in, any one will do"
-         (string-append "  1  " (vc-pad (vc-rf tool 0) 9) (vc-pad (vc-rf tool 1) 15) (vc-rf forge 2) ", in a terminal"))
-   (let loop ([left envs] [first #t] [out (list)])
-     (if (null? left)
-         (reverse out)
-         (loop (cdr left) #f
-               (cons (string-append (if first "  2  " "     ") (vc-pad (if first "variable" "") 9)
-                                    (vc-pad (vc-rf (car left) 1) 15) (vc-rf (car left) 0)
-                                    "  (set before Vyne starts)")
-                     out))))
-   (list (string-append "  3  " (vc-pad "keychain" 9) (vc-pad (vc-rf keychain 2) 15)
+         "Forge"
+         (forge-row "1" #f "GitHub" "github" "github.com" "gh")
+         (forge-row "2" #f "GitLab" "gitlab" "gitlab.com" "glab")
+         (if (and (member kind (list "forgejo" "gitea")) (equal? host "codeberg.org"))
+             (row "3" #t "Codeberg" host (string-append "tea: " (state-of)))
+             (row "3" #f "Codeberg" "codeberg.org" "tea"))
+         (if (and (member kind (list "forgejo" "gitea")) (not (equal? host "codeberg.org")))
+             (row "4" #t "Forgejo/Gitea" host (string-append "tea: " (state-of)))
+             (row "4" #f "Forgejo/Gitea" "host…" "tea or a token"))
+         ""
+         (string-append "Sign in to " host " with")
+         (string-append "  g  " (vc-rf tool 0))
+         (string-append "     runs " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) " in a terminal")
+         "  t  A token"
+         "     kept in the system keychain, never in settings or logs"
+         (string-append "     variable " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
                         (vc-rf keychain 0) " / " (vc-rf keychain 1))
+         (if (equal? (vc-rf keychain 3) "") "" (string-append "     " (vc-rf keychain 3)))
+         "  n  Not now"
          ""
-         (if (equal? (vc-rf keychain 3) "")
-             "To keep a token in the keychain, use your system's tool for it, with that service and account."
-             (string-append "To keep a token in the keychain, run this in a terminal, which asks for it without showing it:"))
-         (if (equal? (vc-rf keychain 3) "") "" (string-append "    " (vc-rf keychain 3)))
+         "Reads pull requests and writes reviews. Nothing is sent until you submit one."
          "Vyne takes no token typed or pasted into it: a token stays in Rust, and never reaches settings, buffers, Scheme values or logs."
          ""
          "r  read the pull request again        q  not now")))
@@ -7083,11 +7105,12 @@
       [(not view) #f]
       [(equal? (cadr data) "failed") (set-buffer-text! cx name (string-append "Not signed in, and cannot say how: " (vc-review-plain (caddr data)) "\n"))]
       [else
-       (define buffer (string-append "*vc-signin: " (hash-ref view "host") "*"))
+       ;; In the review's own buffer and window: the screen is what the review shows until it is read.
+       (define buffer name)
        (set! vc-signins (hash-insert vc-signins buffer name))
+       (vc-review-put! name "signin" (vc-review-records (cddr data)))
        (%declare-mode-files! buffer "vc-signin-mode")
-       (set-buffer-text! cx buffer (string-append (string-join (vc-signin-lines view (vc-review-records (cddr data))) "\n") "\n"))
-       (display-buffer cx buffer)])))
+       (set-buffer-text! cx buffer (string-append (string-join (vc-signin-lines view (vc-review-records (cddr data))) "\n") "\n"))])))
 
 (define-command "vc-signin-retry" "vc"
   "Read the pull request again, after signing in."
@@ -7099,10 +7122,31 @@
     (cond
       [(not view) (message! cx "Not a sign-in screen")]
       [else
-       (kill-buffer! cx (buffer-id cx buffer))
-       (display-buffer cx review)
+       (set! vc-signins (hash-insert vc-signins buffer #f))
+       (%declare-mode-files! review "vc-review-mode")
        (set-buffer-text! cx review "Reading the pull request...\n")
        (if (hash-ref view "number") (vc-review-read! cx review) (vc-review-find! cx review))])))
+
+(define (vc-signin-say cx say)
+  (define review (hash-try-get vc-signins (buffer-name cx)))
+  (define view (and review (hash-try-get vc-reviews review)))
+  (if view
+      (message! cx (say (car (filter (lambda (record) (equal? (car record) "forge")) (hash-ref view "signin")))))
+      (message! cx "Not a sign-in screen")))
+
+(define-command "vc-signin-tool" "vc"
+  "Say the command that signs in with the forge's own tool: run it in a terminal, then r reads the pull request again."
+  "g"
+  (lambda (cx)
+    (vc-signin-say cx (lambda (forge)
+                        (define login (vc-rf forge 2))
+                        (string-append "In a terminal: " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) ", then r")))))
+
+(define-command "vc-signin-token" "vc"
+  "Say how to keep a token in the system keychain, which Vyne reads and never asks for."
+  "t"
+  (lambda (cx)
+    (vc-signin-say cx (lambda (forge) "A token is kept with your system's keychain tool, or in the variable the screen names; Vyne takes none typed into it"))))
 
 (define-command "vc-signin-close" "vc"
   "Leave the sign-in screen: the review stays unread, and g reads it again."
@@ -7110,17 +7154,20 @@
   (lambda (cx)
     (define buffer (buffer-name cx))
     (define review (hash-try-get vc-signins buffer))
-    (kill-buffer! cx (buffer-id cx buffer))
-    (when (and review (buffer-id cx review)) (display-buffer cx review))))
+    (when review
+      (set! vc-signins (hash-insert vc-signins buffer #f))
+      (%declare-mode-files! review "vc-review-mode")
+      (set-buffer-text! cx review "Not signed in: R reads the pull request again once you are\n"))))
 
 (for-each
  (lambda (binding) (bind-key-in "vc-signin-mode" (car binding) (cadr binding)))
- (list (list "r" "vc-signin-retry") (list "q" "vc-signin-close") (list "C-g" "vc-signin-close")))
+ (list (list "r" "vc-signin-retry") (list "q" "vc-signin-close") (list "n" "vc-signin-close") (list "C-g" "vc-signin-close")
+       (list "g" "vc-signin-tool") (list "t" "vc-signin-token")))
 (set-setting-for! (list 'mode 'vc-signin-mode) 'line-numbers 'off)
 (define (vc-signin-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-signin-mode") pattern face group))
 (vc-signin-colour "vcn-title" "^Sign in to .*$" 'info)
-(vc-signin-colour "vcn-section" "^Ways to sign in.*$" 'muted)
+(vc-signin-colour "vcn-section" "^(Forge|Sign in to .* with)$" 'muted)
 (vc-signin-colour "vcn-has" "(has a token)" 'success 1)
 (vc-signin-colour "vcn-hasnt" "(has no token|not set)" 'warning 1)
 
@@ -7646,6 +7693,9 @@
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
 ;; Over the colour, the headings are a little larger and bold.
 (define-face 'vc-section 'bold 'scale "1.3")
+;; For a theme that has none of its own: a key on the key bar is a cap, and a table's group a blue heading.
+(define-face 'vc-keycap 'foreground "#ffab7a" 'background "#1c2029")
+(define-face 'vc-heading 'foreground "#74b8ff" 'bold)
 (vc-colour "vc-section-size" "^[▾▸] [A-Z].*$" 'vc-section)
 (vc-colour "vc-kind" "^[▾▸ ] +(modified|new file|new|added|deleted|renamed|copied|typechange|changed|unmerged) " 'muted 1)
 (vc-colour "vc-counts" "  \\+[0-9]+ −[0-9]+$" 'subtle)
@@ -8479,21 +8529,34 @@
 (define vc-keys-name "*vc-keys*")
 (define vc-keys-last #f)
 
-(define (vc-key-row title items)
-  (if (null? items)
-      (spacer 0)
-      (text (cons (list (string-append title "  ") "ui-muted")
-                  (apply append
-                         (map (lambda (item)
-                                (list (list (car item) "key")
-                                      (list (string-append " " (cadr item) "    ") "ui-muted")))
-                              items)))
-            'wrap #t)))
+;; The keys of a row as caps and their words, six to a line as the design has them.
+;; Fewer when the words are long: a cell has about a sixth of a window, which holds 20 characters or so.
+(define (vc-key-columns-for items)
+  (define longest (apply max 1 (map (lambda (item) (+ (string-length (car item)) (string-length (cadr item)) 4)) items)))
+  (define fit (quotient 120 longest))
+  (if (> fit 6) 6 (if (< fit 1) 1 fit)))
+
+(define (vc-key-cell item)
+  (text (list (list (string-append " " (car item) " ") "vc-keycap")
+              (list (string-append " " (cadr item)) "text"))))
+
+;; A grid is as tall as one line, so each line of caps is a grid of its own.
+(define (vc-key-lines items columns)
+  (let loop ([left items] [lines (list)])
+    (if (null? left)
+        (reverse lines)
+        (let ([n (if (> (length left) columns) columns (length left))])
+          (loop (list-tail left n)
+                (cons (apply ui-grid (list 'columns columns 'gap 2)
+                             (append (map vc-key-cell (take left n))
+                                     (let pad ([k (- columns n)] [out (list)])
+                                       (if (= k 0) out (pad (- k 1) (cons (spacer 0) out))))))
+                      lines))))))
 
 (define-component "vc-keys"
   (lambda (state)
-    (column (vc-key-row "Here " (hash-ref state 'here))
-            (vc-key-row "Menus" (hash-ref state 'menus))))
+    (define columns (vc-key-columns-for (append (hash-ref state 'here) (hash-ref state 'menus))))
+    (apply column (append (vc-key-lines (hash-ref state 'here) columns) (vc-key-lines (hash-ref state 'menus) columns))))
   (lambda (state event)
     (define cx (ui-event-context))
     (cond
@@ -8563,7 +8626,7 @@
     [(equal? mode "vc-jj-show-mode")
      (list (list (list "q" "leave")) (list))]
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "C" "conflicts") (list "$" "processes") (list "R" "review") (list "B" "bisect") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "l" "log") (list "d" "diff") (list "b" "branch") (list "P" "push") (list "?" "all actions")))]
     [(equal? mode "vc-process-mode")
      (define run (vc-process-run cx))
      (define state (and run (hash-ref run "state")))
@@ -8581,10 +8644,8 @@
                  (list "X" "reset") (list "n p" "commits") (list "g" "refresh") (list "q" "leave"))
            (list (list "l" "log menu") (list "B" "bisect") (list "?" "all actions")))]
     [(equal? mode "vc-branches-mode")
-     (list (list (list "RET" "check out") (list "o" "check out…") (list "c" "new branch…") (list "m" "rename…")
-                 (list "u" "upstream…") (list "k" "delete…") (list "D" "delete, losing commits…") (list "l" "log") (list "/" "filter") (list "s" "sort")
-                 (list "g" "refresh") (list "q" "leave"))
-           (list (list "b" "branch menu") (list "?" "all actions")))]
+     (list (list (list "RET" "check out") (list "b" "branch menu") (list "/" "filter") (list "s" "sort") (list "k" "delete…") (list "q" "leave"))
+           (list))]
     [(equal? mode "vc-stashes-mode")
      (list (list (list "a" "apply") (list "p" "pop") (list "k" "drop…") (list "b" "branch from it…")
                  (list "RET" "show it") (list "M-n M-p" "stashes") (list "g" "refresh") (list "q" "leave"))
@@ -8604,9 +8665,8 @@
      (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start rebase") (list "C-c C-k" "abort"))
            (list))]
     [(equal? mode "vc-worktrees-mode")
-     (list (list (list "RET" "open its status") (list "k" "remove…") (list "K" "remove with changes…") (list "P" "prune stale") (list "g" "refresh")
-                 (list "q" "leave"))
-           (list (list "Z" "worktree menu") (list "?" "all actions")))]
+     (list (list (list "RET" "open in a window") (list "Z" "worktree menu") (list "g" "refresh") (list "k" "remove…") (list "m" "move…") (list "q" "leave"))
+           (list))]
     [(equal? mode "vc-review-mode")
      (define view (hash-try-get vc-reviews (buffer-name cx)))
      (define mode (if view (hash-ref view "mode") "whole"))
@@ -8626,7 +8686,7 @@
      (list (list (list "RET" "log, or the line in the diff") (list "n p" "errors") (list "l" "whole log") (list "o" "open page") (list "q" "leave"))
            (list))]
     [(equal? mode "vc-signin-mode")
-     (list (list (list "r" "read again") (list "q" "not now")) (list))]
+     (list (list (list "g" "use its tool") (list "t" "token") (list "r" "retry") (list "n C-g" "not now")) (list))]
     [(equal? mode "vc-review-submit-mode")
      (define view (let ([name (hash-try-get vc-review-submits (buffer-name cx))]) (and name (hash-try-get vc-reviews name))))
      (list (list (list "c" "submit comment") (list "a" "approve")

@@ -107,7 +107,8 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
 }
 
 /// Rows of a model, each a list of a key, the key of its parent (empty for none), the
-/// text, an icon, whether it has children and a face (all but the first three optional), then the other cells of a table's row.
+/// text, an icon, whether it has children and a face (all but the first three optional), then the other cells of a table's row,
+/// each text or a list of its text and its face.
 pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
     let SteelVal::ListV(list) = value else {
         return Err("rows are a list of rows".to_owned());
@@ -117,6 +118,13 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
         Some(SteelVal::SymbolV(text)) => Ok(text.to_string()),
         None => Ok(String::new()),
         Some(other) => Err(format!("{other} is not text")),
+    };
+    // A cell: its text, and the face it asks for, if it is a list of the two.
+    let cell = |value: &SteelVal| match value {
+        SteelVal::ListV(pair) if pair.len() == 2 => {
+            Ok((text(pair.iter().next())?, text(pair.iter().nth(1))?))
+        }
+        other => Ok((text(Some(other))?, String::new())),
     };
     list.iter()
         .map(|row| {
@@ -128,6 +136,11 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
                 return Err("a row is a list: key parent text icon children face".to_owned());
             }
             let parent = text(parts.get(1).copied())?;
+            let cells = parts
+                .iter()
+                .skip(6)
+                .map(|one| cell(one))
+                .collect::<Result<Vec<_>, String>>()?;
             Ok(Row {
                 key: text(parts.first().copied())?,
                 parent: (!parent.is_empty()).then_some(parent),
@@ -135,11 +148,8 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
                 icon: text(parts.get(3).copied())?,
                 children: matches!(parts.get(4), Some(SteelVal::BoolV(true))),
                 face: text(parts.get(5).copied())?,
-                cells: parts
-                    .iter()
-                    .skip(6)
-                    .map(|cell| text(Some(cell)))
-                    .collect::<Result<_, _>>()?,
+                cell_faces: cells.iter().map(|(_, face)| face.clone()).collect(),
+                cells: cells.into_iter().map(|(text, _)| text).collect(),
             })
         })
         .collect()

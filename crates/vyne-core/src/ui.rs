@@ -557,6 +557,8 @@ pub struct Row {
     pub icon: String,
     /// The cells of a table after the first, which is `text`.
     pub cells: Vec<String>,
+    /// The face of each of those cells (empty for the row's own), as far as it names them.
+    pub cell_faces: Vec<String>,
     /// Whether it has children, loaded or not: a tree marks it as one to open.
     pub children: bool,
 }
@@ -685,8 +687,6 @@ impl Surface {
         }
     }
 
-    /// What to say when the element that has the keyboard changes: its label, what it
-    /// is, and where it stands (a toggle's setting, a field's text, a choice's option).
     /// Gives the keyboard to an element that asks for it ('focus #t) and did not ask
     /// before, so asking again each render does not take it back after TAB away.
     fn grant(&mut self, before: &[String]) {
@@ -700,6 +700,8 @@ impl Surface {
         }
     }
 
+    /// What to say when the element that has the keyboard changes: its label, what it
+    /// is, and where it stands (a toggle's setting, a field's text, a choice's option).
     #[must_use]
     pub fn announcement(&self) -> Option<String> {
         let (id, kind, _) = self.focused()?;
@@ -1450,6 +1452,7 @@ mod tests {
             face: String::new(),
             icon: String::new(),
             cells: Vec::new(),
+            cell_faces: Vec::new(),
             children,
         };
         let s = surfaces.by_name_mut("s").unwrap();
@@ -1521,6 +1524,7 @@ mod tests {
                 face: String::new(),
                 icon: String::new(),
                 cells: Vec::new(),
+                cell_faces: Vec::new(),
                 children: false,
             })
             .collect();
@@ -1540,6 +1544,7 @@ mod tests {
             face: String::new(),
             icon: String::new(),
             cells: Vec::new(),
+            cell_faces: Vec::new(),
             children: head,
         };
         let rows = vec![
@@ -1633,11 +1638,6 @@ mod tests {
     }
 
     #[test]
-    fn a_clicked_control_takes_the_keyboard_and_does_what_return_does() {
-        let mut toggle = UiNode {
-            kind: "toggle".into(),
-            ..UiNode::default()
-    #[test]
     fn a_field_that_asks_for_the_keyboard_has_it_once_not_each_render() {
         let node = |kind: &str, label: &str, focus: bool| {
             let mut node = UiNode {
@@ -1709,6 +1709,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_clicked_control_takes_the_keyboard_and_does_what_return_does() {
+        let mut toggle = UiNode {
+            kind: "toggle".into(),
+            ..UiNode::default()
         };
         toggle
             .attributes

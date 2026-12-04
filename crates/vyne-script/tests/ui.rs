@@ -604,6 +604,29 @@ fn a_timer_set_by_a_task_s_command_is_kept() {
     assert_eq!(s.heard(), ["1"]);
 }
 
+/// A timer's tick that came while a command was running took the place of that command,
+/// whose outcome was then dropped: a review stayed at "Looking for the pull request".
+#[test]
+fn a_tick_that_is_due_while_a_command_runs_does_not_take_its_place() {
+    let mut s = Server::new();
+    s.eval(TICKER).unwrap();
+    s.command(
+        "ticker-open",
+        "C-c 3",
+        r#"(ui-open! cx "ticker" "*ticker*") (ui-every! cx "*ticker*" 1 "tick")"#,
+    );
+    s.command("ticker-slow", "C-c 4", r#"(message! cx "slow done")"#);
+    s.run("C-c 3");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.heard();
+    // The command is sent, and the tick falls due before its end is known.
+    s.press(A, "C-c 4");
+    assert!(s.waiting(A));
+    s.send(vyne_core::Event::SurfaceTick);
+    s.settle();
+    assert!(s.heard().iter().any(|text| text == "slow done"));
+}
+
 #[test]
 fn what_a_page_does_reaches_only_the_handlers_its_element_names() {
     let mut s = Server::new();

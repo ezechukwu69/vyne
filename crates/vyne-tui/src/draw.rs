@@ -934,8 +934,7 @@ impl Painter<'_> {
         let (rows, cursor) = surface::visible(page, h);
         let widths = surface::widths(columns, rows, w);
         if table {
-            let mut style = self.style(&["ui-text"]);
-            style.bold = true;
+            let style = self.style(&["ui-muted"]);
             let head = surface::header(columns, page, &widths);
             self.grid
                 .put(x, y - 1, &shortened(&head, w), style, 0, x + w);
@@ -970,6 +969,21 @@ impl Painter<'_> {
                 style.reverse = focused;
                 style.bold = true;
                 self.grid.fill(x, y + n, w, 1, style);
+            } else if table {
+                // Each cell in its own face.
+                let mut at = x;
+                for (text, face) in surface::runs(&row.cells, &widths) {
+                    let own = if face.is_empty() {
+                        self.style(&["ui-text"])
+                    } else {
+                        self.style(&[face])
+                    };
+                    let room = (x + w).saturating_sub(at);
+                    self.grid
+                        .put(at, y + n, &shortened(&text, room), own, 0, x + w);
+                    at += width(&text);
+                }
+                continue;
             }
             self.grid
                 .put(x, y + n, &shortened(&line, w), style, 0, x + w);

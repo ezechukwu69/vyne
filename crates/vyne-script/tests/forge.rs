@@ -3068,32 +3068,22 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
         "(vc-review-signin! cx (buffer-name cx) \"not signed in to github.com: run gh auth login\")",
     );
     s.run("C-c s");
-    let screen = "*vc-signin: github.com*";
-    let text = until_text(&mut s, screen, "Ways to sign in");
+    // The screen takes the review's own buffer, as the design has it.
+    let text = until_text(&mut s, NAME, "Sign in to a forge");
     for wanted in [
-        "Sign in to GitHub (github.com)\n",
-        "Nothing is sent until you submit one.",
-        "run gh auth login --hostname github.com, in a terminal",
+        "Sign in to a forge  origin: github.com/",
+        "GitHub",
+        "Sign in to github.com with",
+        "runs gh auth login --hostname github.com in a terminal",
         "GH_TOKEN",
         "VYNE_FORGE_TOKEN_GITHUB_COM",
         "vyne-forge / github.com",
+        "Nothing is sent until you submit one.",
         "Vyne takes no token typed or pasted into it",
     ] {
         assert!(text.contains(wanted), "{wanted}\n{text}");
     }
-    assert!(
-        buffer_text(&s, NAME)
-            .unwrap()
-            .starts_with("Not signed in to github.com")
-    );
     no_token_anywhere(&s);
-    s.command(
-        "probe-show",
-        "C-c g",
-        &format!("(%show-buffer! cx \"{screen}\")"),
-    );
-    s.run("C-c g");
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
-    assert!(buffer_text(&s, screen).is_none(), "the screen is gone");
 }

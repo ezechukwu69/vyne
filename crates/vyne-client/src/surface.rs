@@ -126,6 +126,31 @@ pub fn line(cells: &[&str], widths: &[usize]) -> String {
     parts.join("  ")
 }
 
+/// One line of a table as runs of text, each in the face of its cell: the cells cut or padded to
+/// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's).
+#[must_use]
+pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(String, &'a str)> {
+    let row = cells.first().map_or("", |cell| cell.face.as_str());
+    widths
+        .iter()
+        .enumerate()
+        .map(|(n, &width)| {
+            let cell = cells.get(n);
+            let text: String = cell
+                .map_or("", |cell| cell.text.as_str())
+                .chars()
+                .take(width)
+                .collect();
+            let gap = if n + 1 < widths.len() { "  " } else { "" };
+            let face = cell.map_or("", |cell| cell.face.as_str());
+            (
+                format!("{text:<width$}{gap}"),
+                if face.is_empty() { row } else { face },
+            )
+        })
+        .collect()
+}
+
 /// The line of a table's column names, the sorted one marked with an arrow.
 #[must_use]
 pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String {
@@ -498,6 +523,7 @@ fn place(
                 "field" => text_of(node, "value").unwrap_or_default().to_owned(),
                 _ => String::new(),
             },
+            hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
         }),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
@@ -523,7 +549,6 @@ fn place(
                 at += tall + gap;
             }
         }
-            hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
         "stack" => {
             let shown = number(node, "shown", 0) as usize;
             if let Some(child) = nodes(node).nth(shown) {

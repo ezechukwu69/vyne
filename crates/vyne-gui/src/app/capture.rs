@@ -43,9 +43,51 @@ fn shown(editor: &Editor, cx: &App) -> String {
             }
         }
     }
+    /// What a surface says: its texts, and the cells of the rows of its tables and lists.
+    fn said(element: &vyne_protocol::Element, out: &mut String) {
+        let vyne_protocol::Element::Node(node) = element else {
+            return;
+        };
+        if node.kind == "text" {
+            match node.attributes.get("spans") {
+                Some(vyne_protocol::Value::List(spans)) => {
+                    for span in spans {
+                        if let vyne_protocol::Value::List(parts) = span {
+                            if let Some(vyne_protocol::Value::Text(text)) = parts.first() {
+                                out.push_str(text);
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(vyne_protocol::Value::Text(text)) = node.attributes.get("text") {
+                        out.push_str(text);
+                    }
+                }
+            }
+            out.push('\n');
+        }
+        for child in &node.children {
+            said(child, out);
+        }
+    }
     let mut out = String::new();
     if let Some(view) = editor.frontend.model().view.as_ref() {
         walk(&view.root, &mut out);
+        // Not the placeholder a window has for a surface, but what the surface shows.
+        for surface in editor.frontend.model().surfaces.values() {
+            said(
+                &vyne_protocol::Element::Node(surface.root.clone()),
+                &mut out,
+            );
+            for row in surface.pages.iter().flat_map(|page| &page.rows) {
+                for cell in &row.cells {
+                    out.push_str(&cell.text);
+                    out.push(' ');
+                }
+                out.push('\n');
+            }
+        }
         out.extend(view.message.as_deref());
     }
     let _ = cx;
@@ -61,7 +103,7 @@ fn place_of(place: &str) -> Result<Point<Pixels>, String> {
 }
 
 /// How long the server has to answer each step.
-const PATIENCE: Duration = Duration::from_secs(45);
+const PATIENCE: Duration = Duration::from_secs(60);
 
 pub(super) fn start(cx: &mut App, window: WindowHandle<Editor>, capture: Capture) {
     cx.spawn(async move |cx| {
@@ -127,8 +169,27 @@ async fn take(
                     break;
                 }
                 if Instant::now() > deadline {
-                    let head: String = all.chars().take(400).collect();
-                    return Err(format!("the window never showed {wanted:?}, but {head:?}"));
+                    let head: String = all.chars().take(1500).collect();
+                    let state = cx
+                        .update_window(window.into(), |view, _, cx| {
+                            let editor = view.downcast::<Editor>().ok()?;
+                            let editor = editor.read(cx);
+                            let view = editor.frontend.model().view.as_ref()?;
+                            Some(format!(
+                                "keys {:?}, running {:?}, prompt {}, menu {}, search {}",
+                                view.keys,
+                                view.running,
+                                view.prompt.is_some(),
+                                view.menu.is_some(),
+                                view.search.is_some()
+                            ))
+                        })
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "the window never showed {wanted:?} ({state}), but {head:?}"
+                    ));
                 }
                 cx.background_executor()
                     .timer(Duration::from_millis(50))

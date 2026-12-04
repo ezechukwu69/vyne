@@ -528,7 +528,7 @@ fn token_for(host: &str, kind: &str, testing: bool) -> Result<String, String> {
         let kept = TEST_TOKEN
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        return kept.clone().ok_or_else(|| "not signed in".to_owned());
+        return kept.clone().ok_or_else(|| not_signed_in(host, kind));
     }
     let forgejo = matches!(kind, "forgejo" | "gitea");
     token_from_env(host, &process_env)

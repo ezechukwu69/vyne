@@ -110,7 +110,7 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
                         face: if n == 0 {
                             one.row.face.clone()
                         } else {
-                            String::new()
+                            one.row.cell_faces.get(n - 1).cloned().unwrap_or_default()
                         },
                     })
                     .collect(),

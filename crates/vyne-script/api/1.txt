@@ -1016,6 +1016,8 @@ command vc-run-summarized
 command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
+command vc-signin-token
+command vc-signin-tool
 command vc-split-mode
 command vc-stage
 command vc-stage-all
@@ -1103,9 +1105,9 @@ face info
 face inlay-hint
 face isearch
 face key
+face keycap
 face keyword
 face lazy-highlight
-face keycap
 face link
 face markdown-emphasis
 face markdown-heading
@@ -1155,6 +1157,8 @@ face terminal-white
 face terminal-yellow
 face text
 face type
+face vc-heading
+face vc-keycap
 face vc-section
 face warning
 function (accept-any-input! cx)
@@ -1428,11 +1432,11 @@ function (process-sample)
 function (process-stop! pid force)
 function (process-stop-warning pid)
 function (process-totals)
+function (program-on-path? program)
 function (project-buffers cx root)
 function (project-data root name)
 function (project-data-keys root)
 function (project-data-remove! root name)
-function (program-on-path? program)
 function (project-data-set! root name text)
 function (project-directory cx)
 function (project-lines-apply! cx id changes command)
@@ -1672,6 +1676,7 @@ function (vc-git-untracked-hunks root path)
 function (vc-git-worktree-act root action path branch start)
 function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
+function (vc-home-path path)
 function (vc-hunk-draw path lines)
 function (vc-jj-bookmarks root)
 function (vc-jj-change-line root revision)

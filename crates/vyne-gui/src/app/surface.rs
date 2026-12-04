@@ -312,13 +312,12 @@ fn piece(
             let (rows, cursor) = surface::visible(page, height);
             let widths = surface::widths(&columns, rows, one.width as usize);
             let head = table.then(|| {
-                let look = drawing.palette.look(Some("ui-text"));
+                let look = drawing.palette.look(Some("ui-muted"));
                 div()
                     .w(w)
                     .h(line_height(drawing))
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .font_weight(FontWeight::BOLD)
                     .text_color(rgb(look.foreground))
                     .child(SharedString::from(surface::header(&columns, page, &widths)))
             });
@@ -353,12 +352,27 @@ fn piece(
                     cell.face.as_str()
                 };
                 let look = drawing.palette.look(Some(face));
+                // Under the cursor a row is in one face; otherwise each cell is in its own.
+                let runs = (table && cursor != Some(n)).then(|| surface::runs(&row.cells, &widths));
+                let by_cell = runs.is_some();
                 div()
                     .w(w)
                     .h(line_height(drawing))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_color(rgb(look.foreground))
+                    .when(by_cell, |row| row.flex().flex_row())
+                    .children(runs.into_iter().flatten().map(|(text, face)| {
+                        let look = drawing.palette.look(Some(if face.is_empty() {
+                            "ui-text"
+                        } else {
+                            face
+                        }));
+                        div()
+                            .flex_none()
+                            .text_color(rgb(look.foreground))
+                            .child(SharedString::from(text))
+                    }))
                     .when(cursor == Some(n), |row| {
                         row.bg(rgb(drawing
                             .palette
@@ -366,7 +380,7 @@ fn piece(
                             .font_weight(FontWeight::BOLD)
                             .when(!focused, |row| row.opacity(0.7))
                     })
-                    .child(SharedString::from(line))
+                    .when(!by_cell, |row| row.child(SharedString::from(line)))
             });
             spot()
                 .w(w)
@@ -395,6 +409,10 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
         .look((!span.face.is_empty()).then_some(span.face.as_str()));
     div()
         .text_color(rgb(look.foreground))
+        // A face with a background is a chip: a key cap on the key bar.
+        .when_some(look.background, |text, back| {
+            text.bg(rgb(back)).rounded(px(4.))
+        })
         .when(look.bold, |text| text.font_weight(FontWeight::BOLD))
         .when(look.italic, |text| text.italic())
         .child(SharedString::from(span.text))
