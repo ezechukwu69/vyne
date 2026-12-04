@@ -18,7 +18,7 @@ appearances = ["dark", "light"]
 name = "find-file"
 about = "C-x C-f: the file prompt with its candidates"
 fixture = "project"
-keys = "ctrl-x ctrl-f"
+keys = "wait:2500 ctrl-x ctrl-f"
 
 [[scenario]]
 name = "splits"
@@ -37,7 +37,7 @@ name = "explorer"
 design = "Explorer.dc.html"
 about = "The explorer tree beside a buffer"
 fixture = "project"
-keys = "ctrl-x ctrl-j"
+keys = "wait:2500 ctrl-x ctrl-j"
 appearances = ["dark", "light"]
 
 [[scenario]]
@@ -370,7 +370,7 @@ name = "review-signin"
 design = "ReviewSignIn.dc.html"
 about = "Reviewing with no token: how to sign in"
 fixture = "forge-signed-out"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Sign+in+to+a+forge wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Sign+in+to+a+forge wait-for:use+its+tool wait:400"
 
 [[scenario]]
 name = "review-compose"
