@@ -469,6 +469,7 @@ impl Board {
             .child(self.key_hint(p, "a", "reassign"))
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
+            .child(self.key_hint(p, "N", "needs"))
             .when(crate::state::startable(card.status), |d| {
                 d.child(self.key_hint(p, "s", "start agent"))
             })
@@ -667,6 +668,28 @@ impl Board {
                             .text_color(rgb(p.muted))
                             .child(f.clone())
                     }))
+            })
+            .when(!card.needs.is_empty(), |d| {
+                let waiting = board_core::waiting_on(card, &state.snapshot.cards);
+                let line = card
+                    .needs
+                    .iter()
+                    .map(|id| {
+                        let mark = if waiting.contains(id) {
+                            "waiting"
+                        } else {
+                            "done"
+                        };
+                        format!("#{} ({mark})", id.0)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                d.child(heading(p, "Needs")).child(
+                    div()
+                        .text_size(p.t(12.))
+                        .text_color(rgb(p.muted))
+                        .child(line),
+                )
             })
             .children(jump)
             .child(actions)

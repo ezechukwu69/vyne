@@ -114,6 +114,10 @@ pub struct PlanItem {
     pub files: Vec<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The items, by their place in the plan from 0, that must be done before this one. If
+    /// not given, the item before it.
+    #[serde(default)]
+    pub after: Option<Vec<usize>>,
 }
 
 /// `submit_plan`'s arguments: a deliverable and its ordered items.
@@ -260,6 +264,10 @@ pub fn plan_schema() -> Value {
                         "detail": text(8000),
                         "files": list(text(512), 50),
                         "tags": list(text(50), 20),
+                        "after": {
+                            "type": "array", "maxItems": 50,
+                            "items": { "type": "integer", "minimum": 0, "maximum": 49 },
+                        },
                     },
                 },
             },

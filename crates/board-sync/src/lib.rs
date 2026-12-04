@@ -29,7 +29,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use board_core::{
     Attachment, AttachmentId, AttachmentKind, Card, CardError, CardId, Knowledge, KnowledgeId,
     KnowledgeKind, Origin, ProjectId, ProjectRegistry, Remote, Session, SessionId, Stage, Status,
-    StepKind, StepStatus, follow_up, inside, overlapping, valid_slug,
+    StepKind, StepStatus, follow_up, inside, overlapping, takeable, valid_slug, waiting_on,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -277,6 +277,9 @@ pub enum Command {
     /// The user stops a card; it fails, and may be retried.
     #[serde(rename = "board.cancel")]
     Cancel { card_id: CardId },
+    /// Sets the cards of its project a card needs completed before an agent may take it.
+    #[serde(rename = "board.set_needs")]
+    SetNeeds { card_id: CardId, needs: Vec<CardId> },
     /// What happened after event `after`, for a window that keeps its view live: it asks
     /// again, and refetches when `seq` moved.
     #[serde(rename = "board.changes")]
@@ -534,6 +537,7 @@ impl Command {
                 | Command::Answer { .. }
                 | Command::Retry { .. }
                 | Command::Cancel { .. }
+                | Command::SetNeeds { .. }
                 | Command::Changes { .. }
                 | Command::Knowledge { .. }
                 | Command::Cards { .. }
@@ -845,6 +849,47 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
+/// How many cards a session completed or failed: one is all a session works on.
+fn finished(read: &Reader<'_>, session: SessionId) -> Result<u64> {
+    Ok(read.session_events(session, "card.completed")?
+        + read.session_events(session, "card.failed")?)
+}
+
+/// Sets what `card` needs: cards of its project, not itself, and none that needs it, however
+/// far along, so that no card waits for itself.
+pub(crate) fn set_needs(tx: &Tx<'_>, card: &Card, needs: &[CardId]) -> Result<()> {
+    let cards = tx.read().cards(Some(&card.project))?;
+    for need in needs {
+        if *need == card.id {
+            return Err(Error::refused("a card cannot need itself"));
+        }
+        if !cards.iter().any(|other| other.id == *need) {
+            return Err(Error::refused(format!(
+                "card #{} is not a card of this project",
+                need.0
+            )));
+        }
+    }
+    // Walks what the needed cards need, in turn: reaching `card` would be a cycle.
+    let mut seen: Vec<CardId> = Vec::new();
+    let mut next: Vec<CardId> = needs.to_vec();
+    while let Some(id) = next.pop() {
+        if id == card.id {
+            return Err(Error::refused(
+                "that would make the card wait for itself, through the cards it needs",
+            ));
+        }
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        if let Some(other) = cards.iter().find(|other| other.id == id) {
+            next.extend(&other.needs);
+        }
+    }
+    Ok(tx.set_needs(card.id, needs)?)
+}
+
 /// How many agents may hold cards at once (the `max_agents` setting).
 fn max_agents(read: &Reader<'_>) -> Result<u64> {
     Ok(read
@@ -872,10 +917,6 @@ const OFFERED: &str = "card.next_offered";
 const SPAWNED: &str = "card.agent_started";
 /// How long an offered card is left for its agent before it may be offered again.
 const OFFER_MS: u64 = 2 * 60 * 1000;
-
-/// How many cards one agent session works through before the Stop hook lets it stop.
-// shortcut: a constant, not a setting; make it one when someone wants another number.
-const CARDS_PER_SESSION: u64 = 5;
 
 /// Whether a queued card nobody was given is open to any agent of its project: no rule took
 /// it, and the orchestrator, which would choose, is off.
@@ -1134,14 +1175,12 @@ impl Context<'_> {
             }
         }
         if event == "Stop" {
-            let answer = self.keep_going(tx, &mine, cwd)?;
-            // Nothing more for it: it waits at its prompt, and may be woken (`board.wake`).
-            if answer.get("decision").is_none() {
-                for session in &mine {
-                    tx.log(self.now, IDLE, Some(session.id), None, &json!({}))?;
-                }
+            // It waits at its prompt, and may be woken (`board.wake`) if it has done no card:
+            // one session works on one card, so that each starts with a clean context.
+            for session in &mine {
+                tx.log(self.now, IDLE, Some(session.id), None, &json!({}))?;
             }
-            return Ok(answer);
+            return Ok(json!({}));
         }
         if event == "UserPromptSubmit" {
             for session in &mine {
@@ -1183,9 +1222,8 @@ impl Context<'_> {
                 continue;
             }
             let offered = read.last_session_event(session.id, &[OFFERED])?;
-            let finished = read.session_events(session.id, "card.completed")?
-                + read.session_events(session.id, "card.failed")?;
-            if recent(offered.map(|(_, at)| at)) || finished >= CARDS_PER_SESSION {
+            let finished = finished(&read, session.id)?;
+            if recent(offered.map(|(_, at)| at)) || finished > 0 {
                 continue;
             }
             let project = session.project.clone().or_else(|| {
@@ -1205,13 +1243,15 @@ impl Context<'_> {
                 continue;
             }
             let mut next = None;
-            for card in read.cards(Some(&project))? {
-                if offered_to(&session.agent, &card, open)
+            let cards = read.cards(Some(&project))?;
+            for card in &cards {
+                if offered_to(&session.agent, card, open)
+                    && takeable(card, &cards)
                     && !taken.contains(&card.id)
                     && !recent(read.last_card_event(card.id, OFFERED)?)
                     && !recent(read.last_card_event(card.id, SPAWNED)?)
                 {
-                    next = Some(card);
+                    next = Some(card.clone());
                     break;
                 }
             }
@@ -1269,6 +1309,7 @@ impl Context<'_> {
         }
         let mut room = room.saturating_sub(starting);
         let mut starts = Vec::new();
+        let cards_now = cards.clone();
         for card in cards {
             if room == 0 {
                 break;
@@ -1284,6 +1325,7 @@ impl Context<'_> {
                     _ => false,
                 };
             if !waiting
+                || !takeable(&card, &cards_now)
                 || !matches!(agent.as_str(), "claude-code" | "codex")
                 || working.contains(&card.project)
                 || taken.contains(&card.id)
@@ -1315,67 +1357,6 @@ impl Context<'_> {
         Ok(starts)
     }
 
-    /// When Claude Code stops after finishing a card, it is kept going with the next card
-    /// that waits in its project, one at a time: never while it holds a card, once for each
-    /// card it finished (so an agent that does not take the card it was offered is not
-    /// pushed again), and not past [`CARDS_PER_SESSION`], so its context does not fill up.
-    /// A session that never finished a card is left alone: it may be the user's, doing
-    /// something else.
-    fn keep_going(&self, tx: &Tx<'_>, mine: &[Session], cwd: &str) -> Result<Value> {
-        const AGENT: &str = "claude-code";
-        let read = tx.read();
-        let ids: Vec<SessionId> = mine.iter().map(|s| s.id).collect();
-        let holding = read.claimed_cards()?.iter().any(|card| {
-            card.claim
-                .as_ref()
-                .is_some_and(|claim| ids.contains(&claim.session))
-        });
-        if holding {
-            return Ok(json!({}));
-        }
-        let (mut finished, mut offered) = (0, 0);
-        for id in &ids {
-            finished += read.session_events(*id, "card.completed")?
-                + read.session_events(*id, "card.failed")?;
-            offered += read.session_events(*id, OFFERED)?;
-        }
-        if finished == 0 || offered >= finished || finished >= CARDS_PER_SESSION {
-            return Ok(json!({}));
-        }
-        if busy_sessions(&read)?.len() as u64 >= max_agents(&read)? {
-            return Ok(json!({}));
-        }
-        let Some(project) = self
-            .registry
-            .and_then(|registry| registry.project_for_path(Path::new(cwd)))
-        else {
-            return Ok(json!({}));
-        };
-        let open = queue_is_open(&read)?;
-        let Some(card) = read
-            .cards(Some(&project.id))?
-            .into_iter()
-            .find(|card| offered_to(AGENT, card, open))
-        else {
-            return Ok(json!({}));
-        };
-        tx.log(
-            self.now,
-            OFFERED,
-            ids.first().copied(),
-            Some(card.id),
-            &json!({}),
-        )?;
-        Ok(json!({
-            "decision": "block",
-            "reason": format!(
-                "Vyne Board: card #{} \"{}\" waits in {}. Call the board's next_work tool, claim \
-                 the card you take, then do it and complete it as you did the last one.",
-                card.id.0, card.title, project.name
-            )
-        }))
-    }
-
     /// The hook's answer: when Claude Code starts or is given a prompt in a project where
     /// cards wait for it, it is told so, as context, so that it calls `next_work`. Claude
     /// Code never asks the board by itself.
@@ -1392,10 +1373,10 @@ impl Context<'_> {
         };
         let read = tx.read();
         let open = queue_is_open(&read)?;
-        let waiting: Vec<String> = read
-            .cards(Some(&project.id))?
+        let cards = read.cards(Some(&project.id))?;
+        let waiting: Vec<String> = cards
             .iter()
-            .filter(|card| offered_to(AGENT, card, open))
+            .filter(|card| offered_to(AGENT, card, open) && takeable(card, &cards))
             .map(|card| format!("#{} {}", card.id.0, card.title))
             .collect();
         if waiting.is_empty() {
@@ -1561,7 +1542,9 @@ impl Context<'_> {
             Command::NextWork { session_id } => {
                 let session = self.session(tx, session_id)?;
                 // A session of no project is offered nothing: no project's work is its.
+                let done = finished(&tx.read(), session.id)? > 0;
                 let cards = match &session.project {
+                    Some(_) if done => Vec::new(),
                     Some(project) => {
                         self.wake(tx, Some(project))?;
                         tx.read().cards(Some(project))?
@@ -1571,7 +1554,7 @@ impl Context<'_> {
                 let open = queue_is_open(&tx.read())?;
                 let offered: Vec<&Card> = cards
                     .iter()
-                    .filter(|card| offered_to(&session.agent, card, open))
+                    .filter(|card| offered_to(&session.agent, card, open) && takeable(card, &cards))
                     .collect();
                 let offered = offered
                     .into_iter()
@@ -1589,6 +1572,21 @@ impl Context<'_> {
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
+                if finished(&tx.read(), session.id)? > 0 && card.claim.is_none() {
+                    return Err(Error::refused(
+                        "this session has done its card: one session works on one card, so that \
+                         each starts with a clean context; the board starts a new agent for the next",
+                    ));
+                }
+                let waiting = waiting_on(&card, &tx.read().cards(Some(&card.project))?);
+                if !waiting.is_empty() {
+                    let list: Vec<String> = waiting.iter().map(|id| format!("#{}", id.0)).collect();
+                    return Err(Error::refused(format!(
+                        "card #{} needs {} completed first",
+                        card.id.0,
+                        list.join(", ")
+                    )));
+                }
                 let busy = busy_sessions(&tx.read())?;
                 let most = max_agents(&tx.read())?;
                 if !busy.contains(&session.id) && busy.len() as u64 >= most {
@@ -1989,6 +1987,13 @@ impl Context<'_> {
                 self.save(tx, &card, "card.retried", None)?;
                 self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::SetNeeds { card_id, needs } => {
+                let card = self.card(tx, card_id)?;
+                set_needs(tx, &card, &needs)?;
+                let data = json!({ "needs": needs.iter().map(|id| id.0).collect::<Vec<_>>() });
+                tx.log(self.now, "card.needs_set", None, Some(card.id), &data)?;
+                Ok(json!({ "card": card_json(&self.card(tx, card_id)?) }))
             }
             Command::Cancel { card_id } => {
                 let mut card = self.card(tx, card_id)?;

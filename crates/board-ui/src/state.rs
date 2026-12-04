@@ -117,6 +117,8 @@ pub enum Target {
     /// A piece of text, or a link, to attach to this card.
     AttachText(CardId),
     AttachLink(CardId),
+    /// The cards this card waits for, as numbers.
+    Needs(CardId),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -874,6 +876,31 @@ impl State {
                 None => self.message = "choose a project first (C-x p p)".to_owned(),
             },
             Target::AttachText(_) | Target::AttachLink(_) => self.attach_typed(target, text),
+            Target::Needs(card) => {
+                let ids: Result<Vec<i64>, _> = text
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|w| !w.is_empty())
+                    .map(|w| w.trim_start_matches('#').parse::<i64>())
+                    .collect();
+                match ids {
+                    Ok(ids) => {
+                        let done = if ids.is_empty() {
+                            "needs nothing now"
+                        } else {
+                            "needs set"
+                        };
+                        self.call(
+                            "board.set_needs",
+                            json!({ "card_id": card, "needs": ids }),
+                            done,
+                        );
+                    }
+                    Err(_) => {
+                        self.message = "card numbers only, like 12 15".to_owned();
+                        self.mode = Mode::Typing(Target::Needs(card), Input(text.to_owned()));
+                    }
+                }
+            }
             Target::AddProject => self.call(
                 "board.add_project",
                 json!({ "path": text }),
@@ -1167,6 +1194,14 @@ impl State {
         } else if key.is("t") {
             let holder = self.holder_of(card).cloned();
             self.jump_to(holder);
+        } else if key.is("N") {
+            let now = self
+                .snapshot
+                .card(card)
+                .map(|c| c.needs.clone())
+                .unwrap_or_default();
+            let now: Vec<String> = now.iter().map(|id| id.0.to_string()).collect();
+            self.mode = Mode::Typing(Target::Needs(card), Input(now.join(" ")));
         } else if key.is("s") {
             self.start_agent(card);
         } else if key.is("u") {

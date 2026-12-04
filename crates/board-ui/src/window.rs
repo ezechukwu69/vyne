@@ -970,6 +970,7 @@ fn prompt(target: Target) -> &'static str {
         Target::NewDraft(_) => "new draft, its title:",
         Target::AttachText(_) => "text to attach (the agent reads it with the card):",
         Target::AttachLink(_) => "link to attach (http or https):",
+        Target::Needs(_) => "needs cards (numbers, blank for none):",
     }
 }
 

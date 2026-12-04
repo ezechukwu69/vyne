@@ -207,6 +207,15 @@ CREATE TABLE attachments (
 );
 CREATE INDEX attachments_card ON attachments(card);
 ",
+    // The cards a card needs completed before an agent may take it.
+    "
+CREATE TABLE card_needs (
+    card INTEGER NOT NULL REFERENCES cards(id),
+    needs INTEGER NOT NULL REFERENCES cards(id),
+    PRIMARY KEY (card, needs)
+);
+CREATE INDEX card_needs_needs ON card_needs(needs);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -347,7 +356,8 @@ fn stored(value: u64) -> i64 {
 }
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
-    claim_until, files, attempt, created_ms, updated_ms, deliverable FROM cards";
+    claim_until, files, attempt, created_ms, updated_ms, deliverable, \
+    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id) FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -373,7 +383,23 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         created_ms: number(row.get(11)?),
         updated_ms: number(row.get(12)?),
         deliverable: row.get(13)?,
+        needs: needs(row.get::<_, Option<String>>(14)?.as_deref())?,
     })
+}
+
+/// The ids `group_concat` joined with commas, in order.
+fn needs(text: Option<&str>) -> rusqlite::Result<Vec<CardId>> {
+    let mut ids = Vec::new();
+    for part in text
+        .unwrap_or_default()
+        .split(',')
+        .filter(|p| !p.is_empty())
+    {
+        let id = part.parse().map_err(|_| corrupt("needs", part))?;
+        ids.push(CardId(id));
+    }
+    ids.sort_by_key(|id| id.0);
+    Ok(ids)
 }
 
 const ATTACHMENT: &str = "SELECT id, card, project, kind, title, body, at_ms FROM attachments";
@@ -915,6 +941,19 @@ impl Tx<'_> {
                 data.to_string()
             ],
         )?;
+        Ok(())
+    }
+
+    /// Sets the cards a card needs completed first, in place of those it needed.
+    pub fn set_needs(&self, card: CardId, needs: &[CardId]) -> Result<()> {
+        self.0
+            .execute("DELETE FROM card_needs WHERE card = ?1", [card.0])?;
+        for need in needs {
+            self.0.execute(
+                "INSERT OR IGNORE INTO card_needs (card, needs) VALUES (?1, ?2)",
+                params![card.0, need.0],
+            )?;
+        }
         Ok(())
     }
 
@@ -1601,7 +1640,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 9);
+        assert_eq!(MIGRATIONS.len(), 10);
     }
 
     #[test]

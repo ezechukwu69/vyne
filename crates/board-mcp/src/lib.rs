@@ -209,7 +209,10 @@ pub fn orchestrator_tools() -> Vec<Value> {
         tool(
             "submit_plan",
             "Submit a plan: a deliverable and its ordered items. It waits for the user's \
-             approval, and only then becomes cards.",
+             approval, and only then becomes cards. Each item's `after` lists the items (by \
+             their place, from 0) that must be done first; leave it out and an item follows \
+             the one before it, give [] for one that can start at once. Each card is done by \
+             its own agent session, started for it when what it needs is done.",
             board_core::plan_schema(),
         ),
         tool(

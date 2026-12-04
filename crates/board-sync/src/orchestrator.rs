@@ -257,6 +257,9 @@ impl Context<'_> {
                     ));
                 }
                 let mut made = Vec::new();
+                // Each item's card, by its place in the plan, for the items after it.
+                let mut card_of: HashMap<usize, CardId> = HashMap::new();
+                let mut previous: Option<CardId> = None;
                 for at in chosen {
                     let item = &plan.items[at];
                     let mut detail = item.detail.clone();
@@ -288,7 +291,21 @@ impl Context<'_> {
                         Some(card.id),
                         &json!({ "title": item.title, "plan": plan_id }),
                     )?;
+                    // What the plan says comes first, or else the item before it.
+                    let needs: Vec<CardId> = match &item.after {
+                        Some(after) => after
+                            .iter()
+                            .filter_map(|i| card_of.get(i).copied())
+                            .collect(),
+                        None => previous.into_iter().collect(),
+                    };
+                    if !needs.is_empty() {
+                        crate::set_needs(tx, &card, &needs)?;
+                        card.needs = needs;
+                    }
                     self.route(tx, &mut card)?;
+                    card_of.insert(at, card.id);
+                    previous = Some(card.id);
                     made.push(card.id);
                 }
                 tx.decide_plan(plan_id, "approved", &made, self.now)?;

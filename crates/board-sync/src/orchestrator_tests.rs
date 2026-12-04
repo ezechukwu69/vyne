@@ -630,3 +630,31 @@ mod grouping {
         assert_eq!(s.candidate("Add the export")["candidate"]["group"], "Work");
     }
 }
+
+#[test]
+fn a_plans_items_need_what_the_plan_says_comes_first_or_else_the_one_before() {
+    let rig = Rig::new();
+    let mut parallel = plan();
+    // "Test it" needs both; "Write the file" says it needs nothing.
+    parallel["items"][1]["after"] = json!([]);
+    parallel["items"][2]["after"] = json!([0, 1]);
+    for (plan, wanted) in [
+        (plan(), [vec![], vec![0], vec![1]]),
+        (parallel, [vec![], vec![], vec![0, 1]]),
+    ] {
+        let id = rig.tool("submit_plan", plan).unwrap()["plan_id"]
+            .as_i64()
+            .unwrap();
+        let approved = rig.ok("board.approve_plan", json!({ "plan_id": id }));
+        let cards: Vec<i64> = approved["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_i64().unwrap())
+            .collect();
+        for (card, needs) in cards.iter().zip(wanted) {
+            let needs: Vec<i64> = needs.iter().map(|at: &usize| cards[*at]).collect();
+            assert_eq!(rig.detail(*card)["card"]["needs"], json!(needs));
+        }
+    }
+}

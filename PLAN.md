@@ -2868,7 +2868,12 @@ server's host thread.
       (Claude Code, or Codex if assigned) in a terminal of the editor in the card's project,
       told to claim it, on the same 20 s tick (`board.wake` answers `starts`): up to Agents at
       once, one agent at a time in a project, each card once in 2 minutes. "Start agents for
-      waiting cards" in Settings, on by default. Not yet: cards that depend on one another
+      waiting cards" in Settings, on by default
+- [x] Cards that need others, one session per card (M): a card waits until the cards it needs
+      are completed and is not offered or started while a card another agent holds plans the
+      same files; a plan's items say what they need (`after`, else the item before), `N` in
+      the card panel edits it (`board.set_needs`). A session that finished a card takes no
+      other: each card starts in a new agent with a clean context
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

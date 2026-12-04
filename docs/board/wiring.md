@@ -127,12 +127,18 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
   directory share a session, unless they run in Vyne terminals: `vyne hook` passes the tab
   (`VYNE_BOARD_TERMINAL`) as `vyne_tab`, and the hook then takes only that tab's session.
-- **Keeping an agent going** (`Stop`). A session that finished a card (completed or failed
-  it) and holds none is answered `{"decision": "block", "reason": …}` naming the next card
-  offered to it in its project, so Claude Code goes on to `next_work` and `claim` instead of
-  stopping. Once per finished card (`card.next_offered` in the log), so an agent that does
-  not take the card is not pushed again; not after 5 cards in one session
-  (`CARDS_PER_SESSION`); never to a session that finished none, which may be the user's.
+- **One session, one card.** A session that completed or failed a card is offered nothing
+  more, its `claim` is refused and its `Stop` is answered `{}` (it logs `agent.idle`): each
+  card starts in a new agent with a clean context, which the board starts (below). There is
+  no longer a Stop that pushes the next card.
+- **Cards that need others** (`card_needs`, `Card.needs`, `board.set_needs {card_id,
+  needs}`, logged `card.needs_set`). A card waits until every card it needs is completed
+  (`board_core::waiting_on`); same project only, never itself, no cycles. A card is takeable
+  (`board_core::takeable`) when it waits for nothing and none of its planned files is in a
+  card another agent holds in the project. Only takeable cards are offered (`next_work`, the
+  wake, the starts); `claim` of a waiting card is refused with the card it needs. A plan's
+  item says what it needs with `after` (item numbers; left out, the item before; `[]`, none),
+  which approving the plan turns into needs. In the card panel `N` edits them.
 - **Starting agents** (`board.wake` answers `starts` too). While `spawn_agents` is on (the
   default; "Start agents for waiting cards" in Settings), each tick the engine picks cards
   that wait for an agent (queued for anyone, or assigned to Claude Code or Codex), up to
@@ -146,15 +152,15 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `agent.idle` for the session, a `UserPromptSubmit` logs `agent.busy`. Every 20 s the Vyne
   server (`launch.rs`, thread `vyne-board-wake`) sends the engine the agent terminals still
   running; the engine answers `{tab, prompt}` for each live `vyne_terminal` session whose last
-  mark is idle, holds no card, was offered nothing in the last 2 minutes and finished fewer
-  than 5 cards, with a card offered to its agent that nobody was offered in that time, up to
+  mark is idle, holds no card, was offered nothing in the last 2 minutes and finished no card,
+  with a card offered to its agent that nobody was offered in that time, up to
   Agents at once, logging `card.next_offered`. The server types the prompt into the tab
   (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
   Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
   Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
-  sessions may hold cards across the board. `claim` by a session beyond it is refused, the
-  Stop answer offers nothing, and `s` starts no agent.
+  sessions may hold cards across the board. `claim` by a session beyond it is refused, and
+  `s` starts no agent.
 - `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
   [M39's](#board-ui-m39).
 - **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
