@@ -31,6 +31,7 @@ mod ui;
 mod vcs;
 mod vcbranch;
 mod vclog;
+mod vcremote;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};
 pub use documentation::{Documentation, reference, returns};

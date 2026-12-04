@@ -115,6 +115,8 @@
     (set! rows (cons row rows)))
   (for-each (lambda (line) (add! line (list "head")))
             (vc-head-lines (car status) (hash-ref view "recent")))
+  (for-each (lambda (line) (add! line (list "head")))
+            (vc-operation-lines (hash-ref view "operation")))
   (for-each
    (lambda (section)
      (define found (vc-section-entries (cdr status) (car section)))
@@ -237,7 +239,7 @@
                         (hash "root" root "kind" kind "status" status
                               "open" (if before (hash-ref before "open") (hash))
                               "hunks" (hash) "rows" (list) "recent" (vc-recent root)
-                              "numstat" (vc-numstat root))))
+                              "numstat" (vc-numstat root) "operation" (vc-operation root))))
      ;; Modes are chosen by a buffer's name, which here has the repository's in it.
      (%declare-mode-files! name "vc-status-mode")
      (vc-draw! cx name #f 0)
@@ -328,6 +330,7 @@
      (vc-put! name "status" status)
      (vc-put! name "recent" (vc-recent (hash-ref (vc-view name) "root")))
      (vc-put! name "numstat" (vc-numstat (hash-ref (vc-view name) "root")))
+     (vc-put! name "operation" (vc-operation (hash-ref (vc-view name) "root")))
      (vc-put! name "hunks" (hash))
      (vc-draw! cx name (and row (vc-locator row)) (vc-current-line cx))]))
 
@@ -1301,6 +1304,7 @@
   (cond
     [status (hash-ref status "root")]
     [log (hash-ref log "root")]
+    [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
     [(and surface (hash-try-get surface 'root)) (hash-try-get surface 'root)]
     [else (message! cx "Branches and worktrees are of a repository: open its status first (C-x g)") #f]))
 
@@ -2018,6 +2022,742 @@
        (list "q" "quit-window")))
 (define-reload! "vc-worktrees-mode" "vc-worktrees-refresh")
 (set-setting-for! (list 'mode 'vc-worktrees-mode) 'line-numbers 'off)
+
+;;; Fetch, pull, push, merge and rebase (G8a)
+
+;; Rust checks the names and the repository's own settings and builds the command line
+;; (vcremote.rs); it is run by start-process! into a buffer of its own, so that Git's
+;; progress is seen as it comes, and what it printed is kept in an entry of
+;; *vc-process: <repo>*. Nothing here asks Git on the editor's thread but short local
+;; questions; a remote is never waited for there.
+
+(define-major-mode "vc-process-mode" "Git processes"
+  "Read what Git was asked to run, fold each run's output, and settle what stopped."
+  (list))
+
+;; The runs of each repository, oldest first: each a hash of its id, command as read,
+;; state (starting, running, ok, failed or stopped), when it began, how long it took,
+;; summary, hint, output, the last line of progress, fold, remote, branch, arguments,
+;; what to do after it, its own buffer and the files in conflict.
+(define vc-runs (hash))
+(define vc-run-count 0)
+;; The buffer each run writes into, with the repository and run it is for.
+(define vc-run-buffers (hash))
+;; By process buffer: its repository, its rows and the row the cursor was last on.
+(define vc-process-views (hash))
+
+(define (vc-process-name root) (string-append "*vc-process: " (vc-repo-name root) "*"))
+(define (vc-runs-of root) (or (hash-try-get vc-runs root) (list)))
+
+(define (vc-run-get root id)
+  (define found (filter (lambda (run) (equal? (hash-ref run "id") id)) (vc-runs-of root)))
+  (and (pair? found) (car found)))
+
+(define (vc-run-put! root run)
+  (define id (hash-ref run "id"))
+  (set! vc-runs
+        (hash-insert vc-runs root
+                     (if (vc-run-get root id)
+                         (map (lambda (one) (if (equal? (hash-ref one "id") id) run one)) (vc-runs-of root))
+                         (append (vc-runs-of root) (list run))))))
+
+(define (vc-run-set! root id key value)
+  (define run (vc-run-get root id))
+  (when run (vc-run-put! root (hash-insert run key value))))
+
+;; A run with these keys and values set, as a flat list.
+(define (vc-run-with run pairs)
+  (if (null? pairs) run (vc-run-with (hash-insert run (car pairs) (cadr pairs)) (cddr pairs))))
+
+(define (vc-run-live? run) (member (hash-ref run "state") (list "starting" "running")))
+
+;; "1.2 s", "14 s", "2 min 5 s".
+(define (vc-run-time ms)
+  (define tenths (quotient ms 100))
+  (cond
+    [(< ms 10000) (string-append (number->string (quotient tenths 10)) "." (number->string (modulo tenths 10)) " s")]
+    [(< ms 60000) (string-append (number->string (quotient ms 1000)) " s")]
+    [else (string-append (number->string (quotient ms 60000)) " min " (number->string (modulo (quotient ms 1000) 60)) " s")]))
+
+(define (vc-run-glyph run)
+  (define state (hash-ref run "state"))
+  (cond [(vc-run-live? run) "●"] [(equal? state "ok") "✓"] [else "✗"]))
+
+;; Whether an entry shows its output: those that are going on or went wrong do, until
+;; the user folds them, and those that went well do not, until they unfold them.
+(define (vc-run-open? run)
+  (define fold (hash-ref run "fold"))
+  (cond [(equal? fold "open") #t] [(equal? fold "closed") #f] [else (not (equal? (hash-ref run "state") "ok"))]))
+
+(define (vc-run-output-lines run)
+  (define lines (split-many (hash-ref run "output") "\n"))
+  (define kept (filter (lambda (line) (not (equal? (trim line) ""))) lines))
+  ;; The trailer Vyne adds to a process's output says nothing more.
+  (define last (and (pair? kept) (list-ref kept (- (length kept) 1))))
+  (define body
+    (if (and last (or (equal? last "Finished") (starts-with? last "Exited with code ")
+                      (starts-with? last "Ended by signal ") (starts-with? last "Failed: ")))
+        (reverse (cdr (reverse kept)))
+        kept))
+  (define count (length body))
+  (if (> count 80) (append (list "… (the first lines are left out)") (drop body (- count 80))) body))
+
+(define (vc-run-keys-lines run)
+  (define hint (hash-ref run "hint"))
+  (define remote (hash-ref run "remote"))
+  (define branch (hash-ref run "branch"))
+  (cond
+    [(and (equal? hint "rejected") (not (equal? remote "")))
+     (list (string-append "Push rejected: " remote "/" branch " has "
+                          (let ([n (hash-ref run "behind")])
+                            (cond [(equal? n "1") "1 commit"] [(or (equal? n "") (equal? n "0")) "commits"] [else (string-append n " commits")]))
+                          " you don't have.")
+           "  r  Pull with rebase, then push   the usual fix"
+           "  l  Show their commits first"
+           "  f  Force with lease…   replaces their commits; asks again")]
+    [(equal? hint "credentials")
+     (list "Vyne does not ask for a password or passphrase yet: add the key to ssh-agent (ssh-add) or set up a credential helper, then run it again.")]
+    [(equal? hint "conflict")
+     (list "  RET  open the file   S  skip this commit   A  abort   C-c C-c  continue, once the files are staged"
+           "  (in a merge: m c continues and m a aborts, in the status buffer)")]
+    [else (list)]))
+
+;; What the buffer shows: text and rows (what each line stands for).
+(define (vc-process-layout root)
+  (define lines (list))
+  (define rows (list))
+  (define (add! line row) (set! lines (cons line lines)) (set! rows (cons row rows)))
+  (add! (string-append "Git in " root) (list "title"))
+  (add! "" (list "blank"))
+  (define runs (vc-runs-of root))
+  (when (null? runs)
+    (add! "Nothing has run yet: f fetches, F pulls, P pushes, m merges and r rebases, from the status buffer." (list "title")))
+  (for-each
+   (lambda (run)
+     (define id (hash-ref run "id"))
+     (define open (vc-run-open? run))
+     (define live (vc-run-live? run))
+     (add! (string-append (if open "▾ " "▸ ") (vc-run-glyph run) " " (hash-ref run "shown")
+                          "  · " (vc-run-time (if live (- (vc-now-ms) (hash-ref run "start")) (hash-ref run "ms")))
+                          (cond [live ""] [(equal? (hash-ref run "summary") "") ""]
+                                [else (string-append " · " (hash-ref run "summary"))]))
+           (list "entry" id))
+     (when open
+       ;; What to do about it comes before the output, which may be long.
+       (unless live
+         (for-each (lambda (line) (add! (string-append "  " line) (list "body" id))) (vc-run-keys-lines run)))
+       (when (and (not live) (pair? (hash-ref run "conflicts")))
+         (add! "    Conflicted files:" (list "body" id))
+         (for-each (lambda (path) (add! (string-append "      " path) (list "file" id path))) (hash-ref run "conflicts")))
+       (if live
+           (unless (equal? (hash-ref run "live") "") (add! (string-append "    " (hash-ref run "live")) (list "body" id)))
+           (for-each (lambda (line) (add! (string-append "    " line) (list "body" id))) (vc-run-output-lines run))))
+     (add! "" (list "blank")))
+   runs)
+  (list (string-join (reverse lines) "\n") (reverse rows)))
+
+(define (vc-process-view name) (hash-try-get vc-process-views name))
+
+(define (vc-process-row cx)
+  (define view (vc-process-view (buffer-name cx)))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length rows)) (list-ref rows line)))
+
+;; Draws the buffer of a repository's runs again, the cursor on the row that stands for
+;; `locator`, else where it was.
+(define (vc-process-draw! cx root locator)
+  (define name (vc-process-name root))
+  (define before (vc-process-view name))
+  (define laid (vc-process-layout root))
+  (define rows (cadr laid))
+  (define wanted (or locator (and before (hash-ref before "at"))))
+  (define found (and wanted (vc-index-of rows wanted)))
+  (define line (or found (max 0 (- (length rows) 1))))
+  (set! vc-process-views
+        (hash-insert vc-process-views name
+                     (hash "root" root "rows" rows "at" (and found (list-ref rows found)))))
+  (%declare-mode-files! name "vc-process-mode")
+  (refresh-buffer-text-faced-at! cx name (car laid) line (list)))
+
+;; Remembers the row the cursor is on, for the next time the buffer is drawn.
+(define (vc-process-remember! cx)
+  (define row (vc-process-row cx))
+  (when row
+    (define name (buffer-name cx))
+    (set! vc-process-views
+          (hash-insert vc-process-views name (hash-insert (vc-process-view name) "at" row)))))
+
+(define (vc-process-show! cx root)
+  (vc-process-draw! cx root #f)
+  (display-buffer cx (vc-process-name root)))
+
+;;; Running something
+
+(define (vc-g8-words options) (string-join options ","))
+(define (vc-g8-options text) (if (equal? text "") (list) (split-many text ",")))
+
+(define (vc-run-shown verb options remote branch)
+  (string-join (append (list "git" verb) options (if (equal? remote "") (list) (list remote))
+                       (if (equal? branch "") (list) (list branch)))
+               " "))
+
+;; Starts Git for a verb: Rust builds the line (on a task, as it asks Git a few short
+;; things), and the process writes into a buffer of its own.
+(define (vc-run! cx root verb options remote branch after)
+  (set! vc-run-count (+ vc-run-count 1))
+  (define id (number->string vc-run-count))
+  (vc-run-put! root
+               (hash "id" id "root" root "verb" verb "shown" (vc-run-shown verb options remote branch)
+                     "state" "starting" "start" (vc-now-ms) "ms" 0 "summary" "" "hint" "" "output" ""
+                     "live" "" "fold" "" "behind" "" "remote" remote "branch" branch "options" options "after" after
+                     "buffer" (string-append " *vc-run " id "*") "conflicts" (list)))
+  (vc-process-draw! cx root (list "entry" id))
+  (message! cx (string-append "Running git " verb "... ($ shows how it goes)"))
+  (start-task! cx "vc git" "vc-run-built"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root id (vc-g7-plain failure)))
+                  (append (list "ok" root id) (vc-git-command root verb options remote branch))))))
+
+(define-command "vc-run-built" "vc"
+  "Start the Git command that was built, in a buffer of its own, or say why it was refused."
+  "M-x v c - r u n - b u i l t RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (cadr data) ""))
+    (define run (and (pair? data) (vc-run-get root (caddr data))))
+    (cond
+      [(not run) #f]
+      [(equal? (car data) "failed")
+       (define id (caddr data))
+       (vc-run-put! root (hash-insert (hash-insert (hash-insert run "state" "failed") "summary" (cadddr data)) "fold" "open"))
+       (vc-process-show! cx root)
+       (message! cx (string-append "Not run: " (cadddr data)))]
+      [else
+       (define buffer (hash-ref run "buffer"))
+       (set! vc-run-buffers (hash-insert vc-run-buffers buffer (list root (hash-ref run "id"))))
+       (vc-run-put! root (hash-insert (hash-insert (hash-insert run "state" "running") "shown" (cadddr data)) "start" (vc-now-ms)))
+       (start-process! cx buffer (drop data 4) root "vc-run-ended" #t)
+       (vc-process-draw! cx root #f)])))
+
+;; The last line of what is printed so far, which is the progress when Git shows it.
+(define (vc-run-tail cx buffer)
+  (define id (buffer-id cx buffer))
+  (define size (if id (buffer-size-of cx id) 0))
+  (define (from start)
+    (with-handler (lambda (failure) #f) (buffer-substring-of cx id start size)))
+  (if (not id)
+      ""
+      (let loop ([start (max 0 (- size 600))] [tries 0])
+        (define text (from start))
+        (cond [text text] [(> tries 4) ""] [else (loop (+ start 1) (+ tries 1))]))))
+
+(define (vc-run-last-line text)
+  (define lines (filter (lambda (line) (not (equal? (trim line) ""))) (split-many text "\n")))
+  (if (null? lines) "" (vc-strip-userinfo (trim (list-ref lines (- (length lines) 1))))))
+
+(define-command "vc-run-ended" "vc"
+  "Show the progress of a Git command as it comes, and settle what it came to when it ends."
+  "M-x v c - r u n - e n d e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define found (and (pair? data) (pair? (cdr data)) (hash-try-get vc-run-buffers (cadr data))))
+    (cond
+      [(not found) #f]
+      [(equal? (car data) "output")
+       (vc-run-set! (car found) (cadr found) "live" (vc-run-last-line (vc-run-tail cx (cadr data))))
+       (vc-process-draw! cx (car found) #f)]
+      [(equal? (car data) "ended") (vc-run-finish! cx (car found) (cadr found) data)])))
+
+(define (vc-run-finish! cx root id data)
+  (define run (vc-run-get root id))
+  (define buffer (cadr data))
+  (define code (if (and (equal? (caddr data) "exited") (string->number (cadddr data))) (string->number (cadddr data)) -1))
+  (define bid (buffer-id cx buffer))
+  (define output (if bid (vc-run-text cx bid) ""))
+  (define verb (hash-ref run "verb"))
+  (define remote (hash-ref run "remote"))
+  (define branch (hash-ref run "branch"))
+  ;; Its own buffer goes: what it printed is kept, with no user or password in a URL.
+  (when bid (kill-buffer! cx bid))
+  (set! vc-run-buffers (hash-insert vc-run-buffers buffer #f))
+  (vc-run-put! root (hash-insert (hash-insert run "ms" (- (vc-now-ms) (hash-ref run "start"))) "live" ""))
+  (start-task! cx "vc git result" "vc-run-summarized"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root id (vc-g7-plain failure)))
+                  (let ([said (vc-git-summary root verb output code)])
+                    (append (list "ok" root id) said
+                            ;; How many commits a rejected push is behind, for the line that says so.
+                            (list (if (and (equal? (list-ref said 2) "rejected") (not (equal? remote "")))
+                                      (with-handler (lambda (failure) "") (vc-git-behind root remote branch))
+                                      ""))
+                            (if (equal? (car said) "stopped") (vc-git-conflicts root) (list))))))))
+
+(define (vc-run-text cx bid)
+  (define size (buffer-size-of cx bid))
+  (or (with-handler (lambda (failure) #f) (buffer-substring-of cx bid 0 size)) ""))
+
+(define-command "vc-run-summarized" "vc"
+  "Say what a Git command came to, read the status again, and go on with what was to follow."
+  "M-x v c - r u n - s u m m a r i z e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (cadr data) ""))
+    (define run (and (pair? data) (vc-run-get root (caddr data))))
+    (when run
+      (define ok (equal? (car data) "ok"))
+      (define state (if ok (list-ref data 3) "failed"))
+      (define summary (if ok (list-ref data 4) (cadddr data)))
+      (define hint (if ok (list-ref data 5) ""))
+      (define after (hash-ref run "after"))
+      (vc-run-put! root
+                   (vc-run-with run
+                                (list "state" state "summary" summary "hint" hint
+                                      "output" (if ok (list-ref data 6) "")
+                                      "behind" (if ok (list-ref data 7) "")
+                                      "conflicts" (if ok (drop data 8) (list)))))
+      (vc-g7-after! cx root)
+      (vc-process-draw! cx root (if (equal? state "ok") #f (list "entry" (hash-ref run "id"))))
+      (unless (equal? state "ok") (display-buffer cx (vc-process-name root)))
+      (message! cx (string-append (hash-ref run "shown") ": " summary))
+      (when (equal? state "ok")
+        (cond
+          [(equal? after "push")
+           (vc-run! cx root "push" (list) (hash-ref run "remote") (hash-ref run "branch") "")]
+          [(equal? after "log")
+           (vc-log-begin! cx root "range" (string-append "HEAD.." (hash-ref run "remote") "/" (hash-ref run "branch"))
+                          (list) "what they have" #f #t)])))))
+
+;;; Asking where
+
+(define (vc-g8-head root)
+  (define view (vc-view (string-append "*vc: " (vc-repo-name root) "*")))
+  (if view (car (hash-ref view "status")) (list "" "" "" "0" "0")))
+
+(define (vc-g8-branch root) (list-ref (vc-g8-head root) 0))
+
+;; The remote and branch an upstream such as origin/main names, or #f.
+(define (vc-g8-upstream root)
+  (define upstream (list-ref (vc-g8-head root) 2))
+  (define remotes (with-handler (lambda (failure) (list)) (vc-git-remotes root)))
+  (let loop ([left remotes])
+    (cond
+      [(equal? upstream "") #f]
+      [(null? left) #f]
+      [(starts-with? upstream (string-append (car left) "/"))
+       (list (car left) (substring upstream (+ 1 (string-length (car left))) (string-length upstream)))]
+      [else (loop (cdr left))])))
+
+(define (vc-g8-remote-source root)
+  (lambda (input)
+    (with-handler
+     (lambda (failure) (list))
+     (map (lambda (name) (list name "remote"))
+          (filter (lambda (name) (vc-g7-matches? name input)) (vc-git-remotes root))))))
+
+(define (vc-g8-branch-source root)
+  (lambda (input)
+    (append ((vc-g7-source root "local" (list)) input) ((vc-g7-source root "remote" (list)) input))))
+
+;; A remote is asked for, then for pull and push a branch of it.
+(define (vc-g8-ask-remote! cx root verb options)
+  (define remotes (with-handler (lambda (failure) (list)) (vc-git-remotes root)))
+  (if (null? remotes)
+      (message! cx "This repository has no remote")
+      (prompt-with-data! cx (string-append (vc-g8-title verb) " remote: ") "vc-g8-remote-chosen"
+                         (vc-g8-remote-source root) (list verb root (vc-g8-words options)))))
+
+(define (vc-g8-title verb)
+  (cond [(equal? verb "fetch") "Fetch from"] [(equal? verb "pull") "Pull from"] [else "Push to"]))
+
+(define-command "vc-g8-remote-chosen" "vc" "Go on with the remote that was chosen."
+  "M-x v c - g 8 - r e m o t e - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (equal? answer "") (null? data)) (message! cx "No remote chosen")]
+      [(equal? (car data) "fetch") (vc-run! cx (cadr data) "fetch" (vc-g8-options (caddr data)) answer "" "")]
+      [else
+       (set! vc-g8-pending (hash "verb" (car data) "root" (cadr data) "options" (caddr data) "remote" answer))
+       (prompt-text! cx (string-append "Branch of " answer ": ") "vc-g8-branch-chosen"
+                     (vc-g8-branch (cadr data)))])))
+
+(define vc-g8-pending (hash))
+
+(define-command "vc-g8-branch-chosen" "vc" "Pull or push the branch that was typed."
+  "M-x v c - g 8 - b r a n c h - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? answer "")) (hash-try-get vc-g8-pending "root"))
+        (vc-run! cx (hash-ref vc-g8-pending "root") (hash-ref vc-g8-pending "verb")
+                 (vc-g8-options (hash-ref vc-g8-pending "options")) (hash-ref vc-g8-pending "remote") answer "")
+        (message! cx "No branch chosen"))))
+
+;; Fetch: the upstream's remote, or another, or all.
+(define (vc-g8-fetch! cx root options where)
+  (define upstream (vc-g8-upstream root))
+  (cond
+    [(equal? where "all") (vc-run! cx root "fetch" options "" "" "")]
+    [(equal? where "upstream")
+     (if upstream
+         (vc-run! cx root "fetch" options (car upstream) "" "")
+         (vc-g8-ask-remote! cx root "fetch" options))]
+    [else (vc-g8-ask-remote! cx root "fetch" options)]))
+
+;; Pull and push: the upstream, or after asking where.
+(define (vc-g8-sync! cx root verb options where)
+  (define upstream (vc-g8-upstream root))
+  (cond
+    [(and (equal? where "upstream") upstream)
+     (vc-run! cx root verb options (car upstream) (cadr upstream) "")]
+    [(and (equal? where "upstream") (equal? verb "push"))
+     ;; The first push of a branch sets where it follows.
+     (message! cx "This branch has no upstream: push it to a remote, which becomes its upstream")
+     (vc-g8-ask-remote! cx root verb (if (member "--set-upstream" options) options (append options (list "--set-upstream"))))]
+    [else (vc-g8-ask-remote! cx root verb options)]))
+
+(define-menu 'vc-fetch-menu "Fetch" "Get the commits of a remote, changing none of your branches."
+  (list
+   (list "Arguments"
+         (menu-switch "- p" "remove remote branches that are gone" "--prune"))
+   (list "Fetch from"
+         (menu-action "u" "the upstream's remote"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-fetch! cx root arguments "upstream"))))
+         (menu-action "e" "another remote..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-fetch! cx root arguments "elsewhere"))))
+         (menu-action "a" "all remotes"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-fetch! cx root arguments "all")))))))
+
+(define-menu 'vc-pull-menu "Pull" "Fetch, then merge or rebase what came into this branch."
+  (list
+   (list "Arguments"
+         (menu-switch "- r" "rebase instead of merging" "--rebase")
+         (menu-switch "- f" "only if it fast-forwards" "--ff-only")
+         (menu-switch "- a" "stash changes first, and put them back" "--autostash"))
+   (list "Pull from"
+         (menu-action "u" "the upstream"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-sync! cx root "pull" arguments "upstream"))))
+         (menu-action "e" "a remote and branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-sync! cx root "pull" arguments "elsewhere")))))))
+
+(define-menu 'vc-push-menu "Push" "Send the commits of this branch to a remote."
+  (list
+   (list "Arguments"
+         (menu-switch "- u" "make the remote branch this one's upstream" "--set-upstream"))
+   (list "Push to"
+         (menu-action "u" "the upstream (the first push sets it)"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-sync! cx root "push" arguments "upstream"))))
+         (menu-action "e" "a remote and branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g8-sync! cx root "push" arguments "elsewhere")))))
+   (list "Replace what is there"
+         (menu-action "f" "force with lease, to the upstream..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (define upstream (and root (vc-g8-upstream root)))
+                        (cond
+                          [(not root) #f]
+                          [upstream (vc-g8-force! cx root (car upstream) (cadr upstream))]
+                          [else (message! cx "This branch has no upstream to replace commits on")]))))))
+
+(define-menu 'vc-merge-menu "Merge" "Bring another branch into this one, or go on with a merge that stopped."
+  (list
+   (list "Arguments"
+         (menu-switch "- n" "always make a merge commit" "--no-ff")
+         (menu-switch "- f" "only if it fast-forwards" "--ff-only")
+         (menu-switch "- a" "stash changes first, and put them back" "--autostash"))
+   (list "Merge"
+         (menu-action "m" "a branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root
+                          (prompt-with-data! cx "Merge branch: " "vc-g8-target-chosen"
+                                             (vc-g8-branch-source root)
+                                             (list "merge" root (vc-g8-words arguments)))))))
+   (list "When it stopped"
+         (menu-action "c" "continue, once the conflicts are staged"
+                      (lambda (cx arguments) (vc-g8-operation! cx "continue")))
+         (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+
+(define-menu 'vc-rebase-menu "Rebase" "Move this branch's commits onto another, or go on with a rebase that stopped."
+  (list
+   (list "Arguments"
+         (menu-switch "- a" "stash changes first, and put them back" "--autostash"))
+   (list "Rebase"
+         (menu-action "r" "onto a branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root
+                          (prompt-with-data! cx "Rebase onto: " "vc-g8-target-chosen"
+                                             (vc-g8-branch-source root)
+                                             (list "rebase" root (vc-g8-words arguments))))))
+         (menu-action "u" "onto the upstream"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (define upstream (and root (list-ref (vc-g8-head root) 2)))
+                        (cond [(not root) #f]
+                              [(equal? upstream "") (message! cx "This branch has no upstream")]
+                              [else (vc-run! cx root "rebase" arguments "" upstream "")]))))
+   (list "When it stopped"
+         (menu-action "c" "continue, once the conflicts are staged"
+                      (lambda (cx arguments) (vc-g8-operation! cx "continue")))
+         (menu-action "s" "skip this commit..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "skip")))
+         (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+
+(define-command "vc-g8-target-chosen" "vc" "Merge or rebase onto the branch that was chosen."
+  "M-x v c - g 8 - t a r g e t - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (not (equal? answer "")) (pair? data))
+        (vc-run! cx (cadr data) (car data) (vc-g8-options (caddr data)) "" answer "")
+        (message! cx "No branch chosen"))))
+
+;;; Going on with a rebase or a merge that stopped, and questions
+
+(define (vc-g8-ask! cx question data)
+  (prompt-with-data! cx question "vc-g8-confirm"
+                     (list (list "no" "leave everything as it is") (list "yes" "go on"))
+                     data)
+  (set-history-order! cx #f))
+
+;; Continue, skip or abort what is going on in the repository.
+(define (vc-g8-operation! cx verb)
+  (define root (vc-g7-root cx))
+  (when root
+    (define now (vc-operation root))
+    (define kind (car now))
+    (cond
+      [(equal? kind "") (message! cx "Nothing is going on to continue, skip or abort")]
+      [(and (equal? verb "skip") (equal? kind "merge")) (message! cx "A merge cannot be skipped: continue it, or abort it")]
+      [(equal? verb "abort")
+       (vc-g8-ask! cx (string-append "Abort the " kind "? What it did so far is undone. ") (list "operation" root "abort"))]
+      [(and (equal? verb "continue") (pair? (with-handler (lambda (failure) (list)) (vc-git-conflicts root))))
+       (message! cx "Files still have conflicts: fix them and stage them (s) first")]
+      [(equal? verb "skip")
+       (vc-g8-ask! cx "Skip this commit? Its changes are dropped from the rebase. " (list "operation" root "skip"))]
+      [else (vc-run! cx root verb (list) "" "" "")])))
+
+;; Force push: a question that says what it does, and a second if the remote has commits
+;; this branch has not.
+(define (vc-g8-force! cx root remote branch)
+  (vc-g8-ask! cx (string-append "Force push " (vc-g8-branch root) " to " remote "/" branch
+                                "? This replaces the commits there with yours; Git refuses if it moved since you last fetched. ")
+              (list "force" root remote branch)))
+
+(define-command "vc-g8-confirm" "vc"
+  "Do what was asked of Git, once the answer is yes."
+  "M-x v c - g 8 - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
+      [(equal? (car data) "operation") (vc-run! cx (cadr data) (caddr data) (list) "" "" "")]
+      [(equal? (car data) "stop") (vc-g8-stop! cx (cadr data) (caddr data))]
+      [(equal? (car data) "force")
+       (define behind (string->number (with-handler (lambda (failure) "0") (vc-git-behind (cadr data) (caddr data) (cadddr data)))))
+       (if (and behind (> behind 0))
+           (vc-g8-ask! cx (string-append (caddr data) "/" (cadddr data) " has " (number->string behind)
+                                         (if (= behind 1) " commit" " commits")
+                                         " that are not here. Forcing deletes them from the remote. Really? ")
+                       (list "force-go" (cadr data) (caddr data) (cadddr data)))
+           (vc-run! cx (cadr data) "push" (list "--force-with-lease") (caddr data) (cadddr data) ""))]
+      [(equal? (car data) "force-go")
+       (vc-run! cx (cadr data) "push" (list "--force-with-lease") (caddr data) (cadddr data) "")]
+      [else (message! cx "Nothing done")])))
+
+;;; The process buffer
+
+(define (vc-process-root cx)
+  (define view (vc-process-view (buffer-name cx)))
+  (and view (hash-ref view "root")))
+
+(define (vc-process-run cx)
+  (define root (vc-process-root cx))
+  (define row (vc-process-row cx))
+  (and root row (member (car row) (list "entry" "body" "file")) (vc-run-get root (cadr row))))
+
+(define-command "vc-process" "vc"
+  "Show the Git runs of this repository: each with its command, how it went, how long it took and a line saying what came of it. TAB folds one."
+  "C-x g $"
+  (lambda (cx)
+    (define root (or (vc-root-of cx) (vc-process-root cx)))
+    (if root (vc-process-show! cx root) (message! cx "Not in a repository"))))
+(bind-key-in "vc-status-mode" "$" "vc-process")
+
+(define (vc-process-fold-run! cx)
+  (define run (vc-process-run cx))
+  (cond
+    [run
+     (vc-run-set! (hash-ref run "root") (hash-ref run "id") "fold" (if (vc-run-open? run) "closed" "open"))
+     (vc-process-draw! cx (hash-ref run "root") (list "entry" (hash-ref run "id")))]
+    [else (message! cx "Not on a run")]))
+
+(define-command "vc-process-fold" "vc" "Show or hide the output of the run at point." "TAB"
+  (lambda (cx) (vc-process-fold-run! cx)))
+
+(define-command "vc-process-clear" "vc" "Forget the runs that have ended." "k"
+  (lambda (cx)
+    (define root (vc-process-root cx))
+    (when root
+      (set! vc-runs (hash-insert vc-runs root (filter vc-run-live? (vc-runs-of root))))
+      (vc-process-draw! cx root #f)
+      (message! cx "Cleared the runs that ended"))))
+
+(define-command "vc-process-status" "vc" "Go to the status buffer of this repository." "g"
+  (lambda (cx)
+    (define root (vc-process-root cx))
+    (when root (vc-open! cx root "git"))))
+
+(define-command "vc-process-visit" "vc" "Open the file in conflict at point; on a run, fold it." "RET"
+  (lambda (cx)
+    (define row (vc-process-row cx))
+    (define root (vc-process-root cx))
+    (cond
+      [(and row root (equal? (car row) "file")) (open-file! cx (vc-join root (caddr row)))]
+      [else (vc-process-fold-run! cx)])))
+
+(define-command "vc-process-next" "vc" "Move to the next run." "n"
+  (lambda (cx) (vc-process-move! cx 1)))
+(define-command "vc-process-previous" "vc" "Move to the previous run." "p"
+  (lambda (cx) (vc-process-move! cx -1)))
+
+(define (vc-process-move! cx step)
+  (define view (vc-process-view (buffer-name cx)))
+  (when view
+    (define rows (hash-ref view "rows"))
+    (define here (vc-current-line cx))
+    (define count (length rows))
+    (let loop ([at (+ here step)])
+      (cond
+        [(or (< at 0) (>= at count)) #f]
+        [(equal? (car (list-ref rows at)) "entry")
+         (let ([place (line-start cx at)]) (select! cx (list (list place place)) 0))]
+        [else (loop (+ at step))]))))
+
+(define-command "vc-process-stop" "vc"
+  "End the run at point, if it is still going, after asking; on a run that stopped on a conflict, continue it."
+  "M-x v c - p r o c e s s - s t o p RET"
+  (lambda (cx)
+    (define run (vc-process-run cx))
+    (cond
+      [(not run) (message! cx "Not on a run")]
+      [(vc-run-live? run)
+       (vc-g8-ask! cx (string-append "Stop " (hash-ref run "shown") "? A push may have reached the remote already. ")
+                   (list "stop" (hash-ref run "root") (hash-ref run "id")))]
+      [(equal? (hash-ref run "state") "stopped") (vc-g8-operation! cx "continue")]
+      [else (message! cx "That run is over")])))
+
+(define (vc-g8-stop! cx root id)
+  (define run (vc-run-get root id))
+  (if (and run (vc-run-live? run))
+      (kill-process! cx (hash-ref run "buffer"))
+      (message! cx "That run is over")))
+
+(define-command "vc-process-skip" "vc" "Skip the commit a rebase stopped at." "S"
+  (lambda (cx) (vc-g8-process-root-run! cx (lambda (root) (vc-g8-operation! cx "skip")))))
+(define-command "vc-process-abort" "vc" "Abort the rebase or merge that stopped." "A"
+  (lambda (cx) (vc-g8-process-root-run! cx (lambda (root) (vc-g8-operation! cx "abort")))))
+
+(define (vc-g8-process-root-run! cx action)
+  (define root (vc-process-root cx))
+  (if root (action root) (message! cx "Not a process buffer")))
+
+;; The keys of the fixes that a rejected push is shown with.
+(define (vc-g8-rejected cx)
+  (define run (vc-process-run cx))
+  (and run (equal? (hash-ref run "hint") "rejected") run))
+
+(define-command "vc-process-pull-then-push" "vc" "After a rejected push: pull with rebase from the same place, then push again." "r"
+  (lambda (cx)
+    (define run (vc-g8-rejected cx))
+    (if run
+        (vc-run! cx (hash-ref run "root") "pull" (list "--rebase") (hash-ref run "remote") (hash-ref run "branch") "push")
+        (message! cx "Not on a rejected push"))))
+(define-command "vc-process-show-theirs" "vc" "After a rejected push: fetch, then show the commits that are there and not here." "l"
+  (lambda (cx)
+    (define run (vc-g8-rejected cx))
+    (if run
+        (vc-run! cx (hash-ref run "root") "fetch" (list) (hash-ref run "remote") "" "log-theirs")
+        (message! cx "Not on a rejected push"))))
+(define-command "vc-process-force" "vc" "After a rejected push: force with lease, after asking." "f"
+  (lambda (cx)
+    (define run (vc-g8-rejected cx))
+    (if run
+        (vc-g8-force! cx (hash-ref run "root") (hash-ref run "remote") (hash-ref run "branch"))
+        (message! cx "Not on a rejected push"))))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-process-mode" (car binding) (cadr binding)))
+ (list (list "TAB" "vc-process-fold")
+       (list "RET" "vc-process-visit")
+       (list "n" "vc-process-next")
+       (list "p" "vc-process-previous")
+       (list "k" "vc-process-clear")
+       (list "g" "vc-process-status")
+       (list "C-c C-c" "vc-process-stop")
+       (list "S" "vc-process-skip")
+       (list "A" "vc-process-abort")
+       (list "r" "vc-process-pull-then-push")
+       (list "l" "vc-process-show-theirs")
+       (list "f" "vc-process-force")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-process-mode) 'line-numbers 'off)
+(font-lock! "vc-process-ok" (list "mode" "vc-process-mode") "^[▾▸] (✓)" 'success 1)
+(font-lock! "vc-process-run" (list "mode" "vc-process-mode") "^[▾▸] (●)" 'info 1)
+(font-lock! "vc-process-bad" (list "mode" "vc-process-mode") "^[▾▸] (✗)" 'error 1)
+(font-lock! "vc-process-time" (list "mode" "vc-process-mode") "^[▾▸] . .*?(  · .*)$" 'muted 1)
+(font-lock! "vc-process-title" (list "mode" "vc-process-mode") "^Git in .*$" 'muted)
+(font-lock! "vc-process-keys" (list "mode" "vc-process-mode") "^  +(r|l|f|RET|S|A|C-c C-c)  " 'accent 1)
+(font-lock! "vc-process-warn" (list "mode" "vc-process-mode") "^(Push rejected:.*)$" 'warning 1)
+
+(bind-key-in "vc-status-mode" "f" "vc-fetch-menu")
+(bind-key-in "vc-status-mode" "F" "vc-pull-menu")
+(bind-key-in "vc-status-mode" "P" "vc-push-menu")
+(bind-key-in "vc-status-mode" "r" "vc-rebase-menu")
+(bind-key-in "vc-status-mode" "m" "vc-merge-menu")
+
+;; What is going on in a repository, for the status buffer.
+(define (vc-operation root)
+  (with-handler (lambda (failure) (list "" "" "" "" "" "")) (vc-git-operation root)))
+
+(define (vc-operation-lines now)
+  (define kind (car now))
+  (define branch (list-ref now 3))
+  (define detail (list-ref now 4))
+  (cond
+    [(equal? kind "rebase")
+     (list (string-append "Rebasing: " (if (equal? branch "") "this branch" branch)
+                          (if (equal? detail "") "" (string-append " onto " detail))
+                          (if (equal? (cadr now) "") "" (string-append "  step " (cadr now) "/" (caddr now)))
+                          (if (equal? (list-ref now 5) "") "" "  (interactive)")
+                          "    r c continue · r s skip · r a abort"))]
+    [(equal? kind "merge")
+     (list (string-append "Merging:  " (if (equal? detail "") "a branch" detail) "    m c continue · m a abort"))]
+    [(equal? kind "cherry-pick") (list (string-append "Cherry-picking: " detail "    r c continue · r a abort"))]
+    [(equal? kind "revert") (list (string-append "Reverting: " detail "    r c continue · r a abort"))]
+    [else (list)]))
 
 ;;; Code review on the forge (R1a, the reading half)
 
@@ -4592,6 +5332,7 @@
 (vc-colour "vc-head" "^(Head:|Upstream:)" 'muted 1)
 (vc-colour "vc-branch" "^Head:\\s+(\\S+)" 'success 1)
 (vc-colour "vc-upstream" "^Upstream:\\s+(\\S+)" 'info 1)
+(vc-colour "vc-operation" "^(Rebasing:|Merging:|Cherry-picking:|Reverting:).*$" 'warning)
 (vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
 (vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
@@ -4714,7 +5455,19 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
+    [(equal? mode "vc-process-mode")
+     (define run (vc-process-run cx))
+     (define state (and run (hash-ref run "state")))
+     (list (append
+            (cond
+              [(and run (vc-run-live? run)) (list (list "C-c C-c" "stop…"))]
+              [(equal? state "stopped") (list (list "RET" "open the file") (list "C-c C-c" "continue") (list "S" "skip…") (list "A" "abort…"))]
+              [(and run (equal? (hash-ref run "hint") "rejected"))
+               (list (list "r" "pull with rebase, then push") (list "l" "show their commits") (list "f" "force with lease…"))]
+              [else (list)])
+            (list (list "TAB" "fold") (list "n p" "runs") (list "k" "clear done") (list "g" "status") (list "q" "leave")))
+           (list (list "?" "all actions")))]
     [(equal? mode "vc-log-mode")
      (list (list (list "RET" "show commit") (list "o" "checkout") (list "A" "cherry-pick") (list "V" "revert")
                  (list "X" "reset") (list "n p" "commits") (list "g" "refresh") (list "q" "leave"))
@@ -4778,7 +5531,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-commit-mode" "vc-review-mode"
+  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode")))
 
 (define (vc-keys-state cx)

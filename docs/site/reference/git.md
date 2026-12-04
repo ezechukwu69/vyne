@@ -310,6 +310,20 @@ Example:
 (lambda () (vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6)))
 ```
 
+## `vc-git-behind`
+
+```scheme
+(vc-git-behind root remote branch)
+```
+
+Return, as a string, how many commits the branch of a remote has, as last fetched, that HEAD has not: those a push to it would be rejected for, until they are fetched and merged. "0" if the remote's branch is not known here. The remote must be one that vc-git-remotes lists, and the branch is checked as vc-git-branch-act checks a name.
+
+Example:
+
+```scheme
+(lambda () (vc-git-behind "/work/vyne" "origin" "main"))
+```
+
 ## `vc-git-branch-act`
 
 ```scheme
@@ -336,6 +350,34 @@ Example:
 
 ```scheme
 (lambda () (vc-git-branches "/work/vyne"))
+```
+
+## `vc-git-command`
+
+```scheme
+(vc-git-command root verb options remote branch)
+```
+
+Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip and abort are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
+
+Example:
+
+```scheme
+(lambda () (vc-git-command "/work/vyne" "push" (list "--set-upstream") "origin" "spike"))
+```
+
+## `vc-git-conflicts`
+
+```scheme
+(vc-git-conflicts root)
+```
+
+Return the paths, from the root of the Git repository at a full path, of the files that have a conflict a merge, a rebase or a pull stopped at, as a list of strings.
+
+Example:
+
+```scheme
+(lambda () (vc-git-conflicts "/work/vyne"))
 ```
 
 ## `vc-git-delete-untracked`
@@ -450,6 +492,20 @@ Example:
 (lambda () (vc-git-numstat "/work/vyne"))
 ```
 
+## `vc-git-operation`
+
+```scheme
+(vc-git-operation root)
+```
+
+Return what is going on in the Git repository at a full path, as a list of six strings: "rebase", "merge", "cherry-pick" or "revert" ("" if nothing is), the step and the count of steps of a rebase ("2" and "5"; "" for the others), the branch it is for, what it is onto (a short hash) or, for a merge, the first line of its message ("" if not known), and a sixth that is always "" for now.
+
+Example:
+
+```scheme
+(lambda () (vc-git-operation "/work/vyne"))
+```
+
 ## `vc-git-recent`
 
 ```scheme
@@ -462,6 +518,20 @@ Example:
 
 ```scheme
 (vc-git-recent "/work/vyne" 10)
+```
+
+## `vc-git-remotes`
+
+```scheme
+(vc-git-remotes root)
+```
+
+Return the names of the remotes of the Git repository at a full path, as a list of strings.
+
+Example:
+
+```scheme
+(lambda () (vc-git-remotes "/work/vyne"))
 ```
 
 ## `vc-git-stage-files`
@@ -504,6 +574,20 @@ Example:
 
 ```scheme
 (lambda () (vc-git-status "/work/vyne"))
+```
+
+## `vc-git-summary`
+
+```scheme
+(vc-git-summary root verb output code)
+```
+
+Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is "ok", "failed" or "stopped" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show ("3 new commits on main", "rejected: the remote has commits you do not have", "stopped at 2/5 on a conflict", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer ("rejected", "conflict", "credentials" or ""), and the output with the user and password of any URL taken out.
+
+Example:
+
+```scheme
+(lambda () (vc-git-summary "/work/vyne" "fetch" "Already up to date." 0))
 ```
 
 ## `vc-git-unstage-files`
@@ -590,6 +674,20 @@ Example:
 (vc-log-lines (list (list "0123456789abcdef" "0123456" "●" "0 3 success" "Hmain" "fix: a bug" "Ann" "2d" "0" "")) 2)
 ```
 
+## `vc-now-ms`
+
+```scheme
+(vc-now-ms)
+```
+
+Return the time now as the milliseconds since 1970, for the time a Git run took.
+
+Example:
+
+```scheme
+(vc-now-ms)
+```
+
 ## `vc-root`
 
 ```scheme
@@ -602,4 +700,18 @@ Example:
 
 ```scheme
 (vc-root "/work/vyne")
+```
+
+## `vc-strip-userinfo`
+
+```scheme
+(vc-strip-userinfo text)
+```
+
+Return the text with the user and password taken out of every URL in it: https://me:token@host/x becomes https://host/x.
+
+Example:
+
+```scheme
+(vc-strip-userinfo "From https://me:token@host.org/x.git")
 ```

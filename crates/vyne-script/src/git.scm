@@ -232,6 +232,54 @@
             "Do one thing to the worktrees of the Git repository at a full path: action is \"add\" (a worktree at path for the local branch branch), \"add-new\" (with the new branch branch, starting from the commit start names, or HEAD if it is empty), \"remove\" (the worktree at path, which Git refuses while it has changes or is locked, saying so; the main worktree and the one at root are always refused), \"remove-force\" (also with changes, which are lost: ask first, and only after \"remove\" was refused) or \"prune\" (forget the worktrees whose directories are gone; path, branch and start are not read). A path is a full path, or one from the directory the repository is in, and may not have .. or .git in it or be in the repository's git directory. Branch names are checked as vc-git-branch-act does, and Git is told where options end. No hook runs, and it is refused, saying so, if the repository's own settings name a filter or a merge driver. Return the path, or \"\" for prune."
             "(lambda () (vc-git-worktree-act \"/work/vyne\" \"add\" \"vyne-spike\" \"spike\" \"\"))")
 
+(%document! "vc-git-remotes"
+            "git"
+            "root"
+            "Return the names of the remotes of the Git repository at a full path, as a list of strings."
+            "(lambda () (vc-git-remotes \"/work/vyne\"))")
+
+(%document! "vc-git-operation"
+            "git"
+            "root"
+            "Return what is going on in the Git repository at a full path, as a list of six strings: \"rebase\", \"merge\", \"cherry-pick\" or \"revert\" (\"\" if nothing is), the step and the count of steps of a rebase (\"2\" and \"5\"; \"\" for the others), the branch it is for, what it is onto (a short hash) or, for a merge, the first line of its message (\"\" if not known), and a sixth that is always \"\" for now."
+            "(lambda () (vc-git-operation \"/work/vyne\"))")
+
+(%document! "vc-git-conflicts"
+            "git"
+            "root"
+            "Return the paths, from the root of the Git repository at a full path, of the files that have a conflict a merge, a rebase or a pull stopped at, as a list of strings."
+            "(lambda () (vc-git-conflicts \"/work/vyne\"))")
+
+(%document! "vc-git-behind"
+            "git"
+            "root remote branch"
+            "Return, as a string, how many commits the branch of a remote has, as last fetched, that HEAD has not: those a push to it would be rejected for, until they are fetched and merged. \"0\" if the remote's branch is not known here. The remote must be one that vc-git-remotes lists, and the branch is checked as vc-git-branch-act checks a name."
+            "(lambda () (vc-git-behind \"/work/vyne\" \"origin\" \"main\"))")
+
+(%document! "vc-git-command"
+            "git"
+            "root verb options remote branch"
+            "Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists (\"\" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip and abort are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used."
+            "(lambda () (vc-git-command \"/work/vyne\" \"push\" (list \"--set-upstream\") \"origin\" \"spike\"))")
+
+(%document! "vc-git-summary"
+            "git"
+            "root verb output code"
+            "Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is \"ok\", \"failed\" or \"stopped\" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show (\"3 new commits on main\", \"rejected: the remote has commits you do not have\", \"stopped at 2/5 on a conflict\", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer (\"rejected\", \"conflict\", \"credentials\" or \"\"), and the output with the user and password of any URL taken out."
+            "(lambda () (vc-git-summary \"/work/vyne\" \"fetch\" \"Already up to date.\" 0))")
+
+(%document! "vc-strip-userinfo"
+            "git"
+            "text"
+            "Return the text with the user and password taken out of every URL in it: https://me:token@host/x becomes https://host/x."
+            "(vc-strip-userinfo \"From https://me:token@host.org/x.git\")")
+
+(%document! "vc-now-ms"
+            "git"
+            ""
+            "Return the time now as the milliseconds since 1970, for the time a Git run took."
+            "(vc-now-ms)")
+
 (%document! "vc-git-hooks"
             "git"
             "root"

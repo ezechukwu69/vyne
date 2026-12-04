@@ -1232,8 +1232,11 @@ fn the_key_bar_says_what_point_can_do() {
         said.contains("commit") && said.contains("diff") && said.contains("all actions"),
         "{said}"
     );
-    // G7 added the branch and worktree menus; pushing is G8's.
-    assert!(said.contains("branches") && said.contains("worktrees") && !said.contains("push"), "{said}");
+    // G7 added the branch and worktree menus, G8 fetch, pull, push, merge and rebase.
+    assert!(said.contains("branches") && said.contains("worktrees"), "{said}");
+    for wanted in ["fetch", "pull", "push", "merge", "rebase"] {
+        assert!(said.contains(wanted), "{wanted} in {said}");
+    }
     // On a file: stage, discard, fold, visit.
     s.run("n n");
     let said = keys(&mut s);
@@ -1829,4 +1832,351 @@ fn a_branch_with_commits_of_its_own_is_deleted_only_by_d_after_a_plain_question(
     s.run("D");
     s.run("y e s RET");
     until(&mut s, |_| git_text(&r, &["branch", "--list", "spike"]).trim().is_empty());
+}
+
+// G8a: fetch, pull, push, merge and rebase, and the process buffer.
+
+/// A bare remote, a clone of it that has one commit of its own and a second clone that
+/// pushed two commits to the same file: fetching brings them, pushing is rejected and
+/// pulling conflicts. Returns the remote, the clone and a server in it.
+fn diverged(test: &str) -> (Directory, Directory, Directory, Server) {
+    let remote = Directory::with(&format!("{test}-remote"), &[]);
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    let url = remote.0.display().to_string();
+    let me = Directory::with(&format!("{test}-me"), &[]);
+    git(&me, &["clone", "-q", &url, "."]);
+    identity(&me);
+    git(&me, &["config", "commit.gpgsign", "false"]);
+    commit_file(&me, "f", "one\n", "one");
+    commit_file(&me, "g", "base\n", "base");
+    git(&me, &["push", "-q", "origin", "main"]);
+    let other = Directory::with(&format!("{test}-other"), &[]);
+    git(&other, &["clone", "-q", &url, "."]);
+    identity(&other);
+    git(&other, &["config", "commit.gpgsign", "false"]);
+    commit_file(&other, "f", "two-other\n", "other: change f");
+    commit_file(&other, "g", "base\nmore\n", "other: change g");
+    git(&other, &["push", "-q", "origin", "main"]);
+    commit_file(&me, "f", "two-me\n", "me: change f");
+    let s = server_in(&me, "f");
+    (remote, me, other, s)
+}
+
+/// The line `vc-git-command` builds, or the reason it was refused.
+fn built(s: &mut Server, root: &str, verb: &str, options: &[&str], remote: &str, branch: &str) -> Result<Vec<String>, String> {
+    let options: Vec<String> = options.iter().map(|o| format!("\"{o}\"")).collect();
+    let said = value(
+        s,
+        &format!(
+            "(string-join (vc-git-command \"{root}\" \"{verb}\" (list {}) \"{remote}\" \"{branch}\") \"@@@\")",
+            options.join(" ")
+        ),
+    );
+    let lines: Vec<String> = said.split("@@@").map(str::to_owned).collect();
+    // A line that is built starts with the command as it is read.
+    if lines.len() > 3 && lines.iter().any(|line| line == "/usr/bin/env") { Ok(lines) } else { Err(said) }
+}
+
+/// Runs a built line as Vyne's process runner would, in the repository, with both
+/// outputs in one text. Returns the text and the exit code.
+fn ran(root: &str, line: &[String]) -> (String, i64) {
+    let done = Command::new(&line[1]).args(&line[2..]).current_dir(root).output().unwrap();
+    let mut text = String::from_utf8_lossy(&done.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&done.stderr));
+    (text, i64::from(done.status.code().unwrap_or(-1)))
+}
+
+/// What `vc-git-summary` says: state, line, hint and the output.
+fn summary(s: &mut Server, root: &str, verb: &str, text: &str, code: i64) -> Vec<String> {
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+    let said = value(s, &format!("(string-join (vc-git-summary \"{root}\" \"{verb}\" \"{text}\" {code}) \"@@@\")"));
+    said.split("@@@").map(str::to_owned).collect()
+}
+
+#[test]
+fn remote_commands_run_with_the_protocols_limited_and_names_checked() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-line");
+    let root = me.0.display().to_string();
+    let line = built(&mut s, &root, "fetch", &["--prune"], "origin", "").unwrap();
+    let all = line.join(" ");
+    for wanted in [
+        "-c protocol.allow=never",
+        "-c protocol.https.allow=always",
+        "-c protocol.ssh.allow=always",
+        "-c protocol.git.allow=always",
+        "-c protocol.file.allow=always",
+        "-c protocol.ext.allow=never",
+        "-c commit.gpgsign=false",
+        "-c core.hooksPath=/dev/null",
+        "GIT_TERMINAL_PROMPT=0",
+        "GIT_EDITOR=true",
+        "GIT_ASKPASS=",
+        "--progress",
+        "--prune",
+        "--end-of-options origin",
+    ] {
+        assert!(all.contains(wanted), "{wanted} in {all}");
+    }
+    assert_eq!(line[0], "git fetch --prune origin");
+    // A push sends HEAD to the branch named, which never takes a leading +.
+    let push = built(&mut s, &root, "push", &["--set-upstream"], "origin", "topic").unwrap().join(" ");
+    assert!(push.contains("--end-of-options origin HEAD:refs/heads/topic"), "{push}");
+    // Names and arguments that Git would take for something else are refused.
+    for (verb, options, remote, branch, why) in [
+        ("fetch", vec![], "-x", "", "not a remote"),
+        ("fetch", vec![], "ext::sh -c touch /tmp/x", "", "not a remote"),
+        ("fetch", vec![], "nowhere", "", "not a remote"),
+        ("push", vec![], "origin", "+main", "not a branch name"),
+        ("push", vec![], "origin", "a..b", "not a branch name"),
+        ("push", vec![], "origin", "-f", "not a branch name"),
+        ("push", vec![], "origin", "", "A branch is needed"),
+        ("push", vec!["--force"], "origin", "main", "not an argument of push"),
+        ("fetch", vec!["--upload-pack=x"], "origin", "", "not an argument of fetch"),
+        ("pull", vec!["--no-verify"], "origin", "main", "not an argument of pull"),
+        ("merge", vec![], "", "--orphan", "not a revision"),
+        ("merge", vec![], "", "a..b", "not a commit"),
+        ("rebase", vec![], "", "no-such-thing", "not a commit"),
+        ("frobnicate", vec![], "", "", "not something to run"),
+        ("skip", vec![], "", "", "Nothing is going on"),
+    ] {
+        let said = built(&mut s, &root, verb, &options, remote, branch).unwrap_err();
+        assert!(said.contains(why), "{verb} {remote} {branch}: {said}");
+    }
+    // Force with lease is an argument of its own; plain force never is.
+    assert!(built(&mut s, &root, "push", &["--force-with-lease"], "origin", "main").is_ok());
+}
+
+#[test]
+fn a_repository_that_names_a_program_for_the_remote_is_refused_with_why() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-refuse");
+    let root = me.0.display().to_string();
+    for (name, value_) in [
+        ("core.sshCommand", "touch /tmp/vyne-ran-it"),
+        ("core.gitProxy", "touch /tmp/vyne-ran-it"),
+        ("credential.helper", "!touch /tmp/vyne-ran-it"),
+        ("credential.https://x.org.helper", "!touch /tmp/vyne-ran-it"),
+        ("remote.origin.uploadpack", "touch /tmp/vyne-ran-it"),
+        ("remote.origin.receivepack", "touch /tmp/vyne-ran-it"),
+        ("remote.origin.vcs", "x"),
+        ("url.ext::sh -c touch /tmp/vyne-ran-it %S.insteadOf", "https://x.org/"),
+    ] {
+        git(&me, &["config", "--local", name, value_]);
+        for verb in ["fetch", "pull", "push"] {
+            let (remote, branch) = if verb == "fetch" { ("origin", "") } else { ("origin", "main") };
+            let said = built(&mut s, &root, verb, &[], remote, branch).unwrap_err();
+            assert!(said.contains("name a program") && said.contains("do it in a terminal"), "{name}: {said}");
+        }
+        git(&me, &["config", "--local", "--unset-all", name]);
+        assert!(built(&mut s, &root, "fetch", &[], "origin", "").is_ok(), "{name} was unset");
+    }
+    // A setting that an included file of the repository's own config makes counts too.
+    let extra = me.0.join(".git").join("extra.cfg");
+    std::fs::write(&extra, "[core]\n\tsshCommand = touch /tmp/vyne-ran-it\n").unwrap();
+    git(&me, &["config", "--local", "include.path", "extra.cfg"]);
+    let said = built(&mut s, &root, "fetch", &[], "origin", "").unwrap_err();
+    assert!(said.to_lowercase().contains("sshcommand"), "{said}");
+    git(&me, &["config", "--local", "--unset", "include.path"]);
+    // The user's own settings are theirs: a global one is not looked at.
+    // A filter or a merge driver stops what checks files out, not a fetch or a push.
+    git(&me, &["config", "merge.x.driver", "touch /tmp/vyne-ran-it"]);
+    assert!(built(&mut s, &root, "fetch", &[], "origin", "").is_ok());
+    assert!(built(&mut s, &root, "push", &[], "origin", "main").is_ok());
+    for verb in ["pull", "merge", "rebase"] {
+        let said = built(&mut s, &root, verb, &[], "origin", "main").map(|_| String::new()).unwrap_or_else(|why| why);
+        let target = if verb == "pull" { "origin" } else { "" };
+        let said2 = built(&mut s, &root, verb, &[], target, if verb == "pull" { "main" } else { "origin/main" }).unwrap_err();
+        assert!(said2.contains("filter or a merge driver"), "{verb}: {said} {said2}");
+    }
+}
+
+#[test]
+fn a_fetch_a_rejected_push_and_a_conflicting_pull_say_what_came_of_them() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-runs");
+    let root = me.0.display().to_string();
+    // Fetch: the two commits of the other clone are new.
+    let line = built(&mut s, &root, "fetch", &[], "origin", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "fetch", &text, code);
+    assert_eq!(said[0], "ok", "{said:?} {text}");
+    assert!(said[1].contains("2 new commits on main"), "{said:?}");
+    let again = ran(&root, &line);
+    let said = summary(&mut s, &root, "fetch", &again.0, again.1);
+    assert_eq!((said[0].as_str(), said[1].as_str()), ("ok", "nothing new"), "{said:?}");
+    // Push: refused, because the remote has commits that are not here.
+    let line = built(&mut s, &root, "push", &[], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_ne!(code, 0);
+    let said = summary(&mut s, &root, "push", &text, code);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("failed", "rejected"), "{said:?} {text}");
+    assert!(said[1].contains("rejected"), "{said:?}");
+    assert_eq!(value(&mut s, &format!("(vc-git-behind \"{root}\" \"origin\" \"main\")")), "2");
+    // Pull with a merge stops at the conflict, which is a merge going on.
+    let line = built(&mut s, &root, "pull", &[], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "pull", &text, code);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("stopped", "conflict"), "{said:?} {text}");
+    let now = value(&mut s, &format!("(string-join (vc-git-operation \"{root}\") \"|\")"));
+    assert!(now.starts_with("merge|"), "{now}");
+    assert_eq!(value(&mut s, &format!("(string-join (vc-git-conflicts \"{root}\") \"|\")")), "f");
+    // Skipping a merge is refused; aborting it ends it.
+    assert!(built(&mut s, &root, "skip", &[], "", "").unwrap_err().contains("cannot be skipped"));
+    let line = built(&mut s, &root, "abort", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(summary(&mut s, &root, "abort", &text, code)[1], "aborted");
+    assert!(value(&mut s, &format!("(string-join (vc-git-operation \"{root}\") \"|\")")).starts_with('|'));
+    // Pull with a rebase stops at the commit that conflicts: step 1 of 1.
+    let line = built(&mut s, &root, "pull", &["--rebase"], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "pull", &text, code);
+    assert_eq!(said[0], "stopped", "{said:?} {text}");
+    assert!(said[1].contains("at 1/1"), "{said:?}");
+    let now = value(&mut s, &format!("(string-join (vc-git-operation \"{root}\") \"|\")"));
+    assert!(now.starts_with("rebase|1|1|main|"), "{now}");
+    // Resolved and staged, it continues, and then a push goes through and sets the upstream.
+    std::fs::write(me.0.join("f"), "settled\n").unwrap();
+    git(&me, &["add", "f"]);
+    let line = built(&mut s, &root, "continue", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(summary(&mut s, &root, "continue", &text, code)[0], "ok");
+    let line = built(&mut s, &root, "push", &["--set-upstream"], "origin", "topic").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "push", &text, code);
+    assert_eq!(said[0], "ok", "{said:?}");
+    assert!(said[1].contains("new branch"), "{said:?}");
+    assert!(git_text(&me, &["ls-remote", "--heads", "origin"]).contains("refs/heads/topic"));
+    // The rebase can be skipped, too: make it stop again, then skip.
+    commit_file(&_other, "f", "three-other\n", "other: again");
+    git(&_other, &["push", "-q", "origin", "main"]);
+    commit_file(&me, "f", "again-me\n", "me: again");
+    git(&me, &["fetch", "-q"]);
+    let line = built(&mut s, &root, "rebase", &[], "", "origin/main").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(summary(&mut s, &root, "rebase", &text, code)[0], "stopped", "{text}");
+    let line = built(&mut s, &root, "skip", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    // The next commit conflicts as well, so it stops again, a step on.
+    let said = summary(&mut s, &root, "skip", &text, code);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("stopped", "conflict"), "{said:?} {text}");
+    let line = built(&mut s, &root, "abort", &[], "", "").unwrap();
+    assert_eq!(ran(&root, &line).1, 0);
+}
+
+#[test]
+fn what_git_prints_has_no_password_in_it_and_a_missing_credential_is_said_plainly() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-secret");
+    let root = me.0.display().to_string();
+    let text = "From https://me:s3cret-token@host.example/a/b.git\n * branch main -> FETCH_HEAD\nfatal: could not read Username for 'https://host.example': terminal prompts disabled\n";
+    let said = summary(&mut s, &root, "fetch", text, 128);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("failed", "credentials"), "{said:?}");
+    assert!(said[1].contains("ssh-agent") && said[1].contains("credential helper"), "{said:?}");
+    assert!(!said.join("\n").contains("s3cret-token"), "{said:?}");
+    assert!(said[3].contains("https://host.example/a/b.git"));
+    assert_eq!(value(&mut s, "(vc-strip-userinfo \"to ssh://git:pw@h.org/x and https://a:b@c/d\")"), "to ssh://h.org/x and https://c/d");
+    // Ended by the user.
+    assert_eq!(summary(&mut s, &root, "push", "", -1)[1], "stopped before it ended");
+}
+
+/// Runs the Git process the editor asked for, with its output given as the server would
+/// give it, and tells how it ended.
+fn run_git_process(s: &mut Server) -> Vec<String> {
+    let (buffer, process, command, directory) = s
+        .asked
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Process(ProcessJob::Start { buffer, process, command, directory, .. }) => {
+                Some((*buffer, *process, command.clone(), directory.clone()))
+            }
+            _ => None,
+        })
+        .expect("a process is asked for");
+    s.asked.clear();
+    let done = Command::new(&command[0]).args(&command[1..]).current_dir(directory).output().unwrap();
+    let mut text = String::from_utf8_lossy(&done.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&done.stderr));
+    s.send(Event::ProcessOutput {
+        buffer,
+        process,
+        printed: vyne_core::Printed { text, faces: Vec::new(), rewind: false },
+    });
+    s.settle();
+    s.send(Event::ProcessEnded { buffer, process, end: ProcessEnd::Exited(done.status.code().unwrap_or(-1)) });
+    s.settle();
+    command
+}
+
+fn buffer_text(s: &mut Server, name: &str) -> String {
+    s.command("probe-buffer", "C-c q", &format!("(message! cx (to-string (buffer-substring-of cx (buffer-id cx \"{name}\") 0 (buffer-size-of cx (buffer-id cx \"{name}\")))))"));
+    s.run("C-c q");
+    s.heard().pop().unwrap_or_default()
+}
+
+#[test]
+fn the_menus_run_git_into_the_process_buffer_and_the_status_reads_again() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-ui");
+    let name = format!("*vc-process: {}*", me.0.file_name().unwrap().to_str().unwrap());
+    s.run("C-x g");
+    s.heard();
+    // f u: fetch from the upstream's remote, on a task, into a run of its own.
+    s.run("f u");
+    s.heard();
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(command.iter().any(|part| part == "fetch") && command.iter().any(|part| part == "origin"), "{command:?}");
+    wait_for(&mut s, &name, "✓ git fetch origin");
+    let text = buffer_text(&mut s, &name);
+    assert!(text.contains("✓ git fetch origin") && text.contains("2 new commits on main"), "{text}");
+    assert!(!text.contains("▾ ✓"), "a run that went well is folded: {text}");
+    // The status shows the commits that arrived: behind by two, ahead by one.
+    let status = buffer_text(&mut s, &format!("*vc: {}*", me.0.file_name().unwrap().to_str().unwrap()));
+    assert!(status.contains("↑1 ↓2"), "{status}");
+    // P u: the push is rejected, which the buffer explains, with the fixes.
+    s.run("P u");
+    until(&mut s, started);
+    run_git_process(&mut s);
+    wait_for(&mut s, &name, "✗ git push origin main");
+    let text = buffer_text(&mut s, &name);
+    assert!(text.contains("rejected") && text.contains("Push rejected: origin/main has 2 commits you don't have"), "{text}");
+    assert!(text.contains("r  Pull with rebase, then push") && text.contains("Force with lease"), "{text}");
+    assert_eq!(git_text(&me, &["rev-parse", "HEAD"]), git_text(&me, &["rev-parse", "main"]));
+    // Nothing was pushed.
+    assert!(!git_text(&me, &["ls-remote", "origin", "main"]).contains(git_text(&me, &["rev-parse", "HEAD"]).trim()));
+}
+
+/// Takes what tasks report until a buffer says something.
+fn wait_for(s: &mut Server, name: &str, wanted: &str) {
+    for _ in 0..200 {
+        s.settle();
+        if buffer_text(s, name).contains(wanted) {
+            return;
+        }
+        s.next_report();
+    }
+    panic!("{wanted} never came to {name}: {}", buffer_text(s, name));
+}
+
+#[test]
+fn a_pull_that_conflicts_stops_and_the_status_says_which_rebase_and_offers_its_keys() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-stop");
+    let short = me.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let (process, status) = (format!("*vc-process: {short}*"), format!("*vc: {short}*"));
+    s.run("C-x g");
+    s.heard();
+    // F - r u: pull from the upstream with a rebase, which stops at the conflict.
+    s.run("F - r u");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(command.iter().any(|part| part == "--rebase") && !command.iter().any(|part| part == "--force"), "{command:?}");
+    wait_for(&mut s, &process, "stopped at 1/1 on a conflict");
+    let text = buffer_text(&mut s, &process);
+    assert!(text.contains("✗ git pull --rebase origin main") && text.contains("Conflicted files:") && text.contains("S  skip this commit"), "{text}");
+    // The status has the rebase, its step and its keys, and the file under Unmerged.
+    let text = buffer_text(&mut s, &status);
+    assert!(text.contains("Rebasing: main onto") && text.contains("step 1/1") && text.contains("r c continue · r s skip · r a abort"), "{text}");
+    assert!(text.contains("Unmerged (1)"), "{text}");
+    // Continuing with the file still in conflict is refused before Git is asked.
+    s.run("r c");
+    assert!(s.heard().join(" ").contains("still have conflicts"));
 }

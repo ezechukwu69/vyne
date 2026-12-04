@@ -737,6 +737,7 @@ command vc-diff-range
 command vc-diff-refresh
 command vc-diff-visit
 command vc-discard
+command vc-fetch-menu
 command vc-g7-acted
 command vc-g7-confirm
 command vc-g7-named
@@ -749,6 +750,10 @@ command vc-g7-tree-branch
 command vc-g7-tree-path
 command vc-g7-tree-picked
 command vc-g7-upstream-chosen
+command vc-g8-branch-chosen
+command vc-g8-confirm
+command vc-g8-remote-chosen
+command vc-g8-target-chosen
 command vc-keys-refresh
 command vc-log-acted
 command vc-log-checkout
@@ -768,8 +773,26 @@ command vc-log-reset-mode
 command vc-log-revert
 command vc-log-show
 command vc-log-this-file
+command vc-merge-menu
 command vc-next
 command vc-previous
+command vc-process
+command vc-process-abort
+command vc-process-clear
+command vc-process-fold
+command vc-process-force
+command vc-process-mode
+command vc-process-next
+command vc-process-previous
+command vc-process-pull-then-push
+command vc-process-show-theirs
+command vc-process-skip
+command vc-process-status
+command vc-process-stop
+command vc-process-visit
+command vc-pull-menu
+command vc-push-menu
+command vc-rebase-menu
 command vc-refresh
 command vc-review
 command vc-review-acted
@@ -815,6 +838,9 @@ command vc-review-submit-open
 command vc-review-suggest
 command vc-review-summary-edit
 command vc-review-viewed
+command vc-run-built
+command vc-run-ended
+command vc-run-summarized
 command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
@@ -1396,8 +1422,11 @@ function (vc-apply-suggestions root head suggestions)
 function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
+function (vc-git-behind root remote branch)
 function (vc-git-branch-act root action name other track)
 function (vc-git-branches root)
+function (vc-git-command root verb options remote branch)
+function (vc-git-conflicts root)
 function (vc-git-delete-untracked root paths)
 function (vc-git-diff root kind spec paths)
 function (vc-git-discard-files root paths staged)
@@ -1406,17 +1435,22 @@ function (vc-git-hook-text root path)
 function (vc-git-hooks root)
 function (vc-git-log root kind target options skip count lanes)
 function (vc-git-numstat root)
+function (vc-git-operation root)
 function (vc-git-recent root count)
+function (vc-git-remotes root)
 function (vc-git-stage-files root paths)
 function (vc-git-staged-diff root)
 function (vc-git-status root)
+function (vc-git-summary root verb output code)
 function (vc-git-unstage-files root paths)
 function (vc-git-worktree-act root action path branch start)
 function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
 function (vc-log-lines rows first)
+function (vc-now-ms)
 function (vc-root path)
+function (vc-strip-userinfo text)
 function (vyne-api-version)
 function (vyne-source file)
 function (watch-directories! cx name paths)
@@ -1512,6 +1546,7 @@ mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-diff-mode major
 mode vc-log-mode major
+mode vc-process-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
 mode vc-review-submit-mode major

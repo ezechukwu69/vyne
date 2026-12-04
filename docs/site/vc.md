@@ -160,6 +160,54 @@ are lost. `k` runs `git worktree remove`: Git refuses a worktree with changes or
 main one, and its reason is the message (with `K` pointed to for changes). `P` asks and then forgets the worktrees whose
 directories are gone. The canvas also shows moving, locking and a worktree for a pull request; those are not here.
 
+## Fetch, pull, push, merge and rebase
+
+From the status buffer, `f` fetches, `F` pulls, `P` pushes, `m` merges and `r` rebases, each a menu with its arguments, and `$`
+opens the process buffer. The head of the status buffer says how far the branch is from its upstream (`Upstream: origin/main  ↑1 ↓2`),
+and while a rebase, a merge, a cherry-pick or a revert is going on, a line says which, the step (`step 2/5`) and its keys
+(`r c` continue, `r s` skip, `r a` abort; `m c` and `m a` for a merge). The files in conflict are the Unmerged section.
+
+| Menu | Arguments | Keys |
+|---|---|---|
+| `f` Fetch | `- p` `--prune` | `u` the upstream's remote, `e` another remote, `a` all remotes |
+| `F` Pull | `- r` `--rebase`, `- f` `--ff-only`, `- a` `--autostash` | `u` the upstream, `e` a remote and branch |
+| `P` Push | `- u` `--set-upstream` | `u` the upstream (a branch with none asks for a remote and sets it: the first push), `e` a remote and branch, `f` force with lease |
+| `m` Merge | `- n` `--no-ff`, `- f` `--ff-only`, `- a` `--autostash` | `m` a branch, `c` continue, `a` abort |
+| `r` Rebase | `- a` `--autostash` | `r` onto a branch, `u` onto the upstream, `c` continue, `s` skip, `a` abort |
+
+Git runs on a task, never on the editor's thread, and writes into a buffer of its own so that its progress is seen as it comes
+(`--progress`, read from stderr). `*vc-process: <repository>*` has an entry for each run: `▸`/`▾` to fold it, `✓` done, `●` going on or `✗`
+failed, the command, how long it took and one line of what came of it (`3 new commits on main`, `rejected: the remote has commits you do not
+have`, `stopped at 2/5 on a conflict`, or Git's reason). A run that went well is folded; one going on or failed shows its output.
+The status buffer is read again when a run ends, and a run that failed or stopped shows the process buffer.
+
+| Key | Does |
+|---|---|
+| `TAB`, `RET` | Fold or unfold the run at point; RET on a file in conflict opens it |
+| `n`, `p` | The next and previous run |
+| `C-c C-c` | On a run going on, stop it, after asking; on one stopped at a conflict, continue it, once its files are staged |
+| `S`, `A` | Skip the commit a rebase stopped at, or abort the rebase or merge, each after asking |
+| `r`, `l`, `f` | After a rejected push: pull with rebase from the same place and then push; fetch and show the commits they have; force with lease |
+| `k` | Forget the runs that ended |
+| `g`, `q` | The status buffer, leave |
+
+A rejected push says what is wrong and offers those three. Forcing is `--force-with-lease` and never `--force`, and asks first, saying it
+replaces the commits on the remote and that Git refuses if the remote moved since your last fetch (no is the first choice, so RET alone
+keeps things as they are); when the branch on the remote has commits that are not here, it asks a second time and says they are deleted.
+A push sends `HEAD` to the branch named, so a branch pushed under another name does not push the local branch of that name, and a branch
+name with a leading `+` (which would force) is refused.
+
+How Git is run: the remote commands (fetch, pull, push) get `-c protocol.allow=never` and then `https`, `ssh`, `git` and `file` allowed one by
+one (`ext::` stays off), no prompt (`GIT_TERMINAL_PROMPT=0`, an empty `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE=never`), no editor
+(`GIT_EDITOR=true`), no signing, no hook and no submodule or upkeep run, and `--end-of-options` before a remote or branch name; a name that
+starts with a dash, has a line break, NUL or `..`, or a remote that `git remote` does not list, is refused. A remote command is refused,
+saying why, when the repository's own settings name `core.sshCommand`, `core.gitProxy`, a `credential.helper`, a remote's `uploadpack`,
+`receivepack` or `vcs`, or a `url.….insteadOf` that leads to `ext::`, whether set in the repository's config or in a file it includes; your own
+Git settings run as usual. Pull, merge, rebase, continue, skip and abort are refused when the repository's settings name a filter or a merge driver.
+Passwords and passphrases are not asked for: ssh and https use your ssh-agent or credential helper, and a run that needed one says so in
+plain words and fails. No URL's user or password is shown. Left for later: the interactive rebase (an `i` entry in the `r` menu), the stash menu,
+a prompt for a passphrase, and the merge editor for conflicts (until then a conflicted file is opened to edit).
+
 ## Committing
 
 `c` opens the Commit menu. Its switches are `- a` (stage all modified files), `- s` (add

@@ -417,6 +417,7 @@ list that `C-x r l` shows.
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
+| `vc-fetch-menu` | `f` | Get the commits of a remote, changing none of your branches. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
 | `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
 | `vc-g7-named` |  | Ask what the new branch starts from. |
@@ -429,6 +430,10 @@ list that `C-x r l` shows.
 | `vc-g7-tree-path` |  | Add the worktree at the path typed. |
 | `vc-g7-tree-picked` |  | Go on with the worktree that was chosen. |
 | `vc-g7-upstream-chosen` |  | Set the upstream of the branch to the branch chosen. |
+| `vc-g8-branch-chosen` |  | Pull or push the branch that was typed. |
+| `vc-g8-confirm` |  | Do what was asked of Git, once the answer is yes. |
+| `vc-g8-remote-chosen` |  | Go on with the remote that was chosen. |
+| `vc-g8-target-chosen` |  | Merge or rebase onto the branch that was chosen. |
 | `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
 | `vc-log-acted` |  | Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again. |
 | `vc-log-checkout` | `o` | Check out the commit at point, detached, after asking. |
@@ -448,8 +453,26 @@ list that `C-x r l` shows.
 | `vc-log-revert` | `V` | Revert the commit at point with a new commit, after asking. |
 | `vc-log-show` | `RET` | Show the commit on this line in a diff buffer, or read more of the log on the last line. |
 | `vc-log-this-file` |  | Show the log of the file this buffer visits. |
+| `vc-merge-menu` | `m` | Bring another branch into this one, or go on with a merge that stopped. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
+| `vc-process` | `$` | Show the Git runs of this repository: each with its command, how it went, how long it took and a line saying what came of it. TAB folds one. |
+| `vc-process-abort` | `A` | Abort the rebase or merge that stopped. |
+| `vc-process-clear` | `k` | Forget the runs that have ended. |
+| `vc-process-fold` | `TAB` | Show or hide the output of the run at point. |
+| `vc-process-force` | `f` | After a rejected push: force with lease, after asking. |
+| `vc-process-mode` |  | Read what Git was asked to run, fold each run's output, and settle what stopped. |
+| `vc-process-next` | `n` | Move to the next run. |
+| `vc-process-previous` | `p` | Move to the previous run. |
+| `vc-process-pull-then-push` | `r` | After a rejected push: pull with rebase from the same place, then push again. |
+| `vc-process-show-theirs` | `l` | After a rejected push: fetch, then show the commits that are there and not here. |
+| `vc-process-skip` | `S` | Skip the commit a rebase stopped at. |
+| `vc-process-status` | `g` | Go to the status buffer of this repository. |
+| `vc-process-stop` | `C-c C-c` | End the run at point, if it is still going, after asking; on a run that stopped on a conflict, continue it. |
+| `vc-process-visit` | `RET` | Open the file in conflict at point; on a run, fold it. |
+| `vc-pull-menu` | `F` | Fetch, then merge or rebase what came into this branch. |
+| `vc-push-menu` | `P` | Send the commits of this branch to a remote. |
+| `vc-rebase-menu` | `r` | Move this branch's commits onto another, or go on with a rebase that stopped. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
 | `vc-review` | `R` | Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number. |
 | `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
@@ -495,6 +518,9 @@ list that `C-x r l` shows.
 | `vc-review-suggest` | `S` | Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on. |
 | `vc-review-summary-edit` | `e` | Write the summary of the review in a buffer: C-c C-c keeps it for the submission, which sends nothing. |
 | `vc-review-viewed` | `v` | Mark the file at point viewed, or not viewed if it is, on the forge, at once. |
+| `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
+| `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
+| `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
 | `vc-signin-close` | `C-g`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |

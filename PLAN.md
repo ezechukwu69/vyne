@@ -3285,6 +3285,18 @@ wanted before G4). A bundled package, `vc`; one commit each:
       headings; no move, lock, detached or pull-request worktree; no spin-off, reset-to or force switch of the canvas menus; no remote branch deletion (G8))
 - [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
+      G8a done 2026-12-04: `f` fetch, `F` pull, `P` push (first push sets the upstream), `m` merge, `r` rebase
+      onto a ref, and continue, skip and abort of what is going on, as transient menus of the status
+      buffer; Git runs on a task into a buffer of its own with `--progress`, and `*vc-process: …*` keeps
+      an entry for each run (command, state, time, summary, folded output, a rejected push's fixes,
+      stop with C-c C-c, clear with k). Rust (`vcremote.rs`) checks names and the repository's own
+      settings, builds the line (protocols limited to https, ssh, git and file, no prompt, `--end-of-options`,
+      `--force-with-lease` only, a push sent as `HEAD:refs/heads/<branch>`), and reads the summary, the
+      operation in progress and the conflicted files. Left for G8b: the interactive rebase's todo
+      buffer (room left as an `i` entry in the `r` menu), the `z` stash menu and stash list. Later:
+      a passphrase prompt (ssh-agent and a credential helper only now), the merge editor (G9; a
+      conflicted file is opened to edit), cherry-pick and revert have continue/abort in the `r` menu
+      but no menu of their own, and the process buffer has no live clock between outputs
 - [ ] R5 Pull requests: create from the current branch, check out, update, request
       reviewers, merge and close (from M21)
 - [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store

@@ -390,6 +390,14 @@ fn run_example(command: &Command) {
             "No upstream chosen",
             "Nothing renamed",
             "Nothing done",
+            // Fetch, pull, push, merge, rebase and the process buffer, with nothing chosen.
+            "No remote chosen",
+            "Not on a run",
+            "Not a process buffer",
+            "Not on a rejected push",
+            "Not in a repository",
+            "That run is over",
+            "Nothing is going on to continue",
             // The reload commands, in a buffer of a file with no changes.
             "Reloaded ",
             "Nothing to reload",

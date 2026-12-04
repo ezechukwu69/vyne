@@ -192,7 +192,7 @@ fn git_worktrees(root: &Path) -> Result<Vec<Vec<String>>, String> {
 
 /// A branch name Git accepts (`check-ref-format --branch`), which is not an option,
 /// `HEAD` or a shorthand such as `@{-1}` that Git would turn into another name.
-fn branch_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
+pub(crate) fn branch_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
     let bad = || format!("{name:?} is not a branch name");
     if name.is_empty() || name.starts_with('-') || name.contains(['\0', '\n']) || name.contains("@{") || name == "HEAD" {
         return Err(bad());

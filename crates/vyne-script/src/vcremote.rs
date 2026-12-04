@@ -1,0 +1,587 @@
+//! Fetch, pull, push, merge and rebase of a Git repository (M9, G8a): what the argument
+//! list of each is, which a script runs on a task into a buffer so that its progress is
+//! seen, and what Git said when it ended. Nothing here runs a remote command: it builds
+//! the line, after checking the names and the repository's own settings, and Scheme
+//! starts it. A command that reaches a remote runs with the protocols limited, no
+//! prompt and no program the repository's own settings name. See `docs/site/vc.md`.
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+
+use crate::repository;
+use crate::vcbranch::branch_name;
+use crate::vclog::names_programs;
+use crate::vcs::{full, revision, text_of};
+
+/// The protocols a remote command may use: nothing else, `ext::` above all.
+const PROTOCOLS: [&str; 4] = ["https", "ssh", "git", "file"];
+
+/// What each verb takes as its own arguments: nothing else gets through.
+fn allowed(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "fetch" => &["--prune"],
+        "pull" => &["--rebase", "--ff-only", "--autostash"],
+        "push" => &["--set-upstream", "--force-with-lease"],
+        "merge" => &["--no-ff", "--ff-only", "--autostash"],
+        "rebase" => &["--autostash"],
+        _ => &[],
+    }
+}
+
+/// Removes the user and password of a URL (`https://user:token@host/path` becomes
+/// `https://host/path`), wherever one is in a text.
+pub(crate) fn strip_userinfo(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c == '/' || c.is_whitespace() || matches!(c, '"' | '\'' | '>' | ')'))
+            .unwrap_or(tail.len());
+        let authority = &tail[..end];
+        out.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The remotes of the repository, by name.
+fn remotes(root: &Path) -> Result<Vec<String>, String> {
+    let said = repository::query(root, &["remote"])?;
+    Ok(String::from_utf8_lossy(&said).lines().map(str::to_owned).collect())
+}
+
+/// A remote's name, which `git remote` lists: nothing the user typed that Git would take
+/// for an option, or a URL.
+fn remote_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
+    let bad = || format!("{name:?} is not a remote of this repository");
+    if name.is_empty() || name.starts_with('-') || name.contains(['\0', '\n']) {
+        return Err(bad());
+    }
+    if remotes(root)?.iter().any(|one| one == name) { Ok(name) } else { Err(bad()) }
+}
+
+/// A branch of a remote, or of this repository, as it is to be named to Git.
+fn ref_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
+    // A leading + in a refspec forces the update.
+    if name.contains("..") || name.starts_with('+') {
+        return Err(format!("{name:?} is not a branch name"));
+    }
+    branch_name(root, name)
+}
+
+/// What a merge or a rebase is to take: a name that is a commit, as it was typed, as it
+/// is the name that Git says in its messages. Not an option, and not a range.
+fn commit_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
+    revision(name)?;
+    if name.contains("..") {
+        return Err(format!("{name:?} is not a commit"));
+    }
+    let named = format!("{name}^{{commit}}");
+    repository::query(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &named])
+        .map_err(|_| format!("{name} is not a commit"))?;
+    Ok(name)
+}
+
+/// Why a command that reaches a remote must not run, if the repository's own settings
+/// (its config and what that includes, and a worktree's) name a program Git would run
+/// to reach it. The user's own settings are theirs and run as they are.
+fn refused_for_remote(root: &Path) -> Result<(), String> {
+    let said = repository::query(root, &["config", "--null", "--show-scope", "--list"])?;
+    let said = String::from_utf8_lossy(&said).into_owned();
+    let mut parts = said.split('\0');
+    while let (Some(scope), Some(setting)) = (parts.next(), parts.next()) {
+        if !matches!(scope, "local" | "worktree") {
+            continue;
+        }
+        let name = setting.split('\n').next().unwrap_or(setting);
+        if let Some(why) = names_remote_program(name) {
+            return Err(format!(
+                "This repository's own settings name a program Git would run to reach a remote ({why}): do it in a terminal, or keep that setting in your own Git config"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A setting name (`section.subsection.key`, the section and key in lower case) that
+/// gives Git a program to run for a remote, or a URL that `ext::` is: what it is.
+fn names_remote_program(name: &str) -> Option<String> {
+    let lower = name.to_lowercase();
+    let (section, rest) = lower.split_once('.')?;
+    let (middle, key) = match rest.rsplit_once('.') {
+        Some((middle, key)) => (Some(middle), key),
+        None => (None, rest),
+    };
+    let shown = || name.to_owned();
+    match (section, middle, key) {
+        ("core", None, "sshcommand" | "gitproxy") => Some(shown()),
+        ("credential", _, "helper") => Some(shown()),
+        ("remote", Some(_), "uploadpack" | "receivepack" | "vcs") => Some(shown()),
+        ("url", Some(base), "insteadof" | "pushinsteadof") if base.starts_with("ext::") => Some(shown()),
+        _ => None,
+    }
+}
+
+/// The remote command's own arguments: the protocols that are allowed, nothing run
+/// for a hook, a submodule or later upkeep, and no signing.
+fn limits() -> Vec<String> {
+    let mut each = vec!["-c".to_owned(), "protocol.allow=never".to_owned()];
+    for protocol in PROTOCOLS {
+        each.extend(["-c".to_owned(), format!("protocol.{protocol}.allow=always")]);
+    }
+    for setting in [
+        "protocol.ext.allow=never",
+        "submodule.recurse=false",
+        "fetch.recurseSubmodules=false",
+        "gc.auto=0",
+        "maintenance.auto=false",
+    ] {
+        each.extend(["-c".to_owned(), setting.to_owned()]);
+    }
+    each
+}
+
+/// Which operation is going on in the repository: "rebase", "merge", "cherry-pick" or
+/// "revert", the step and the count of steps ("" for those without), the branch it is
+/// for and what it is onto or merging ("" if not known), and a last one kept empty for
+/// the interactive rebase of G8b. (All empty if there is none.)
+fn operation(root: &Path) -> Result<Vec<String>, String> {
+    let names = [
+        "rebase-merge",
+        "rebase-apply",
+        "MERGE_HEAD",
+        "MERGE_MSG",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+    ];
+    let mut arguments = vec!["rev-parse", "--path-format=absolute"];
+    for name in names {
+        arguments.extend(["--git-path", name]);
+    }
+    let said = repository::query(root, &arguments)?;
+    let said = String::from_utf8_lossy(&said).into_owned();
+    let paths: Vec<&Path> = said.lines().map(Path::new).collect();
+    if paths.len() != names.len() {
+        return Err("Git did not say where its state is".to_owned());
+    }
+    let read = |dir: &Path, file: &str| {
+        std::fs::read_to_string(dir.join(file)).map(|text| text.trim().to_owned()).unwrap_or_default()
+    };
+    let short = |hash: String| hash.chars().take(7).collect::<String>();
+    let branch_of = |head: String| head.strip_prefix("refs/heads/").map(str::to_owned).unwrap_or_default();
+    if paths[0].is_dir() {
+        return Ok(vec![
+            "rebase".to_owned(),
+            read(paths[0], "msgnum"),
+            read(paths[0], "end"),
+            branch_of(read(paths[0], "head-name")),
+            short(read(paths[0], "onto")),
+            String::new(),
+        ]);
+    }
+    if paths[1].is_dir() && !paths[1].join("applying").exists() {
+        return Ok(vec![
+            "rebase".to_owned(),
+            read(paths[1], "next"),
+            read(paths[1], "last"),
+            branch_of(read(paths[1], "head-name")),
+            short(read(paths[1], "onto")),
+            String::new(),
+        ]);
+    }
+    if paths[2].exists() {
+        let message = std::fs::read_to_string(paths[3]).unwrap_or_default();
+        let first = message.lines().next().unwrap_or("").to_owned();
+        let head = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map(text_of).unwrap_or_default();
+        return Ok(vec!["merge".to_owned(), String::new(), String::new(), head, first, String::new()]);
+    }
+    for (kind, at) in [("cherry-pick", 4), ("revert", 5)] {
+        if paths[at].exists() {
+            let hash = std::fs::read_to_string(paths[at]).unwrap_or_default();
+            return Ok(vec![kind.to_owned(), String::new(), String::new(), String::new(), short(hash.trim().to_owned()), String::new()]);
+        }
+    }
+    Ok(vec![String::new(); 6])
+}
+
+/// The files that have a conflict, by path.
+fn conflicts(root: &Path) -> Result<Vec<String>, String> {
+    let said = repository::query(root, &["diff", "--name-only", "--diff-filter=U", "-z", "--no-renames"])?;
+    Ok(String::from_utf8_lossy(&said).split('\0').filter(|path| !path.is_empty()).map(str::to_owned).collect())
+}
+
+/// How many commits `remote/branch` has that HEAD has not: those a push would be
+/// rejected for. Nothing if the remote's branch is not known here.
+fn behind(root: &Path, remote: &str, branch: &str) -> Result<String, String> {
+    let remote = remote_name(root, remote)?;
+    let branch = ref_name(root, branch)?;
+    let name = format!("refs/remotes/{remote}/{branch}");
+    if repository::query(root, &["show-ref", "--verify", "--quiet", &name]).is_err() {
+        return Ok("0".to_owned());
+    }
+    let range = format!("HEAD..{name}");
+    repository::query(root, &["rev-list", "--count", &range, "--"]).map(text_of)
+}
+
+/// Whether the branch checked out follows another.
+fn has_upstream(root: &Path) -> bool {
+    repository::query(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).is_ok()
+}
+
+/// The command to run for `verb`, as the program and its arguments in the form that
+/// start-process! takes, and in the first place a line for people to read. The verbs are
+/// "fetch", "pull", "push", "merge", "rebase" and, for what is going on, "continue",
+/// "skip" and "abort". `remote` and `branch` are the places to reach (both empty for
+/// the branch's upstream); for merge and rebase, `branch` is what to merge or rebase
+/// onto. Names are checked here and the repository's own settings: see
+/// `refused_for_remote` and `names_programs`.
+fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &str) -> Result<Vec<String>, String> {
+    let reaches = matches!(verb, "fetch" | "pull" | "push");
+    if matches!(verb, "fetch" | "pull" | "push" | "merge" | "rebase") {
+        for option in options {
+            if !allowed(verb).contains(&option.as_str()) {
+                return Err(format!("{option} is not an argument of {verb}"));
+            }
+        }
+    } else if !matches!(verb, "continue" | "skip" | "abort") {
+        return Err(format!("{verb} is not something to run"));
+    }
+    if reaches {
+        refused_for_remote(root)?;
+    }
+    if matches!(verb, "pull" | "merge" | "rebase" | "continue" | "skip" | "abort") && names_programs(root)? {
+        return Err(
+            "This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned(),
+        );
+    }
+    let mut git = repository::git(root);
+    let mut shown = vec!["git".to_owned()];
+    let mut rest: Vec<String> = Vec::new();
+    let separate = |rest: &mut Vec<String>| rest.push("--end-of-options".to_owned());
+    match verb {
+        "fetch" => {
+            rest.extend(["fetch".to_owned(), "--progress".to_owned()]);
+            rest.extend(options.iter().cloned());
+            rest.push("--no-recurse-submodules".to_owned());
+            if remote.is_empty() {
+                rest.push("--all".to_owned());
+                shown.extend(["fetch".to_owned()]);
+                shown.extend(options.iter().cloned());
+                shown.push("--all".to_owned());
+            } else {
+                let remote = remote_name(root, remote)?;
+                separate(&mut rest);
+                rest.push(remote.to_owned());
+                shown.push("fetch".to_owned());
+                shown.extend(options.iter().cloned());
+                shown.push(remote.to_owned());
+            }
+        }
+        "pull" | "push" => {
+            rest.extend([verb.to_owned(), "--progress".to_owned()]);
+            shown.push(verb.to_owned());
+            rest.extend(options.iter().cloned());
+            if verb == "pull" {
+                // Git asks how to reconcile divergent branches unless it is told.
+                if !options.iter().any(|flag| flag == "--rebase") {
+                    rest.push("--no-rebase".to_owned());
+                }
+                rest.push("--no-recurse-submodules".to_owned());
+            }
+            shown.extend(options.iter().cloned());
+            if remote.is_empty() {
+                if !branch.is_empty() || options.iter().any(|o| o == "--set-upstream") {
+                    return Err("A remote is needed to name a branch or to set an upstream".to_owned());
+                }
+                if !has_upstream(root) {
+                    return Err("This branch has no upstream: choose a remote and a branch".to_owned());
+                }
+            } else {
+                let remote = remote_name(root, remote)?;
+                separate(&mut rest);
+                rest.push(remote.to_owned());
+                shown.push(remote.to_owned());
+                if !branch.is_empty() {
+                    let branch = ref_name(root, branch)?;
+                    // The branch checked out goes to the branch named, whatever that is
+                    // called here.
+                    rest.push(if verb == "push" { format!("HEAD:refs/heads/{branch}") } else { branch.to_owned() });
+                    shown.push(branch.to_owned());
+                } else if verb == "push" {
+                    return Err("A branch is needed to push to a remote".to_owned());
+                }
+            }
+        }
+        "merge" => {
+            rest.extend(["merge".to_owned(), "--no-edit".to_owned()]);
+            rest.extend(options.iter().cloned());
+            shown.push("merge".to_owned());
+            shown.extend(options.iter().cloned());
+            let target = commit_name(root, branch)?;
+            separate(&mut rest);
+            rest.push(target.to_owned());
+            shown.push(target.to_owned());
+        }
+        "rebase" => {
+            rest.push("rebase".to_owned());
+            rest.extend(options.iter().cloned());
+            shown.push("rebase".to_owned());
+            shown.extend(options.iter().cloned());
+            let target = commit_name(root, branch)?;
+            separate(&mut rest);
+            rest.push(target.to_owned());
+            shown.push(target.to_owned());
+        }
+        _ => {
+            let now = operation(root)?;
+            let kind = now[0].as_str();
+            if kind.is_empty() {
+                return Err("Nothing is going on to continue, skip or abort".to_owned());
+            }
+            if verb == "skip" && kind == "merge" {
+                return Err("A merge cannot be skipped: continue it, or abort it".to_owned());
+            }
+            let flag = format!("--{verb}");
+            rest.extend([kind.to_owned(), flag.clone()]);
+            shown.extend([kind.to_owned(), flag]);
+        }
+    }
+    git.args(["-c", "commit.gpgsign=false"]);
+    if reaches {
+        git.args(limits());
+    } else {
+        git.args(["-c", "submodule.recurse=false", "-c", "sequence.editor=true"]);
+    }
+    git.args(&rest);
+    git.env("GIT_EDITOR", "true");
+    git.env("GIT_SEQUENCE_EDITOR", "true");
+    if reaches {
+        // The environment's list is the one that holds over the repository's own.
+        git.env("GIT_ALLOW_PROTOCOL", PROTOCOLS.join(":"));
+        git.env("SSH_ASKPASS_REQUIRE", "never");
+        // Empty, so that Git does not look for a program in its settings either.
+        git.env("GIT_ASKPASS", "");
+        git.env_remove("SSH_ASKPASS");
+    }
+    // As the program and arguments that `env` is given: those it unsets come first, as
+    // it takes no option after a setting.
+    let mut line = vec![shown.join(" "), "/usr/bin/env".to_owned()];
+    let mut sets = Vec::new();
+    for (name, value) in git.get_envs() {
+        match value {
+            Some(value) => sets.push(format!("{}={}", name.to_string_lossy(), value.to_string_lossy())),
+            None => line.extend(["-u".to_owned(), name.to_string_lossy().into_owned()]),
+        }
+    }
+    line.extend(sets);
+    line.push("git".to_owned());
+    line.extend(git.get_args().map(|argument| argument.to_string_lossy().into_owned()));
+    Ok(line)
+}
+
+/// The commits that the ref lines of an output (`a1b2c3d..e4f5a6b  main -> origin/main`)
+/// brought, as a count and the names of the branches, and the number of new branches.
+fn ref_changes(root: &Path, output: &str) -> (u64, Vec<String>, usize) {
+    let mut commits = 0;
+    let mut names: Vec<String> = Vec::new();
+    let mut fresh = 0;
+    for line in output.lines() {
+        let Some((from, to)) = line.split_once("->") else { continue };
+        if line.contains("[new branch]") || line.contains("[new tag]") {
+            fresh += usize::from(line.contains("[new branch]"));
+            continue;
+        }
+        let range = from.split_whitespace().find(|part| part.contains(".."));
+        let Some(range) = range else { continue };
+        let (a, b) = range.split_once("...").or_else(|| range.split_once("..")).unwrap_or(("", ""));
+        let hex = |s: &str| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit());
+        if !hex(a) || !hex(b) {
+            continue;
+        }
+        let span = format!("{a}..{b}");
+        let counted = repository::query(root, &["rev-list", "--count", &span, "--"]).map(text_of);
+        commits += counted.ok().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        let to = to.trim();
+        let name = from.split_whitespace().last().unwrap_or("");
+        let shown = if line.starts_with(' ') && to.contains('/') && !name.is_empty() && !line.contains("To ") {
+            to.split_once('/').map_or(to, |(_, branch)| branch)
+        } else {
+            to
+        };
+        names.push(shown.to_owned());
+    }
+    (commits, names, fresh)
+}
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+/// What a run came to, from what it printed and how it exited (`code` is -1 if it was
+/// ended or Git could not be run): the state ("ok", "failed" or "stopped" for a
+/// conflict the user is to settle), a line saying what happened, a hint for what to
+/// offer ("rejected", "conflict", "credentials", "" for none) and the output, with any
+/// URL's user and password taken out.
+fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
+    let text = strip_userinfo(output);
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
+    let done = |state: &str, summary: String, hint: &str| vec![state.to_owned(), summary, hint.to_owned(), text.clone()];
+    if code < 0 {
+        return done("failed", "stopped before it ended".to_owned(), "");
+    }
+    if code != 0 {
+        if find("[rejected]") || find("[remote rejected]") {
+            let why = if find("(fetch first)") || find("(non-fast-forward)") {
+                "rejected: the remote has commits you do not have".to_owned()
+            } else if find("stale info") {
+                "rejected: the remote branch moved since you fetched".to_owned()
+            } else if let Some(line) = lines.iter().find(|line| line.contains("[remote rejected]")) {
+                let reason = line.rsplit_once('(').map_or("", |(_, r)| r.trim_end_matches(')'));
+                format!("the remote refused it ({reason})")
+            } else {
+                "rejected".to_owned()
+            };
+            let hint = if find("[remote rejected]") && !find("(fetch first)") && !find("non-fast-forward") { "" } else { "rejected" };
+            return done("failed", why, hint);
+        }
+        let conflicted = find("CONFLICT") || find("Automatic merge failed") || find("could not apply");
+        if conflicted && let Ok(now) = operation(root) && !now[0].is_empty() {
+            let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
+            return done("stopped", format!("stopped{step} on a conflict"), "conflict");
+        }
+        let needs = ["terminal prompts disabled", "could not read Username", "could not read Password", "Authentication failed", "Permission denied (publickey", "Host key verification failed", "passphrase"];
+        if needs.iter().any(|needle| find(needle)) {
+            return done(
+                "failed",
+                "needs a password or passphrase, which Vyne does not ask for: add your key to ssh-agent, or set up a credential helper, then run it again".to_owned(),
+                "credentials",
+            );
+        }
+        let last = lines.iter().rev().find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
+        let last = last.or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()));
+        let said = last.map_or(format!("exit code {code}"), |line| {
+            line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned()
+        });
+        return done("failed", said, "");
+    }
+    let (commits, names, fresh) = ref_changes(root, &text);
+    let mut bits: Vec<String> = Vec::new();
+    if commits > 0 {
+        let mut on: Vec<String> = names.iter().take(2).cloned().collect();
+        if names.len() > 2 {
+            on.push(format!("{} more", names.len() - 2));
+        }
+        bits.push(if verb == "push" {
+            format!("pushed {} to {}", plural(commits, "commit", "commits"), on.join(", "))
+        } else {
+            format!("{} on {}", plural(commits, "new commit", "new commits"), on.join(", "))
+        });
+    }
+    if fresh > 0 {
+        bits.push(plural(fresh as u64, "new branch", "new branches"));
+    }
+    let tail = if find("Successfully rebased") {
+        "rebased"
+    } else if find("Fast-forward") {
+        "fast-forward"
+    } else if find("Merge made by") {
+        "merged"
+    } else if find("up to date") || find("up-to-date") {
+        "up to date"
+    } else {
+        ""
+    };
+    if !tail.is_empty() && !(tail == "up to date" && !bits.is_empty()) {
+        bits.push(tail.to_owned());
+    }
+    let summary = match verb {
+        "abort" => "aborted".to_owned(),
+        "skip" if bits.is_empty() => "skipped".to_owned(),
+        _ if bits.is_empty() && verb == "fetch" => "nothing new".to_owned(),
+        _ if bits.is_empty() => "done".to_owned(),
+        _ => bits.join(" · "),
+    };
+    done("ok", summary, "")
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+pub(crate) fn register(engine: &mut Engine) {
+    engine.register_fn("vc-git-remotes", |root: String| remotes(full(&root)?));
+    engine.register_fn("vc-git-operation", |root: String| operation(full(&root)?));
+    engine.register_fn("vc-git-conflicts", |root: String| conflicts(full(&root)?));
+    engine.register_fn("vc-git-behind", |root: String, remote: String, branch: String| {
+        behind(full(&root)?, &remote, &branch)
+    });
+    engine.register_fn(
+        "vc-git-command",
+        |root: String, verb: String, options: Vec<String>, remote: String, branch: String| {
+            command(full(&root)?, &verb, &options, &remote, &branch)
+        },
+    );
+    engine.register_fn(
+        "vc-git-summary",
+        |root: String, verb: String, output: String, code: i64| -> Result<Vec<String>, String> {
+            Ok(summarize(full(&root)?, &verb, &output, code))
+        },
+    );
+    engine.register_fn("vc-strip-userinfo", |text: String| strip_userinfo(&text));
+    engine.register_fn("vc-now-ms", now_ms);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_url_loses_its_user_and_password() {
+        assert_eq!(strip_userinfo("From https://me:tok@host.org/a/b.git"), "From https://host.org/a/b.git");
+        assert_eq!(strip_userinfo("To ssh://git@host/x and https://u:p@h/y"), "To ssh://host/x and https://h/y");
+        assert_eq!(strip_userinfo("no url, a@b"), "no url, a@b");
+        assert_eq!(strip_userinfo("https://host/p@th"), "https://host/p@th");
+    }
+
+    #[test]
+    fn settings_that_name_a_program_are_found() {
+        for name in [
+            "core.sshCommand",
+            "core.gitProxy",
+            "credential.helper",
+            "credential.https://x.org.helper",
+            "remote.origin.uploadpack",
+            "remote.a.b.receivepack",
+            "remote.origin.vcs",
+            "url.ext::sh -c x.insteadOf",
+        ] {
+            assert!(names_remote_program(name).is_some(), "{name}");
+        }
+        for name in ["core.editor", "remote.origin.url", "url.https://x/.insteadOf", "user.name", "credential.username"] {
+            assert!(names_remote_program(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_branch_that_would_force_a_push_is_refused() {
+        // Refused before Git is asked anything.
+        let root = Path::new("/nonexistent/repo");
+        for name in ["+main", "a..b", "-x", "a\nb", ""] {
+            assert!(ref_name(root, name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_arguments_of_a_verb_get_through() {
+        assert!(allowed("push").contains(&"--force-with-lease"));
+        assert!(!allowed("push").contains(&"--force"));
+        assert!(allowed("bogus").is_empty());
+    }
+}
