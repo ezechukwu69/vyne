@@ -347,6 +347,7 @@ impl Drop for Directory {
 /// Waits until `done` holds, looking again after each report. What it looks at, such
 /// as a file or Git's index, may change with no report after it: a wait for a report
 /// that times out looks once more before it fails.
+#[track_caller]
 pub fn until(s: &mut Server, done: impl Fn(&Server) -> bool) {
     s.settle();
     while !done(s) {
