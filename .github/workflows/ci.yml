@@ -10,6 +10,9 @@ permissions:
 env:
   # Official GPUI needs 1.100 or newer; see docs/decisions/0002-gpui.md.
   RUST_TOOLCHAIN: "1.100.0"
+  # No debug information: building and linking are quicker, and the caches small
+  # enough that GitHub's 10 GB keeps them all. A panic still says its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 # The whole run should end within ten minutes. The checks of scripts/check.sh are split
 # across jobs: formatting and clippy in one, the tests in shards. A shard that grows past
@@ -39,6 +42,9 @@ jobs:
             libxcb1-dev libx11-xcb-dev libvulkan-dev libasound2-dev libfontconfig-dev \
             libfreetype-dev libssl-dev libzstd-dev clang cmake pkg-config
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main saves caches, which every branch can read: one copy of each.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check that the vendored Steel is upstream plus Vyne's patches
         run: ./scripts/vendor-steel.sh --check
       - run: cargo fmt --all --check
@@ -102,7 +108,7 @@ jobs:
         with:
           # The shards of one crate build the same, so they share a cache.
           key: ${{ startsWith(matrix.name, 'script') && 'script' || startsWith(matrix.name, 'built-ins') && 'script' || matrix.name }}
-          save-if: ${{ !startsWith(matrix.name, 'built-ins') && matrix.name != 'script 2' && matrix.name != 'script 3' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && !startsWith(matrix.name, 'built-ins') && matrix.name != 'script 2' && matrix.name != 'script 3' }}
       - run: cargo test --locked ${{ matrix.crates }}
       - if: matrix.also
         run: cargo test --locked ${{ matrix.also }}
