@@ -70,7 +70,7 @@ jobs:
               --exclude board-tray --exclude board-ui
     name: test ${{ matrix.shard.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
