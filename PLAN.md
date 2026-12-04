@@ -3394,8 +3394,10 @@ wanted before G4). A bundled package, `vc`; one commit each:
       diffedit LEFT RIGHT` is jj's diff editor: `i` (and `I` in `?`) runs `jj split -i` / `jj squash -i`, and the
       buffer `*jj split: xk*` chooses by line, hunk, Tree-sitter item (`o`, `O` widens) or file, with a patch
       engine in Rust (partial hunks, no final newline, CRLF) and writes only inside RIGHT.
-- [ ] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
-      bisect and JJ), checked by capture against the canvas
+- [x] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
+      bisect and JJ), checked by capture against the canvas. Done 2026-12-04: each screen
+      captured and compared; faces, blame margin and detail rows, the rebase todo's window,
+      stash and JJ wording fixed. A prompt for an ssh passphrase is still not built (owner).
 
 On hold until the owner brings them back (owner, 2026-12-04: code review waits until the
 core Git and JJ interface and its design pass are done):

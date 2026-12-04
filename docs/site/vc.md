@@ -180,7 +180,7 @@ Git runs on a task, never on the editor's thread, and writes into a buffer of it
 (`--progress`, read from stderr). `*vc-process: <repository>*` has an entry for each run: `▸`/`▾` to fold it, `✓` done, `●` going on or `✗`
 failed, the command, how long it took and one line of what came of it (`3 new commits on main`, `rejected: the remote has commits you do not
 have`, `stopped at 2/5 on a conflict`, or Git's reason). A run that went well is folded; one going on or failed shows its output.
-The status buffer is read again when a run ends, and a run that failed or stopped shows the process buffer.
+The status buffer is read again when a run ends, and a run that failed or stopped shows the process buffer. It is shown in the other window and the keyboard stays where it was, as a run that ends never takes it; `$` goes to it, in that window if one shows it.
 
 | Key | Does |
 |---|---|
@@ -222,7 +222,7 @@ pick 7be0d11 test: status does not wait for Git
 drop c1e0b7d debug prints
 ```
 
-The buffer is read-only so that the letters are keys, and the mode line counts the commits and how many are dropped.
+The todo takes the window, and the keys with it, and its mode line names the repository and the commits it was opened with. The verb of each line has its face (a stop, `reword` and `edit`, is warm; `squash` and `fixup` are blue; `drop` is red; `pick` is plain) and the commit's id has the face of ids. The comment lines under the todo are Git's text, so they do not follow the line the cursor is on; keep them short for a window of 100 columns.
 
 | Key | Does |
 |---|---|
@@ -254,7 +254,7 @@ A conflict stops the rebase as it does for `r r`: fix the files, stage them and 
 `z` is the stash menu. `- u` (`--include-untracked`) and `- k` (`--keep-index`) are its arguments; `z` stashes the changes now (asking for a message, which may be
 empty), `l` opens the stash list, and `a`, `p`, `k` and `b` apply, pop, drop and branch from a stash: the one at point in the list, or one asked for.
 
-`*vc-stashes: <repository>*` lists the stashes (`stash@{0}`, its message and its age) with what the one shown holds below: its branch, how many files, the lines
+`*vc-stashes: <repository>*` lists the stashes (`stash@{0}`, its message and its age: `2 min ago`, `3 h ago`, `yesterday`, `5 days ago`, then the date; the mode line says the repository and how many) with what the one shown holds below: its branch, how many files, the lines
 added and removed, the untracked files it keeps, whether it kept what was staged apart, and each file with its changes. Only the changes to tracked files are drawn, up to 400 lines.
 
 | Key | Does |
@@ -281,7 +281,7 @@ what you edited before opening is the Result you start from.
 The top window holds three read-only panes for the conflict at point: ours (`HEAD` and its commit), the common ancestor and theirs (its commit and branch), each with
 the conflict's lines in its colour, three lines of context either side in no colour, and the words that differ underlined (against the ancestor). The panes follow the
 cursor into any conflict. During a rebase ours is the side it is onto, named by its branch if Git says so, else by its hash. The header reads `Rebasing X onto Y · 2/5 commits ‹ conflict 2 of 3 ›`. Below it is
-the Result, which you can edit by hand: the lines a choice took are tagged `ours` or `theirs` in the margin (drawn over the text, never written), a conflict you have not chosen keeps its markers with a note beside them, and the mode line says `2 conflicts left · 2 files unmerged`.
+the Result, which you can edit by hand: the lines a choice took are tagged `ours` or `theirs` in the margin in plain quiet text (drawn over the text, never written), a conflict you have not chosen keeps its markers with a note beside them, and the mode line says `2 conflicts left · 2 files unmerged`.
 
 | Key | Does |
 |---|---|
@@ -341,20 +341,21 @@ the answer goes through a private directory made for the one call. If no window 
 ## Blame
 
 `C-x v g` (or `M-x vc-blame`) blames the file in the buffer you are in. Each line gets, in a margin before its text, the commit, author and age of the change that last
-touched it: `7be0d11 ada 40 min ago #219`. Only the first line of a run of lines from one commit says it; the lines after it have a blank margin of the same width. The age is
+touched it: `7be0d11 ada 40 min ago #219`, each part in its own face (the hash as ids are, the age and the line number quiet, the pull request as a link), and the line's number after it:
+Vyne's own line numbers are off while blame is on, so that the number stands right of the margin, as in the design. Only the first line of a run of lines from one commit says it; the lines after it have a blank margin of the same width. The age is
 `just now`, `40 min ago`, `3 h ago`, `yesterday`, or the date (`2 Dec`, with the year if it is not this one); days are those of UTC. The pull request shows when the commit's subject names
-one: `(#219)` at its end or `Merge pull request #219`. Vyne never asks a forge for it per line. Under the line the cursor is on, a row says what the commit was: its hash, author, age,
-pull request and subject, and the keys that apply.
+one: `(#219)` at its end or `Merge pull request #219`. Vyne never asks a forge for it per line. Under the line the cursor is on, three rows say what the commit was: its hash, author, age and pull request, its subject, and the keys that apply. The keys shrink to the width of the
+window: `RET shows the commit · p opens #219 · b blames the line before it`, then `RET commit · p #219 · b before`, then `RET commit · b before`, then `RET commit`.
 
 `git blame --porcelain` is read on a task (no `-M` or `-C`; Git follows the file through renames as it does), and the text of the buffer is what is blamed, so the lines you changed and
 have not committed, saved or not, say `not committed`. A file that is not in a commit yet has no blame, which the message line says. While blame is on the buffer is read-only; `q` gives
-it back as it was. The margin is drawn for the 4,000 lines about the cursor and follows it. A window that wraps its lines does not show the margin.
+it back as it was. The margin and line numbers are drawn for the 800 lines about the cursor and follow it. A window that wraps its lines does not show the margin.
 
 | Key | Does |
 |---|---|
 | `RET` | Show the commit of the line, as the log does |
 | `p` | Open the pull request its subject names, as a review; if the subject names none, it says so |
-| `b` | Blame the file as it was before that commit (the commit Git says the line came from), in a buffer named `<hash>:<path>`; `b` there goes further back |
+| `b` | Blame the file as it was before that commit (the commit Git says the line came from), in a buffer named `<hash>:<path>`; `b` there goes further back. The cursor lands on the line you came from where that version still has it (the nearest line of the same text, else the same line number) |
 | `B` | Back to the file as it is, closing the older versions |
 | `n`, `N` | Move to the next or previous run of lines by another author |
 | `c` | Copy the full hash of the commit |
@@ -371,7 +372,7 @@ started with if it was started in a terminal with `--term-old` and `--term-new`.
 it is refused when the repository's settings name a filter or a merge driver.
 
 `*vc-bisect: <repository>*` shows it: `Bisecting:` the good and bad commits and the branch it started on, `Left:` how many commits are in the range and about how many steps, `Run:` the command run
-at each step, and the range, newest first, with each commit tagged `bad`, `skip`, `testing` (the one checked out) or `good`, or untagged. The status buffer says `Bisecting: N left, about S steps` as it says
+at each step, and the range, newest first, with each commit tagged `bad`, `skip`, `testing` (the one checked out) or `good`, or untagged (`bad` red, `good` green, `testing` warm, `skip` quiet; the commits' ids have the face of ids, the three names are quiet and the count left is warm). The status buffer says `Bisecting: N left, about S steps` as it says
 `Rebasing:`, and the mode line `bisecting ~S steps`. When Git has found it, the buffer says `Bisected: <hash> is the first bad commit` and its subject, and `RET` shows it.
 
 | Key | Does |
@@ -419,7 +420,7 @@ file made since the last snapshot is untracked until a snapshot (`g`) takes it i
 | `b` | Bookmarks: `c` create at the change at point, `m` move one to it (backwards too: `u` undoes), `d` delete (asks), `t` follow a remote one, `u` stop following |
 | `f` | `jj git fetch`: the one remote, or the one chosen, or all |
 | `P` | `jj git push`: choose the remote and the bookmarks (what jj pushes by itself, all, or one); the question lists every bookmark that moves and how (add, forward, backward, sideways, delete) and a push that replaces commits on the remote is asked about again. A repository whose own settings name a program to reach a remote is refused, as for Git |
-| `u`, `o` | Undo the last operation, after asking what it was; show the operation log: there `u` undoes the last and `r` restores the repository to the state after the operation at point, each after a question, and `g`, `n`, `p`, `s` and `q` read again, move, go to the status and leave |
+| `u`, `o` | Undo the last operation, after asking what it was; show the operation log (one line each, a commit id in a description cut to 12 digits): there `u` undoes the last and `r` restores the repository to the state after the operation at point, each after a question, and `g`, `n`, `p`, `s` and `q` read again, move, go to the status and leave |
 | `w` | The workspaces: `a` adds one in a folder, `k` forgets the one at point (asks); the folder is left as it is |
 | `?` | A menu of all of these |
 | `$` | The runs of Jujutsu, as for Git |

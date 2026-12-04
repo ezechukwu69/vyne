@@ -3591,7 +3591,8 @@ fn by(r: &Directory, who: &str, message: &str) {
     );
 }
 
-/// The margin decorations of a buffer, by line, and its notes under a line.
+/// The margin decorations of a buffer, by line: each line's pieces (commit, author, age,
+/// pull request, number) in the order they were put, joined.
 fn margins(s: &Server, name: &str) -> Vec<(usize, String)> {
     let id = s
         .editor
@@ -3599,17 +3600,20 @@ fn margins(s: &Server, name: &str) -> Vec<(usize, String)> {
         .find(|(_, open)| open.name() == name)
         .map(|(id, _)| id)
         .unwrap();
-    let mut found: Vec<_> = s
+    let mut found: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    for d in s
         .editor
         .decorations(id)
         .iter()
         .filter(|d| d.kind == vyne_core::decorate::Kind::Margin)
-        .map(|d| (d.line, d.text.clone()))
-        .collect();
-    found.sort();
-    found
+    {
+        found.entry(d.line).or_default().push_str(&d.text);
+    }
+    found.into_iter().collect()
 }
 
+/// The rows under a line, by line: the rows of one line (the commit, its subject, the
+/// keys) joined by a line break.
 fn details(s: &Server, name: &str) -> Vec<(usize, String)> {
     let id = s
         .editor
@@ -3617,12 +3621,20 @@ fn details(s: &Server, name: &str) -> Vec<(usize, String)> {
         .find(|(_, open)| open.name() == name)
         .map(|(id, _)| id)
         .unwrap();
-    s.editor
+    let mut found: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    for d in s
+        .editor
         .decorations(id)
         .iter()
         .filter(|d| d.kind == vyne_core::decorate::Kind::Below)
-        .map(|d| (d.line, d.text.clone()))
-        .collect()
+    {
+        let row = found.entry(d.line).or_default();
+        if !row.is_empty() {
+            row.push('\n');
+        }
+        row.push_str(&d.text);
+    }
+    found.into_iter().collect()
 }
 
 #[test]
@@ -3669,6 +3681,12 @@ fn blame_writes_each_commit_in_the_margin_and_b_goes_to_the_file_before_it() {
     let detail = details(&s, "f.txt");
     assert!(
         detail.len() == 1 && detail[0].0 == 0 && detail[0].1.contains("third"),
+        "{detail:?}"
+    );
+    // Three rows: the commit, its subject, and the keys, which are the whole of them in a
+    // window that holds them and shortened in a narrow one.
+    assert!(
+        detail[0].1.lines().count() == 3 && detail[0].1.contains("RET"),
         "{detail:?}"
     );
     s.run("C-n");

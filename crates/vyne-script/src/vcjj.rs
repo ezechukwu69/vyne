@@ -169,7 +169,9 @@ fn parse_log(text: &str) -> Vec<Line> {
 fn log_row(line: &Line, width: usize) -> Vec<String> {
     match line {
         Line::Node(graph, change) => {
-            let graph = format!("{graph:<width$}");
+            // jj pads the graph of a merge wider than the rest; the ids stand in one column.
+            let graph = graph.trim_end();
+            let graph = format!("{graph:<0$}", width.max(graph.chars().count() + 1));
             let mut drawn = Drawn::default();
             let face = if change.working {
                 "success"
@@ -565,7 +567,36 @@ fn parse_operations(text: &str) -> Vec<Vec<String>> {
                 .collect();
             (fields.len() == 5).then_some(fields)
         })
+        .map(|mut fields| {
+            fields[2] = shorten_ids(&fields[2]);
+            fields
+        })
         .collect()
+}
+
+/// A description with each commit id of 40 hex digits or more cut to 12, the length an id
+/// has everywhere else on screen: the operation log reads a line, not a hash.
+fn shorten_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if run.len() >= 40 {
+            out.push_str(&run[..12]);
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_hexdigit() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
 }
 
 /// The bookmarks, local and of remotes, as name, remote ("" for a local one), "1" if it
@@ -1536,7 +1567,7 @@ mod tests {
     #[test]
     fn a_row_of_the_log_has_the_faces_of_its_parts() {
         let lines = parse_log(&sample());
-        let row = log_row(&lines[0], 0);
+        let row = log_row(&lines[0], 3);
         assert_eq!(row[0], "node");
         assert_eq!(row[1], "@  skpptqwm f8bfaeb4  (no description set)");
         assert_eq!(row[5], "1");
@@ -1545,7 +1576,7 @@ mod tests {
             row[2],
             "0 3 success 3 4 keyword 4 11 subtle 12 20 muted 22 42 warning"
         );
-        let row = log_row(&lines[4], 0);
+        let row = log_row(&lines[4], 5);
         assert_eq!(
             row[1],
             "○ │  kptllnwr 31101e59  m9-git-jj main@origin feat: the vc status buffer"
@@ -1633,6 +1664,11 @@ mod tests {
             ]
         );
         assert_eq!(found[1][4], "0");
+        assert_eq!(
+            shorten_ids("create bookmark main pointing to commit 6c96a4308c4bd10c53a861af2c856e303bbb2999"),
+            "create bookmark main pointing to commit 6c96a4308c4b"
+        );
+        assert_eq!(shorten_ids("snapshot working copy 3fa2"), "snapshot working copy 3fa2");
         // The remote that Git keeps for itself, and a bookmark that is gone, are left out.
         let said = format!(
             "m9-git-jj{FIELD}{FIELD}0{FIELD}0{FIELD}{RECORD}\nm9-git-jj{FIELD}origin{FIELD}1{FIELD}1{FIELD}31101e59{RECORD}\nmain{FIELD}{FIELD}0{FIELD}1{FIELD}c9a705d4{RECORD}\nmain{FIELD}git{FIELD}1{FIELD}1{FIELD}c9a705d4{RECORD}\n"

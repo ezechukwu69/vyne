@@ -433,7 +433,7 @@ fn the_log_is_read_as_you_scroll_and_ret_shows_a_change_and_a_conflict_opens_its
     let name = status_name(&r);
     let text = buffer_text(&mut s, &name);
     assert!(
-        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET resolves it in the merge editor"),
+        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET opens the merge editor"),
         "{text}"
     );
     assert!(

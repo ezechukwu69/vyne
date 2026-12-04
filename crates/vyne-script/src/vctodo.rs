@@ -308,8 +308,10 @@ fn begin(root: &Path, base: &str) -> Result<Vec<String>, String> {
     for [_, short, subject] in &commits {
         text.push_str(&format!("pick {short} {subject}\n"));
     }
-    text.push_str("#\n# fixup folds a commit into the one above it, keeping the upper message · squash does the same\n");
-    text.push_str("# reword opens the commit's message when the rebase stops there: C-c C-c amends it and goes on, C-c C-k goes on as it is · drop removes the commit\n");
+    // Short lines: a comment is read in a window of 100 columns or so.
+    text.push_str("#\n# fixup folds a commit into the one above it, keeping its message · squash joins the messages\n");
+    text.push_str("# reword stops to edit the message: C-c C-c amends it and goes on, C-c C-k goes on as it is\n");
+    text.push_str("# edit stops at the commit so that it is changed · drop leaves it out\n");
     // What a todo of these lines comes to must pass the check, or the buffer is wrong.
     let file = todo_file(root, true)?;
     check(&text, &commits)?;

@@ -11,7 +11,6 @@ use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
 use crate::repository;
-use crate::vclog::ago;
 use crate::vcs::{full, text_of};
 
 /// The most lines of a stash's diff the preview holds.
@@ -44,11 +43,24 @@ fn stashes(root: &Path) -> Result<Vec<Vec<String>>, String> {
                 format!("stash@{{{n}}}"),
                 message.to_owned(),
                 time.to_string(),
-                ago(now - time),
+                said_ago(now, time),
                 branch_of(message),
             ]
         })
         .collect())
+}
+
+/// How long ago a stash was made, in the words the stashes screen has: "2 min ago",
+/// "3 h ago", "yesterday", "5 days ago", and past two weeks the date, as blame says it.
+fn said_ago(now: i64, then: i64) -> String {
+    let (seconds, days) = (now - then, now.div_euclid(86_400) - then.div_euclid(86_400));
+    match days {
+        0 if seconds < 3600 => crate::vcblame::age(now, then),
+        0 => format!("{} h ago", seconds / 3600),
+        1 => "yesterday".to_owned(),
+        2..=13 => format!("{days} days ago"),
+        _ => crate::vcblame::age(now, then),
+    }
 }
 
 /// The branch a stash message names: `WIP on main: ...` and `On main: ...`.

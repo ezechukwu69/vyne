@@ -2144,7 +2144,7 @@
     [(equal? hint "credentials")
      (list "Vyne does not ask for a password or passphrase yet: add the key to ssh-agent (ssh-add) or set up a credential helper, then run it again.")]
     [(equal? hint "conflict")
-     (list "  RET  open the file   S  skip this commit   A  abort   C-c C-c  continue, once the files are staged"
+     (list "  RET  open the merge editor   S  skip this commit   A  abort   C-c C-c  continue, once the files are staged"
            "  (in a merge: m c continues and m a aborts, in the status buffer)")]
     [else (list)]))
 
@@ -2767,6 +2767,8 @@
        (list "?" "describe-mode")
        (list "q" "quit-window")))
 (set-setting-for! (list 'mode 'vc-process-mode) 'line-numbers 'off)
+;; A window already showing the runs is the one that shows them, so `$` does not make a second.
+(display-rule! "vc-process" (list "pattern" "^\\*vc-process: ") (list "reuse-window" "this-window") #f #t)
 (font-lock! "vc-process-ok" (list "mode" "vc-process-mode") "^[▾▸] (✓)" 'success 1)
 (font-lock! "vc-process-run" (list "mode" "vc-process-mode") "^[▾▸] (●)" 'info 1)
 (font-lock! "vc-process-bad" (list "mode" "vc-process-mode") "^[▾▸] (✗)" 'error 1)
@@ -2906,6 +2908,10 @@
 (define (vc-rebase-start! cx root base options)
   (vc-rebase-set! "options" options)
   (message! cx "Reading the commits...")
+  ;; The todo is shown now, by the key, as a task that ends never takes the window.
+  (%declare-mode-files! vc-rebase-name "vc-rebase-todo-mode")
+  (refresh-buffer-text-faced-at! cx vc-rebase-name "# Reading the commits...\n" 0 (list))
+  (display-buffer cx vc-rebase-name)
   (start-task! cx "vc rebase todo" "vc-rebase-opened"
                (lambda ()
                  (with-handler
@@ -2919,15 +2925,15 @@
     (define data (command-data cx))
     (cond
       [(not (pair? data)) #f]
-      [(equal? (car data) "failed") (message! cx (cadddr data))]
+      [(equal? (car data) "failed")
+       (let ([existing (buffer-id cx vc-rebase-name)])
+         (when existing (discard-buffer! cx existing (buffer-version cx existing))))
+       (message! cx (cadddr data))]
       [else
-       (define existing (buffer-id cx vc-rebase-name))
-       (when existing (discard-buffer! cx existing (buffer-version cx existing)))
        (vc-rebase-set! "root" (cadr data))
        (vc-rebase-set! "base" (caddr data))
-       (%declare-mode-files! vc-rebase-name "vc-rebase-todo-mode")
+       (vc-rebase-set! "count" (list-ref data 6))
        (refresh-buffer-text-faced-at! cx vc-rebase-name (list-ref data 7) 1 (list))
-       (display-buffer cx vc-rebase-name)
        (message! cx (string-append "Rebase of " (list-ref data 6) " commits: choose with p r e s f d, C-c C-c starts it"))])))
 
 ;; The base is asked for: the commit at point in a log, or a branch or commit.
@@ -3019,23 +3025,23 @@
 (define (vc-rebase-colour name pattern face . group)
   (apply font-lock! name (list "buffer" vc-rebase-name) pattern face group))
 (vc-rebase-colour "vc-rebase-comment" "^#.*$" 'muted)
-(vc-rebase-colour "vc-rebase-keep" "^(pick|p|reword|r|edit|e) " 'success 1)
-(vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'warning 1)
-(vc-rebase-colour "vc-rebase-drop" "^(drop|d) .*$" 'error)
+;; The canvas: a pick stays plain, a stop (reword, edit) is warm, a fold is blue, a drop is red,
+;; and the commit's id has the face of ids; only the verb has its face, not the line.
+(vc-rebase-colour "vc-rebase-keep" "^(reword|r|edit|e) " 'warning 1)
+(vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'function 1)
+(vc-rebase-colour "vc-rebase-drop" "^(drop|d) " 'error 1)
+(vc-rebase-colour "vc-rebase-id" "^[a-z]+ ([0-9a-f]{7,40}) " 'number 1)
+;; The todo takes the window, as the merge editor's files do, and the keyboard with it.
+(display-rule! "vc-rebase-todo" (list "pattern" "^git-rebase-todo$") (list "this-window") #f #t)
 
 ;; The mode line: the commits, and how many are dropped.
 (define-status-segment! "vc-rebase" 'right 3
   (lambda (cx)
     (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
-         (let* ([verbs (filter (lambda (verb) verb)
-                               (map vc-rebase-verb (split-many (buffer-substring cx 0 (buffer-size cx)) "\n")))]
-                [dropped (length (filter (lambda (verb) (equal? verb "drop")) verbs))])
-           (string-join
-            (filter string?
-                    (list (vc-repo-name (vc-rebase-get "root"))
-                          (string-append (number->string (length verbs)) (if (= (length verbs) 1) " commit" " commits"))
-                          (and (> dropped 0) (string-append (number->string dropped) " dropped"))))
-            "  ")))))
+         (string-join
+          (list (vc-repo-name (vc-rebase-get "root"))
+                (string-append (or (vc-rebase-get "count") "0") " commits"))
+          "  "))))
 
 ;;; Stashes (G8b)
 
@@ -3080,8 +3086,7 @@
   (define (add! line row) (set! lines (cons line lines)) (set! meta (cons row meta)))
   (add! (string-append (cond [(null? rows) "No stashes"]
                              [(= (length rows) 1) "1 stash"]
-                             [else (string-append (number->string (length rows)) " stashes")])
-                       " in " (vc-repo-name (hash-ref view "root")))
+                             [else (string-append (number->string (length rows)) " stashes")]))
         (list "title"))
   (add! "" (list "blank"))
   (when (null? rows)
@@ -3342,8 +3347,16 @@
 (define-reload! "vc-stashes-mode" "vc-stashes-refresh")
 (define (vc-stashes-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-stashes-mode") pattern face group))
-(vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?) in .*|stash@\\{[0-9]+\\} on .*)$" 'muted)
-(vc-stashes-colour "vc-stashes-name" "^[▸ ] (stash@\\{[0-9]+\\})" 'info 1)
+(vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?)|stash@\\{[0-9]+\\} on .*)$" 'muted)
+(vc-stashes-colour "vc-stashes-name" "^(?:[▸ ] )?(stash@\\{[0-9]+\\})(?: on |  )" 'number 1)
+(vc-stashes-colour "vc-stashes-age" "^[▸ ] stash@\\{[0-9]+\\} +.{60}  (.+)$" 'subtle 1)
+;; The mode line: the repository and how many stashes.
+(define-status-segment! "vc-stashes" 'right 3
+  (lambda (cx)
+    (define view (vc-stash-view (buffer-name cx)))
+    (and view (hash-try-get view "rows")
+         (string-append (vc-repo-name (hash-ref view "root")) "  "
+                        (let ([n (length (hash-ref view "rows"))]) (string-append (number->string n) (if (= n 1) " stash" " stashes")))))))
 (vc-stashes-colour "vc-stashes-file" "^(▾ .*|@@.*)$" 'link)
 (vc-stashes-colour "vc-stashes-added" "^\\+.*$" 'git-added)
 (vc-stashes-colour "vc-stashes-removed" "^-.*$" 'git-removed)
@@ -3596,7 +3609,7 @@
      (define side (caddr run))
      (let loop ([line (string->number (car run))])
        (when (< line (string->number (cadr run)))
-         (decorate-line! cx name "mg" line 'end (string-append "  " side) (if (equal? side "ours") 'merge-ours 'merge-theirs))
+         (decorate-line! cx name "mg" line 'end (string-append "  " side) 'muted)
          (loop (+ line 1)))))
    (vc-merge-taken model text hows))
   (for-each
@@ -4125,7 +4138,11 @@
   (define head (vc-mg-op-text (hash-ref view "op")))
   (add! (string-append head " · " (vc-cf-count-word (length rows))) #f
         (vc-cf-spec 0 (string-length (car (split-many head " · "))) "warning"))
-  (add! (string-append "Ours " (car labels) " · Theirs " (caddr labels)) #f (vc-cf-spec 0 4 "merge-ours"))
+  (add! (string-append "Ours " (car labels) " · Theirs " (caddr labels)) #f
+        ;; Bytes, and the dot between the sides takes two.
+        (string-append (vc-cf-spec 0 4 "merge-ours") " "
+                       (let ([from (+ 9 (string-length (car labels)) (- (length (split-many (car labels) "·")) 1))])
+                         (vc-cf-spec from (+ from 6) "merge-theirs"))))
   (add! "" #f "")
   (if (null? rows)
       (add! "No file is in conflict." #f (vc-cf-spec 0 23 "success"))
@@ -4142,7 +4159,11 @@
             (for-each (lambda (card) (add! (car card) n (cadr card))) (vc-cf-card row)))
           (loop (cdr left) (+ n 1)))))
   (add! "" #f "")
-  (for-each (lambda (line) (add! line #f (if (equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link") (vc-cf-spec 0 (min 40 (string-length line)) "muted"))))
+  (for-each (lambda (line)
+              ;; The title is a link, the commands are plain, the last line is the note.
+              (add! line #f (cond [(equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link")]
+                                  [(starts-with? line "  git mergetool then") (vc-cf-spec 0 (string-length line) "subtle")]
+                                  [else ""])))
             vc-cf-tool-lines)
   (list (string-join (reverse lines) "\n") (reverse marks) (reverse faced)))
 
@@ -7081,6 +7102,8 @@
 ;; (`git blame --porcelain`, on a task) and parses it (vcblame.rs); the unsaved text of the
 ;; buffer is blamed too, and the lines it changed are marked not committed. `b` goes to
 ;; the file as it was before the commit of the line, in a buffer of its own.
+;; The margin carries the line numbers, right of the commit, so the gutter's are off.
+(set-setting-for! (list 'mode 'vc-blame-mode) 'line-numbers 'off)
 (define-minor-mode 'vc-blame-mode "blame"
   "Each line of the file has the commit, author and age of its last change in the margin. RET shows the commit, p opens its pull request, b blames the line before it and B goes back to the newest, n and N move between authors, c copies the hash and q leaves blame.")
 
@@ -7090,8 +7113,9 @@
 ;; vc-git-blame), the blank margin, the number of lines, and the span of lines with a margin.
 (define vc-blame-views (hash))
 (define vc-blame-count 0)
-;; The most lines that have a margin at once: those about the cursor, which follows it.
-(define vc-blame-reach 4000)
+;; The most lines that have a margin at once: those about the cursor, which follows it. A
+;; buffer holds at most 5000 decorations and a line takes up to five.
+(define vc-blame-reach 800)
 
 (define (vc-blame-view name) (hash-try-get vc-blame-views name))
 (define (vc-blame-put! name key value)
@@ -7110,41 +7134,100 @@
 
 (define (vc-blame-uncommitted? group) (equal? (list-ref group 10) "uncommitted"))
 
-;; The margin of every line within reach of `center`, written once, and taken back first.
+;; The margin of every line within reach of `center`, written once, and taken back first. It
+;; is drawn in pieces, each with the face of what it holds (the commit, the author, the
+;; age, the pull request), and ends with the line's number: the number of the buffer's own
+;; gutter is off while blame is, so that it stands right of the margin, as in the canvas.
+;; shortcut: a line out of reach has neither margin nor number until the cursor goes there.
+(define vc-blame-keys (list "blame-hash" "blame-who" "blame-age" "blame-pr" "blame-num"))
+
+;; The widths of the author, age and pull request columns of the margin Rust wrote: the age
+;; and the pull request are as wide as the widest, and the author takes what is left.
+(define (vc-blame-columns view)
+  (define groups (hash-ref view "groups"))
+  (define (widest index)
+    (apply max 0 (map (lambda (group) (string-length (list-ref group index))) groups)))
+  (define age (widest 5))
+  (define pull (widest 6))
+  (list (max 0 (- (string-length (hash-ref view "blank")) 12 age pull)) age pull))
+
+(define (vc-blame-pad-left text width)
+  (if (>= (string-length text) width) text (vc-blame-pad-left (string-append " " text) width)))
+
+(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted)
+  (decorate-line! cx name key line 'margin (substring margin from-column to-column) (if uncommitted 'warning face)))
+
 (define (vc-blame-margins! cx name center)
   (define view (vc-blame-view name))
   (define total (hash-ref view "lines"))
   (define from (max 0 (min (- center (quotient vc-blame-reach 2)) (- total vc-blame-reach))))
   (define to (min total (+ from vc-blame-reach)))
-  (undecorate! cx name "blame")
+  (define columns (vc-blame-columns view))
+  (define digits (max 3 (string-length (number->string total))))
+  (define blank (hash-ref view "blank"))
+  (for-each (lambda (key) (undecorate! cx name key)) vc-blame-keys)
   (for-each
    (lambda (group)
      (define start (string->number (car group)))
      (define end (+ start (string->number (cadr group))))
+     (define margin (list-ref group 11))
+     (define uncommitted (vc-blame-uncommitted? group))
+     (define author (+ 8 (car columns) 1))
+     (define age (+ author (cadr columns) 1))
      (let loop ([line (max start from)])
        (when (and (< line end) (< line to))
-         (decorate-line! cx name "blame" line 'margin
-                         (if (= line start) (list-ref group 11) (hash-ref view "blank"))
-                         (if (vc-blame-uncommitted? group) 'warning 'muted))
+         (if (= line start)
+             (begin
+               (vc-blame-piece! cx name "blame-hash" line margin 0 8 'number uncommitted)
+               (vc-blame-piece! cx name "blame-who" line margin 8 author 'text uncommitted)
+               (vc-blame-piece! cx name "blame-age" line margin author age 'subtle uncommitted)
+               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) 'function uncommitted))
+             (decorate-line! cx name "blame-hash" line 'margin blank 'muted))
+         (decorate-line! cx name "blame-num" line 'margin
+                         (string-append (vc-blame-pad-left (number->string (+ line 1)) digits) "  ") 'subtle)
          (loop (+ line 1)))))
    (hash-ref view "groups"))
   (vc-blame-put! name "from" from)
   (vc-blame-put! name "to" to))
+
+;; The hints under the detail of a line, as many as the width of the window holds: in full,
+;; shortened, or only the commit; a line not committed has none.
+(define (vc-blame-hints group width)
+  (define pull (list-ref group 6))
+  (define (join parts) (string-join (filter (lambda (part) part) parts) " · "))
+  (define choices
+    (list
+     (string-append "  " (join (list "RET shows the commit" (and (not (equal? pull "")) (string-append "p opens " pull)) "b blames the line before it")))
+     (string-append "  " (join (list "RET commit" (and (not (equal? pull "")) (string-append "p " pull)) "b before")))
+     "  RET commit · b before"
+     "  RET commit"))
+  (let loop ([left choices])
+    (cond [(null? left) ""]
+          [(<= (string-length (car left)) (- width 1)) (car left)]
+          [else (loop (cdr left))])))
 
 (define (vc-blame-detail-text group)
   (cond
     [(vc-blame-uncommitted? group) "  Not committed yet: this line is new or changed in the buffer"]
     [else
      (string-append "  " (list-ref group 3) "  " (list-ref group 4) " · " (list-ref group 5)
-                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6)))
-                    "  " (list-ref group 7))]))
+                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6))))]))
 
-;; Under the cursor's line, what its commit was.
+;; Under the cursor's line, what its commit was: its id, author, age and pull request, the
+;; subject, and the keys, each on a row of its own.
 (define (vc-blame-detail! cx name line)
   (define view (vc-blame-view name))
   (define group (vc-blame-group-at view line))
   (undecorate! cx name "blame-detail")
-  (when group (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)))
+  (undecorate! cx name "blame-subject")
+  (undecorate! cx name "blame-hints")
+  (when group
+    (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)
+    (unless (vc-blame-uncommitted? group)
+      (decorate-line! cx name "blame-subject" line 'below (string-append "  " (list-ref group 7)) 'text)
+      (let ([hints (vc-blame-hints group (or (window-width cx (current-window cx)) 100))])
+        (unless (equal? hints "")
+          (decorate-line! cx name "blame-hints" line 'below hints 'muted))))))
 
 ;; From the key bar's tick: the detail follows the cursor, and the margins go with it when
 ;; it nears the end of those drawn.
@@ -7153,10 +7236,12 @@
   (define view (vc-blame-view name))
   (when (and view (hash-ref view "ready"))
     (define line (vc-current-line cx))
-    (unless (equal? line (hash-ref view "line"))
+    (define width (or (window-width cx (current-window cx)) 100))
+    (unless (and (equal? line (hash-ref view "line")) (equal? width (hash-try-get view "width")))
       (vc-blame-put! name "line" line)
-      (when (or (and (> (hash-ref view "from") 0) (< line (+ (hash-ref view "from") 300)))
-                (and (< (hash-ref view "to") (hash-ref view "lines")) (> line (- (hash-ref view "to") 300))))
+      (vc-blame-put! name "width" width)
+      (when (or (and (> (hash-ref view "from") 0) (< line (+ (hash-ref view "from") 150)))
+                (and (< (hash-ref view "to") (hash-ref view "lines")) (> line (- (hash-ref view "to") 150))))
         (vc-blame-margins! cx name line))
       (vc-blame-detail! cx name line))))
 
@@ -7237,7 +7322,22 @@
        (vc-blame-put! name "ready" #t)
        (vc-blame-put! name "line" -1)
        (when history
-         (set-buffer-text! cx name (vc-blame-text lines))
+         ;; The line b came from, where this version still has it: the nearest line of
+         ;; the same text, else the line of the same number.
+         (define want (hash-try-get view "want"))
+         (define at
+           (if (and want (pair? lines))
+               (let loop ([distance 0])
+                 (define before (- (car want) distance))
+                 (define after (+ (car want) distance))
+                 (cond
+                   [(and (< before 0) (>= after (length lines))) (min (car want) (- (length lines) 1))]
+                   [(and (>= before 0) (< before (length lines)) (equal? (list-ref lines before) (cadr want))) before]
+                   [(and (< after (length lines)) (equal? (list-ref lines after) (cadr want))) after]
+                   [else (loop (+ distance 1))]))
+               0))
+         (vc-blame-put! name "center" at)
+         (refresh-buffer-text-at! cx name (vc-blame-text lines) at)
          (define id (buffer-id cx name))
          (when id
            (set-buffer-state-of! cx id #t (hash-ref view "major"))
@@ -7253,8 +7353,8 @@
   (define view (vc-blame-view name))
   (when view
     (define id (buffer-id cx name))
-    (undecorate! cx name "blame")
-    (undecorate! cx name "blame-detail")
+    (for-each (lambda (key) (undecorate! cx name key))
+              (append vc-blame-keys (list "blame-detail" "blame-subject" "blame-hints")))
     (set! vc-blame-views (hash-insert vc-blame-views name #f))
     (when id
       (if (equal? name (hash-ref view "origin"))
@@ -7361,7 +7461,9 @@
                 (hash-insert vc-blame-views fresh
                              (hash "root" (hash-ref view "root") "path" (list-ref group 9) "rev" before "origin" origin "chain" (list)
                                    "major" (hash-ref view "major") "was" #f "groups" (list) "blank" "" "lines" 0 "from" 0 "to" 0
-                                   "line" -1 "center" 0 "ready" #f "gen" vc-blame-count)))
+                                   "line" -1 "center" 0 "ready" #f "gen" vc-blame-count
+                                   "want" (list (vc-current-line cx)
+                                                (buffer-substring cx (line-start cx (vc-current-line cx)) (line-end cx (vc-current-line cx)))))))
           (vc-blame-put! origin "chain" (append (hash-ref (vc-blame-view origin) "chain") (list fresh)))
           (set-buffer-text! cx fresh "Reading the blame...\n")
           (display-buffer cx fresh)
@@ -7501,20 +7603,30 @@
   (define offset (+ (length first-lines) 1))
   (define pairs
     (append
-     (cond [(member status (list "testing" "skipped" "waiting")) (list (list "0" "0 10 accent"))]
-           [(equal? status "done") (list (list "0" "0 9 accent"))]
+     ;; The names of the three facts are muted, as the canvas has them; the count left is warm.
+     (cond [(member status (list "testing" "skipped" "waiting")) (list (list "0" "0 10 muted"))]
+           [(equal? status "done") (list (list "0" "0 9 muted"))]
            [else (list)])
-     (if (equal? status "none") (list) (list (list "1" "0 5 muted") (list "2" "0 4 muted")))
+     (if (equal? status "none") (list)
+         (list (list "1" (string-append "0 5 muted"
+                                        (if (member status (list "testing" "skipped"))
+                                            (string-append " 6 " (number->string (+ 6 (string-length (vc-bisect-plural all "commit")))) " warning")
+                                            "")))
+               (list "2" "0 4 muted")))
      (if (null? commits) (list) (list (list (number->string (- offset 1)) "0 7 link")))
      (let loop ([left commits] [i 0] [found (list)])
        (if (null? left)
            (reverse found)
            (let* ([kind (car (car left))]
-                  [face (cond [(equal? kind "bad") "error"] [(equal? kind "good") "success"] [(equal? kind "skip") "warning"]
-                              [(equal? kind "testing") "accent"] [else #f])])
+                  [face (cond [(equal? kind "bad") "error"] [(equal? kind "good") "success"] [(equal? kind "skip") "muted"]
+                              [(equal? kind "testing") "warning"] [else #f])]
+                  [id (if (equal? kind "more") "" " 10 17 number")])
              (loop (cdr left) (+ i 1)
-                   (if face
-                       (cons (list (number->string (+ offset i)) (string-append "2 " (number->string (+ 2 (string-length kind))) " " face)) found)
+                   (if (or face (not (equal? id "")))
+                       (cons (list (number->string (+ offset i))
+                                   (string-append (if face (string-append "2 " (number->string (+ 2 (string-length kind))) " " face) "") 
+                                                  (if face id (substring id 1 (string-length id)))))
+                             found)
                        found)))))))
   (define faces (apply append pairs))
   (list (string-join lines "\n") meta faces
@@ -7844,7 +7956,7 @@
      (list (append
             (cond
               [(and run (vc-run-live? run)) (list (list "C-c C-c" "stop…"))]
-              [(equal? state "stopped") (list (list "RET" "open the file") (list "C-c C-c" "continue") (list "S" "skip…") (list "A" "abort…"))]
+              [(equal? state "stopped") (list (list "RET" "open the merge editor") (list "C-c C-c" "continue") (list "S" "skip…") (list "A" "abort…"))]
               [(and run (equal? (hash-ref run "hint") "rejected"))
                (list (list "r" "pull with rebase, then push") (list "l" "show their commits") (list "f" "force with lease…"))]
               [else (list)])
@@ -7934,7 +8046,7 @@
 (define (vc-buffer? cx)
   (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode"))))
+                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
@@ -8109,7 +8221,7 @@
        (lambda (row)
          (add! (string-append "  " (vc-pad (list-ref row 2) 9) (list-ref row 1)
                               (if (= (vc-jj-sides (list-ref row 2)) 2)
-                                  "  RET resolves it in the merge editor"
+                                  "  RET opens the merge editor"
                                   "  RET says how: only 2-sided conflicts open in the merge editor"))
                (list "conflict" (list-ref row 1) (list-ref row 2))))
        conflicts)))
@@ -9214,7 +9326,7 @@
                        (vc-de-names-text (hash-ref tally "kept"))
                        (if (equal? verb "split") "   keeps the description" ""))
         (list "summary"))
-  (define grammar-note "Grammar  Tree-sitter, as in the buffer. A file with no grammar is chosen by lines; a binary file, a link or a mode change whole.")
+  (define grammar-note "Grammar  Tree-sitter as in the buffer · no grammar: by lines · binary files, links, modes: whole.")
   (add! grammar-note (list "note") (vc-de-whole-spec grammar-note "muted"))
   (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
 
