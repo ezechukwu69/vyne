@@ -446,6 +446,15 @@
                      "Indent guides off"
                      (string-append "Indent guides every " (number->string wanted) " columns")))))
 
+(define-command "toggle-relative-line-numbers" "editing"
+  "Number the lines from the cursor's, or from the top of the buffer again, in every buffer. Turns the numbers on when they are off. A mode that hides them, such as a version control list, still does."
+  "M-x t o g g l e - r e l a t i v e - l i n e - n u m b e r s RET"
+  (lambda (cx)
+    (define now (setting "line-numbers"))
+    (define relative (or (equal? now "relative") (equal? now 'relative)))
+    (set-setting! 'line-numbers (if relative "absolute" "relative"))
+    (message! cx (if relative "Line numbers from the top" "Line numbers relative to the cursor"))))
+
 ;; Showing text larger or smaller. Each step is a tenth.
 (define %text-scale-limit 10)
 

@@ -689,6 +689,7 @@ command toggle-inlay-hints
 command toggle-inline-diagnostics
 command toggle-popup
 command toggle-read-only
+command toggle-relative-line-numbers
 command toml-mode
 command transpose-chars
 command transpose-words

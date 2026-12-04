@@ -73,6 +73,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `snippet-previous-place` | `M-TAB` | Select the place before this one in the snippet being filled in. |
 | `toggle-read-only` | `C-x C-q` | Stop this buffer's text being changed, or let it be changed again. |
 | `toggle-indent-guides` |  | Draw lines through this buffer's indentation, or stop. They come back as far apart as they were, else as the setting indent-guides says, else one step of indentation apart. |
+| `toggle-relative-line-numbers` |  | Number the lines from the cursor's, or from the top of the buffer again, in every buffer. Turns the numbers on when they are off. A mode that hides them, such as a version control list, still does. |
 
 ## Reordering and changing case
 

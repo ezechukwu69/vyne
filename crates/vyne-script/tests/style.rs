@@ -768,6 +768,24 @@ fn indent_guides_are_turned_on_and_off_in_one_buffer() {
     assert_eq!(set, Some(Setting::Integer(2)));
 }
 
+#[test]
+fn line_numbers_are_toggled_between_relative_and_absolute() {
+    let mut s = Server::new();
+    let numbers = |s: &Server| s.editor.style().setting("line-numbers").cloned();
+    let toggled = |s: &mut Server| {
+        s.run("M-x t o g g l e - r e l a t i v e - l i n e - n u m b e r s RET");
+        s.heard()
+    };
+    assert_eq!(toggled(&mut s), ["Line numbers relative to the cursor"]);
+    assert_eq!(numbers(&s), Some(Setting::Text("relative".into())));
+    assert_eq!(toggled(&mut s), ["Line numbers from the top"]);
+    assert_eq!(numbers(&s), Some(Setting::Text("absolute".into())));
+    // Off, they come back relative.
+    s.eval("(set-setting! 'line-numbers \"off\")").unwrap();
+    assert_eq!(toggled(&mut s), ["Line numbers relative to the cursor"]);
+    assert_eq!(numbers(&s), Some(Setting::Text("relative".into())));
+}
+
 /// The popular themes built in: each is there, has every face Vyne Night has, and is
 /// drawn with once chosen. Their notices name each one.
 const POPULAR: [&str; 28] = [
