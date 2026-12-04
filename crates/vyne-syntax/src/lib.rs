@@ -583,7 +583,11 @@ mod tests {
         }
         let text = "<script>\nexport default { data() { return 1 } }\n</script>\n";
         let found = faces(&parse("vue", text), text);
-        for expected in [("export", "keyword"), ("return", "keyword"), ("data", "function")] {
+        for expected in [
+            ("export", "keyword"),
+            ("return", "keyword"),
+            ("data", "function"),
+        ] {
             assert!(found.contains(&expected), "{expected:?} in {found:?}");
         }
     }
