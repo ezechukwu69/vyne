@@ -810,7 +810,7 @@ mod tests {
         let texts: Vec<&str> = found.iter().map(|row| row.text.as_str()).collect();
         assert_eq!(texts, ["a", "    Run | Debug", "    b"]);
         assert!(found[1].continues && found[1].origin.is_none());
-        assert_eq!(found[1].clicks, [4..15]);
+        assert!(found[1].clicks.len() == 1 && found[1].clicks[0] == (4..15));
         assert_eq!(found[1].marks[0].range, 4..15);
         // The cursor's row is kept in a window too low for all of them.
         shown.rows = 2;

@@ -1,11 +1,11 @@
  *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ○ idle   C-c C-k  stop
 ──────────────────────────────────────────│
 Agents                                    │Plan  1 done · 1 in progress · 1 to go
-                                          │Plan progress ████████░░░░░░░░░░░░░░░░░░░ 33%
+                                          │Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
 State    Agent    Kind    Project     F  W│✓ Read it
 ○ idle   fake     ACP v1  /tmp/vgc/t  0   │◐ Change it
                                           │○ Test it
-                                          │[ p  Pause after this step ] [ e  Edit plan ]
+                                          │[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
                                           │
                                           │YOU
                                           │plan

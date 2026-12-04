@@ -125,8 +125,8 @@
                            'wrap #t))
                    steps))
        (row (list 'gap 1)
-            (ui-button (if (hash-ref state 'pause) "p  Stop pausing" "p  Pause after this step") 'key "pause")
-            (ui-button "e  Edit plan" 'key "editplan")))))
+            (ui-button (if (hash-ref state 'pause) "C-c a p  Stop pausing" "C-c a p  Pause after this step") 'key "pause")
+            (ui-button "C-c a e  Edit plan" 'key "editplan")))))
 
 ;; Keys as the design draws them: a cap, then what it does.
 (define (%agent-keys items)
@@ -310,8 +310,11 @@
                              (if (null? (%agent-turns-of (hash-ref state 'sid))) (list) (list (list "C-c a u" "undo turn"))))))
    (if (equal? why "") (spacer 0) (text (string-append "Ended: " why) 'face 'error 'wrap #t))
    (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'warning 'wrap #t))
-   ;; Signing in is offered when something went wrong, not over every session.
-   (if (or (not failed) (null? (%agent-of "auth" rows)))
+   ;; Signing in is offered until the agent first answers, and when something went wrong:
+   ;; an agent that is not signed in fails its first prompt inside, saying nothing here.
+   (if (or (null? (%agent-of "auth" rows))
+           (and (not failed)
+                (pair? (filter (lambda (r) (and (equal? (car r) "msg") (equal? (%agent-cell r 1) "agent"))) rows))))
        (spacer 0)
        (row (list 'gap 1)
             (text "Sign in:" 'face 'ui-muted)

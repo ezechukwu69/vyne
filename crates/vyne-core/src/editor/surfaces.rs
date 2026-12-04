@@ -296,12 +296,13 @@ impl Editor {
                 continue;
             };
             // A command that is running has its outcome taken as the one running: a
-            // tick starting another would leave that outcome unclaimed and lost. The
-            // timer fires again after its period.
+            // tick starting another would leave that outcome unclaimed and lost. In a
+            // prompt, menu or search it would run on the prompt's buffer. It waits as a
+            // task's result does, and the timer fires again after its period.
             if self
                 .sessions
                 .get(&session)
-                .is_some_and(|state| state.running.is_some())
+                .is_some_and(|state| !state.free())
             {
                 continue;
             }

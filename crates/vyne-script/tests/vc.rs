@@ -1251,12 +1251,8 @@ fn the_key_bar_says_what_point_can_do() {
         said.contains("commit") && said.contains("diff") && said.contains("all actions"),
         "{said}"
     );
-    // G7 added the branch and worktree menus, G8 fetch, pull, push, merge and rebase.
-    assert!(
-        said.contains("branches") && said.contains("worktrees"),
-        "{said}"
-    );
-    for wanted in ["fetch", "pull", "push", "merge", "rebase"] {
+    // The design's few: the rest of the menus are under ? (all actions).
+    for wanted in ["log", "branch", "push"] {
         assert!(said.contains(wanted), "{wanted} in {said}");
     }
     // On a file: stage, discard, fold, visit.

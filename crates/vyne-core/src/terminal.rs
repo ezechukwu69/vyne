@@ -620,6 +620,8 @@ impl Basic {
                 row.truncate(cols - n);
                 row.splice(from..from, std::iter::repeat_n(Cell::BLANK, n));
             }
+            // `CSI > 4 ; 1 m` and the like set keyboard modes, not the pen.
+            b'm' if matches!(self.params.first(), Some(b'>' | b'<' | b'=' | b'?')) => {}
             b'm' => self.sgr_groups(),
             b'h' | b'l' if private => {
                 let on = last == b'h';
@@ -1041,7 +1043,8 @@ mod tests {
     #[test]
     fn a_colon_joins_the_parts_of_one_parameter_of_a_graphic_rendition() {
         // 4:0 ends an underline and does not reset; 4:3 is one; 38:2::r:g:b is a colour.
-        let (emulator, _) = run(b"\x1b[1m\x1b[4:0ma\x1b[4:3mb\x1b[38:2::1:2:3mc\x1b[4:0md");
+        let (emulator, _) =
+            run(b"\x1b[1m\x1b[4:0ma\x1b[4:3mb\x1b[38:2::1:2:3mc\x1b[>4;2m\x1b[4:0md");
         let row = emulator.screen().row(0);
         let under = |n: usize| row[n].attrs & attr::UNDERLINE != 0;
         assert_eq!(

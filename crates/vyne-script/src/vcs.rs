@@ -1652,7 +1652,8 @@ pub(crate) fn focus_line(text: &str, starts: &[usize], file: usize, new_line: us
 /// A path with the home directory written `~`, for showing: a path elsewhere is as it was.
 fn under_home(path: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
-    match path.strip_prefix(home.trim_end_matches('/')) {
+    let home = home.trim_end_matches('/');
+    match path.strip_prefix(home) {
         Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
             format!("~{rest}")
         }
