@@ -68,6 +68,9 @@ pub struct Tree {
     within: Option<tree_sitter::Tree>,
     /// The text of the comments, which are parsed for the tags within them.
     comments: Option<tree_sitter::Tree>,
+    /// The parts in other languages that the language's injection query finds, each
+    /// language's parts parsed as one.
+    injected: Vec<(&'static Language, tree_sitter::Tree)>,
 }
 
 impl std::fmt::Debug for Tree {
@@ -100,6 +103,125 @@ fn parse_with<'a>(
     };
     let options = ParseOptions::new().progress_callback(&mut stop);
     parser.parse_with_options(&mut |byte, _| read(byte), old, Some(options))
+}
+
+/// The bytes of a stretch of a text that `read` gives in pieces.
+fn bytes_of<'a>(read: &impl Fn(usize) -> &'a [u8], range: Range<usize>) -> Vec<u8> {
+    let mut found = Vec::with_capacity(range.len());
+    while found.len() < range.len() {
+        let piece = read(range.start + found.len());
+        if piece.is_empty() {
+            break;
+        }
+        let wanted = (range.len() - found.len()).min(piece.len());
+        found.extend_from_slice(&piece[..wanted]);
+    }
+    found
+}
+
+/// The language an injection names, by its name or one that people write for it, as
+/// after the backticks that open code in Markdown.
+fn named(name: &str) -> Option<&'static Language> {
+    let name = name.trim().to_ascii_lowercase();
+    let name = match name.as_str() {
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "ts" | "mts" | "cts" => "typescript",
+        "c++" | "cc" | "cxx" | "hpp" => "cpp",
+        "sh" | "shell" | "zsh" => "bash",
+        "py" | "python3" => "python",
+        "rs" => "rust",
+        "yml" => "yaml",
+        "golang" => "go",
+        "scm" => "scheme",
+        "md" => "markdown",
+        "patch" => "diff",
+        other => other,
+    };
+    languages::language(name)
+}
+
+/// Where the injection query of a tree's language finds text in other languages,
+/// by language, in order and apart.
+fn injections<'a>(
+    language: &'static Language,
+    main: &tree_sitter::Tree,
+    read: &impl Fn(usize) -> &'a [u8],
+) -> Vec<(&'static Language, Vec<tree_sitter::Range>)> {
+    let Some(query) = language.injecting() else {
+        return Vec::new();
+    };
+    let names = query.capture_names();
+    let mut cursor = QueryCursor::new();
+    cursor.set_match_limit(256);
+    let provider = |node: Node<'_>| std::iter::once(bytes_of(read, node.byte_range()));
+    let mut matches = cursor.matches(query, main.root_node(), provider);
+    let mut found: Vec<(&'static Language, Vec<tree_sitter::Range>)> = Vec::new();
+    // shortcut: at most this many parts, so that text made to match everywhere cannot
+    // hold up parsing; raise it if long files lose the faces of their later parts.
+    let mut left = 2_000;
+    while let Some(matched) = matches.next() {
+        // A predicate that only another editor knows is taken not to hold.
+        if !query.general_predicates(matched.pattern_index).is_empty() {
+            continue;
+        }
+        let set = query.property_settings(matched.pattern_index).iter();
+        let said = set
+            .filter(|setting| matches!(&*setting.key, "injection.language" | "language"))
+            .find_map(|setting| setting.value.as_deref().map(str::to_owned));
+        let mut inner = said;
+        let mut parts = Vec::new();
+        for capture in matched.captures() {
+            match names[capture.index as usize] {
+                "injection.language" | "language" => {
+                    let text = bytes_of(read, capture.node.byte_range());
+                    inner = Some(String::from_utf8_lossy(&text).into_owned());
+                }
+                "injection.content" | "content" => parts.push(capture.node.range()),
+                _ => {}
+            }
+        }
+        let Some(inner) = inner.as_deref().and_then(named) else {
+            continue;
+        };
+        // Comments and the text within lines have passes of their own, and a language
+        // within itself is left as the main tree reads it.
+        let own = [
+            Some(language),
+            language.within(),
+            languages::language(COMMENTS),
+        ];
+        if own.iter().flatten().any(|one| std::ptr::eq(*one, inner)) {
+            continue;
+        }
+        let at = match found.iter().position(|(one, _)| std::ptr::eq(*one, inner)) {
+            Some(at) => at,
+            None => {
+                found.push((inner, Vec::new()));
+                found.len() - 1
+            }
+        };
+        found[at].1.extend(
+            parts
+                .into_iter()
+                .filter(|part| part.start_byte < part.end_byte),
+        );
+        left -= 1;
+        if left == 0 {
+            break;
+        }
+    }
+    // A parser takes its parts in order, none over another.
+    for (_, parts) in &mut found {
+        parts.sort_by_key(|part| (part.start_byte, std::cmp::Reverse(part.end_byte)));
+        let mut end = 0;
+        parts.retain(|part| {
+            let apart = part.start_byte >= end;
+            end = end.max(part.end_byte);
+            apart
+        });
+    }
+    found.retain(|(_, parts)| !parts.is_empty());
+    found
 }
 
 /// The places of the outermost nodes of the kinds wanted.
@@ -135,10 +257,9 @@ impl Tree {
         let old = old.filter(|old| std::ptr::eq(old.language, language));
         let main = old.map(|old| &old.main);
         let main = parse_with(language.grammar(), &read, main, &[], &cancelled)?;
-        // shortcut: the only texts parsed with a grammar of their own inside another
-        // are those within lines of Markdown and within comments, each kind as one;
-        // fenced code, macros and the like need injection queries. Both are looked
-        // for through the whole tree after every parse.
+        // The texts within lines of Markdown and within comments are found here, each
+        // kind as one; the rest that is in other languages, by the language's injection
+        // query. All are looked for through the whole tree after every parse.
         let inside = |inner: &'static Language,
                       ranges: Vec<tree_sitter::Range>,
                       earlier: Option<&tree_sitter::Tree>| {
@@ -174,11 +295,32 @@ impl Tree {
             }
             None => None,
         };
+        // shortcut: one level only, and each language's parts are parsed as one text,
+        // so two blocks of code in one language read as one; parse each apart if that
+        // gives wrong faces.
+        let mut injected = Vec::new();
+        for (inner, parts) in injections(language, &main, &read) {
+            let earlier = old.and_then(|old| {
+                let same = old
+                    .injected
+                    .iter()
+                    .find(|(one, _)| std::ptr::eq(*one, inner));
+                same.map(|(_, tree)| tree)
+            });
+            let tree = parse_with(inner.grammar(), &read, earlier, &parts, &cancelled);
+            match tree {
+                Some(tree) => injected.push((inner, tree)),
+                // An injection that cannot be parsed leaves the rest as it is.
+                None if cancelled() => return None,
+                None => {}
+            }
+        }
         Some(Self {
             language,
             main,
             within,
             comments,
+            injected,
         })
     }
 
@@ -219,6 +361,9 @@ impl Tree {
         for inner in [&mut self.within, &mut self.comments].into_iter().flatten() {
             inner.edit(&edit);
         }
+        for (_, inner) in &mut self.injected {
+            inner.edit(&edit);
+        }
     }
 
     /// The faces of a stretch of the text, in the order they are drawn, so that a
@@ -231,6 +376,9 @@ impl Tree {
         let mut found = Vec::new();
         captured(self.language, &self.main, range.clone(), &text, &mut found);
         if let (Some(inner), Some(tree)) = (self.language.within(), &self.within) {
+            captured(inner, tree, range.clone(), &text, &mut found);
+        }
+        for (inner, tree) in &self.injected {
             captured(inner, tree, range.clone(), &text, &mut found);
         }
         // Over the comment's own face.
@@ -378,6 +526,10 @@ mod tests {
             if let Err(error) = tree_sitter::Query::new(language.grammar(), indents) {
                 panic!("{name}: indents: {error}");
             }
+            let injections = language.injection_query();
+            if let Err(error) = tree_sitter::Query::new(language.grammar(), injections) {
+                panic!("{name}: injections: {error}");
+            }
         }
         assert!(language("cobol").is_none());
     }
@@ -407,6 +559,56 @@ mod tests {
                 .any(|&(part, face)| part == "a.md" && face == "link"),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn text_in_another_language_has_that_language_s_faces() {
+        let text = "# A\n\n```rust\nfn main() {}\n```\n\n```ts\nlet x = 1;\n```\n";
+        let found = faces(&parse("markdown", text), text);
+        for expected in [("fn", "keyword"), ("main", "function"), ("let", "keyword")] {
+            assert!(found.contains(&expected), "{expected:?} in {found:?}");
+        }
+        let text = "<template>\n  <p v-if=\"ok\" :class=\"c\">{{ count + 1 }}</p>\n</template>\n\n<script setup lang=\"ts\">\nconst count: number = 1\n</script>\n\n<style scoped>\np { color: red; }\n</style>\n";
+        let found = faces(&parse("vue", text), text);
+        for expected in [
+            ("template", "keyword"),
+            ("v-if", "keyword"),
+            ("const", "keyword"),
+            ("number", "type"),
+            ("1", "number"),
+            ("color", "error"),
+            ("red", "number"),
+        ] {
+            assert!(found.contains(&expected), "{expected:?} in {found:?}");
+        }
+        let text = "<script>\nexport default { data() { return 1 } }\n</script>\n";
+        let found = faces(&parse("vue", text), text);
+        for expected in [("export", "keyword"), ("return", "keyword"), ("data", "function")] {
+            assert!(found.contains(&expected), "{expected:?} in {found:?}");
+        }
+    }
+
+    #[test]
+    fn text_in_another_language_keeps_its_faces_through_an_edit() {
+        let text = "<script>\nreturn 1\n</script>\n";
+        let mut tree = parse("vue", text);
+        // A line is put before it.
+        tree.edit(&Edit {
+            start: 0,
+            old_end: 0,
+            new_end: 5,
+            start_place: Place::default(),
+            old_end_place: Place::default(),
+            new_end_place: Place { line: 1, column: 0 },
+        });
+        let changed = "<a/>\n<script>\nreturn 1\n</script>\n";
+        let found = faces(&tree, changed);
+        assert!(found.contains(&("return", "keyword")), "{found:?}");
+        let read = |byte: usize| changed.as_bytes().get(byte..).unwrap_or_default();
+        let again = Tree::parse(tree.language(), read, Some(&tree), || false).unwrap();
+        let found = faces(&again, changed);
+        assert!(found.contains(&("return", "keyword")), "{found:?}");
+        assert!(found.contains(&("a", "keyword")), "{found:?}");
     }
 
     #[test]

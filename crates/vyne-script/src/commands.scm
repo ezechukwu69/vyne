@@ -1870,9 +1870,11 @@
   (list "*.sh" "*.bash" "*.zsh" "*.bats" "*.ebuild" ".bashrc" ".bash_aliases"
         ".bash_login" ".bash_logout" ".bash_profile" ".envrc" ".profile" ".zlogin"
         ".zprofile" ".zsh_profile" ".zshenv" ".zshrc" "APKBUILD" "PKGBUILD"))
+(%language-mode "toml-mode" "TOML" "toml" "# %s" (list "*.toml"))
 (%language-mode "tsx-mode" "TSX" "tsx" "// %s" (list "*.tsx"))
 (%language-mode "typescript-mode" "TypeScript" "typescript" "// %s"
   (list "*.ts" "*.cts" "*.mts"))
+(%language-mode "vue-mode" "Vue" "vue" "<!-- %s -->" (list "*.vue"))
 (%language-mode "yaml-mode" "YAML" "yaml" "# %s" (list "*.yml" "*.yaml" "*.bst" ".clang-format" ".clangd" "pixi.lock"))
 ;; Where changes a language server asks for are shown before they are made.
 (%language-mode "server-changes-mode" "Changes" "" "" (list))
@@ -1882,10 +1884,8 @@
 (set-setting-for! (list 'mode 'server-changes-mode) 'line-numbers 'off)
 (display-rule! "server-changes" (list "name" "*server changes*")
                (list "popup-bottom" "split-right") #f #t)
-;; No grammar built in parses these; they are for their language servers.
+;; No grammar built in parses this; it is for its language server.
 (%language-mode "html-mode" "HTML" "" "<!-- %s -->" (list "*.html" "*.htm"))
-(%language-mode "toml-mode" "TOML" "" "# %s" (list "*.toml"))
-(%language-mode "vue-mode" "Vue" "" "<!-- %s -->" (list "*.vue"))
 
 ;; What saving does to the text, as .editorconfig files may ask: they set these in the
 ;; buffers of their files, and set-setting-for! can too.

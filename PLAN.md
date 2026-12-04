@@ -1373,6 +1373,17 @@ and versions vary.
 - [x] A major mode for every grammar built in, Dart's among them (asked for by the
       owner on 2026-11-29) (done 2026-11-29: [the list](docs/site/syntax.md#grammars-there-are);
       the grammars only used within others have none)
+- [x] TOML's grammar built in, with its highlights and its tables as symbols, for
+      `toml-mode`, whose server (taplo) was there already (asked for by the owner on
+      2026-12-03) (done 2026-12-03: tree-sitter-toml-ng 0.7.0; JavaScript and TypeScript
+      already had their grammars and servers)
+- [x] Text in other languages coloured as those languages, by each grammar's
+      `injections.scm` (Markdown's code blocks, JSDoc, regular expressions, CSS in
+      JavaScript), and Vue's grammar built in, so a `.vue` file's template, script,
+      styles and expressions each have their faces (asked for by the owner on 2026-12-04)
+      (done 2026-12-04: one level deep, each language's parts read as one text; Vue's C
+      sources are kept in `vendor/tree-sitter-vue`, see
+      [text in other languages](docs/site/syntax.md#text-in-other-languages))
 - [x] Parsers of one's own: a language Vyne has no parser for can be given one, as a
       compiled library with its queries (asked for by the owner on 2026-11-29) (done
       2026-11-29: `load-grammar!`, see
@@ -3443,6 +3454,12 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [ ] Debug lenses (wait for the debugger, M16)
 - [ ] Running the default configs of Python, shell, HTML and CSS (waits on the owner
       agreeing to install those servers)
+- [ ] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
+      list them: a catalogue of each one's grammar source (for `install-grammar`, so
+      none is compiled into Vyne), queries, major mode, file patterns, comment form and
+      default language server, with a command that installs a grammar the first time
+      its file is opened (asked for by the owner on 2026-12-03; the queries' licences
+      and how their capture names map onto Vyne's faces are to be checked first)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

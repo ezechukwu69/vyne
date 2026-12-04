@@ -72,8 +72,8 @@ load the library and the directory of its queries instead:
 (load-grammar! "zig" "~/grammars/zig.dylib" "~/grammars/zig/queries")
 ```
 
-The queries are `highlights.scm`, which is required, `outline.scm`, `textobjects.scm`
-and `indents.scm`. [Syntax](syntax.md#grammars-of-your-own) says what each does and where
+The queries are `highlights.scm`, which is required, `outline.scm`, `textobjects.scm`,
+`indents.scm` and `injections.scm`. [Syntax](syntax.md#grammars-of-your-own) says what each does and where
 a built grammar is kept.
 
 ### Link it to the mode
