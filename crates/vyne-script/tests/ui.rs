@@ -251,6 +251,33 @@ fn marks_on_text_and_clickable_status_items_belong_to_their_owner() {
     assert_eq!(s.editor.decorations(buffer).len(), 2);
 }
 
+#[test]
+fn a_click_on_a_row_above_a_line_runs_its_command() {
+    let mut s = Server::new();
+    s.command("hit", "C-c 3", r#"(message! cx "hit")"#);
+    s.command(
+        "mark",
+        "C-c 1",
+        r#"(decorate-line! cx (buffer-name cx) 'a 0 'above "Run it" 'ui-muted "hit")
+           (decorate-line! cx (buffer-name cx) 'b 1 'above "No command" 'ui-muted)"#,
+    );
+    s.run("C-c 1");
+    let window = s.editor.session(common::A).unwrap().window().id;
+    let click = |s: &mut Server, line| {
+        s.send(vyne_core::Event::Lens {
+            session: common::A,
+            window,
+            line,
+        });
+        s.settle();
+    };
+    // A row without a command is not clickable, and the line has no lens.
+    click(&mut s, 1);
+    assert_ne!(s.heard().last().map(String::as_str), Some("hit"));
+    click(&mut s, 0);
+    assert_eq!(s.heard().last().map(String::as_str), Some("hit"));
+}
+
 const FORM: &str = r#"
 (define-component "form"
   (lambda (state)

@@ -1098,12 +1098,11 @@ impl Painter<'_> {
         across: usize,
         window: u64,
     ) {
-        for mark in &row.marks {
-            if ![LENS, HEADING, PLACE].contains(&mark.face.as_str()) {
-                continue;
-            }
+        let marks = row.marks.iter();
+        let marks = marks.filter(|mark| [LENS, HEADING, PLACE].contains(&mark.face.as_str()));
+        for range in marks.map(|mark| &mark.range).chain(&row.clicks) {
             let at = |byte: usize| width(&row.text[..byte.min(row.text.len())]);
-            let (from, to) = (at(mark.range.start), at(mark.range.end));
+            let (from, to) = (at(range.start), at(range.end));
             let (from, to) = (
                 from.saturating_sub(shift),
                 to.saturating_sub(shift).min(across),

@@ -2120,15 +2120,16 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [x] Scheme API to declare elements, update them and handle their events, with a
       versioned schema and a documented compatibility policy
 - [ ] Places: side and bottom panels, buffers made of elements, status and tab line
-      items, popups anchored to text, context menu entries (built except popups that hold a
-      surface; status items take clicks in both clients, and since 2026-12-03 a right click
-      opens the context menu, in the window and the terminal client)
+      items, popups anchored to text, context menu entries (built, including popups that hold
+      a surface, 1cce0fc; status items take clicks in both clients, and since 2026-12-03 a right
+      click opens the context menu, in the window and the terminal client)
 - [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
 - [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
-      lines above code, hover content (built except hover content, clicks on rows above
-      code, and moving with edits)
+      lines above code, hover content (built except hover content, and moving with edits;
+      clicks on rows above code with a command done 2026-12-04, see
+      [plugin-ui](docs/site/plugin-ui.md#marks-on-text-status-items-and-the-context-menu))
 - [x] Images through the support from M12; no free drawing (done 2026-12-01: the `image` element, `(image options)`, drawn by both clients)
 - [x] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
       grids, scrolling and splits) from Scheme, from which components are composed, those

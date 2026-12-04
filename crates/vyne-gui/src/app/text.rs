@@ -586,8 +586,11 @@ impl Element for TextArea {
                 }
                 let marks = drawn.row.marks.iter();
                 let clicked = [layout::LENS, layout::HEADING, layout::PLACE];
-                for mark in marks.filter(|mark| clicked.contains(&mark.face.as_str())) {
-                    let offered = block(x(mark.range.start), x(mark.range.end));
+                let marks = marks.filter(|mark| clicked.contains(&mark.face.as_str()));
+                // What a plugin put above the line with a command is clicked as a lens is.
+                let ranges = marks.map(|mark| &mark.range).chain(&drawn.row.clicks);
+                for range in ranges {
+                    let offered = block(x(range.start), x(range.end));
                     let hit = offered.intersect(&text_bounds);
                     let (editor, id) = (self.0.clone(), self.1);
                     let line = drawn.row.number;

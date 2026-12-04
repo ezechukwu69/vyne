@@ -922,6 +922,9 @@ pub struct Note {
     /// it after the line's text.
     #[serde(default)]
     pub above: bool,
+    /// Whether a click on it runs a command, as a click on a code lens does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clickable: bool,
     /// Where a client that can write within a line writes it instead, and in what
     /// words.
     #[serde(default, skip_serializing_if = "Option::is_none")]

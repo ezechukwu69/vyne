@@ -773,6 +773,7 @@ mod tests {
                     cursors: Vec::new(),
                     current: number == 9,
                     note: None,
+                    clicks: Vec::new(),
                     origin: None,
                 })
             })
@@ -801,6 +802,7 @@ mod tests {
             cursors: Vec::new(),
             current: false,
             note: None,
+            clicks: Vec::new(),
             origin: None,
         };
         assert!(area.sign(&row(9, false)).is_some());

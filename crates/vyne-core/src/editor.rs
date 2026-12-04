@@ -3122,6 +3122,24 @@ impl Editor {
                 state.menu = None;
                 state.pending.clear();
                 state.reading = None;
+                let buffer = state.window.buffer;
+                // A row a plugin put above the line, with a command, unless a language
+                // server offers something there.
+                let above = self.decorations(buffer).iter().find(|one| {
+                    one.kind == crate::decorate::Kind::Above
+                        && one.line == line as usize
+                        && !one.command.is_empty()
+                });
+                if let Some(command) = above.map(|one| one.command.clone())
+                    && !self.lenses_shown(buffer).iter().any(|one| {
+                        self.buffer(buffer).is_some_and(|open| {
+                            open.buffer().text().line_of(one.offset) == line as usize
+                        })
+                    })
+                {
+                    self.run(session, &command, Asked::Nothing, effects);
+                    return;
+                }
                 let line = [line.to_string()];
                 self.run(session, RUN_LENS, Asked::About(&line), effects);
             }

@@ -825,6 +825,7 @@ fn notes(
                 face: HINT_FACE.to_owned(),
                 below: false,
                 above: false,
+                clickable: false,
                 within: within.then(|| Within {
                     column: column as u64,
                     text: said(&one.inline),
@@ -847,6 +848,7 @@ fn notes(
         face: LENS_FACE.to_owned(),
         below: false,
         above: false,
+        clickable: false,
         within: None,
     });
     let mut notes: Vec<Note> = hinted.chain(offered).collect();
@@ -868,6 +870,7 @@ fn notes(
                 face: one.face.clone(),
                 below,
                 above,
+                clickable: above && !one.command.is_empty(),
                 within: margin.then(|| Within {
                     column: 0,
                     text: text.clone(),
@@ -889,6 +892,7 @@ fn notes(
         face: diagnostic_face(severity, false).to_owned(),
         below,
         above: false,
+        clickable: false,
         within: None,
     };
     let only = editor.writes_diagnostics_at_cursor_only(window.buffer);

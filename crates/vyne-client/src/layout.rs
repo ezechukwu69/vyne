@@ -46,6 +46,9 @@ pub struct Row {
     /// Where text that is no part of the buffer begins, if the row has any: a note
     /// about its line.
     pub note: Option<usize>,
+    /// Where in the text a click runs a command: a note the server said can be
+    /// clicked.
+    pub clicks: Vec<std::ops::Range<usize>>,
     /// Where the row's characters come from in the buffer's line, none for a row of
     /// a note.
     pub origin: Option<Origin>,
@@ -405,6 +408,7 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 cursors,
                 current,
                 note: None,
+                clicks: Vec::new(),
             }
         })
         .collect();
@@ -515,6 +519,7 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
                     current: false,
                     origin: None,
                     note: Some(0),
+                    clicks: Vec::new(),
                     text,
                 });
             } else {
@@ -523,6 +528,9 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
                 let start = row.text.len();
                 row.text.push_str(&text);
                 row.marks.push(mark(start..row.text.len(), &note.face));
+                if note.clickable {
+                    row.clicks.push(start..row.text.len());
+                }
             }
         }
         all.push(row);
@@ -720,6 +728,7 @@ mod tests {
             face: "diagnostic-error".to_owned(),
             below,
             above: false,
+            clickable: false,
             within: None,
         };
         shown.notes = vec![
@@ -737,6 +746,22 @@ mod tests {
     }
 
     #[test]
+    fn a_note_that_can_be_clicked_says_where() {
+        let mut shown = window(0, &["ab"], at(0, 0));
+        shown.notes = vec![Note {
+            line: 0,
+            text: "run".to_owned(),
+            face: "ui-muted".to_owned(),
+            below: false,
+            above: true,
+            clickable: true,
+            within: None,
+        }];
+        let clicks = &rows(&shown)[0].clicks;
+        assert!(clicks.len() == 1 && clicks[0] == (4..7));
+    }
+
+    #[test]
     fn a_note_within_a_line_moves_what_comes_after_it() {
         let mut shown = window(0, &["let a = b;"], at(0, 5));
         let note = |column, text: &str| Note {
@@ -745,6 +770,7 @@ mod tests {
             face: "inlay-hint".to_owned(),
             below: false,
             above: false,
+            clickable: false,
             within: Some(Within {
                 column,
                 text: text.to_owned(),
@@ -979,6 +1005,7 @@ mod tests {
             cursors: vec![cursor(3..4)],
             current: true,
             note: None,
+            clicks: Vec::new(),
             origin: None,
         };
         let cut: Vec<_> = segments(&row)
