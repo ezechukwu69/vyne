@@ -61,7 +61,8 @@
   (if (equal? text "")
       (list)
       (map (lambda (line) (string-append mark line))
-           (take-upto (split-many text "\n") 12))))
+           ;; A last line ends in a newline, which is no line of its own.
+           (take-upto (split-many (if (ends-with? text "\n") (substring text 0 (- (string-length text) 1)) text) "\n") 12))))
 
 (define (take-upto items n) (if (> (length items) n) (take items n) items))
 
@@ -103,95 +104,163 @@
 
 (define (%agent-plan-view state rows)
   (define steps (%agent-of "plan" rows))
-  (define done (length (filter (lambda (s) (equal? (%agent-cell s 2) "completed")) steps)))
+  (define (counted status) (length (filter (lambda (s) (equal? (%agent-cell s 2) status)) steps)))
+  (define done (counted "completed"))
+  (define going (counted "in_progress"))
   (if (null? steps)
       (spacer 0)
-      (framed (list 'title (string-append "Plan  " (number->string done) " of "
-                                          (number->string (length steps)))
-                    'border 'rounded)
-              (ui-progress (quotient (* 100 done) (length steps)) 'label "Plan progress")
-              (row (list 'gap 1)
-                   (ui-button (if (hash-ref state 'pause) "Stop pausing (p)" "Pause after this step (p)") 'key "pause")
-                   (ui-button "Edit plan (e)" 'key "editplan"))
-              (apply column
-                     (map (lambda (s)
-                            (text (string-append (%agent-tool-mark (%agent-cell s 2)) " " (%agent-cell s 1))
-                                  'face (if (equal? (%agent-cell s 2) "in_progress") 'ui-heading 'ui-text)
-                                  'wrap #t))
-                          steps)))))
+      (column
+       (row (list 'gap 2)
+            (text "Plan" 'face 'ui-heading)
+            (text (string-append (number->string done) " done · " (number->string going) " in progress · "
+                                 (number->string (- (length steps) done going)) " to go")
+                  'face 'ui-muted))
+       (ui-progress (quotient (* 100 done) (length steps)) 'label "Plan progress")
+       (apply column
+              (map (lambda (s)
+                     (define now (equal? (%agent-cell s 2) "in_progress"))
+                     (text (list (list (string-append (%agent-tool-mark (%agent-cell s 2)) " ")
+                                       (if (equal? (%agent-cell s 2) "completed") "success" "ui-muted"))
+                                 (list (%agent-cell s 1) (if now "ui-heading" "ui-text")))
+                           'wrap #t))
+                   steps))
+       (row (list 'gap 1)
+            (ui-button (if (hash-ref state 'pause) "p  Stop pausing" "p  Pause after this step") 'key "pause")
+            (ui-button "e  Edit plan" 'key "editplan")))))
+
+;; Keys as the design draws them: a cap, then what it does.
+(define (%agent-keys items)
+  (text (apply append
+               (map (lambda (k) (list (list (string-append " " (car k) " ") "keycap")
+                                      (list (string-append " " (cadr k) "   ") "ui-muted")))
+                    items))))
+
+;; The agent as Vyne knows it ("OpenCode"); the meta row's agent is its own name and version.
+(define (%agent-name rows) (%agent-cell (%agent-meta rows) 11))
+
+;; The model the session runs, by its name, or "" if the agent does not say.
+(define (%agent-model rows)
+  (define options (filter (lambda (o) (equal? (%agent-cell o 4) "model")) (%agent-of "config" rows)))
+  (define chosen
+    (if (null? options)
+        (list)
+        (filter (lambda (c) (and (equal? (%agent-cell c 1) (%agent-cell (car options) 1))
+                                 (equal? (%agent-cell c 2) (%agent-cell (car options) 3))))
+                (%agent-of "choice" rows))))
+  (if (null? chosen) "" (%agent-cell (car chosen) 3)))
+
+(define (%agent-chip-face word)
+  (cond
+    [(equal? word "needs-you") 'warning]
+    [(equal? word "running") 'info]
+    [(equal? word "ended") 'error]
+    [else 'ui-muted]))
+
+(define (%agent-status-face status)
+  (cond
+    [(equal? status "completed") "success"]
+    [(equal? status "failed") "error"]
+    [(equal? status "in_progress") "info"]
+    [else "ui-muted"]))
 
 (define (%agent-entry-view entry rows full folded)
   (define kind (car entry))
+  (define name (string-upcase (%agent-name rows)))
   (cond
     [(equal? kind "msg")
-     (column (text (string-append (%agent-cell entry 1) ":") 'face 'ui-heading)
+     (define role (%agent-cell entry 1))
+     (column (text (cond [(equal? role "you") "YOU"]
+                         [(equal? role "thought") (string-append name " THINKING")]
+                         [else name])
+                   'face 'ui-muted)
              (text (%agent-cell entry 3)
-                   'face (if (equal? (%agent-cell entry 1) "thought") 'ui-muted 'ui-text) 'wrap #t))]
+                   'face (if (equal? role "thought") 'ui-muted 'ui-text) 'wrap #t))]
     [(equal? kind "note") (text (%agent-cell entry 1) 'face 'ui-muted 'wrap #t)]
     [(equal? kind "tool")
+     (define id (%agent-cell entry 1))
+     (define shut (member id folded))
+     (define status (%agent-cell entry 4))
      (column
       (row (list 'gap 1)
-           (ui-button (if (member (%agent-cell entry 1) folded) "▸" "▾") 'key (string-append "fold:" (%agent-cell entry 1)))
-           (text (string-append (%agent-cell entry 3) "  " (%agent-cell entry 2) "  "
-                                (%agent-tool-mark (%agent-cell entry 4)) " " (%agent-cell entry 4))
-                 'face 'ui-link)
-           (if (and (equal? (%agent-cell entry 8) "yes") (equal? (%agent-cell entry 4) "in_progress"))
-               (ui-button "Cancel" 'key (string-append "cancel-tool:" (%agent-cell entry 1)))
+           (ui-button (if shut "▸" "▾") 'key (string-append "fold:" id))
+           ;; The mark first: a long title is cut at the end.
+           (text (list (list (string-append (%agent-tool-mark status) " ") (%agent-status-face status))
+                       (list (%agent-cell entry 3) "ui-link")
+                       (list (string-append " " (%agent-cell entry 2)) "ui-text")))
+           (if (and (equal? (%agent-cell entry 8) "yes") (equal? status "in_progress"))
+               (ui-button "Cancel" 'key (string-append "cancel-tool:" id))
                (spacer 0)))
-      (if (or (equal? (%agent-cell entry 6) "") (member (%agent-cell entry 1) folded))
+      (if (or (equal? (%agent-cell entry 6) "") shut)
           (spacer 0)
           (text (if full (%agent-cell entry 6) (%agent-head (%agent-cell entry 6) 3)) 'face 'ui-muted 'wrap #t))
-      (if (member (%agent-cell entry 1) folded)
+      (if shut
           (spacer 0)
           (apply column
                  (map (lambda (c)
                         (text (string-append "  " (%agent-cell c 3) " " (%agent-cell c 2)) 'face 'ui-muted))
-                      (filter (lambda (c) (and (equal? (car c) "change") (equal? (%agent-cell c 1) (%agent-cell entry 1))))
+                      (filter (lambda (c) (and (equal? (car c) "change") (equal? (%agent-cell c 1) id)))
                               rows)))))]
     [else (spacer 0)]))
 
-(define (%agent-hunk-view h)
+(define (%agent-hunk-mark state)
+  (cond
+    [(equal? state "accepted") (list "✓ accepted" "success")]
+    [(equal? state "rejected") (list "✗ rejected" "error")]
+    [else (list "◌ proposed" "success")]))
+
+(define (%agent-hunk-view h n total first)
   (define key (string-append (%agent-cell h 1) ":" (%agent-cell h 2) ":" (%agent-cell h 3)))
   (define state (%agent-cell h 5))
-  (column
-   (text (string-append (%agent-cell h 4) "  hunk " (number->string (+ 1 (string->number (%agent-cell h 3))))
-                        "  [" state "]")
-         'face 'ui-heading)
+  (define mark (%agent-hunk-mark state))
+  (framed (list 'border 'line)
+   (text (list (list (string-append "▾ hunk " (number->string n) " of " (number->string total) "  ")
+                     "ui-text")
+               mark))
    (apply column
-          (append (map (lambda (l) (text l 'face 'ui-muted)) (%agent-lines "- " (%agent-cell h 6)))
-                  (map (lambda (l) (text l 'face 'ui-progress)) (%agent-lines "+ " (%agent-cell h 7)))))
+          (append (map (lambda (l) (text l 'face 'diff-removed)) (%agent-lines "- " (%agent-cell h 6)))
+                  (map (lambda (l) (text l 'face 'diff-added)) (%agent-lines "+ " (%agent-cell h 7)))))
    (if (equal? state "undecided")
        (row (list 'gap 1)
-            (ui-button "Accept (y)" 'key (string-append "accept:" key))
-            (ui-button "Reject (n)" 'key (string-append "reject:" key)))
+            (ui-button "y  accept hunk" 'key (string-append "accept:" key) 'focus first)
+            (ui-button "n  reject hunk" 'key (string-append "reject:" key)))
        (spacer 0))))
 
 (define (%agent-ask-view ask rows)
   (define id (%agent-cell ask 1))
   (define hunks (filter (lambda (h) (and (equal? (car h) "hunk") (equal? (%agent-cell h 1) id))) rows))
   (define splittable (filter (lambda (h) (not (equal? (%agent-cell h 5) "whole"))) hunks))
-  ;; The title is a wrapped line inside: a frame's own title is one line and a long path ran over its border.
-  (framed (list 'border 'rounded)
-          (text (string-append "Waiting for you: " (%agent-cell ask 2)) 'face 'ui-heading 'wrap #t)
-          (if (equal? (%agent-cell ask 3) "")
-              (spacer 0)
-              (text (%agent-head (%agent-cell ask 3) 6) 'face 'ui-muted 'wrap #t))
-          (if (equal? (%agent-cell ask 5) "yes")
-              (text "This agent changes files itself: you can allow or refuse its whole edit, not hunk by hunk."
-                    'face 'ui-muted 'wrap #t)
-              (spacer 0))
-          (apply column (map %agent-hunk-view splittable))
-          (if (null? splittable)
-              (row (list 'gap 1)
-                   (ui-button "Allow once (y)" 'key (string-append "once:" id))
-                   (if (equal? (%agent-cell ask 6) "yes")
-                       (ui-button "Always (a)" 'key (string-append "always:" id))
-                       (spacer 0))
-                   (ui-button "Deny (n)" 'key (string-append "deny:" id)))
-              (row (list 'gap 1)
-                   (ui-button "Accept all (A)" 'key (string-append "acceptall:" id))
-                   (ui-button "Reject all (R)" 'key (string-append "rejectall:" id))
-                   (ui-button "Full diff (d)" 'key "full")))))
+  (define undecided (filter (lambda (h) (equal? (%agent-cell h 5) "undecided")) splittable))
+  ;; The first undecided hunk has the keyboard, so y and n act on it.
+  (define first (if (null? undecided) #f (car undecided)))
+  (column
+   (text (string-append (string-upcase (%agent-name rows)) " is waiting for you") 'face 'ui-muted)
+   ;; The title is a wrapped line inside: a frame's own title is one line and a long path ran over its border.
+   (framed (list 'border 'rounded)
+           (text (%agent-cell ask 2) 'face 'ui-heading 'wrap #t)
+           (if (equal? (%agent-cell ask 3) "")
+               (spacer 0)
+               (text (%agent-head (%agent-cell ask 3) 6) 'face 'diff-heading 'wrap #t))
+           (if (equal? (%agent-cell ask 5) "yes")
+               (text "This agent changes files itself: you can allow or refuse its whole edit, not hunk by hunk."
+                     'face 'ui-muted 'wrap #t)
+               (spacer 0))
+           (apply column (list 'gap 1)
+                  (map (lambda (h n) (%agent-hunk-view h (+ n 1) (length splittable) (eq? h first)))
+                       splittable (%agent-count-to (length splittable))))
+           (if (null? splittable)
+               (row (list 'gap 1)
+                    (ui-button "y  Allow once" 'key (string-append "once:" id) 'focus #t)
+                    (if (equal? (%agent-cell ask 6) "yes")
+                        (ui-button "a  Always allow" 'key (string-append "always:" id))
+                        (spacer 0))
+                    (ui-button "n  Deny" 'key (string-append "deny:" id)))
+               (row (list 'gap 1)
+                    (ui-button "A  Accept all" 'key (string-append "acceptall:" id) 'focus (not first))
+                    (ui-button "R  Reject all" 'key (string-append "rejectall:" id))
+                    (ui-button "d  Full diff" 'key "full")))
+           (if (null? hunks)
+               (spacer 0)
+               (text "Nothing is written to disk until you accept." 'face 'ui-muted 'wrap #t)))))
 
 (define (%agent-config-view option rows)
   (define id (%agent-cell option 1))
@@ -216,54 +285,59 @@
 (define (%agent-view state rows)
   (define meta (%agent-meta rows))
   (define entries (filter (lambda (r) (member (car r) (list "msg" "note" "tool"))) rows))
+  (define asks (%agent-of "ask" rows))
   (define tail (hash-ref state 'tail))
   (define hidden (if (> (length entries) tail) (- (length entries) tail) 0))
   (define shown (if (> hidden 0) (drop entries hidden) entries))
   (define why (%agent-cell meta 9))
+  (define model (%agent-model rows))
+  (define name (%agent-name rows))
+  (define failed (not (and (equal? why "") (equal? (hash-ref state 'note) ""))))
   ;; Follows: in a short window the latest reply and the message field stay in view.
   (column
    (list 'gap 1 'follow #t)
+   ;; One line, as the design has it: who, which model, what it is doing, and the keys.
    (row (list 'gap 2)
-        (text (string-append (%agent-cell meta 2) "  ACP v" (%agent-cell meta 1)
-                             (if (equal? (%agent-cell meta 4) "") "" (string-append "  " (%agent-cell meta 4))))
-              'face 'ui-heading)
-        (text (%agent-chip (%agent-cell meta 3)) 'face 'ui-link))
-   ;; Their own line: the panel is a side panel, narrower than the buttons and the name together.
-   (row (list 'gap 1)
-        (ui-button "Stop (C-c C-k)" 'key "stop")
-        (if (null? (%agent-turns-of (hash-ref state 'sid)))
-            (spacer 0)
-            (ui-button "Undo turn (u)" 'key "undo"))
-        (ui-button "Sessions (C-c j)" 'key "sessions")
-        (ui-button "Close" 'key "close"))
-   (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
-   (if (null? (%agent-of "auth" rows))
+        (text (list (list name "ui-heading")
+                    (list (string-append "  " (cond [(not (equal? model "")) model]
+                                              ;; Its own name and version: the version, the name being there already.
+                                              [(starts-with? (%agent-cell meta 2) (string-append name " "))
+                                               (substring (%agent-cell meta 2) (+ 1 (string-length name)) (string-length (%agent-cell meta 2)))]
+                                              [else (%agent-cell meta 2)]))
+                          "ui-muted")))
+        (text (%agent-chip (%agent-cell meta 3)) 'face (%agent-chip-face (%agent-cell meta 3)))
+        (%agent-keys (append (list (list "C-c C-k" "stop"))
+                             (if (null? (%agent-turns-of (hash-ref state 'sid))) (list) (list (list "C-c a u" "undo turn"))))))
+   (if (equal? why "") (spacer 0) (text (string-append "Ended: " why) 'face 'error 'wrap #t))
+   (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'warning 'wrap #t))
+   ;; Signing in is offered when something went wrong, not over every session.
+   (if (or (not failed) (null? (%agent-of "auth" rows)))
        (spacer 0)
        (row (list 'gap 1)
             (text "Sign in:" 'face 'ui-muted)
             (apply row (map (lambda (a) (ui-button (%agent-cell a 2) 'key (string-append "login:" (%agent-cell a 1))))
                             (%agent-of "auth" rows)))
             (ui-button "Sign out" 'key "logout")))
-   (if (equal? why "") (spacer 0) (text (string-append "Ended: " why) 'face 'ui-heading 'wrap #t))
-   (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
    (%agent-plan-view state rows)
    (if (> hidden 0)
        (ui-button (string-append (number->string hidden) " earlier entries hidden: show all") 'key "all")
        (spacer 0))
    (apply column (list 'gap 1) (map (lambda (e) (%agent-entry-view e rows (hash-ref state 'full) (hash-ref state 'folded))) shown))
-   (apply column (list 'gap 1) (map (lambda (a) (%agent-ask-view a rows)) (%agent-of "ask" rows)))
+   (apply column (list 'gap 1) (map (lambda (a) (%agent-ask-view a rows)) asks))
    (apply column (list 'gap 1) (map %agent-stale-view (hash-ref state 'stale)))
-   (apply row (cons (list 'gap 1)
-                    (map (lambda (m n) (ui-button (string-append "@ " (car (cdr m)) " ×") 'key (string-append "unmention:" (number->string n))))
-                         (hash-ref state 'mentions)
-                         (%agent-count-to (length (hash-ref state 'mentions))))))
-   (ui-field "Message" (hash-ref state 'draft) 'width 60)
-   (row (list 'gap 1)
-        (ui-button "Mention (@)" 'key "mention")
-        (ui-button "Send (RET)" 'key "send")
-        (ui-button "Full output (d)" 'key "full"))
-   (text "Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output, u undo the last turn, p pause after this step, e edit the plan, f fold steps, @ mention, C-c m model."
-         'face 'ui-muted 'wrap #t)))
+   ;; The composer: what is mentioned, the message, and the session's settings under it.
+   (framed (list 'border 'rounded)
+           (if (null? (hash-ref state 'mentions))
+               (spacer 0)
+               (apply row (cons (list 'gap 1)
+                                (map (lambda (m n) (ui-button (string-append "@ " (car (cdr m)) " ×") 'key (string-append "unmention:" (number->string n))))
+                                     (hash-ref state 'mentions)
+                                     (%agent-count-to (length (hash-ref state 'mentions)))))))
+           (ui-field "Message" (hash-ref state 'draft) 'width 60
+                     'placeholder (string-append "Tell " name " something…")
+                     'focus (null? asks))
+           (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
+           (%agent-keys (list (list "@" "mention") (list "RET" "send") (list "C-c m" "model"))))))
 
 (define-component "agent-panel"
   (lambda (state)
@@ -1320,6 +1394,7 @@
 (bind-key "C-c a e" "agent-edit-plan")
 (bind-key "C-c a f" "agent-fold-step")
 (bind-key "C-c a r" "agent-resume")
+(bind-key "C-c a u" "agent-undo-turn")
 (bind-key "C-c a o" "agent-terminal-jump")
 (bind-key "C-c j" "agent-sessions")
 (bind-key "C-c C-k" "agent-stop")

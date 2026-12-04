@@ -37,7 +37,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-stop` | `C-c C-k` | Interrupt what the agent is doing, or end its session. Asks first. |
 | `agent-stopped` |  | Do what the answer to the question of agent-stop was. |
 | `agent-turn-undone` |  | Say what agent-undo-turn did. |
-| `agent-undo-turn` | `u` | Take back what the agent's last writing turn changed, in every buffer it touched, as one. Your own changes stay. Files that were written while no buffer held them are not undone. |
+| `agent-undo-turn` | `C-c a u`, `u` | Take back what the agent's last writing turn changed, in every buffer it touched, as one. Your own changes stay. Files that were written while no buffer held them are not undone. |
 | `agent-wrote` |  | Tell the agent that an edit it was allowed to make has been made in the buffer of its file, or write the file itself when no buffer holds it. |
 | `agent-yes` | `y` | Accept the hunk the agent waits on, or allow the command it waits on once. |
 | `agent-edit-plan` | `C-c a e`, `e` | Change the steps of the plan that are left: type them separated by semicolons, and the agent is told to go on from them. |

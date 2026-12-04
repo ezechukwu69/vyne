@@ -324,6 +324,7 @@ impl Surfaces {
         // Opened again, it keeps its rows and where the user was, as defining a
         // component again keeps state.
         let before = self.list.remove(&id);
+        let asked = before.as_ref().map_or_else(Vec::new, |b| asking(&b.tree));
         let mut surface = Surface {
             id,
             name: name.to_owned(),
@@ -352,6 +353,7 @@ impl Surfaces {
             surface.every = before.every;
         }
         surface.settle();
+        surface.grant(&asked);
         self.list.insert(id, surface);
         Ok(id)
     }
@@ -368,9 +370,11 @@ impl Surfaces {
         surface.state = state;
         surface.failures = 0;
         if surface.tree != tree {
+            let asked = asking(&surface.tree);
             surface.tree = tree;
             surface.revision += 1;
             surface.settle();
+            surface.grant(&asked);
         }
         Ok(())
     }
@@ -502,6 +506,33 @@ impl Surfaces {
 
 /// Gives every element an `id` attribute, counting from 1 in reading order, which is
 /// how a client and a keypress name one.
+/// The elements of a tree that ask for the keyboard, by id and by what they are (kind,
+/// label and key), which stays the same when elements are added before them.
+fn asking_ids(root: &UiNode) -> Vec<(u64, String)> {
+    fn walk(node: &UiNode, into: &mut Vec<(u64, String)>) {
+        if node.attributes.get("focus") == Some(&UiData::Bool(true))
+            && let Some(UiData::Integer(id)) = node.attributes.get("id")
+        {
+            let text = |name: &str| match node.attributes.get(name) {
+                Some(UiData::Text(text)) => text.clone(),
+                _ => String::new(),
+            };
+            into.push((
+                *id as u64,
+                format!("{}\u{1f}{}\u{1f}{}", node.kind, text("label"), text("key")),
+            ));
+        }
+        node.children.iter().for_each(|child| walk(child, into));
+    }
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    found
+}
+
+fn asking(root: &UiNode) -> Vec<String> {
+    asking_ids(root).into_iter().map(|(_, who)| who).collect()
+}
+
 pub fn number(root: &mut UiNode) {
     fn walk(node: &mut UiNode, next: &mut i64) {
         node.attributes.insert("id".into(), UiData::Integer(*next));
@@ -656,6 +687,19 @@ impl Surface {
 
     /// What to say when the element that has the keyboard changes: its label, what it
     /// is, and where it stands (a toggle's setting, a field's text, a choice's option).
+    /// Gives the keyboard to an element that asks for it ('focus #t) and did not ask
+    /// before, so asking again each render does not take it back after TAB away.
+    fn grant(&mut self, before: &[String]) {
+        let ids = self.focusable();
+        if let Some(id) = asking_ids(&self.tree)
+            .into_iter()
+            .find(|(id, who)| !before.contains(who) && ids.iter().any(|f| f.0 == *id))
+            .map(|(id, _)| id)
+        {
+            self.focus = Some(id);
+        }
+    }
+
     #[must_use]
     pub fn announcement(&self) -> Option<String> {
         let (id, kind, _) = self.focused()?;
@@ -1593,6 +1637,78 @@ mod tests {
         let mut toggle = UiNode {
             kind: "toggle".into(),
             ..UiNode::default()
+    #[test]
+    fn a_field_that_asks_for_the_keyboard_has_it_once_not_each_render() {
+        let node = |kind: &str, label: &str, focus: bool| {
+            let mut node = UiNode {
+                kind: kind.into(),
+                ..UiNode::default()
+            };
+            node.attributes
+                .insert("label".into(), UiData::Text(label.into()));
+            if focus {
+                node.attributes.insert("focus".into(), UiData::Bool(true));
+            }
+            node
+        };
+        let column = |children: Vec<UiNode>| UiNode {
+            kind: "column".into(),
+            children,
+            ..UiNode::default()
+        };
+        let label = |s: &Surface| {
+            let (id, ..) = s.focused().unwrap();
+            s.attr(id, "label").cloned()
+        };
+        let mut surfaces = Surfaces::default();
+        let first = column(vec![
+            node("button", "Stop", false),
+            node("field", "Message", true),
+        ]);
+        surfaces
+            .open(
+                "user",
+                "s",
+                "c",
+                BufferId(1),
+                UiData::Bool(true),
+                first.clone(),
+            )
+            .unwrap();
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Message".into()))
+        );
+        // Moved away, it stays away while the field goes on asking, buttons added before it or not.
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.focus = Some(s.focusable()[0].0);
+        let more = column(vec![
+            node("button", "Stop", false),
+            node("button", "Undo", false),
+            node("field", "Message", true),
+        ]);
+        surfaces.update("s", UiData::Bool(true), more).unwrap();
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Stop".into()))
+        );
+        // A question that asks for it takes it, and the field has it again when that is gone.
+        let asked = column(vec![
+            node("button", "Allow", true),
+            node("field", "Message", false),
+        ]);
+        surfaces.update("s", UiData::Bool(true), asked).unwrap();
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Allow".into()))
+        );
+        surfaces.update("s", UiData::Bool(true), first).unwrap();
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Message".into()))
+        );
+    }
+
         };
         toggle
             .attributes

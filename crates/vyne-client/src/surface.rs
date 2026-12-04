@@ -67,6 +67,9 @@ pub enum Paint {
         kind: String,
         label: String,
         value: String,
+        /// A field's placeholder ('placeholder), shown dimmed while it is empty, in place of
+        /// its label, which is still what is read out.
+        hint: String,
     },
     Rows {
         element: u64,
@@ -160,7 +163,17 @@ fn control_text(node: &Node) -> String {
             // The end is what is being typed.
             let skip = value.chars().count().saturating_sub(room);
             let shown: String = value.chars().skip(skip).collect();
-            format!("{label}: [{shown:<room$}]")
+            match text_of(node, "placeholder") {
+                Some(hint) if !hint.is_empty() => {
+                    let shown = if shown.is_empty() {
+                        hint.chars().take(room).collect()
+                    } else {
+                        shown
+                    };
+                    format!("[{shown:<room$}]")
+                }
+                _ => format!("{label}: [{shown:<room$}]"),
+            }
         }
         _ => {
             let options = match node.attributes.get("options") {
@@ -510,6 +523,7 @@ fn place(
                 at += tall + gap;
             }
         }
+            hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
         "stack" => {
             let shown = number(node, "shown", 0) as usize;
             if let Some(child) = nodes(node).nth(shown) {

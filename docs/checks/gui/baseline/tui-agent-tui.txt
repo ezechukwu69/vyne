@@ -1,31 +1,31 @@
- *scratch* ×   main.rs ×   *agents* ×     │fake 0.0.1  ACP v1  ○ idle
+ *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ○ idle   C-c C-k  stop
 ──────────────────────────────────────────│
-Agents                                    │[ Stop (C-c C-k) ] [ Sessions (C-c j) ] [ Close ]
+Agents                                    │Plan  1 done · 1 in progress · 1 to go
+                                          │Plan progress ████████░░░░░░░░░░░░░░░░░░░ 33%
+State    Agent    Kind    Project     F  W│✓ Read it
+○ idle   fake     ACP v1  /tmp/vgc/t  0   │◐ Change it
+                                          │○ Test it
+                                          │[ p  Pause after this step ] [ e  Edit plan ]
                                           │
-State    Agent    Kind    Project     F  W│Mode: ‹ Ask ›
-○ idle   fake     ACP v1  /tmp/vgc/t  0   │
-                                          │╭─ Plan  1 of 3 ────────────────────────────────────────────────────╮
-                                          ││Plan progress ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%│
-                                          ││[ Pause after this step (p) ] [ Edit plan (e) ]                    │
-                                          ││✓ Read it                                                          │
-                                          ││◐ Change it                                                        │
-                                          ││○ Test it                                                          │
-                                          │╰───────────────────────────────────────────────────────────────────╯
-                                          │
-                                          │you:
+                                          │YOU
                                           │plan
                                           │
-                                          │agent:
-╭─ Selected ─────────────────────────────╮│planned
-│fake, /tmp/vgc/tui-agent-tui/vyne: ○ idl││
-│e                                       ││Message: [                                                          …
+                                          │FAKE
+                                          │planned
+                                          │
+                                          │╭───────────────────────────────────────────────────────────────────╮
+                                          ││[Tell fake something…                                        ]     │
+                                          ││Mode: ‹ Ask ›                                                      │
+╭─ Selected ─────────────────────────────╮││ @  mention    RET  send    C-c m  model                           │
+│fake, /tmp/vgc/tui-agent-tui/vyne: ○ idl││╰───────────────────────────────────────────────────────────────────╯
+│e                                       ││
 ╰────────────────────────────────────────╯│
-                                          │[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
+                                          │
 [ Open (RET) ] [ Start another (s) ] [ St…│
-                                          │Nothing is written until you accept it. y accept, n reject, a always,
-RET opens the panel of a session; k asks b│ A accept all, R reject all, d full output, u undo the last turn, p p
-efore stopping it; x forgets an ended one;│ause after this step, e edit the plan, f fold steps, @ mention, C-c m
- s starts another.                        │ model.
+                                          │
+RET opens the panel of a session; k asks b│
+efore stopping it; x forgets an ended one;│
+ s starts another.                        │
                                           │
                                           │
                                           │

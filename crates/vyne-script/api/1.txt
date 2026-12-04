@@ -1105,6 +1105,7 @@ face isearch
 face key
 face keyword
 face lazy-highlight
+face keycap
 face link
 face markdown-emphasis
 face markdown-heading

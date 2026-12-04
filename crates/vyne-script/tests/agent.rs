@@ -193,7 +193,8 @@ fn an_agents_turn_is_undone_as_one_in_every_buffer_and_the_users_changes_stay() 
     s.run("M->");
     s.enter(A, "mine");
     s.run("C-c 1");
-    s.run("u");
+    // The message field has the keyboard, so a bare u would be typed: the chord undoes.
+    s.run("C-c a u");
     until(&mut s, "not undone", |s| {
         held(s, &file).as_deref() == Some("a\nb\nc\nd\ne\nmine")
     });

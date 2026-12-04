@@ -196,6 +196,7 @@ fn piece(
             kind,
             label,
             value,
+            hint,
         } => {
             let focused = shown.focus == Some(element);
             let metrics = drawing.palette.metrics();
@@ -266,11 +267,23 @@ fn piece(
                         .border(px(metrics.border))
                         .border_color(if focused { accent } else { border })
                         .bg(raised)
-                        .text_color(rgb(palette.foreground("ui-text")))
-                        .child(SharedString::from(value));
+                        .text_color(rgb(palette.foreground(
+                            if value.is_empty() && !hint.is_empty() {
+                                "ui-muted"
+                            } else {
+                                "ui-text"
+                            },
+                        )))
+                        .child(SharedString::from(if value.is_empty() {
+                            hint.clone()
+                        } else {
+                            value
+                        }));
                     base.gap(px(2. * metrics.spacing))
                         .text_color(rgb(palette.foreground("ui-muted")))
-                        .child(div().flex_none().child(SharedString::from(label)))
+                        .when(hint.is_empty(), |field| {
+                            field.child(div().flex_none().child(SharedString::from(label)))
+                        })
                         .child(input)
                         .into_any_element()
                 }

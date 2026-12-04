@@ -47,6 +47,10 @@ its own ask. Accepted text waits in an outbox; Scheme puts it in the buffer with
 
 ## Known limits
 
+- The message field has the keyboard when the panel opens and again once an ask is answered,
+  so the panel's bare keys (`p`, `e`, `f`, `d`, `u`) are typed there; they act after `TAB`
+  moves off it. An ask's first button takes the keyboard (the `'focus` option of a control),
+  so `y`, `n`, `A` and `R` decide it. `C-c a u` undoes a turn from anywhere.
 - The panel looks at the agent once a second (`ui-every!`), only while a window shows it. The
   mode-line "agents need you" item reads the same polled state, so it is current only while
   a panel is shown.

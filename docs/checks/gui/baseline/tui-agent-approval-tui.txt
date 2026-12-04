@@ -1,32 +1,32 @@
- *scratch* ×   main.rs ×   *agents* ×     │fake 0.0.1  ACP v1  ⏸ needs you
+ *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ⏸ needs you   C-c C-k  stop
 ──────────────────────────────────────────│
-⏸ 1 agent needs you                       │[ Stop (C-c C-k) ] [ Sessions (C-c j) ] [ Close ]
-                                          │
-State        Agent    Kind    Projec  F  W│Mode: ‹ Ask ›
-⏸ needs you  fake     ACP v1  /tmp/v  0  R│
-                                          │you:
+⏸ 1 agent needs you                       │YOU
                                           │ask
+State        Agent    Kind    Projec  F  W│
+⏸ needs you  fake     ACP v1  /tmp/v  0  R│[ ▾ ] ○ execute Run cargo test
                                           │
-                                          │[ ▾ ] execute  Run cargo test  ○ pending
+                                          │FAKE is waiting for you
+                                          │╭─────────────────────────────────────────────────╮
+                                          ││Run cargo test                                   │
+                                          ││cargo test                                       │
+                                          ││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
+                                          │╰─────────────────────────────────────────────────╯
                                           │
-                                          │╭──────────────────────────────────────────────╮
-                                          ││Waiting for you: Run cargo test               │
-                                          ││cargo test                                    │
-                                          ││[ Allow once (y) ] [ Always (a) ] [ Deny (n) ]│
-                                          │╰──────────────────────────────────────────────╯
+                                          │╭───────────────────────────────────────────────────────────────────╮
+                                          ││[Tell fake something…                                        ]     │
+                                          ││Mode: ‹ Ask ›                                                      │
+                                          ││ @  mention    RET  send    C-c m  model                           │
+╭─ Selected ─────────────────────────────╮│╰───────────────────────────────────────────────────────────────────╯
+│fake, /tmp/vgc/tui-agent-approval-tui/vy││
+│ne: wants to Run cargo test. Answer it i││
+│n its panel (RET).                      ││
+╰────────────────────────────────────────╯│
                                           │
-                                          │Message: [                                                          …
 [ Open (RET) ] [ Start another (s) ] [ St…│
-                                          │[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
+                                          │
 RET opens the panel of a session; k asks b│
-efore stopping it; x forgets an ended one;│Nothing is written until you accept it. y accept, n reject, a always,
- s starts another.                        │ A accept all, R reject all, d full output, u undo the last turn, p p
-                                          │ause after this step, e edit the plan, f fold steps, @ mention, C-c m
-                                          │ model.
-                                          │
-                                          │
-                                          │
-                                          │
+efore stopping it; x forgets an ended one;│
+ s starts another.                        │
                                           │
                                           │
                                           │
