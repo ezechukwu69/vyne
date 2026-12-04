@@ -241,8 +241,11 @@ directory only you can enter, and Git is started with `GIT_SEQUENCE_EDITOR` set 
 text is built from what you typed. The file is checked again as the command is built, and a repository whose settings name a filter or a merge driver is refused, as for any rebase.
 The run is an entry in the process buffer, like the others.
 
-A reword stops the rebase at that commit (it is given to Git as an edit), because no editor can run inside it: the entry says so, `c w` changes the
-message of the commit with the usual commit buffer, and `r c` goes on. A squash keeps the joined message, as it is, without asking for it to be edited.
+A reword stops the rebase at that commit (Git is given it as an edit, as no editor can run inside the rebase) and Vyne opens the commit's message by itself, in the
+commit buffer that `c w` uses, with the entry saying so. `C-c C-c` there amends the commit's message (and only that: the commit's changes are not touched) and
+goes on with the rebase, as `r c` does, and `C-c C-k` leaves the message as it is and goes on. Vyne knows which stops are rewords from the todo it checked:
+a stop at a commit the todo marked `edit` is an ordinary stop, for `c a`, `c w` and `r c` as before. A conflict at a reworded commit stops first as any conflict does;
+once it is staged and `r c` goes on, the message opens. A squash keeps the joined message, as it is, without asking for it to be edited.
 A conflict stops the rebase as it does for `r r`: fix the files, stage them and `r c`; `r s` skips and `r a` aborts. The status buffer says `(interactive)` on its Rebasing line.
 
 ## Stashes
@@ -291,8 +294,48 @@ the Result, which you can edit by hand: the lines a choice took are tagged `ours
 Nothing is written or staged until you mark resolved. If conflict markers are still in the Result, the question says how many conflicts are still between
 markers and on which lines, and the answer is no unless you type yes. The Result is written to a temporary file in the file's directory and renamed over it, keeping the file's
 mode and its line endings, and only for a path Git lists as unmerged and that lies inside the work tree; the repository's settings naming a filter or a merge
-driver refuse the write and the staging. A conflict that is not a text conflict (a file deleted on one side, a rename, a binary file, a file over 4 MiB) is said plainly
-and left unopened: edit it by hand, or use `git`. Reading the stages and staging run on a task, so a big file does not stop the editor.
+driver refuse the write and the staging. A conflict that is not a text conflict (a file deleted on one side, a file added on both, a rename, a binary file, a file over 4 MiB) is not opened in
+the merge editor: RET on it opens the conflicts buffer instead, which says what each side did and has a key for each way out. Reading the stages and staging run on a task, so a big file does not stop the editor.
+
+## The conflicts buffer
+
+`C` in the status buffer (or `C-x g C`) opens `*vc-conflicts: <repo>*` with every file Git lists as unmerged, as one row each with its kind, and a card under each one that is not a
+conflict of text. The header reads `Rebasing X onto Y · N conflicts` (or `Merging …`), the mode line `N conflicts · M resolved`, and the key bar says what is possible at point.
+Vyne classifies each path from its stages, not from the markers: `modified by both` (opens in the merge editor), `added by both`, `deleted by them`, `deleted by us`, `renamed`
+(found with Git's own rename detection, with the file it was renamed from) and `binary` (by Git's attributes, a NUL in the first 8000 bytes, or a file over 4 MiB). A card says what
+each side did: its size and, for an image, its dimensions (PNG, GIF, BMP and JPEG are read from the header), how many lines a side changed, and the commit that deleted or renamed it.
+
+| Key | Does |
+|---|---|
+| `RET` | Open the conflict: the merge editor for a conflict of text, else the file |
+| `o` | Take ours: keep our file, or delete the path if we have none |
+| `t` | Take theirs: take their file, or delete the path if they have none |
+| `e` | Keep the side that has the file, stage it and open it to edit |
+| `d` | Show what the side that has the file changed from the common ancestor |
+| `n`, `p` | The next and the previous conflict |
+| `g` | Read the conflicts again |
+| `C-c C-c` | Continue the rebase or merge, once no file is left (offered by itself after the last one) |
+| `A` | Abort the rebase or merge, after asking |
+
+Taking a side checks the file out of that stage (`git checkout --ours` or `--theirs`) and stages it; a delete is `git rm`. Every path goes through the checks of the merge editor: it must be a path
+Git lists as unmerged and lie inside the work tree, a repository whose settings name a filter or a merge driver is refused, and nothing is forced. **A delete or a take that loses our changes asks
+first, in words that say which side's version goes and how many lines it changed, and the answer is no unless you type yes.** RET on a file that is not text in the Unmerged section or in
+`*vc-process*` opens this buffer, with the cursor on that file.
+
+## Git mergetool
+
+The conflicts buffer shows the lines that make Vyne Git's merge tool, and they are these (Vyne never changes your Git configuration; you run them once):
+
+```
+git config merge.tool vyne
+git config mergetool.vyne.cmd 'vyne mergetool "$BASE" "$LOCAL" "$REMOTE" "$MERGED"'
+git config mergetool.vyne.trustExitCode true
+```
+
+`git mergetool` then opens each conflicted file in the merge editor of the running Vyne window, and `vyne mergetool` (see [running](running.md#the-server)) waits. The three versions are read from
+the files Git made, and Result starts from MERGED as Git left it. `C-c C-c` writes MERGED (whole or not at all, no `git add`: Git stages it when `vyne mergetool` exits 0) and `C-c C-k` leaves it,
+so the command exits 1 and Git says the file is unresolved. The editor says `git mergetool` in its mode line. The four paths must be plain files, not links, and MERGED must lie inside a work tree outside `.git`;
+the answer goes through a private directory made for the one call. If no window is open, one is asked for; if none can be, the command says so and exits 1.
 
 ## Committing
 

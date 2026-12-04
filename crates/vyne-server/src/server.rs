@@ -906,6 +906,13 @@ impl Core {
                 kind,
             } => self.open_window(id, seq, path, session, kind),
             Request::JumpTerminal { tab } => self.jump_terminal(id, seq, &tab),
+            Request::MergeTool {
+                base,
+                local,
+                remote,
+                merged,
+                done,
+            } => self.merge_tool(id, seq, [base, local, remote, merged, done]),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1164,6 +1171,34 @@ impl Core {
                     command: "agent-terminal-jump".to_owned(),
                 });
                 let text = "terminal requested".to_owned();
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Has the editor open its merge editor on the files of Git's merge tool, in the window
+    /// of the lowest session that has one, as `jump_terminal` chooses.
+    fn merge_tool(&mut self, id: ConnectionId, seq: u64, paths: [String; 5]) {
+        if paths.iter().any(|path| !std::path::Path::new(path).is_absolute()) {
+            return self.refuse(id, Some(seq), "the paths must be absolute".to_owned());
+        }
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        match target {
+            Some(session) => {
+                vyne_script::request_mergetool(paths);
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "vc-mergetool-start".to_owned(),
+                });
+                let text = "merge editor requested".to_owned();
                 self.connections[&id]
                     .outbox
                     .push(ServerMessage::Message { text });

@@ -19,7 +19,8 @@ use crate::vcs::{full, resolve, text_of};
 const MOST: usize = 1 << 20;
 
 /// The verbs a line may start with, as the word Git is given and the letters that stand
-/// for it. A reword is given as an edit: Git would keep the message, as no editor is run.
+/// for it. A reword is given as an edit, as no editor is run inside the rebase: Vyne
+/// knows which stops are rewords (`REWORDS`) and opens the message there itself.
 const VERBS: [(&str, &str, &str); 6] = [
     ("pick", "p", "pick"),
     ("reword", "r", "edit"),
@@ -37,6 +38,29 @@ const REFUSED: [&str; 14] = [
 /// The file of each repository's todo that is waiting, in a directory of its own that only
 /// this user can enter.
 static WAITING: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
+
+/// The full hashes of the commits each repository's saved todo rewords, by root.
+static REWORDS: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(Vec::new());
+
+fn keep_rewords(root: &Path, hashes: Vec<String>) {
+    if let Ok(mut held) = REWORDS.lock() {
+        held.retain(|(name, _)| Path::new(name) != root);
+        held.push((root.display().to_string(), hashes));
+    }
+}
+
+/// Whether the rebase of `root` is stopped at a commit its todo said to reword: Git
+/// keeps the commit it stopped at, as it was before the rebase, in `stopped-sha`.
+pub(crate) fn stopped_at_reword(root: &Path) -> bool {
+    let Ok(said) = repository::query(root, &["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/stopped-sha"]) else {
+        return false;
+    };
+    let stopped = std::fs::read_to_string(String::from_utf8_lossy(&said).trim()).unwrap_or_default();
+    let stopped = stopped.trim();
+    let Ok(held) = REWORDS.lock() else { return false };
+    stopped.len() >= 7
+        && held.iter().any(|(name, hashes)| Path::new(name) == root && hashes.iter().any(|hash| hash.starts_with(stopped)))
+}
 
 fn waiting(root: &Path) -> Option<PathBuf> {
     let held = WAITING.lock().ok()?;
@@ -113,6 +137,11 @@ fn range(root: &Path, base: &str) -> Result<Vec<[String; 3]>, String> {
 /// it: comments and blank lines as they were, and the others as `verb full-hash subject`.
 /// Anything else is refused, with the line and what is wrong.
 fn check(text: &str, commits: &[[String; 3]]) -> Result<String, String> {
+    checked(text, commits).map(|(text, _)| text)
+}
+
+/// As `check`, and the full hashes of the commits that are reworded.
+fn checked(text: &str, commits: &[[String; 3]]) -> Result<(String, Vec<String>), String> {
     if text.len() > MOST {
         return Err("The todo is too long".to_owned());
     }
@@ -120,6 +149,7 @@ fn check(text: &str, commits: &[[String; 3]]) -> Result<String, String> {
     let mut seen: Vec<&str> = Vec::new();
     let mut picked = false;
     let mut actions = 0;
+    let mut rewords: Vec<String> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let at = n + 1;
         let trimmed = line.trim();
@@ -156,13 +186,16 @@ fn check(text: &str, commits: &[[String; 3]]) -> Result<String, String> {
             picked = true;
         }
         actions += 1;
+        if verb == "reword" || verb == "r" {
+            rewords.push(commit[0].clone());
+        }
         out.push(format!("{given} {} {}", commit[0], commit[2]));
     }
     if actions == 0 {
         return Err("Nothing to rebase: no line picks a commit".to_owned());
     }
     out.push(String::new());
-    Ok(out.join("\n"))
+    Ok((out.join("\n"), rewords))
 }
 
 /// What is going on that a rebase must wait for.
@@ -195,10 +228,11 @@ fn begin(root: &Path, base: &str) -> Result<Vec<String>, String> {
         text.push_str(&format!("pick {short} {subject}\n"));
     }
     text.push_str("#\n# fixup folds a commit into the one above it, keeping the upper message · squash does the same\n");
-    text.push_str("# reword stops at the commit so that you change its message (c w), then r c goes on · drop removes the commit\n");
+    text.push_str("# reword opens the commit's message when the rebase stops there: C-c C-c amends it and goes on, C-c C-k goes on as it is · drop removes the commit\n");
     // What a todo of these lines comes to must pass the check, or the buffer is wrong.
     let file = todo_file(root, true)?;
     check(&text, &commits)?;
+    keep_rewords(root, Vec::new());
     std::fs::write(&file, &text).map_err(|error| format!("cannot write the todo: {error}"))?;
     Ok(vec![file.display().to_string(), branch, short, count.to_string(), text])
 }
@@ -209,8 +243,9 @@ fn save(root: &Path, base: &str, text: &str) -> Result<String, String> {
     ready(root)?;
     let file = todo_file(root, false)?;
     let onto = resolve(root, commit_name(root, base)?)?;
-    let checked = check(text, &range(root, &onto)?)?;
+    let (checked, rewords) = checked(text, &range(root, &onto)?)?;
     std::fs::write(&file, &checked).map_err(|error| format!("cannot write the todo: {error}"))?;
+    keep_rewords(root, rewords);
     Ok(checked)
 }
 
@@ -253,6 +288,9 @@ mod tests {
         assert!(out.contains("\nfixup bbbb2220000"), "{out}");
         // A reword stops, as an edit does.
         assert!(out.contains("\nedit cccc3330000"), "{out}");
+        // And it is known as a reword, which an edit is not.
+        let (_, rewords) = checked("pick aaaa111 a\nedit bbbb222 b\nr cccc333 c\n", &commits()).unwrap();
+        assert_eq!(rewords, vec![format!("cccc333{}", "0".repeat(33))]);
     }
 
     #[test]

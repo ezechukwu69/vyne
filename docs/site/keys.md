@@ -392,6 +392,20 @@ list that `C-x r l` shows.
 | `vc-branches-filtered` |  | Filter the branch list by the text typed. |
 | `vc-branches-mode` |  | Read the branches of a repository. RET checks one out, and k, m, u and l delete it, rename it, set its upstream and show its log; b opens the branch menu. |
 | `vc-branches-refresh` | `g` | Read the branches again. |
+| `vc-cf-abort` | `A` | Abort the rebase or merge, after asking. |
+| `vc-cf-acted` |  | Say what was done to a conflict, draw the files left, and offer to continue once none is. |
+| `vc-cf-confirm` |  | Settle the conflict the buffer asked about, once the answer is yes. |
+| `vc-cf-continue` | `C-c C-c` | Continue the rebase or merge, once no file is in conflict. |
+| `vc-cf-diff` | `d` | Show what the side that has the file changed from the common ancestor. |
+| `vc-cf-diffed` |  | Show the diff of a conflict's side once a task has made it. |
+| `vc-cf-edit` | `e` | Keep the side that has the file, stage it and open it to edit. |
+| `vc-cf-next` | `n` | Go to the next conflict. |
+| `vc-cf-open` | `RET` | Open the conflict at point: in the merge editor if it is a conflict of text, else the file. |
+| `vc-cf-ours` | `o` | Take ours for the conflict at point: keep our file, or delete it if we have none. |
+| `vc-cf-previous` | `p` | Go to the previous conflict. |
+| `vc-cf-read` |  | Draw the conflicts buffer once a task has read the files in conflict. |
+| `vc-cf-refresh` | `g` | Read the files in conflict again. |
+| `vc-cf-theirs` | `t` | Take theirs for the conflict at point: take their file, or delete it if they have none. |
 | `vc-checks-browse` | `o` | Open the page of the check at point on its forge. |
 | `vc-checks-done` |  | Show the log a task has read, under the checks that asked. |
 | `vc-checks-mode` |  | Read a pull request's checks, and the log of one of them, errors first. |
@@ -408,6 +422,8 @@ list that `C-x r l` shows.
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
 | `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
+| `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
+| `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
 | `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
@@ -455,6 +471,7 @@ list that `C-x r l` shows.
 | `vc-log-show` | `RET` | Show the commit on this line in a diff buffer, or read more of the log on the last line. |
 | `vc-log-this-file` |  | Show the log of the file this buffer visits. |
 | `vc-merge-menu` | `m` | Bring another branch into this one, or go on with a merge that stopped. |
+| `vc-mergetool-start` |  | Open the merge editor on the files that `vyne mergetool` asked for. |
 | `vc-mg-all-both` |  | Take both for every conflict left. |
 | `vc-mg-all-neither` |  | Take neither for every conflict left. |
 | `vc-mg-all-ours` |  | Take ours for every conflict left. |
@@ -475,6 +492,8 @@ list that `C-x r l` shows.
 | `vc-mg-result-mode` |  | Edit the result of a merge by hand, or choose a side for a conflict: M-n and M-p move between conflicts, C-c m chooses (o ours, t theirs, b both, n neither; capitals for the whole file), C-/ undoes a choice, C-c C-c marks the file resolved and C-c C-k leaves it unmerged. |
 | `vc-mg-theirs` |  | Take theirs for the conflict at point. |
 | `vc-mg-undo` | `C-/`, `C-_`, `C-x u` | Undo the last change to the result, a choice or an edit. |
+| `vc-mt-left` |  | Say why Git's merge tool could not be told that its file was left. |
+| `vc-mt-resolved` |  | Say that the file of Git's merge tool is written, and close the merge editor. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
 | `vc-process` | `$` | Show the Git runs of this repository: each with its command, how it went, how long it took and a line saying what came of it. TAB folds one. |
@@ -506,6 +525,7 @@ list that `C-x r l` shows.
 | `vc-rebase-opened` |  | Show the todo of a rebase that a task has read. |
 | `vc-rebase-pick` | `p` | Keep the commit on this line as it is. |
 | `vc-rebase-reword` | `r` | Stop at the commit on this line, so that its message is changed (c w, then r c). |
+| `vc-rebase-reword` | `r` | Stop at the commit on this line and open its message to change: C-c C-c amends it and goes on, C-c C-k goes on as it is. |
 | `vc-rebase-saved` |  | Start the rebase once its todo is checked, or say which line is wrong. |
 | `vc-rebase-show` | `RET` | Show the commit on this line, beside the todo. |
 | `vc-rebase-squash` | `s` | Fold the commit on this line into the one above it, joining their messages. |

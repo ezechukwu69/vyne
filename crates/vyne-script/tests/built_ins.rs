@@ -415,6 +415,10 @@ fn run_example(command: &Command) {
             "M-p is undefined",
             "No further undo information",
             "Nothing stashed",
+            // The conflicts buffer's commands and the reword's, run outside them.
+            "Not on a file in conflict",
+            "Not in a conflicts buffer",
+            "No commit is being reworded",
             // The reload commands, in a buffer of a file with no changes.
             "Reloaded ",
             "Nothing to reload",

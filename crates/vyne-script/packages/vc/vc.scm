@@ -1309,6 +1309,7 @@
     [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
     [(vc-stash-view name) (hash-ref (vc-stash-view name) "root")]
     [(vc-mg-name cx) (hash-ref (vc-mg-view (vc-mg-name cx)) "root")]
+    [(vc-cf-view name) (hash-ref (vc-cf-view name) "root")]
     [(and (equal? name vc-rebase-name) (vc-rebase-get "root")) (vc-rebase-get "root")]
     [(and surface (hash-try-get surface 'root)) (hash-try-get surface 'root)]
     [else (message! cx "Branches and worktrees are of a repository: open its status first (C-x g)") #f]))
@@ -2123,6 +2124,8 @@
            "  f  Force with lease…   replaces their commits; asks again")]
     [(equal? hint "edit")
      (list "  c w  change this commit's message   c a  amend it   r c  continue   r s  skip   r a  abort")]
+    [(equal? hint "reword")
+     (list "  The message is open: C-c C-c amends the commit and goes on, C-c C-k goes on with the message as it is   r a  abort")]
     [(equal? hint "stash-conflict")
      (list "  The files with conflicts are left in your working tree: fix them and stage them (s). A popped stash is kept: z k drops it once it is settled.")]
     [(equal? hint "credentials")
@@ -2303,7 +2306,13 @@
                             (list (if (and (equal? (list-ref said 2) "rejected") (not (equal? remote "")))
                                       (with-handler (lambda (failure) "") (vc-git-behind root remote branch))
                                       ""))
+                            ;; The message of the commit a rebase stopped at to reword it.
+                            (list (if (equal? (list-ref said 2) "reword") (vc-reword-message root) ""))
                             (if (or (equal? (car said) "stopped") (equal? (list-ref said 2) "stash-conflict")) (vc-git-conflicts root) (list))))))))
+
+(define (vc-reword-message root)
+  (with-handler (lambda (failure) "")
+                (let ([recent (vc-git-recent root 1)]) (if (pair? recent) (caddr (car recent)) ""))))
 
 (define (vc-run-text cx bid)
   (define size (buffer-size-of cx bid))
@@ -2327,11 +2336,12 @@
                                 (list "state" state "summary" summary "hint" hint
                                       "output" (if ok (list-ref data 6) "")
                                       "behind" (if ok (list-ref data 7) "")
-                                      "conflicts" (if ok (drop data 8) (list)))))
+                                      "conflicts" (if ok (drop data 9) (list)))))
       (vc-g7-after! cx root)
       (vc-process-draw! cx root (if (equal? state "ok") #f (list "entry" (hash-ref run "id"))))
       (unless (equal? state "ok") (display-buffer cx (vc-process-name root)))
       (message! cx (string-append (hash-ref run "shown") ": " summary))
+      (when (and ok (equal? hint "reword")) (set! vc-reword-want (list root (list-ref data 8))))
       (when (equal? state "ok")
         (cond
           [(equal? after "push")
@@ -2804,7 +2814,7 @@
 
 (define-command "vc-rebase-pick" "vc" "Keep the commit on this line as it is." "M-x v c - r e b a s e - p i c k RET"
   (lambda (cx) (vc-rebase-key! cx "pick")))
-(define-command "vc-rebase-reword" "vc" "Stop at the commit on this line, so that its message is changed (c w, then r c)." "M-x v c - r e b a s e - r e w o r d RET"
+(define-command "vc-rebase-reword" "vc" "Stop at the commit on this line and open its message to change: C-c C-c amends it and goes on, C-c C-k goes on as it is." "M-x v c - r e b a s e - r e w o r d RET"
   (lambda (cx) (vc-rebase-key! cx "reword")))
 (define-command "vc-rebase-edit" "vc" "Stop at the commit on this line, so that it is changed." "M-x v c - r e b a s e - e d i t RET"
   (lambda (cx) (vc-rebase-key! cx "edit")))
@@ -3405,7 +3415,7 @@
   (start-task! cx "vc merge open" "vc-mg-opened"
                (lambda ()
                  (with-handler
-                  (lambda (failure) (list "failed" path (vc-g7-plain failure)))
+                  (lambda (failure) (list "failed" path (vc-g7-plain failure) root))
                   ;; A task reports a flat list of strings: the files unmerged, what is going on (6),
                   ;; the names of the sides (3) and the model.
                   (let ([model (vc-merge-open root path)])
@@ -3423,9 +3433,33 @@
 (define vc-mg-pending (list))
 ;; A question that a task's command could not ask: (question data), asked here instead.
 (define vc-mg-offer #f)
+;; The conflicts buffer to show once a file turned out not to be text: (root path). A task's
+;; command cannot take the keyboard, so it is shown here.
+(define vc-cf-want #f)
+;; A reword's message waiting to be opened where a command may take the keyboard: (root message).
+(define vc-reword-want #f)
+;; The merge editors of Git's merge tool waiting to be shown where a command may take the keyboard.
+(define vc-mg-show (list))
 (define (vc-mg-ready! cx)
   (define names vc-mg-pending)
   (set! vc-mg-pending (list))
+  (when (pair? vc-mg-show)
+    (let ([shown vc-mg-show])
+      (set! vc-mg-show (list))
+      (for-each (lambda (name)
+                  (define view (vc-mg-view name))
+                  (when (and view (buffer-id cx name))
+                    (display-buffer cx (hash-ref view "panes"))
+                    (display-buffer cx name)))
+                (reverse shown))))
+  (when vc-reword-want
+    (let ([want vc-reword-want])
+      (set! vc-reword-want #f)
+      (vc-reword-open! cx (car want) (cadr want))))
+  (when vc-cf-want
+    (let ([want vc-cf-want])
+      (set! vc-cf-want #f)
+      (vc-conflicts-open! cx (car want) (cadr want))))
   (vc-mg-follow! cx)
   (when vc-mg-offer
     (define offer vc-mg-offer)
@@ -3452,23 +3486,33 @@
                    (define id (buffer-id cx each))
                    (when id (discard-buffer! cx id (buffer-version cx id))))
                  (list (vc-mg-result-name (cadr data)) (vc-mg-panes-name (cadr data))))
-       (message! cx (caddr data))]
+       ;; A file that is not text has the conflicts buffer, which says what to do with it.
+       (if (and (pair? (cdddr data)) (string-contains? (caddr data) (string-append (cadr data) " is not a text conflict")))
+           (set! vc-cf-want (list (cadddr data) (cadr data)))
+           (message! cx (caddr data)))]
       [else
+       ;; "tool" is a file of Git's merge tool: the file that is answered to comes before the model.
+       (define tool (equal? (car data) "tool"))
        (define root (cadr data))
        (define path (caddr data))
-       (define model (drop data 13))
+       (define model (drop data (if tool 14 13)))
        (define name (vc-mg-result-name path))
        (define panes (vc-mg-panes-name path))
        (define result (list-ref model 3))
+       (when tool
+         (set! vc-mg-panes (hash-insert vc-mg-panes panes name))
+         (%declare-mode-files! name "vc-mg-result-mode")
+         (%declare-mode-files! panes "vc-mg-panes-mode"))
        (set! vc-mg-views
              (hash-insert vc-mg-views name
                           (hash "root" root "path" path "model" model "labels" (take (drop data 10) 3)
                                 "files" (string->number (cadddr data)) "op" (take (drop data 4) 6) "panes" panes
-                                "chosen" (hash) "start" result)))
+                                "chosen" (hash) "start" result "tool" (and tool (list-ref data 13)))))
        (define left (vc-merge-standing model result))
        (refresh-buffer-text-at! cx name result (if (pair? left) (string->number (cadr (car left))) 0))
        (vc-mg-draw! cx name (if (pair? left) (string->number (car (car left))) 0) result)
        (display-buffer cx (hash-ref (vc-mg-view name) "panes"))
+       (when tool (set! vc-mg-show (cons name vc-mg-show)))
        ;; The Result is typed in once the key bar's next tick, or the next switch, lets it.
        (set! vc-mg-pending (cons name vc-mg-pending))
        (message! cx (string-append (vc-repo-name root) ": " path ", " (list-ref model 2) " conflicts. C-c m chooses, M-n and M-p move"))])))
@@ -3713,14 +3757,30 @@
     [else
      (define root (hash-ref view "root"))
      (define path (hash-ref view "path"))
+     (define tool (hash-try-get view "tool"))
      (message! cx (string-append "Writing " path "..."))
-     (start-task! cx "vc merge resolve" "vc-mg-resolved"
+     (start-task! cx "vc merge resolve" (if tool "vc-mt-resolved" "vc-mg-resolved")
                   (lambda ()
                     (with-handler
                      (lambda (failure) (list "failed" name (vc-g7-plain failure)))
-                     ;; Flat: the name, what was said, what is going on (6), then the files left.
-                     (let ([said (vc-merge-resolve root path text)])
-                       (append (list "ok" name said) (vc-operation root) (vc-git-conflicts root))))))]))
+                     (if tool
+                         ;; Git's merge tool: MERGED is written, nothing is staged, and `vyne mergetool` is told.
+                         (list "ok" name (vc-mergetool-resolve tool text))
+                         ;; Flat: the name, what was said, what is going on (6), then the files left.
+                         (let ([said (vc-merge-resolve root path text)])
+                           (append (list "ok" name said) (vc-operation root) (vc-git-conflicts root)))))))]))
+
+(define-command "vc-mt-resolved" "vc"
+  "Say that the file of Git's merge tool is written, and close the merge editor."
+  "M-x v c - m t - r e s o l v e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (caddr data))]
+      [else
+       (vc-mg-close! cx (cadr data))
+       (message! cx (string-append (caddr data) ": git mergetool goes on"))])))
 
 ;; Close the merge editor's two buffers and forget the file.
 (define (vc-mg-close! cx name)
@@ -3776,9 +3836,48 @@
   (define view (vc-mg-view name))
   (when view
     (define root (hash-ref view "root"))
+    (define tool (hash-try-get view "tool"))
     (vc-mg-close! cx name)
-    (vc-open! cx root "git")
-    (message! cx "Left the merge: the file is unmerged and unchanged")))
+    (cond
+      [tool
+       (start-task! cx "vc merge leave" "vc-mt-left"
+                    (lambda () (with-handler (lambda (failure) (list "failed" (vc-g7-plain failure))) (list "ok" (vc-mergetool-leave tool)))))
+       (message! cx "Left the merge: git mergetool is told the file is not merged")]
+      [else
+       (vc-open! cx root "git")
+       (message! cx "Left the merge: the file is unmerged and unchanged")])))
+
+(define-command "vc-mt-left" "vc" "Say why Git's merge tool could not be told that its file was left."
+  "M-x v c - m t - l e f t RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (equal? (car data) "failed")) (message! cx (cadr data)))))
+
+;; `vyne mergetool` (vyne-cli) asked, through the server, for the merge editor on the files
+;; Git's merge tool gives: LOCAL is ours, REMOTE theirs, and MERGED is where the result goes.
+;; Rust checks the files; nothing is staged, as `git mergetool` does that.
+(define (vc-mt-start! cx ticket)
+  (define merged (list-ref ticket 3))
+  ;; What the task makes is shown by the key bar's tick, which runs only while the bar is
+  ;; open: so that it is, even when the window is on a buffer that is not of the status.
+  (unless (ui-state vc-keys-name)
+    (ui-open! cx "vc-keys" vc-keys-name)
+    (ui-every! cx vc-keys-name 1 "tick"))
+  (message! cx (string-append "Reading the conflict in " (vc-base-name merged) "..."))
+  (start-task! cx "vc mergetool open" "vc-mg-opened"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" merged (vc-g7-plain failure)))
+                  (let ([opened (vc-mergetool-open (car ticket) (cadr ticket) (caddr ticket) (cadddr ticket) (list-ref ticket 4))])
+                    (append (list "tool" (car opened) (cadr opened) "1")
+                            (vc-operation (car opened))
+                            (list "LOCAL" "BASE" "REMOTE" (list-ref ticket 4))
+                            (cdr opened)))))))
+
+(define-command "vc-mergetool-start" "vc"
+  "Open the merge editor on the files that `vyne mergetool` asked for."
+  "M-x v c - m e r g e t o o l - s t a r t RET"
+  (lambda (cx) (for-each (lambda (ticket) (vc-mt-start! cx ticket)) (vc-mergetool-asked))))
 
 (define-command "vc-mg-confirm" "vc"
   "Do what the merge editor asked about, once the answer is yes."
@@ -3820,8 +3919,431 @@
     (and view (hash-try-get view "model")
          (string-join
           (list (vc-mg-count-text (or (hash-try-get view "left") 0))
-                (string-append (number->string (hash-ref view "files")) (if (= (hash-ref view "files") 1) " file unmerged" " files unmerged")))
+                (if (hash-try-get view "tool")
+                    "git mergetool"
+                    (string-append (number->string (hash-ref view "files")) (if (= (hash-ref view "files") 1) " file unmerged" " files unmerged"))))
           " · "))))
+
+;;; The conflicts buffer (G10)
+
+;; Every file that is in conflict, with what kind of conflict it is, and for those that are
+;; not text a card that says what each side did and the keys that settle it. Rust reads the
+;; stages, finds binary files and renames and settles a conflict (vcmerge.rs); this draws
+;; it and asks first when a side's changes would be lost.
+(define-major-mode "vc-conflicts-mode" "Git conflicts"
+  "The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it."
+  (list))
+
+;; By the name of the buffer: its root, what is going on, the names of the sides, the rows
+;; Rust gave, the line each shows on (a row's number, or #f) and how many there were at first.
+(define vc-cf-views (hash))
+(define (vc-cf-view name) (hash-try-get vc-cf-views name))
+(display-rule! "vc-conflicts" (list "pattern" "^\\*vc-conflicts: ") (list "this-window") #f #t)
+(define (vc-cf-name root) (string-append "*vc-conflicts: " (vc-repo-name root) "*"))
+
+;; The row of a file as Rust gives it: see vcmerge.rs.
+(define (vc-cf-path row) (list-ref row 0))
+(define (vc-cf-kind row) (list-ref row 1))
+(define (vc-cf-opens? row) (equal? (list-ref row 2) "text"))
+(define (vc-cf-ours row) (list-ref row 3))
+(define (vc-cf-theirs row) (list-ref row 4))
+(define (vc-cf-ours-commit row) (list-ref row 5))
+(define (vc-cf-theirs-commit row) (list-ref row 6))
+(define (vc-cf-ours-lines row) (list-ref row 7))
+(define (vc-cf-theirs-lines row) (list-ref row 8))
+(define (vc-cf-from row) (list-ref row 9))
+(define (vc-cf-from-side row) (list-ref row 10))
+(define (vc-cf-survives row) (list-ref row 11))
+(define (vc-cf-binary? row) (equal? (list-ref row 12) "1"))
+(define (vc-cf-has-ours? row) (member (vc-cf-survives row) (list "both" "ours")))
+(define (vc-cf-has-theirs? row) (member (vc-cf-survives row) (list "both" "theirs")))
+
+;; A list in rows of `n`.
+(define (vc-chunk items n)
+  (if (< (length items) n) (list) (cons (take items n) (vc-chunk (drop items n) n))))
+
+(define (vc-cf-count-word n) (string-append (number->string n) (if (= n 1) " conflict" " conflicts")))
+
+(define (vc-cf-short commit)
+  (if (equal? commit "") "" (car (split-many commit " "))))
+(define (vc-cf-subject commit)
+  (define hash (vc-cf-short commit))
+  (if (< (string-length hash) (string-length commit)) (substring commit (+ 1 (string-length hash)) (string-length commit)) ""))
+
+(define (vc-cf-lines-word text n)
+  (if (equal? n "") "" (string-append text " " n (if (equal? n "1") " line" " lines"))))
+
+;; What o, t and e do for a row, as the words on the keys, or #f where the key does nothing.
+(define (vc-cf-label row key)
+  (define kind (vc-cf-kind row))
+  (define ours (vc-cf-has-ours? row))
+  (define theirs (vc-cf-has-theirs? row))
+  (cond
+    [(member kind (list "submodule")) #f]
+    [(equal? key "o") (cond [(not ours) "delete it"] [(vc-cf-binary? row) "take ours"] [else "keep ours"])]
+    [(equal? key "t") (cond [(not theirs) "delete it"] [(vc-cf-binary? row) "take theirs"] [(not ours) "keep theirs"] [else "take theirs"])]
+    [(equal? key "e") (cond [(and ours (not theirs)) "keep and edit"] [(and theirs (not ours)) "keep theirs and edit"] [else #f])]
+    [else #f]))
+
+(define (vc-cf-spec from to face)
+  (string-append (number->string from) " " (number->string to) " " face))
+
+;; The lines of a row's card, each as its text and the faces of its start: "from to face".
+(define (vc-cf-card row)
+  (define kind (vc-cf-kind row))
+  (define base (vc-base-name (vc-cf-path row)))
+  (define (side label text commit hint)
+    (list (string-append "    " (vc-pad label 7) text
+                         (if (equal? commit "") "" (string-append " · " (vc-cf-short commit)))
+                         (if (equal? hint "") "" (string-append "     " hint)))
+          (vc-cf-spec 4 (+ 4 (string-length label)) (if (equal? label "Ours") "merge-ours" "merge-theirs"))))
+  (define survives (vc-cf-survives row))
+  (define (changed? lines) (not (member lines (list "" "0"))))
+  (define show-ours
+    (if (and (equal? survives "ours") (member kind (list "deleted by them" "renamed")) (changed? (vc-cf-ours-lines row))) "d shows our change" ""))
+  (define show-theirs
+    (if (and (equal? survives "theirs") (member kind (list "deleted by us" "renamed")) (changed? (vc-cf-theirs-lines row))) "d shows their change" ""))
+  (define head
+    (cond
+      [(equal? kind "deleted by them") (string-append base ": deleted by them, changed by us")]
+      [(equal? kind "deleted by us") (string-append base ": deleted by us, changed by them")]
+      [(equal? kind "deleted by both") (string-append base ": deleted on both sides")]
+      [(equal? kind "added by us") (string-append base ": added on our side only")]
+      [(equal? kind "added by them") (string-append base ": added on their side only")]
+      [(equal? kind "renamed")
+       (string-append base ": renamed by " (if (equal? (vc-cf-from-side row) "ours") "us" "them") " from " (vc-cf-from row)
+                      (cond [(equal? survives "ours") ", deleted by them"] [(equal? survives "theirs") ", deleted by us"] [else ""]))]
+      [(equal? kind "binary") (string-append base ": binary")]
+      [(equal? kind "link") (string-append base ": a link")]
+      [(equal? kind "submodule") (string-append base ": a submodule, which Vyne leaves to Git")]
+      [else base]))
+  (define story
+    (cond
+      [(and (equal? survives "ours") (member kind (list "deleted by them" "renamed")) (not (equal? (vc-cf-theirs-commit row) "")))
+       (string-append "Theirs deleted it in " (vc-cf-short (vc-cf-theirs-commit row))
+                      (if (equal? (vc-cf-subject (vc-cf-theirs-commit row)) "") "" (string-append " (" (vc-cf-subject (vc-cf-theirs-commit row)) ")"))
+                      (if (not (changed? (vc-cf-ours-lines row))) ""
+                          (string-append " · ours " (vc-cf-lines-word "changed" (vc-cf-ours-lines row))
+                                         (if (equal? (vc-cf-ours-commit row) "") "" (string-append " in " (vc-cf-short (vc-cf-ours-commit row)))))))]
+      [(and (equal? survives "theirs") (member kind (list "deleted by us" "renamed")) (not (equal? (vc-cf-ours-commit row) "")))
+       (string-append "Ours deleted it in " (vc-cf-short (vc-cf-ours-commit row))
+                      (if (equal? (vc-cf-subject (vc-cf-ours-commit row)) "") "" (string-append " (" (vc-cf-subject (vc-cf-ours-commit row)) ")"))
+                      (if (not (changed? (vc-cf-theirs-lines row))) ""
+                          (string-append " · theirs " (vc-cf-lines-word "changed" (vc-cf-theirs-lines row))
+                                         (if (equal? (vc-cf-theirs-commit row) "") "" (string-append " in " (vc-cf-short (vc-cf-theirs-commit row)))))))]
+      [else ""]))
+  (define keys
+    (let ([o (vc-cf-label row "o")] [t (vc-cf-label row "t")] [e (vc-cf-label row "e")])
+      (if o
+          (let* ([first (string-append "    o " o)]
+                 [second (string-append first "    t " t)]
+                 [third (if e (string-append second "    e " e) second)])
+            (list third
+                  (string-join (append (list (vc-cf-spec 4 5 "accent")
+                                             (vc-cf-spec (- (string-length second) (string-length t) 2) (- (string-length second) (string-length t) 1) "accent"))
+                                       (if e (list (vc-cf-spec (- (string-length third) (string-length e) 2) (- (string-length third) (string-length e) 1) "accent")) (list)))
+                               " ")))
+          (list "    Vyne does not settle a submodule: use git" (vc-cf-spec 0 40 "muted")))))
+  (append
+   (list (list (string-append "    " head) "")
+         (side "Ours" (vc-cf-ours row) (if (vc-cf-has-ours? row) "" (vc-cf-ours-commit row)) show-ours)
+         (side "Theirs" (vc-cf-theirs row) (if (vc-cf-has-theirs? row) "" (vc-cf-theirs-commit row)) show-theirs))
+   (if (equal? story "") (list) (list (list (string-append "    " story) "")))
+   (list keys)
+   (if (equal? kind "binary") (list (list "    no merging inside a binary file" (vc-cf-spec 0 35 "muted"))) (list))))
+
+(define vc-cf-tool-lines
+  (list "Use Vyne as Git's merge tool"
+        "  git config merge.tool vyne"
+        "  git config mergetool.vyne.cmd \\"
+        "    'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'"
+        "  git config mergetool.vyne.trustExitCode true"
+        "  git mergetool then opens each conflict in this editor. Vyne never changes your Git config."))
+
+;; The text of the buffer and, for each of its lines, the number of the row it belongs to or #f.
+(define (vc-cf-kind-face kind)
+  (cond [(equal? kind "text") "success"]
+        [(equal? kind "renamed") "info"]
+        [(member kind (list "binary" "link" "submodule")) "accent"]
+        [else "warning"]))
+
+;; The text of the buffer, for each of its lines the number of the row it belongs to or #f,
+;; and the faces of parts of lines as refresh-buffer-text-faced-at! takes them.
+(define (vc-cf-layout view)
+  (define rows (hash-ref view "rows"))
+  (define labels (hash-ref view "labels"))
+  (define lines (list))
+  (define marks (list))
+  (define faced (list))
+  (define (add! line mark specs)
+    (unless (equal? specs "")
+      (set! faced (append (list specs (number->string (length lines))) faced)))
+    (set! lines (cons line lines))
+    (set! marks (cons mark marks)))
+  (define head (vc-mg-op-text (hash-ref view "op")))
+  (add! (string-append head " · " (vc-cf-count-word (length rows))) #f
+        (vc-cf-spec 0 (string-length (car (split-many head " · "))) "warning"))
+  (add! (string-append "Ours " (car labels) " · Theirs " (caddr labels)) #f (vc-cf-spec 0 4 "merge-ours"))
+  (add! "" #f "")
+  (if (null? rows)
+      (add! "No file is in conflict." #f (vc-cf-spec 0 23 "success"))
+      (let loop ([left rows] [n 0])
+        (unless (null? left)
+          (define row (car left))
+          (define kind (if (equal? (vc-cf-kind row) "renamed")
+                           (if (member (vc-cf-survives row) (list "ours" "theirs")) "renamed / deleted" "renamed / modified")
+                           (vc-cf-kind row)))
+          (add! (string-append "  " (vc-pad kind 19)
+                               (if (equal? (vc-cf-from row) "") (vc-cf-path row) (string-append (vc-cf-from row) " → " (vc-cf-path row))))
+                n (vc-cf-spec 2 (+ 2 (string-length kind)) (vc-cf-kind-face (vc-cf-kind row))))
+          (unless (equal? (vc-cf-kind row) "text")
+            (for-each (lambda (card) (add! (car card) n (cadr card))) (vc-cf-card row)))
+          (loop (cdr left) (+ n 1)))))
+  (add! "" #f "")
+  (for-each (lambda (line) (add! line #f (if (equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link") (vc-cf-spec 0 (min 40 (string-length line)) "muted"))))
+            vc-cf-tool-lines)
+  (list (string-join (reverse lines) "\n") (reverse marks) (reverse faced)))
+
+(define (vc-cf-flat root)
+  (append (vc-operation root)
+          (with-handler (lambda (failure) (list "HEAD" "common ancestor" "theirs")) (vc-merge-labels root))
+          (apply append (vc-merge-conflicts root))))
+
+;; Draws the buffer from a flat list (see vc-cf-flat): what is going on (6), the names of
+;; the sides (3) and the rows. The cursor goes to `focus`'s row, else stays where it was.
+(define (vc-cf-draw! cx root focus flat)
+  (define name (vc-cf-name root))
+  (define before (vc-cf-view name))
+  (define rows (vc-chunk (drop flat 9) 13))
+  (define old-total (and before (> (length (hash-ref before "rows")) 0) (hash-ref before "total")))
+  (define view
+    (hash "root" root "op" (take flat 6) "labels" (take (drop flat 6) 3) "rows" rows
+          "total" (max (length rows) (or old-total 0)) "marks" (list)))
+  (define laid (vc-cf-layout view))
+  (set! vc-cf-views (hash-insert vc-cf-views name (hash-insert view "marks" (cadr laid))))
+  (define at
+    (min (or (and (not (equal? focus ""))
+                  (let ([n (vc-index-of (map vc-cf-path rows) focus)]) (and n (vc-index-of (cadr laid) n))))
+             (and before (equal? (buffer-name cx) name) (vc-current-line cx))
+             0)
+         (- (length (cadr laid)) 1)))
+  (%declare-mode-files! name "vc-conflicts-mode")
+  (refresh-buffer-text-faced-at! cx name (car laid) at (caddr laid)))
+
+;; Reads the conflicts on a task and draws them, the cursor on `focus`'s row ("" for none).
+(define (vc-conflicts-open! cx root focus)
+  (define name (vc-cf-name root))
+  (message! cx "Reading the conflicts...")
+  ;; The buffer is made and shown here, where a command may take the keyboard; the task fills it.
+  (unless (buffer-id cx name)
+    (%declare-mode-files! name "vc-conflicts-mode")
+    (refresh-buffer-text-at! cx name "Reading the conflicts...\n" 0))
+  (display-buffer cx name)
+  (start-task! cx "vc conflicts" "vc-cf-read"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root (vc-g7-plain failure)))
+                  (append (list "ok" root focus) (vc-cf-flat root))))))
+
+(define-command "vc-cf-read" "vc"
+  "Draw the conflicts buffer once a task has read the files in conflict."
+  "M-x v c - c f - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (caddr data))]
+      [else
+       (define root (cadr data))
+       (vc-cf-draw! cx root (caddr data) (drop data 3))
+       (display-buffer cx (vc-cf-name root))
+       (define count (length (hash-ref (vc-cf-view (vc-cf-name root)) "rows")))
+       (message! cx (if (= count 0) "No file is in conflict" (string-append (vc-cf-count-word count) ": RET opens one")))])))
+
+(define-command "vc-conflicts" "vc"
+  "Show the files in conflict of this repository, with what each side did and the keys to settle each."
+  "C-x g C"
+  (lambda (cx)
+    (define root (or (vc-root-of cx) (vc-process-root cx) (let ([view (vc-cf-view (buffer-name cx))]) (and view (hash-ref view "root")))))
+    (if root (vc-conflicts-open! cx root "") (message! cx "Not in a repository: C-x g opens its status first"))))
+(bind-key-in "vc-status-mode" "C" "vc-conflicts")
+
+;; The row the cursor is in, or #f.
+(define (vc-cf-row cx)
+  (define view (vc-cf-view (buffer-name cx)))
+  (define line (vc-current-line cx))
+  (and view (< line (length (hash-ref view "marks")))
+       (let ([n (list-ref (hash-ref view "marks") line)]) (and n (list-ref (hash-ref view "rows") n)))))
+
+(define (vc-cf-root cx)
+  (define view (vc-cf-view (buffer-name cx)))
+  (and view (hash-ref view "root")))
+
+(define-command "vc-cf-open" "vc"
+  "Open the conflict at point: in the merge editor if it is a conflict of text, else the file."
+  "RET"
+  (lambda (cx)
+    (define row (vc-cf-row cx))
+    (define root (vc-cf-root cx))
+    (cond
+      [(not row) (message! cx "Not on a file in conflict")]
+      [(vc-cf-opens? row) (vc-mg-open! cx root (vc-cf-path row))]
+      [(equal? (vc-cf-survives row) "none") (message! cx "Neither side has the file: o or t deletes it")]
+      [else (open-file! cx (vc-join root (vc-cf-path row)))])))
+
+(define (vc-cf-ask! cx question data)
+  (prompt-with-data! cx question "vc-cf-confirm"
+                     (list (list "no" "leave the conflict as it is") (list "yes" "go on"))
+                     data)
+  (set-history-order! cx #f))
+
+;; Settles the conflict at point by `how` ("ours", "theirs" or "edit"). Whatever drops a
+;; side's changes is asked about first, the answer being no unless it is yes.
+(define (vc-cf-settle! cx key how)
+  (define row (vc-cf-row cx))
+  (define root (vc-cf-root cx))
+  (define label (and row (vc-cf-label row key)))
+  (cond
+    [(not row) (message! cx "Not on a file in conflict")]
+    [(not label) (message! cx (string-append key " does nothing for this conflict"))]
+    [else
+     (define path (vc-cf-path row))
+     (define ours (vc-cf-has-ours? row))
+     (define theirs (vc-cf-has-theirs? row))
+     (define delete (or (and (equal? how "ours") (not ours)) (and (equal? how "theirs") (not theirs))))
+     (define what (if delete "delete" how))
+     (define loses
+       (cond
+         [delete (if (equal? (vc-cf-survives row) "none") #f (if ours (vc-cf-ours row) (vc-cf-theirs row)))]
+         [(and (equal? how "theirs") ours) (vc-cf-ours row)]
+         [else #f]))
+     (if loses
+         (vc-cf-ask! cx (string-append (if delete (string-append "Delete " (vc-base-name path) "? ") (string-append "Take theirs for " (vc-base-name path) "? "))
+                                       (if (and delete (not ours)) "Their version (" "Our version (") loses
+                                       ") is lost. ")
+                     (list root path what))
+         (vc-cf-act! cx root path what))]))
+
+(define (vc-cf-act! cx root path how)
+  (message! cx (string-append "Settling " path "..."))
+  (start-task! cx "vc conflict settle" "vc-cf-acted"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root (vc-g7-plain failure)))
+                  (let ([said (vc-merge-act root path how)])
+                    (append (list "ok" root (car said) (cadr said)) (vc-cf-flat root)))))))
+
+(define-command "vc-cf-confirm" "vc"
+  "Settle the conflict the buffer asked about, once the answer is yes."
+  "M-x v c - c f - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (equal? answer "yes") (pair? data) (= (length data) 3))
+        (vc-cf-act! cx (car data) (cadr data) (caddr data))
+        (message! cx "Nothing done"))))
+
+(define-command "vc-cf-acted" "vc"
+  "Say what was done to a conflict, draw the files left, and offer to continue once none is."
+  "M-x v c - c f - a c t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (caddr data))]
+      [else
+       (define root (cadr data))
+       (vc-cf-draw! cx root "" (drop data 4))
+       (vc-g7-after! cx root)
+       (message! cx (caddr data))
+       (unless (equal? (cadddr data) "") (open-file! cx (cadddr data)))
+       (when (and (null? (hash-ref (vc-cf-view (vc-cf-name root)) "rows")) (not (equal? (car (take (drop data 4) 6)) "")))
+         (set! vc-mg-offer (list (string-append "No file is unmerged. Continue the " (car (take (drop data 4) 6)) "? ")
+                                 (list "operation" root "continue"))))])))
+
+(define-command "vc-cf-ours" "vc" "Take ours for the conflict at point: keep our file, or delete it if we have none." "o"
+  (lambda (cx) (vc-cf-settle! cx "o" "ours")))
+(define-command "vc-cf-theirs" "vc" "Take theirs for the conflict at point: take their file, or delete it if they have none." "t"
+  (lambda (cx) (vc-cf-settle! cx "t" "theirs")))
+(define-command "vc-cf-edit" "vc" "Keep the side that has the file, stage it and open it to edit." "e"
+  (lambda (cx) (vc-cf-settle! cx "e" "edit")))
+
+(define-command "vc-cf-diff" "vc" "Show what the side that has the file changed from the common ancestor." "d"
+  (lambda (cx)
+    (define row (vc-cf-row cx))
+    (define root (vc-cf-root cx))
+    (cond
+      [(not row) (message! cx "Not on a file in conflict")]
+      [(not (member (vc-cf-survives row) (list "ours" "theirs"))) (message! cx "There is one side to compare only where the other deleted the file")]
+      [else
+       (define side (vc-cf-survives row))
+       (define path (vc-cf-path row))
+       (start-task! cx "vc conflict diff" "vc-cf-diffed"
+                    (lambda ()
+                      (with-handler
+                       (lambda (failure) (list "failed" (vc-g7-plain failure)))
+                       (list "ok" path (vc-merge-side-diff root path side)))))])))
+
+(define-command "vc-cf-diffed" "vc" "Show the diff of a conflict's side once a task has made it."
+  "M-x v c - c f - d i f f e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (cadr data))]
+      [else
+       (define name (string-append "*vc-conflict-diff: " (cadr data) "*"))
+       (%declare-mode-files! name "vc-diff-mode")
+       (refresh-buffer-text-at! cx name (caddr data) 0)
+       (display-buffer cx name)])))
+
+;; The first line of the next (or previous) file, wrapping round.
+(define (vc-cf-go! cx step)
+  (define view (vc-cf-view (buffer-name cx)))
+  (when view
+    (define marks (hash-ref view "marks"))
+    (define heads
+      (filter (lambda (line) (and (list-ref marks line) (or (= line 0) (not (equal? (list-ref marks line) (list-ref marks (- line 1)))))))
+              (range 0 (length marks))))
+    (define here (vc-current-line cx))
+    (define after (filter (lambda (line) (> line here)) heads))
+    (define before (filter (lambda (line) (< line here)) heads))
+    (define target
+      (cond [(null? heads) #f]
+            [(> step 0) (if (pair? after) (car after) (car heads))]
+            [else (if (pair? before) (car (reverse before)) (car (reverse heads)))]))
+    (when target (let ([place (line-start cx target)]) (select! cx (list (list place place)) 0)))))
+
+(define-command "vc-cf-next" "vc" "Go to the next conflict." "n" (lambda (cx) (vc-cf-go! cx 1)))
+(define-command "vc-cf-previous" "vc" "Go to the previous conflict." "p" (lambda (cx) (vc-cf-go! cx -1)))
+(define-command "vc-cf-continue" "vc" "Continue the rebase or merge, once no file is in conflict." "C-c C-c"
+  (lambda (cx) (vc-g8-operation! cx "continue")))
+(define-command "vc-cf-abort" "vc" "Abort the rebase or merge, after asking." "A"
+  (lambda (cx) (vc-g8-operation! cx "abort")))
+(define-command "vc-cf-refresh" "vc" "Read the files in conflict again." "g"
+  (lambda (cx)
+    (define root (vc-cf-root cx))
+    (when root (vc-conflicts-open! cx root ""))))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-conflicts-mode" (car binding) (cadr binding)))
+ (list (list "RET" "vc-cf-open") (list "o" "vc-cf-ours") (list "t" "vc-cf-theirs") (list "e" "vc-cf-edit")
+       (list "d" "vc-cf-diff") (list "n" "vc-cf-next") (list "p" "vc-cf-previous")
+       (list "C-c C-c" "vc-cf-continue") (list "A" "vc-cf-abort") (list "g" "vc-cf-refresh")
+       (list "?" "describe-mode") (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-conflicts-mode) 'line-numbers 'off)
+
+;; The mode line: the repository, the conflicts there are and how many were settled.
+(define-status-segment! "vc-conflicts" 'right 3
+  (lambda (cx)
+    (define view (vc-cf-view (buffer-name cx)))
+    (and view
+         (let ([left (length (hash-ref view "rows"))] [total (hash-ref view "total")])
+           (string-join
+            (list (vc-repo-name (hash-ref view "root"))
+                  (vc-cf-count-word left)
+                  (string-append (number->string (- total left)) " resolved"))
+            "  ")))))
 
 ;;; Code review on the forge (R1a, the reading half)
 
@@ -6171,7 +6693,7 @@
             root "COMMIT_EDITMSG"
             (string-append (if (equal? message "") "\n" (string-append message "\n\n"))
                            (vc-comment-lines view)))))
-     (vc-commit-set! (list "root" root "status" name "kind" kind "args" args "extra" (list) "back" -1))
+     (vc-commit-set! (list "root" root "status" name "kind" kind "args" args "extra" (list) "back" -1 "then" #f))
      (set-buffer-text! cx "*vc-diff: staged*" (vc-staged-text root))
      (display-buffer cx "*vc-diff: staged*")
      (open-file! cx path)]))
@@ -6262,6 +6784,8 @@
 
 (define (vc-commit-done! cx)
   (define status (vc-commit-get "status"))
+  (define then (vc-commit-get "then"))
+  (define root (vc-commit-get "root"))
   (for-each (lambda (name)
               (define id (buffer-id cx name))
               (when id (discard-buffer! cx id (buffer-version cx id))))
@@ -6270,7 +6794,8 @@
   (when (and status (vc-view status) (buffer-id cx status))
     (vc-reload! cx status)
     (display-buffer cx status))
-  (message! cx "Committed"))
+  (message! cx "Committed")
+  (when (equal? then "continue") (vc-reword-continue! cx root)))
 
 ;; Run by Vyne as the commit ends, told whether it exited, and with what code.
 (define-command "vc-commit-ended" "vc"
@@ -6292,8 +6817,40 @@
     (define status (vc-commit-get "status"))
     (define diff (buffer-id cx "*vc-diff: staged*"))
     (when diff (kill-buffer! cx diff))
-    (when (and status (buffer-id cx status)) (display-buffer cx status))
-    (message! cx "Commit left; its text is kept for the next one")))
+    (cond
+      [(equal? (vc-commit-get "then") "continue")
+       ;; A reword at a rebase's stop: the message stays as it is, and the rebase goes on.
+       (define root (vc-commit-get "root"))
+       (define id (buffer-id cx "COMMIT_EDITMSG"))
+       (when id (discard-buffer! cx id (buffer-version cx id)))
+       (set! vc-commit-state (hash))
+       (vc-reword-continue! cx root)]
+      [else
+       (when (and status (buffer-id cx status)) (display-buffer cx status))
+       (message! cx "Commit left; its text is kept for the next one")])))
+
+;;; A reword at a rebase's stop (G8b)
+
+;; Rust says a stop is at a commit the todo reworded (vctodo.rs); the message of that commit
+;; opens in the commit buffer, kind reword. C-c C-c amends it and C-c C-k leaves it, and
+;; either goes on with the rebase through the helper of continue (vcremote.rs).
+(define (vc-reword-open! cx root message)
+  (define existing (buffer-id cx "COMMIT_EDITMSG"))
+  (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define path
+    (vc-git-write-message
+     root "COMMIT_EDITMSG"
+     (string-append (if (equal? message "") "\n" (string-append message "\n\n"))
+                    "# Rewording a commit of the rebase. Lines starting with # are left out.\n"
+                    "# C-c C-c amends the message and goes on; C-c C-k goes on with it as it is.\n")))
+  (vc-commit-set! (list "root" root "status" (string-append "*vc: " (vc-repo-name root) "*")
+                        "kind" "reword" "args" (list) "extra" (list) "back" -1 "then" "continue"))
+  (open-file! cx path))
+
+(define (vc-reword-continue! cx root)
+  (when root
+    (vc-run! cx root "continue" (list) "" "" "")
+    (vc-process-show! cx root)))
 
 (define-command "vc-commit-earlier" "vc"
   "Put the message of an earlier commit in place of the one written, going one commit further back each time."
@@ -6317,6 +6874,7 @@
 
 ;; Starts a commit of a kind from the status buffer.
 (define (vc-commit-begin! cx kind args)
+  (vc-commit-set! (list "then" #f))
   (define name (buffer-name cx))
   (define view (vc-view name))
   (cond
@@ -6520,7 +7078,7 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "C" "conflicts") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-process-mode")
      (define run (vc-process-run cx))
      (define state (and run (hash-ref run "state")))
@@ -6554,6 +7112,9 @@
      (list (list (list "M-n M-p" "next / previous conflict") (list "C-c C-c" "mark resolved, then continue")
                  (list "C-c C-k" "leave as unmerged") (list "C-/" "undo choice"))
            (list (list "C-c m" "o t b n choose") (list "?" "all actions")))]
+    [(equal? mode "vc-conflicts-mode")
+     (list (list (list "RET" "open conflict") (list "o" "ours") (list "t" "theirs") (list "e" "keep and edit") (list "d" "show change") (list "n p" "next conflict"))
+           (list (list "C-c C-c" "continue…") (list "A" "abort…") (list "g" "refresh") (list "q" "leave") (list "?" "all actions")))]
     [(equal? mode "vc-rebase-text-mode")
      (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start rebase") (list "C-c C-k" "abort"))
            (list))]

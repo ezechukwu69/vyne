@@ -16,7 +16,7 @@ use crate::vcbranch::branch_name;
 use crate::vclog::names_programs;
 use crate::vcs::{full, revision, text_of};
 use crate::vcstash::stash_ref;
-use crate::vctodo::{editor_for, kept};
+use crate::vctodo::{editor_for, kept, stopped_at_reword};
 
 /// The protocols a remote command may use: nothing else, `ext::` above all.
 const PROTOCOLS: [&str; 4] = ["https", "ssh", "git", "file"];
@@ -542,12 +542,16 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
         return done("failed", said, "");
     }
     // An interactive rebase that stops at a commit to be edited, as Git does for an edit
-    // line, ends without failing, with the rebase still going on.
+    // line, ends without failing, with the rebase still going on. A commit the todo said
+    // to reword is such a stop too: the hint "reword" has the editor open its message.
     if matches!(verb, "rebase-i" | "continue" | "skip")
         && let Ok(now) = operation(root)
         && now[0] == "rebase"
     {
         let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
+        if stopped_at_reword(root) {
+            return done("stopped", format!("stopped{step}, to reword the commit: C-c C-c in its message amends it and goes on"), "reword");
+        }
         return done("stopped", format!("stopped{step}, to change the commit: c w rewords it, then r c goes on"), "edit");
     }
     let (commits, names, fresh) = ref_changes(root, &text);

@@ -390,11 +390,11 @@ fn why_not_text(file: &Unmerged) -> Option<String> {
         (false, false, false) => Some("unmerged"),
     };
     if let Some(kind) = kind {
-        return Some(format!("{} is not a text conflict ({kind}, or renamed): resolve it with Git", file.path));
+        return Some(format!("{} is not a text conflict ({kind}): the conflicts buffer (C in the status buffer) settles it", file.path));
     }
     for (mode, _) in file.stages.iter().flatten() {
         if mode == "120000" || mode == "160000" {
-            return Some(format!("{} is not a text conflict (a link or a submodule): resolve it with Git", file.path));
+            return Some(format!("{} is not a text conflict (a link or a submodule): the conflicts buffer (C in the status buffer) settles it", file.path));
         }
     }
     None
@@ -447,22 +447,27 @@ fn open(root: &Path, path: &str) -> Result<Vec<String>, String> {
     let read = |n: usize| -> Result<String, String> {
         match &file.stages[n] {
             Some((_, hash)) => blob(root, hash).map_err(|error| {
-                if error == "binary" { format!("{path} is not a text conflict (binary): resolve it with Git") } else { error }
+                if error == "binary" { format!("{path} is not a text conflict (binary): the conflicts buffer (C in the status buffer) settles it") } else { error }
             }),
             None => Ok(String::new()),
         }
     };
     let (base, ours, theirs) = (read(0)?, read(1)?, read(2)?);
-    let pieces = merge3(&base, &ours, &theirs);
-    let eol = eol_of(&[&base, &ours, &theirs]);
+    // The file as Git left it is kept if its conflicts are these.
+    let top = top_of(root)?;
+    let worked = checked_path(&top, path).ok().and_then(|target| std::fs::read_to_string(target).ok());
+    Ok(build(path, [&base, &ours, &theirs], worked))
+}
+
+/// The model of three texts: see `open`. `worked` is the file as Git left it, which is
+/// the result to start from if its conflicts are the ones found here.
+fn build(path: &str, [base, ours, theirs]: [&str; 3], worked: Option<String>) -> Vec<String> {
+    let pieces = merge3(base, ours, theirs);
+    let eol = eol_of(&[base, ours, theirs]);
     let conflicts: Vec<&Conflict> = pieces.iter().filter_map(|piece| if let Piece::Conflict(c) = piece { Some(c) } else { None }).collect();
     let mut result = write_result(&pieces, eol);
     let mut note = String::new();
-    // The file as Git left it is kept if its conflicts are these.
-    let top = top_of(root)?;
-    if let Ok(target) = checked_path(&top, path)
-        && let Ok(worked) = std::fs::read_to_string(&target)
-    {
+    if let Some(worked) = worked {
         let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
         let found = blocks(&worked);
         if found.len() == conflicts.len()
@@ -475,9 +480,9 @@ fn open(root: &Path, path: &str) -> Result<Vec<String>, String> {
     }
     let mut out = vec![path.to_owned(), eol.to_owned(), conflicts.len().to_string(), result, note];
     for c in conflicts {
-        out.extend(rows_of(c, [&base, &ours, &theirs]));
+        out.extend(rows_of(c, [base, ours, theirs]));
     }
-    Ok(out)
+    out
 }
 
 /// The unmerged files, each as its path, "text" or why it is not a text conflict.
@@ -562,6 +567,439 @@ fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = std::fs::remove_file(&temporary);
         format!("cannot write {}: {error}", target.display())
     })
+}
+
+// G10: the conflicts that are not text, and the merge editor for Git's merge tool
+
+/// The strings of a row of `conflict_rows`: the path, the kind ("text", "deleted by them",
+/// "deleted by us", "deleted by both", "added by us", "added by them", "renamed",
+/// "binary", "link" or "submodule"), "text" if the merge editor opens it and else
+/// "other", what ours and theirs are (a line each, as they are shown), the commit (its
+/// short hash and subject) that changed or deleted it on each side, the lines each
+/// changed from the common ancestor, the path it was renamed from and the side that did
+/// it ("ours" or "theirs"), the sides that have the file ("both", "ours", "theirs" or
+/// "none") and "1" if it is binary.
+const ROW: usize = 13;
+/// The most files a list is made of.
+const MOST_FILES: usize = 400;
+/// The most of an image that is read to find its size.
+const IMAGE_LIMIT: usize = 8 << 20;
+
+/// The bytes of a blob, whatever they are.
+fn raw_blob(root: &Path, hash: &str) -> Result<Vec<u8>, String> {
+    let mut command = repository::git(root);
+    command.args(["cat-file", "blob", hash]);
+    repository::run(command, IMAGE_LIMIT, Duration::from_secs(20))
+}
+
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes.iter().take(8000).any(|&b| b == 0)
+}
+
+/// Whether Git's attributes make a path binary (the `binary` macro unsets `diff` and `merge`).
+fn binary_by_attributes(root: &Path, path: &str) -> bool {
+    let Ok(said) = repository::query(root, &["check-attr", "-z", "diff", "merge", "--", path]) else { return false };
+    let text = String::from_utf8_lossy(&said).into_owned();
+    let parts: Vec<&str> = text.split('\0').collect();
+    parts.chunks(3).any(|part| part.len() == 3 && part[2] == "unset")
+}
+
+/// The width and height of an image that starts with these bytes: PNG, GIF, BMP and JPEG.
+fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let be16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(b[0]) << 8 | u32::from(b[1]));
+    let le16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(b[1]) << 8 | u32::from(b[0]));
+    let be32 = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let le32 = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(12..16) == Some(b"IHDR") {
+        return Some((be32(16)?, be32(20)?)).filter(|(w, h)| *w > 0 && *h > 0);
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some((le16(6)?, le16(8)?));
+    }
+    if bytes.starts_with(b"BM") {
+        let height = le32(22)?.cast_signed().unsigned_abs();
+        return Some((le32(18)?, height)).filter(|(w, h)| *w > 0 && *h > 0);
+    }
+    if bytes.starts_with(&[0xff, 0xd8]) {
+        let mut at = 2;
+        while at + 4 <= bytes.len() {
+            if bytes[at] != 0xff {
+                return None;
+            }
+            let marker = bytes[at + 1];
+            if marker == 0xff {
+                at += 1;
+                continue;
+            }
+            if (0xd0..=0xd9).contains(&marker) || marker == 0x01 {
+                at += 2;
+                continue;
+            }
+            let length = be16(at + 2)? as usize;
+            if matches!(marker, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
+                return Some((be16(at + 7)?, be16(at + 5)?));
+            }
+            at += 2 + length.max(2);
+        }
+    }
+    None
+}
+
+/// "812 B", "182 KB", "3.4 MB".
+fn size_text(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1 << 20 {
+        format!("{} KB", (bytes + 512) / 1024)
+    } else {
+        format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
+    }
+}
+
+fn lines_word(n: usize) -> String {
+    if n == 1 { "1 line".to_owned() } else { format!("{n} lines") }
+}
+
+/// The lines of `from` that `to` changed or removed, or added if more.
+fn changed_lines(from: &str, to: &str) -> usize {
+    line_changes(from, to).iter().map(|change| change.old.len().max(change.new.len())).sum()
+}
+
+/// The commit (short hash and subject) at the end of a range that touched some paths,
+/// that deleted them if `deleted`, or nothing.
+fn commit_in(root: &Path, range: &str, paths: &[&str], deleted: bool) -> String {
+    let mut arguments = vec!["log", "-1", "--no-show-signature", "--format=%h %s"];
+    if deleted {
+        arguments.push("--diff-filter=D");
+    }
+    arguments.extend([range, "--"]);
+    arguments.extend(paths);
+    repository::query(root, &arguments).map(text_of).unwrap_or_default()
+}
+
+/// The commit being applied (the one Git calls theirs) and the common ancestor of it and HEAD.
+fn heads(root: &Path) -> (Option<String>, Option<String>) {
+    let hash = |name: &str| {
+        repository::query(root, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")]).map(text_of).ok().filter(|hash| !hash.is_empty())
+    };
+    let theirs = ["REBASE_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].into_iter().find_map(hash);
+    let base = theirs
+        .as_ref()
+        .and_then(|theirs| repository::query(root, &["merge-base", "HEAD", theirs]).map(text_of).ok())
+        .filter(|base| !base.is_empty());
+    (base, theirs)
+}
+
+/// The renames Git finds between two commits, as the old and the new path.
+fn renames(root: &Path, from: &str, to: &str) -> Vec<(String, String)> {
+    let Ok(said) = repository::query(root, &["diff", "-M", "--name-status", "-z", "--no-ext-diff", "--no-color", from, to, "--"]) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&said).into_owned();
+    let mut parts = text.split('\0').filter(|part| !part.is_empty());
+    let mut found = Vec::new();
+    while let Some(status) = parts.next() {
+        // Renames and copies name two paths, the others one.
+        if status.starts_with(['R', 'C']) {
+            if let (Some(old), Some(new)) = (parts.next(), parts.next())
+                && status.starts_with('R')
+            {
+                found.push((old.to_owned(), new.to_owned()));
+            }
+        } else {
+            parts.next();
+        }
+    }
+    found
+}
+
+/// The unmerged files as rows: see `ROW`. What is slow to ask is asked for the files that
+/// are not text only.
+fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
+    let files = unmerged(root)?;
+    let (base, theirs) = heads(root);
+    let (ours_renames, their_renames) = match (&base, &theirs) {
+        (Some(base), Some(theirs)) if !files.is_empty() => (renames(root, base, "HEAD"), renames(root, base, theirs)),
+        _ => (Vec::new(), Vec::new()),
+    };
+    let mut rows = Vec::new();
+    for file in files.iter().take(MOST_FILES) {
+        let has: [bool; 3] = std::array::from_fn(|n| file.stages[n].is_some());
+        let blob_hash = |n: usize| file.stages[n].as_ref().map(|(_, hash)| hash.as_str());
+        let data: [Option<Vec<u8>>; 3] = std::array::from_fn(|n| blob_hash(n).and_then(|hash| raw_blob(root, hash).ok()));
+        let modes = || file.stages.iter().flatten().map(|(mode, _)| mode.as_str());
+        let binary = data.iter().flatten().any(|bytes| is_binary(bytes)) || binary_by_attributes(root, &file.path);
+        let from = ours_renames
+            .iter()
+            .find(|(_, new)| *new == file.path)
+            .map(|(old, _)| (old.clone(), "ours"))
+            .or_else(|| their_renames.iter().find(|(_, new)| *new == file.path).map(|(old, _)| (old.clone(), "theirs")));
+        let by_stages = match (has[0], has[1], has[2]) {
+            (true, true, false) => "deleted by them",
+            (true, false, true) => "deleted by us",
+            (true, false, false) => "deleted by both",
+            (false, true, false) => "added by us",
+            (false, false, true) => "added by them",
+            (false, false, false) => "unmerged",
+            _ if binary => "binary",
+            _ => "text",
+        };
+        let kind = if modes().any(|mode| mode == "160000") {
+            "submodule"
+        } else if modes().any(|mode| mode == "120000") {
+            "link"
+        } else if from.as_ref().is_some_and(|(_, side)| match by_stages {
+            "text" | "added by us" | "added by them" => true,
+            // One side renamed it while the other deleted it.
+            "deleted by us" => *side == "theirs",
+            "deleted by them" => *side == "ours",
+            _ => false,
+        }) {
+            "renamed"
+        } else {
+            by_stages
+        };
+        let opens = matches!(kind, "text" | "renamed") && has[1] && has[2] && !binary;
+        let describe = |n: usize| -> String {
+            match (&data[n], blob_hash(n)) {
+                (Some(bytes), Some(_)) if binary => match image_size(bytes) {
+                    Some((w, h)) => format!("{w}×{h} · {}", size_text(bytes.len())),
+                    None => size_text(bytes.len()),
+                },
+                (Some(bytes), Some(hash)) => {
+                    let lines = bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
+                    let how = match blob_hash(0) {
+                        None => "added",
+                        Some(base) if base != hash => "changed",
+                        Some(_) => "unchanged",
+                    };
+                    format!("{how}, {}", lines_word(lines))
+                }
+                (None, Some(hash)) => repository::query(root, &["cat-file", "-s", hash])
+                    .map(text_of)
+                    .ok()
+                    .and_then(|size| size.parse::<usize>().ok())
+                    .map_or_else(|| "too big to read".to_owned(), size_text),
+                (_, None) if has[0] => "deleted".to_owned(),
+                (_, None) => "absent".to_owned(),
+            }
+        };
+        let text_of_side = |n: usize| data[n].as_deref().filter(|_| !binary).and_then(|bytes| std::str::from_utf8(bytes).ok());
+        let changed = |n: usize| match (text_of_side(0), text_of_side(n)) {
+            (Some(base), Some(side)) if has[0] && has[n] => changed_lines(base, side).to_string(),
+            _ => String::new(),
+        };
+        let paths: Vec<&str> = std::iter::once(file.path.as_str()).chain(from.iter().map(|(old, _)| old.as_str())).collect();
+        let commit = |n: usize| match (&base, &theirs) {
+            (Some(base), tip) if kind != "text" => {
+                let range = if n == 1 { format!("{base}..HEAD") } else { tip.as_ref().map_or_else(String::new, |tip| format!("{base}..{tip}")) };
+                if range.is_empty() { String::new() } else { commit_in(root, &range, &paths, has[0] && !has[n]) }
+            }
+            _ => String::new(),
+        };
+        let survives = match (has[1], has[2]) {
+            (true, true) => "both",
+            (true, false) => "ours",
+            (false, true) => "theirs",
+            _ => "none",
+        };
+        rows.push(vec![
+            file.path.clone(),
+            kind.to_owned(),
+            if opens { "text" } else { "other" }.to_owned(),
+            describe(1),
+            describe(2),
+            commit(1),
+            commit(2),
+            changed(1),
+            changed(2),
+            from.as_ref().map(|(old, _)| old.clone()).unwrap_or_default(),
+            from.as_ref().map(|(_, side)| (*side).to_owned()).unwrap_or_default(),
+            survives.to_owned(),
+            if binary { "1" } else { "" }.to_owned(),
+        ]);
+    }
+    debug_assert!(rows.iter().all(|row| row.len() == ROW));
+    Ok(rows)
+}
+
+/// Settles an unmerged path by taking a side's version ("ours" or "theirs"), keeping the
+/// side that has the file and opening it for edits ("edit": ours if it has it), or
+/// deleting it ("delete"): the file is written (`git checkout --ours` or `--theirs`) and
+/// staged, or removed from the index and the work tree. A side that has no file is a
+/// deletion. Nothing is forced. Refused as the merge editor's write is: for a path Git does
+/// not list as unmerged, one outside the work tree or that is a link there, a submodule,
+/// and in a repository whose settings name a filter or a merge driver. Returns what was
+/// done and, for "edit", the path of the file to open.
+fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
+    let file = unmerged(root)?.into_iter().find(|file| file.path == path).ok_or_else(|| format!("{path} has no conflict left"))?;
+    if file.stages.iter().flatten().any(|(mode, _)| mode == "160000") {
+        return Err(format!("{path} is a submodule: resolve it with Git"));
+    }
+    let has = |n: usize| file.stages[n].is_some();
+    let side = match how {
+        "ours" => Some(1),
+        "theirs" => Some(2),
+        "edit" if has(1) => Some(1),
+        "edit" if has(2) => Some(2),
+        "edit" => return Err(format!("Neither side has {path}: there is nothing to edit")),
+        "delete" => None,
+        _ => return Err(format!("{how:?} is not what to do with a conflict: ours, theirs, edit or delete")),
+    };
+    if names_programs(root)? {
+        return Err("This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned());
+    }
+    let target = checked_path(&top_of(root)?, path)?;
+    match side.filter(|&n| has(n)) {
+        Some(n) => {
+            repository::query(root, &["checkout", if n == 1 { "--ours" } else { "--theirs" }, "--", path])?;
+            repository::query(root, &["add", "--", path])?;
+            let opened = if how == "edit" { target.display().to_string() } else { String::new() };
+            Ok(vec![format!("Kept {} for {path}: staged", if n == 1 { "ours" } else { "theirs" }), opened])
+        }
+        None => {
+            // `git rm --cached` takes every stage out of the index and refuses nothing, so the
+            // file is removed here, once it is known to be a plain file inside the work tree.
+            repository::query(root, &["rm", "--cached", "-q", "--", path])?;
+            match std::fs::remove_file(&target) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("{path} is out of the index but cannot be removed: {error}")),
+            }
+            Ok(vec![format!("Deleted {path}"), String::new()])
+        }
+    }
+}
+
+/// What one side changed from the common ancestor, as a diff: its heading, then the hunks.
+fn side_diff(root: &Path, path: &str, which: &str) -> Result<String, String> {
+    let file = unmerged(root)?.into_iter().find(|file| file.path == path).ok_or_else(|| format!("{path} has no conflict left"))?;
+    let n = if which == "theirs" { 2 } else { 1 };
+    let (Some((_, base)), Some((_, side))) = (&file.stages[0], &file.stages[n]) else {
+        return Err(format!("{path} has no {which} version to compare with the common ancestor"));
+    };
+    let said = repository::query(root, &["diff", "--no-ext-diff", "--no-textconv", "--no-color", base, side])?;
+    let text = String::from_utf8_lossy(&said).into_owned();
+    let heading = format!("{path}: what {which} changed from the common ancestor\n\n");
+    if text.contains("Binary files") || text.contains("GIT binary patch") {
+        return Ok(format!("{heading}(a binary file: there are no lines to show)\n"));
+    }
+    let hunks = text.find("\n@@").map_or("", |at| &text[at + 1..]);
+    Ok(format!("{heading}{}", if hunks.is_empty() { "(no text changes)\n" } else { hunks }))
+}
+
+// `vyne mergetool`: the merge editor on the files Git's merge tool is given
+
+/// The requests of `vyne mergetool` that the editor has not taken yet: base, local,
+/// remote, merged and the file the answer is written in.
+static ASKED: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::new(Vec::new());
+
+/// Asks the editor in this process to open the merge editor on files (the next
+/// `vc-mergetool-open`).
+pub fn request_mergetool(paths: [String; 5]) {
+    if let Ok(mut held) = ASKED.lock() {
+        held.push(paths.to_vec());
+    }
+}
+
+/// The file each merge tool's answer goes to, and the file it writes its result to.
+static TOOLS: std::sync::Mutex<Vec<(PathBuf, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+/// The directory of an answer must be one only this user can enter, and the file in it
+/// `done`: so that a request cannot have a file of someone else's written.
+fn answer_checked(done: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let bad = || "the place for the answer is not one only you can enter".to_owned();
+    if !done.is_absolute() || done.file_name().is_none_or(|name| name != "done") {
+        return Err(bad());
+    }
+    let meta = done.parent().and_then(|directory| std::fs::symlink_metadata(directory).ok()).ok_or_else(bad)?;
+    if !meta.is_dir() || meta.uid() != rustix::process::getuid().as_raw() || meta.mode() & 0o077 != 0 {
+        return Err(bad());
+    }
+    Ok(())
+}
+
+/// Writes the answer, once: "resolved", "left" or "error: why".
+fn answer(done: &Path, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    answer_checked(done)?;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(done).map_err(|error| format!("cannot answer: {error}"))?;
+    file.write_all(format!("{text}\n").as_bytes()).map_err(|error| format!("cannot answer: {error}"))
+}
+
+/// A file the tool reads: one that is there, plain and not a link. `optional` allows
+/// that it is not there, as Git's base is not for a file added on both sides.
+fn tool_input(path: &str, what: &str, optional: bool) -> Result<Option<String>, String> {
+    let given = Path::new(path);
+    if !given.is_absolute() || path.contains('\0') {
+        return Err(format!("{what} is not an absolute path"));
+    }
+    match std::fs::symlink_metadata(given) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!("{what} is a link: not merged here")),
+        Ok(meta) if meta.is_file() && meta.len() <= BLOB_LIMIT as u64 => {
+            let bytes = std::fs::read(given).map_err(|error| format!("cannot read {what}: {error}"))?;
+            if is_binary(&bytes) {
+                return Err(format!("{what} is binary: choose a side in Git's own prompt, or use the conflicts buffer of a merge"));
+            }
+            String::from_utf8(bytes).map(Some).map_err(|_| format!("{what} is not text: choose a side in Git's own prompt"))
+        }
+        Ok(meta) if meta.is_file() => Err(format!("{what} is over 4 MiB: too big to merge here")),
+        Ok(_) => Err(format!("{what} is not a plain file")),
+        Err(_) if optional => Ok(None),
+        Err(_) => Err(format!("{what} does not exist")),
+    }
+}
+
+/// Reads what the merge editor opens on for Git's merge tool: the versions in the three
+/// files, not the stages, and MERGED as Git left it. The files must be plain and not
+/// links, and MERGED must lie in a work tree, outside `.git`. Returns the work tree and
+/// then what `open` returns, whose path is MERGED's within the tree. A failure is also
+/// written as the answer, so that the waiting `vyne mergetool` ends with it.
+fn tool_open(base: &str, local: &str, remote: &str, merged: &str, done: &str) -> Result<Vec<String>, String> {
+    let done = Path::new(done);
+    answer_checked(done)?;
+    let read = || -> Result<Vec<String>, String> {
+        let (base, ours, theirs) = (tool_input(base, "BASE", true)?, tool_input(local, "LOCAL", false)?, tool_input(remote, "REMOTE", false)?);
+        let worked = tool_input(merged, "MERGED", false)?;
+        let merged = std::fs::canonicalize(merged).map_err(|error| format!("cannot find MERGED: {error}"))?;
+        let directory = merged.parent().ok_or("MERGED has no directory")?;
+        let top = std::fs::canonicalize(text_of(repository::query(directory, &["rev-parse", "--show-toplevel"])?)).map_err(|error| format!("MERGED is not in a work tree: {error}"))?;
+        let relative = merged.strip_prefix(&top).map_err(|_| "MERGED is not inside the work tree".to_owned())?.to_str().ok_or("the path is not text")?.to_owned();
+        checked_path(&top, &relative)?;
+        let (base, ours, theirs) = (base.unwrap_or_default(), ours.unwrap_or_default(), theirs.unwrap_or_default());
+        let mut out = vec![top.display().to_string()];
+        out.extend(build(&relative, [&base, &ours, &theirs], worked));
+        TOOLS.lock().map_err(|_| "the merge tools are locked".to_owned())?.push((done.to_path_buf(), merged));
+        Ok(out)
+    };
+    read().inspect_err(|why| {
+        let _ = answer(done, &format!("error: {why}"));
+    })
+}
+
+/// Writes the result into MERGED, whole or not at all (no `git add`: Git's merge tool
+/// does it), and answers "resolved".
+fn tool_resolve(done: &str, text: &str) -> Result<String, String> {
+    let done = Path::new(done);
+    let merged = {
+        let mut held = TOOLS.lock().map_err(|_| "the merge tools are locked".to_owned())?;
+        let at = held.iter().position(|(file, _)| file == done).ok_or("This merge tool is not waiting any more")?;
+        held.remove(at).1
+    };
+    write_atomically(&merged, text.as_bytes())?;
+    answer(done, "resolved")?;
+    Ok(format!("Wrote {}", merged.display()))
+}
+
+/// Leaves MERGED as it is and answers "left".
+fn tool_leave(done: &str) -> Result<String, String> {
+    let done = Path::new(done);
+    if let Ok(mut held) = TOOLS.lock() {
+        held.retain(|(file, _)| file != done);
+    }
+    answer(done, "left")?;
+    Ok("Left".to_owned())
 }
 
 // The panes
@@ -784,6 +1222,15 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-merge-files", |root: String| files(full(&root)?));
     engine.register_fn("vc-merge-open", |root: String, path: String| open(full(&root)?, &path));
     engine.register_fn("vc-merge-labels", |root: String| labels(full(&root)?));
+    engine.register_fn("vc-merge-conflicts", |root: String| conflict_rows(full(&root)?));
+    engine.register_fn("vc-merge-act", |root: String, path: String, how: String| act(full(&root)?, &path, &how));
+    engine.register_fn("vc-merge-side-diff", |root: String, path: String, side: String| side_diff(full(&root)?, &path, &side));
+    engine.register_fn("vc-mergetool-asked", || -> Vec<Vec<String>> { ASKED.lock().map(|mut held| std::mem::take(&mut *held)).unwrap_or_default() });
+    engine.register_fn("vc-mergetool-open", |base: String, local: String, remote: String, merged: String, done: String| {
+        tool_open(&base, &local, &remote, &merged, &done)
+    });
+    engine.register_fn("vc-mergetool-resolve", |done: String, text: String| tool_resolve(&done, &text));
+    engine.register_fn("vc-mergetool-leave", |done: String| tool_leave(&done));
     engine.register_fn("vc-merge-resolve", |root: String, path: String, text: String| resolve(full(&root)?, &path, &text));
     engine.register_fn("vc-merge-choose", |result: String, which: i64, how: String| choose(&result, which, &how));
     engine.register_fn("vc-merge-standing", |model: Vec<String>, result: String| standing(&model, &result));
@@ -801,6 +1248,62 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_size_of_an_image_is_read_from_its_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend([0, 0, 1, 0, 0, 0, 0, 200]);
+        assert_eq!(image_size(&png), Some((256, 200)));
+        assert_eq!(image_size(b"GIF89a\x0a\0\x14\0"), Some((10, 20)));
+        assert_eq!(image_size(b"not an image"), None);
+        assert_eq!(image_size(b"\x89PNG\r\n\x1a\n"), None, "a cut header is no size");
+        let jpeg = [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 30, 0, 40, 1, 0, 0];
+        assert_eq!(image_size(&jpeg), Some((40, 30)));
+    }
+
+    #[test]
+    fn sizes_and_lines_are_said_in_words() {
+        assert_eq!((size_text(812).as_str(), size_text(182 * 1024).as_str(), size_text(3 << 20).as_str()), ("812 B", "182 KB", "3.0 MB"));
+        assert_eq!((lines_word(1).as_str(), lines_word(2).as_str()), ("1 line", "2 lines"));
+        assert!(is_binary(b"a\0b") && !is_binary(b"abc"));
+    }
+
+    #[test]
+    fn the_answer_of_a_merge_tool_goes_only_where_this_user_alone_can_enter() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = std::env::temp_dir().join(format!("vyne-answer-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let done = directory.join("done");
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(answer(&done, "resolved").is_err(), "a place others can enter is refused");
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(answer(&directory.join("other"), "resolved").is_err(), "only a file named done");
+        assert!(answer(Path::new("done"), "resolved").is_err(), "only an absolute path");
+        answer(&done, "resolved").unwrap();
+        assert_eq!(std::fs::read_to_string(&done).unwrap(), "resolved\n");
+        assert!(answer(&done, "left").is_err(), "an answer is given once");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn the_files_of_a_merge_tool_must_be_plain_files_and_not_links() {
+        let directory = std::env::temp_dir().join(format!("vyne-tool-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("f");
+        std::fs::write(&file, "text\n").unwrap();
+        let link = directory.join("l");
+        let _ = std::os::unix::fs::symlink(&file, &link);
+        let (f, l) = (file.to_str().unwrap(), link.to_str().unwrap());
+        assert_eq!(tool_input(f, "LOCAL", false).unwrap().as_deref(), Some("text\n"));
+        assert!(tool_input(l, "LOCAL", false).unwrap_err().contains("is a link"));
+        assert!(tool_input("relative", "LOCAL", false).unwrap_err().contains("absolute"));
+        assert!(tool_input(directory.to_str().unwrap(), "LOCAL", false).unwrap_err().contains("not a plain file"));
+        assert_eq!(tool_input(directory.join("none").to_str().unwrap(), "BASE", true).unwrap(), None);
+        assert!(tool_input(directory.join("none").to_str().unwrap(), "LOCAL", false).unwrap_err().contains("does not exist"));
+        std::fs::write(&file, b"a\0b").unwrap();
+        assert!(tool_input(f, "LOCAL", false).unwrap_err().contains("binary"));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     fn conflicts(pieces: &[Piece]) -> Vec<&Conflict> {
         pieces.iter().filter_map(|piece| if let Piece::Conflict(c) = piece { Some(c) } else { None }).collect()

@@ -2250,7 +2250,7 @@ fn an_interactive_rebase_is_given_the_checked_todo_and_stops_at_a_reword() {
     assert_eq!(code, 0, "{text}");
     // The rebase stopped at the commit that was to be reworded.
     let said = summary(&mut s, &root, "rebase-i", &text, code);
-    assert_eq!((said[0].as_str(), said[2].as_str()), ("stopped", "edit"), "{said:?}");
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("stopped", "reword"), "{said:?}");
     assert_eq!(git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(), ["three", "one"]);
     let operation = value(&mut s, &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)));
     assert!(operation.starts_with("rebase|") && operation.ends_with("|1"), "{operation}");
@@ -2331,6 +2331,54 @@ fn stashes_are_listed_previewed_and_named_only_by_position() {
     let rows = listed(&mut s, &format!("(vc-git-stashes {})", quoted(&root)));
     let preview = value(&mut s, &format!("(string-join (vc-git-stash-preview {} \"stash@{{0}}\") \"@@@\")", quoted(&root)));
     assert!(preview.starts_with("stash@{0}@@@main@@@1@@@1@@@1@@@1@@@"), "{rows:?} {preview}");
+}
+
+/// Stops an interactive rebase of `five`'s commits at the reword of "three", through the UI.
+fn rebased_to_reword(test: &str) -> (Directory, Server) {
+    let (r, mut s) = five(test);
+    let root = r.0.display().to_string();
+    let todo = value(&mut s, &format!("(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")", quoted(&root)));
+    let todo = todo.replace("\\n", "\n");
+    let mut chosen = String::new();
+    for line in todo.split("@@@").nth(4).unwrap().lines() {
+        chosen.push_str(&if line.ends_with(" three") { line.replacen("pick", "reword", 1) } else { line.to_owned() });
+        chosen.push('\n');
+    }
+    value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&chosen)));
+    s.command("go-rebase", "C-c R", &format!("(vc-run! cx {} \"rebase-i\" (list) \"\" \"base\" \"\")", quoted(&root)));
+    s.run("C-c R");
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |s| s.said.iter().any(|(_, text)| text.contains("to reword the commit")));
+    s.command("probe-ready", "C-c Q", "(vc-mg-ready! cx)");
+    s.run("C-c Q");
+    until(&mut s, |s| s.asked.iter().any(|effect| matches!(effect, Effect::ReadFile { path, .. } if path.ends_with("COMMIT_EDITMSG"))));
+    open_asked(&mut s);
+    (r, s)
+}
+
+#[test]
+fn a_rebase_that_stops_at_a_reword_opens_the_message_and_c_c_c_amends_it_and_goes_on() {
+    let (r, mut s) = rebased_to_reword("vc-g10-reword-amend");
+    assert!(s.text().starts_with("three\n"), "{}", s.text());
+    s.enter(A, "better ");
+    s.run("C-c C-c");
+    run_process(&mut s);
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |_| !r.0.join(".git/rebase-merge").exists());
+    assert_eq!(git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(), ["five", "four", "better three", "two", "one"]);
+}
+
+#[test]
+fn c_c_k_in_a_reword_goes_on_with_the_message_as_it_is() {
+    let (r, mut s) = rebased_to_reword("vc-g10-reword-leave");
+    s.enter(A, "never used ");
+    s.run("C-c C-k");
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |_| !r.0.join(".git/rebase-merge").exists());
+    assert_eq!(git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(), ["five", "four", "three", "two", "one"]);
 }
 
 #[test]
@@ -2479,30 +2527,158 @@ fn when_no_file_is_left_unmerged_the_merge_is_offered_to_continue() {
     assert!(r.0.join(".git/MERGE_HEAD").exists(), "no is the default");
 }
 
-#[test]
-fn a_conflict_that_is_not_text_is_shown_plainly_and_left_unopened() {
-    let r = repository("vc-g9-binary", &[("a.txt", b"x\n"), ("bin.dat", b"a\0b\n")]);
+/// A merge that stops on a file deleted by them (a.txt), a binary file (bin.dat) and a file
+/// that one side renamed while the other deleted it (old.txt, which is new.txt).
+fn merging_other(test: &str) -> (Directory, Server) {
+    let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+    let r = repository(test, &[("a.txt", b"x\n"), ("bin.dat", b"a\0b\n"), ("old.txt", lines.as_bytes())]);
     identity(&r);
     git(&r, &["switch", "-q", "-c", "side"]);
     std::fs::write(r.0.join("bin.dat"), b"s\0side\n").unwrap();
     std::fs::remove_file(r.0.join("a.txt")).unwrap();
+    git(&r, &["mv", "old.txt", "new.txt"]);
     git(&r, &["commit", "-q", "-a", "-m", "side"]);
     git(&r, &["switch", "-q", "main"]);
     std::fs::write(r.0.join("bin.dat"), b"m\0main\n").unwrap();
-    std::fs::write(r.0.join("a.txt"), "changed\n").unwrap();
+    std::fs::write(r.0.join("a.txt"), "changed\nmore\n").unwrap();
+    git(&r, &["rm", "-q", "old.txt"]);
     git(&r, &["commit", "-q", "-a", "-m", "main"]);
     assert!(!Command::new("git").args(["merge", "side"]).current_dir(&r.0).output().unwrap().status.success());
-    let mut s = server_in(&r, "a.txt");
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+fn conflicts_name(r: &Directory) -> String {
+    format!("*vc-conflicts: {}*", r.0.file_name().unwrap().to_string_lossy())
+}
+
+/// Opens the conflicts buffer from the status buffer with C, and waits for it to be drawn.
+fn conflicts_open(r: &Directory, s: &mut Server) -> String {
+    s.run("C-x g");
+    s.heard();
+    s.run("C");
+    let name = conflicts_name(r);
+    until(s, |s| named_text(s, &name).is_some_and(|text| text.contains("merge tool")));
+    s.settle();
+    named_text(s, &name).unwrap()
+}
+
+#[test]
+fn a_conflict_that_is_not_text_opens_the_conflicts_buffer_and_not_the_merge_editor() {
+    let (r, mut s) = merging_other("vc-g10-open");
     for (name, nth) in [("a.txt", 1), ("bin.dat", 2)] {
         s.run("C-x g");
         s.heard();
         s.run(&"n ".repeat(nth + 1));
         s.run("RET");
-        until(&mut s, |s| s.said.iter().any(|(_, text)| !text.starts_with("Reading")));
-        let said = s.heard();
-        assert!(named_text(&s, &format!("*vc-merge: {name}*")).is_none(), "{name} stays unopened: {said:?}");
-        assert!(said.iter().any(|text| text.contains("not a conflict of text") || text.contains("not a text conflict")), "{name}: {said:?}");
+        let buffer = conflicts_name(&r);
+        let editor = format!("*vc-merge: {name}*");
+        s.settle();
+        // The key bar's tick (here, asked for by hand) shows the conflicts buffer.
+        s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+        s.run("C-c R");
+        until(&mut s, |s| named_text(s, &buffer).is_some_and(|text| text.contains(name)));
+        s.settle();
+        assert!(named_text(&s, &editor).is_none(), "{name} stays out of the merge editor");
     }
+    let text = named_text(&s, &conflicts_name(&r)).unwrap();
+    for wanted in [
+        "Merging Merge branch 'side' · 3 conflicts",
+        "deleted by them  ",
+        "a.txt: deleted by them, changed by us",
+        "changed, 2 lines",
+        "d shows our change",
+        "o keep ours    t delete it    e keep and edit",
+        "binary",
+        "no merging inside a binary file",
+        "o take ours    t take theirs",
+        "old.txt → new.txt",
+        "git config merge.tool vyne",
+        "git config mergetool.vyne.cmd",
+        "'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'",
+        "git config mergetool.vyne.trustExitCode true",
+    ] {
+        assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+    }
+}
+
+#[test]
+fn the_conflicts_buffer_settles_each_kind_and_asks_before_losing_our_changes() {
+    let (r, mut s) = merging_other("vc-g10-settle");
+    let text = conflicts_open(&r, &mut s);
+    assert!(text.contains("3 conflicts"), "{text}");
+    // a.txt: deleted by them. t deletes it, which loses our change, so it asks, and no is the default.
+    s.run("n");
+    s.run("t");
+    let label = question(&s).expect("a question before a delete");
+    assert!(label.contains("Delete a.txt?") && label.contains("changed, 2 lines") && label.contains("is lost"), "{label}");
+    s.run("RET");
+    assert!(r.0.join("a.txt").exists() && staged_unmerged(&r).contains("a.txt"), "no is the default");
+    // e keeps ours, stages it and opens the file.
+    s.run("e");
+    until(&mut s, |_| !staged_unmerged(&r).contains("a.txt"));
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "changed\nmore\n");
+    s.settle();
+    let text = named_text(&s, &conflicts_name(&r)).unwrap();
+    assert!(!text.contains("a.txt: deleted by them") && text.contains("2 conflicts"), "{text}");
+}
+
+#[test]
+fn a_take_of_theirs_or_a_delete_that_is_confirmed_is_done_and_the_offer_to_continue_follows() {
+    let (r, mut s) = merging_other("vc-g10-confirm");
+    conflicts_open(&r, &mut s);
+    s.run("n");
+    s.run("t");
+    s.run("y e s RET");
+    until(&mut s, |_| !staged_unmerged(&r).contains("a.txt"));
+    assert!(!r.0.join("a.txt").exists(), "deleted from the work tree");
+    s.settle();
+    // bin.dat is the first row now: t takes theirs, asking first, as it replaces ours.
+    s.settle();
+    s.run("g");
+    s.settle();
+    s.run("M-< n");
+    s.run("t");
+    let label = question(&s).expect("a question before taking theirs");
+    assert!(label.contains("Take theirs for bin.dat?") && label.contains("is lost"), "{label}");
+    s.run("y e s RET");
+    until(&mut s, |_| !staged_unmerged(&r).contains("bin.dat"));
+    assert_eq!(std::fs::read(r.0.join("bin.dat")).unwrap(), b"s\0side\n");
+    // The renamed file: theirs has new.txt, ours deleted old.txt; o would delete it.
+    s.settle();
+    s.run("g");
+    s.settle();
+    s.run("M-< n");
+    s.run("t");
+    until(&mut s, |_| !staged_unmerged(&r).contains("new.txt"));
+    until(&mut s, |s| s.said.iter().any(|(_, text)| text.starts_with("Kept theirs for new.txt")));
+    s.settle();
+    assert!(staged_unmerged(&r).is_empty(), "{}", staged_unmerged(&r));
+    let label = match question(&s) {
+        Some(label) => label,
+        None => {
+            s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+            s.run("C-c R");
+            question(&s).expect("the offer to continue")
+        }
+    };
+    assert!(label.contains("No file is unmerged. Continue the merge?"), "{label}");
+}
+
+#[test]
+fn acting_on_a_conflict_is_refused_for_a_path_not_in_conflict_a_filter_and_an_unknown_verb() {
+    let (r, mut s) = merging_other("vc-g10-guards");
+    let root = quoted(&r.0.display().to_string());
+    let act = |s: &mut Server, path: &str, how: &str| value(s, &format!("(with-handler (lambda (e) (to-string e)) (vc-merge-act {root} {} {}))", quoted(path), quoted(how)));
+    assert!(act(&mut s, "../outside", "ours").contains("has no conflict left"));
+    assert!(act(&mut s, "zzz.txt", "ours").contains("has no conflict left"));
+    assert!(act(&mut s, "a.txt", "force").contains("is not what to do"));
+    git(&r, &["config", "filter.x.clean", "true"]);
+    assert!(act(&mut s, "a.txt", "theirs").contains("filter or a merge driver"));
+    assert!(staged_unmerged(&r).contains("a.txt"), "nothing was changed");
+    // A merge tool's files are checked before the editor is asked, and nothing is waiting for a refusal.
+    let said = value(&mut s, "(with-handler (lambda (e) (to-string e)) (vc-mergetool-open \"rel\" \"rel\" \"rel\" \"rel\" \"/nowhere/done\"))");
+    assert!(said.contains("not one only you can enter"), "{said}");
 }
 
 #[test]

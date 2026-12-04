@@ -712,6 +712,20 @@ command vc-branches-filter
 command vc-branches-filtered
 command vc-branches-mode
 command vc-branches-refresh
+command vc-cf-abort
+command vc-cf-acted
+command vc-cf-confirm
+command vc-cf-continue
+command vc-cf-diff
+command vc-cf-diffed
+command vc-cf-edit
+command vc-cf-next
+command vc-cf-open
+command vc-cf-ours
+command vc-cf-previous
+command vc-cf-read
+command vc-cf-refresh
+command vc-cf-theirs
 command vc-checks-browse
 command vc-checks-done
 command vc-checks-mode
@@ -728,6 +742,8 @@ command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
 command vc-conflict-menu
+command vc-conflicts
+command vc-conflicts-mode
 command vc-diff-commit
 command vc-diff-done
 command vc-diff-menu
@@ -775,6 +791,7 @@ command vc-log-revert
 command vc-log-show
 command vc-log-this-file
 command vc-merge-menu
+command vc-mergetool-start
 command vc-mg-all-both
 command vc-mg-all-neither
 command vc-mg-all-ours
@@ -795,6 +812,8 @@ command vc-mg-resolved
 command vc-mg-result-mode
 command vc-mg-theirs
 command vc-mg-undo
+command vc-mt-left
+command vc-mt-resolved
 command vc-next
 command vc-previous
 command vc-process
@@ -1510,15 +1529,22 @@ function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
 function (vc-log-lines rows first)
+function (vc-merge-act root path how)
 function (vc-merge-choose result which how)
+function (vc-merge-conflicts root)
 function (vc-merge-files root)
 function (vc-merge-labels root)
 function (vc-merge-markers result)
 function (vc-merge-open root path)
 function (vc-merge-panes model index width heading ours base theirs rows)
 function (vc-merge-resolve root path text)
+function (vc-merge-side-diff root path side)
 function (vc-merge-standing model result)
 function (vc-merge-taken model result hows)
+function (vc-mergetool-asked)
+function (vc-mergetool-leave done)
+function (vc-mergetool-open base local remote merged done)
+function (vc-mergetool-resolve done text)
 function (vc-now-ms)
 function (vc-root path)
 function (vc-strip-userinfo text)
@@ -1615,6 +1641,7 @@ mode universal-argument input
 mode vc-branches-mode major
 mode vc-checks-mode major
 mode vc-commit-mode major
+mode vc-conflicts-mode major
 mode vc-diff-mode major
 mode vc-log-mode major
 mode vc-mg-panes-mode major

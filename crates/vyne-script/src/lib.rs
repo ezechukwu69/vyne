@@ -44,3 +44,4 @@ pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;
 pub use terminals::{VyneTerminals, request_jump};
+pub use vcmerge::request_mergetool;

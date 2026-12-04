@@ -526,7 +526,7 @@ Example:
 (vc-git-rebase-save root base text)
 ```
 
-Check the text of an interactive rebase's buffer and keep it as the todo Git is to be given, and return it as it is kept. A line is blank, a comment (#), or one of pick, reword, edit, squash, fixup and drop (or their letters) and a commit of base..HEAD that is not on another line, by 4 or more letters of its hash; it is written with the verb, the full hash and the commit's own subject, so that nothing the user typed after the hash is kept. A reword is kept as an edit, so that the rebase stops there for the message to be changed. exec, break, label, reset, merge, update-ref and every other line are refused, with the line and why, as a squash or fixup with no commit above it is, and a todo with no line that picks a commit. A line left out drops that commit. It is refused while a rebase is going on, and when no todo was started with vc-git-rebase-todo.
+Check the text of an interactive rebase's buffer and keep it as the todo Git is to be given, and return it as it is kept. A line is blank, a comment (#), or one of pick, reword, edit, squash, fixup and drop (or their letters) and a commit of base..HEAD that is not on another line, by 4 or more letters of its hash; it is written with the verb, the full hash and the commit's own subject, so that nothing the user typed after the hash is kept. A reword is given to Git as an edit, so that the rebase stops there; Vyne keeps which commits were reworded, and vc-git-summary then says the stop is "reword" (the editor opens that commit's message). exec, break, label, reset, merge, update-ref and every other line are refused, with the line and why, as a squash or fixup with no commit above it is, and a todo with no line that picks a commit. A line left out drops that commit. It is refused while a rebase is going on, and when no todo was started with vc-git-rebase-todo.
 
 Example:
 
@@ -652,7 +652,7 @@ Example:
 (vc-git-summary root verb output code)
 ```
 
-Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is "ok", "failed" or "stopped" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show ("3 new commits on main", "rejected: the remote has commits you do not have", "stopped at 2/5 on a conflict", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer ("rejected", "conflict", "credentials", "edit" for an interactive rebase that stopped to change a commit, "stash-conflict" for a stash that conflicts with the files, or ""), and the output with the user and password of any URL taken out.
+Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is "ok", "failed" or "stopped" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show ("3 new commits on main", "rejected: the remote has commits you do not have", "stopped at 2/5 on a conflict", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer ("rejected", "conflict", "credentials", "edit" for an interactive rebase that stopped to change a commit, "reword" for one that stopped at a commit its todo said to reword (the editor opens its message), "stash-conflict" for a stash that conflicts with the files, or ""), and the output with the user and password of any URL taken out.
 
 Example:
 
@@ -744,6 +744,20 @@ Example:
 (vc-log-lines (list (list "0123456789abcdef" "0123456" "●" "0 3 success" "Hmain" "fix: a bug" "Ann" "2d" "0" "")) 2)
 ```
 
+## `vc-merge-act`
+
+```scheme
+(vc-merge-act root path how)
+```
+
+Settle a conflict of the Git repository at a full path that is not one of text, and return a list of two strings: what was done, and the path to open ("" unless how is "edit"). how is "ours" or "theirs" (the file of that side is written with \`git checkout --ours\` or \`--theirs\` and staged with \`git add\`; if that side has no file, it is deleted), "edit" (as ours, or as theirs if only theirs has the file, and the path of the file is returned for it to be opened) or "delete" (taken out of the index and removed from the work tree). Nothing is forced. It is refused if the path is not one Git lists as unmerged, if it is not a plain path inside the work tree, is a link there or is a submodule, and if the repository's own settings name a filter or a merge driver, which Git would run. It writes the work tree and the index: call it in a task, after asking if a side's changes are lost.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-act "/work/vyne" "src/old.rs" "ours"))
+```
+
 ## `vc-merge-choose`
 
 ```scheme
@@ -756,6 +770,20 @@ Example:
 
 ```scheme
 (vc-merge-choose "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\nb\n" 0 "both")
+```
+
+## `vc-merge-conflicts`
+
+```scheme
+(vc-merge-conflicts root)
+```
+
+Return every file of the Git repository at a full path that has a conflict, for the conflicts buffer, each as a list of 13 strings, classified from Git's stages 1 to 3 (the common ancestor, ours and theirs): the path; its kind ("text", "deleted by them", "deleted by us", "deleted by both", "added by us", "added by them", "renamed" where a rename shows between the common ancestor and either side, "binary" where Git's attributes (diff or merge unset) or a NUL in a version say so, "link" or "submodule"); "text" if the merge editor opens it, else "other"; what ours is and what theirs is, as one line each ("changed, 412 lines", "deleted", "1280×800 · 182 KB"); for a file that is not text, the commit that changed it on each side (its short hash, a space and its subject; for a side that deleted it, the commit that deleted it); the lines each side changed from the common ancestor; the path it was renamed from and "ours" or "theirs" for the side that renamed it; which sides have it ("both", "ours", "theirs" or "none"); and "1" if it is binary. At most 400 files. It reads the versions and asks Git several things: call it in a task. Nothing is written.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-conflicts "/work/vyne"))
 ```
 
 ## `vc-merge-files`
@@ -806,7 +834,7 @@ Example:
 (vc-merge-open root path)
 ```
 
-Read the conflict of a file of the Git repository at a full path, as the merge editor opens it, from the three versions Git keeps (the common ancestor, ours and theirs, not the markers in the file), asking Git, in a task. path is as vc-merge-files lists it and is checked to be a file inside the work tree. Return a list of strings: the path, the line ending ("\\n" or "\\r\\n"), the number of conflicts, the result the editor starts with (the lines both sides agree on, and each conflict between \<\<\<\<\<\<\< ours, ||||||| base, ======= and >>>>>>> theirs markers; the file as Git left it if it holds the same conflicts), a note ("" for none), then twelve strings for each conflict: the line that base, ours and theirs start on (from one), the text of base, of ours and of theirs, then the lines before and after the conflict (up to three each) in ours, in base and in theirs. A file that is not a conflict of text (deleted, renamed, binary, a link, a submodule or over 4 MiB) is an error that says so. Nothing is written.
+Read the conflict of a file of the Git repository at a full path, as the merge editor opens it, from the three versions Git keeps (the common ancestor, ours and theirs, not the markers in the file), asking Git, in a task. path is as vc-merge-files lists it and is checked to be a file inside the work tree. Return a list of strings: the path, the line ending ("\\n" or "\\r\\n"), the number of conflicts, the result the editor starts with (the lines both sides agree on, and each conflict between \<\<\<\<\<\<\< ours, ||||||| base, ======= and >>>>>>> theirs markers; the file as Git left it if it holds the same conflicts), a note ("" for none), then twelve strings for each conflict: the line that base, ours and theirs start on (from one), the text of base, of ours and of theirs, then the lines before and after the conflict (up to three each) in ours, in base and in theirs. A file that is not a conflict of text (deleted on one side, binary, a link, a submodule or over 4 MiB) is an error that says so and names vc-merge-conflicts. Nothing is written.
 
 Example:
 
@@ -842,6 +870,20 @@ Example:
 (lambda () (vc-merge-resolve "/work/vyne" "src/lib.rs" "fn main() {}\n"))
 ```
 
+## `vc-merge-side-diff`
+
+```scheme
+(vc-merge-side-diff root path side)
+```
+
+Return what one side ("ours" or "theirs") changed in an unmerged file of the Git repository at a full path, from the common ancestor to that side, as a heading line and the diff's hunks, or a note that there is nothing to show for a binary file. It is an error if the common ancestor or that side has no file. It asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-side-diff "/work/vyne" "src/lib.rs" "ours"))
+```
+
 ## `vc-merge-standing`
 
 ```scheme
@@ -868,6 +910,62 @@ Example:
 
 ```scheme
 (vc-merge-taken (list "f" "\n" "1" "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n" "" "2" "2" "2" "b\n" "x\n" "y\n") "a\nx\n" (list "ours"))
+```
+
+## `vc-mergetool-asked`
+
+```scheme
+(vc-mergetool-asked)
+```
+
+Take what \`vyne mergetool\` has asked of the editor since this was last called, as a list with a list of five strings for each request: the full paths of BASE, LOCAL, REMOTE and MERGED, and of the file the answer is to be written in. The server queues a request and runs vc-mergetool-open, which takes them. Nothing is read of the files.
+
+Example:
+
+```scheme
+(vc-mergetool-asked)
+```
+
+## `vc-mergetool-leave`
+
+```scheme
+(vc-mergetool-leave done)
+```
+
+Leave MERGED as it is and answer "left" to the merge tool that waits on the answer file done, so that \`vyne mergetool\` exits with 1 and Git takes the file as not merged. Return "Left". It writes a file: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-mergetool-leave "/tmp/vyne-mergetool-1/done"))
+```
+
+## `vc-mergetool-open`
+
+```scheme
+(vc-mergetool-open base local remote merged done)
+```
+
+Read the merge editor's model for Git's merge tool, from four files that \`git mergetool\` gives (full paths): the versions in BASE (which may not exist, as for a file added on both sides), LOCAL (ours) and REMOTE (theirs), not Git's stages, and MERGED as Git left it with its markers. LOCAL, REMOTE and MERGED must exist, and each of the four must be a plain file that is not a link, text and at most 4 MiB. MERGED must lie inside a work tree and not under .git. done is the file \`vyne mergetool\` waits for, which must be named done in a directory that only the current user can enter. Return a list of strings: the work tree, then what vc-merge-open returns, with MERGED's path from the work tree. If anything is refused, the reason is written as the answer, "error: ...", and is the error. It reads files and asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-mergetool-open "/work/vyne/f_BASE_1.rs" "/work/vyne/f_LOCAL_1.rs" "/work/vyne/f_REMOTE_1.rs" "/work/vyne/f.rs" "/tmp/vyne-mergetool-1/done"))
+```
+
+## `vc-mergetool-resolve`
+
+```scheme
+(vc-mergetool-resolve done text)
+```
+
+Write text as the MERGED file of the merge tool that waits on the answer file done, whole (a temporary file in its directory, renamed over it, keeping its mode), then answer "resolved" so that \`vyne mergetool\` exits with 0, and return what was written. Nothing is staged: \`git mergetool\` does that. It is an error if no merge tool waits on done. It writes a file: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-mergetool-resolve "/tmp/vyne-mergetool-1/done" "fn main() {}\n"))
 ```
 
 ## `vc-now-ms`
