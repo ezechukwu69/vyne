@@ -333,10 +333,11 @@ fn rows_of(
         .collect()
 }
 
-/// A switch the log is given: only these, or a filter attached with `=`, which Git cannot
-/// take for an option of its own.
+/// A switch the log is given: only these, or a filter attached with `=`, or the pickaxe
+/// `-S<text>` or `-G<regexp>` (the commits whose changes add or remove that), which Git
+/// cannot take for an option of its own.
 fn switch_ok(switch: &str) -> Result<(), String> {
-    let filter = ["--author=", "--grep="]
+    let filter = ["--author=", "--grep=", "-S", "-G"]
         .iter()
         .find_map(|name| switch.strip_prefix(name));
     match (switch, filter) {
@@ -434,7 +435,11 @@ fn selection(root: &Path, kind: &str, target: &str) -> Result<(Vec<String>, Vec<
 /// say: `--follow` is a `git log` option that `rev-list` does not have.
 fn git_log_total(root: &Path, kind: &str, target: &str, options: &[String]) -> Result<String, String> {
     let (switches, paths) = split_options(options)?;
-    if switches.iter().any(|s| s == "--follow") {
+    // Neither `--follow` nor a pickaxe (`-S`, `-G`) is a thing `rev-list` counts.
+    if switches
+        .iter()
+        .any(|s| s == "--follow" || s.starts_with("-S") || s.starts_with("-G"))
+    {
         return Ok(String::new());
     }
     if kind == "current"
@@ -641,25 +646,79 @@ pub(crate) fn names_programs(root: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+/// The full hashes of a commit's parents, first parent first.
+fn parent_hashes(root: &Path, hash: &str) -> Result<Vec<String>, String> {
+    let said = repository::query(root, &["rev-list", "--parents", "-n", "1", "--end-of-options", hash])?;
+    let said = String::from_utf8_lossy(&said);
+    Ok(said
+        .split_whitespace()
+        .skip(1)
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The parents of a commit, first parent first, each as its short hash and its subject:
+/// what a merge's mainline is chosen from.
+fn parents(root: &Path, rev: &str) -> Result<Vec<String>, String> {
+    let hash = resolve(root, rev)?;
+    parent_hashes(root, &hash)?
+        .iter()
+        .map(|parent| {
+            let said = repository::query(
+                root,
+                &["log", "-1", "--no-show-signature", "--format=%h %s", "--end-of-options", parent],
+            )?;
+            Ok(String::from_utf8_lossy(&said).trim().to_owned())
+        })
+        .collect()
+}
+
+/// The `-m` of a cherry-pick or a revert of a commit with `count` parents: a merge needs
+/// `mainline`, the number from 1 of the parent that stays the mainline, and a commit that
+/// is not a merge takes none.
+fn mainline_for(action: &str, short: &str, count: usize, mainline: &str) -> Result<Option<String>, String> {
+    match (count > 1, mainline) {
+        (false, "") => Ok(None),
+        (false, _) => Err(format!("{short} is not a merge, so it has no mainline to {action} by")),
+        (true, "") => Err(format!(
+            "{short} is a merge: say which of its {count} parents is the mainline, from 1 to {count}"
+        )),
+        (true, number) => number
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=count).contains(n))
+            .map(|n| Some(n.to_string()))
+            .ok_or_else(|| format!("The mainline of {short} is a number from 1 to {count}, not {number:?}")),
+    }
+}
+
 /// Checks out a commit (detached), cherry-picks it, reverts it or resets the branch to
 /// it ("soft", "mixed" or "hard"). The commit is named by anything that is one, and
 /// is resolved to its full hash first, so that Git is never given a name that is an
-/// option. Git is the hardened one of `repository::git`, told not to sign and not to
-/// start an editor; Git's reason is the error. Returns the commit's short hash.
+/// option. For a cherry-pick or a revert `mode` is the mainline of a merge, a number from
+/// 1 to its parents (Git is given `-m`), and "" for a commit that is not one. Git is the
+/// hardened one of `repository::git`, told not to sign and not to start an editor; Git's
+/// reason is the error. Returns the commit's short hash.
 fn act(root: &Path, action: &str, rev: &str, mode: &str) -> Result<String, String> {
     let hash = resolve(root, rev)?;
+    let short: String = hash.chars().take(7).collect();
     let mut arguments: Vec<&str> = vec!["-c", "commit.gpgsign=false"];
+    let mainline = if matches!(action, "cherry-pick" | "revert") {
+        mainline_for(action, &short, parent_hashes(root, &hash)?.len(), mode)?
+    } else {
+        None
+    };
     let changes_files = match action {
         "checkout" => {
             arguments.extend(["checkout", "--detach", &hash, "--"]);
             true
         }
-        "cherry-pick" => {
-            arguments.extend(["cherry-pick", "--no-edit", &hash]);
-            true
-        }
-        "revert" => {
-            arguments.extend(["revert", "--no-edit", &hash]);
+        "cherry-pick" | "revert" => {
+            arguments.extend([action, "--no-edit"]);
+            if let Some(number) = &mainline {
+                arguments.extend(["-m", number]);
+            }
+            arguments.push(&hash);
             true
         }
         "reset" => {
@@ -688,7 +747,7 @@ fn act(root: &Path, action: &str, rev: &str, mode: &str) -> Result<String, Strin
     command.args(&arguments);
     command.env("GIT_EDITOR", "true");
     repository::run(command, 1 << 20, ACT_PATIENCE)?;
-    Ok(hash.chars().take(7).collect())
+    Ok(short)
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -713,6 +772,9 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-log-lines", |rows: Vec<Vec<String>>, first: usize| {
         let (text, specs) = log_lines(&rows, first)?;
         Ok::<_, String>(vec![vec![text], specs])
+    });
+    engine.register_fn("vc-git-commit-parents", |root: String, rev: String| {
+        parents(full(&root)?, &rev)
     });
     engine.register_fn(
         "vc-git-act",
@@ -857,6 +919,10 @@ mod tests {
         assert!(switch_ok("--first-parent").is_ok());
         assert!(switch_ok("--author=Ann").is_ok());
         assert!(switch_ok("--grep=").is_err());
+        assert!(switch_ok("-Sneedle").is_ok() && switch_ok("-Gne+dle").is_ok());
+        assert!(switch_ok("-S").is_err() && switch_ok("-G").is_err());
+        assert!(switch_ok("-Sa\nb").is_err());
+        assert!(switch_ok("-O/tmp/x").is_err() && switch_ok("--pickaxe-all").is_err());
         assert!(switch_ok("--output=/tmp/x").is_err());
         assert!(switch_ok("--exec=sh").is_err());
         assert!(revision("--output=x").is_err());

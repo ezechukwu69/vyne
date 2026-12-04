@@ -884,6 +884,8 @@ command vc-log-cherry-pick
 command vc-log-confirm
 command vc-log-done
 command vc-log-file
+command vc-log-follow
+command vc-log-mainline
 command vc-log-menu
 command vc-log-mode
 command vc-log-next
@@ -943,6 +945,8 @@ command vc-rebase-down
 command vc-rebase-drop
 command vc-rebase-edit
 command vc-rebase-fixup
+command vc-rebase-fixup-edit
+command vc-rebase-fixup-message
 command vc-rebase-go
 command vc-rebase-keys
 command vc-rebase-leave
@@ -1022,6 +1026,7 @@ command vc-stash-menu
 command vc-stash-pop
 command vc-stash-pushed
 command vc-stashes
+command vc-stashes-follow
 command vc-stashes-listed
 command vc-stashes-mode
 command vc-stashes-next
@@ -1626,6 +1631,7 @@ function (vc-git-blame root path rev contents)
 function (vc-git-branch-act root action name other track)
 function (vc-git-branches root)
 function (vc-git-command root verb options remote branch)
+function (vc-git-commit-parents root rev)
 function (vc-git-conflicts root)
 function (vc-git-delete-untracked root paths)
 function (vc-git-diff root kind spec paths)
@@ -1642,6 +1648,7 @@ function (vc-git-operation root)
 function (vc-git-rebase-forget root)
 function (vc-git-rebase-save root base text)
 function (vc-git-rebase-todo root base)
+function (vc-git-rebase-todo-for root base options)
 function (vc-git-recent root count)
 function (vc-git-remotes root)
 function (vc-git-renamed-hunks root from path)

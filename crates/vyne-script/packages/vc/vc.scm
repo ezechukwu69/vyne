@@ -1173,12 +1173,18 @@
        (vc-log-put! name "rows" (append (hash-ref view "rows") fresh))
        (vc-log-put! name "done" (< (length fresh) vc-log-page))
        (vc-log-put! name "loading" #f)
-       (vc-log-draw! cx name (hash-ref view "keep"))])))
+       (vc-log-draw! cx name (hash-ref view "keep"))
+       ;; A page the wheel asked for is drawn with the cursor where the window had its top.
+       (let ([offset (hash-try-get (vc-log-view name) "offset")])
+         (when offset
+           (vc-log-put! name "offset" #f)
+           (when (equal? (buffer-name cx) name) (show-cursor-at! cx offset))))])))
 
 ;; Starts a log, or reads one again from its first commit; show? opens the buffer.
 (define (vc-log-begin! cx root kind target options label keep show?)
   (define name (vc-log-name root))
   (define before (vc-log-view name))
+  (vc-follow-on!)
   (set! vc-log-views
         (hash-insert vc-log-views name
                      (hash "root" root "kind" kind "target" target "options" options "label" label
@@ -1212,6 +1218,23 @@
            (select! cx (list (list at at)) 0)
            (vc-log-more! cx found)]
     [else (message! cx "No more commits here")]))
+
+(define-command "vc-log-follow" "vc"
+  "Read the next page of the log, as the cursor or the wheel brought the window near its end."
+  "M-x v c - l o g - f o l l o w RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (equal? (car data) (buffer-name cx)) (vc-log-view (car data))))
+    (when (and view (not (hash-ref view "done")) (not (hash-ref view "loading")))
+      ;; The cursor stays on its commit if it is in the window; after the wheel it is not, and
+      ;; the page is drawn about the first line shown, which the window then keeps.
+      (define cursor (string->number (cadr data)))
+      (define first (string->number (caddr data)))
+      (define line (if (and (>= cursor first) (< cursor (+ first (string->number (cadddr data))))) cursor first))
+      (define meta (hash-ref view "meta"))
+      (define row (and (< line (length meta)) (list-ref meta line)))
+      (vc-log-put! (car data) "offset" (- line first))
+      (vc-log-fetch! cx (car data) (and row (equal? (car row) "commit") (cadr row))))))
 
 (define-command "vc-log-next" "vc" "Move to the next commit, reading more of the log near its end." "n"
   (lambda (cx) (vc-log-move! cx 1)))
@@ -1273,6 +1296,11 @@
 
 (define (vc-log-act-start! cx action)
   (define at (vc-commit-at cx))
+  ;; The parents of a commit to cherry-pick or revert: more than one is a merge.
+  (define parents
+    (if (and at (member action (list "cherry-pick" "revert")))
+        (with-handler (lambda (failure) (list)) (vc-git-commit-parents (car at) (cadr at)))
+        (list)))
   (cond
     [(not at) (message! cx "Not on a commit: RET on a line of the log shows one")]
     [(equal? action "reset")
@@ -1284,6 +1312,20 @@
             (list "hard" "move the branch and DISCARD every uncommitted change" "" "" question))
       (list (car at) (cadr at) (caddr at)))
      (set-history-order! cx #f)]
+    [(> (length parents) 1)
+     ;; A merge: Git needs to know which parent is the mainline, the side that stays.
+     (define question
+       (string-append "Mainline of " (caddr at) " (the parent that stays, 1 to " (number->string (length parents))
+                      "; RET for 1), to " action " the merge: "))
+     (prompt-with-data!
+      cx question "vc-log-mainline"
+      (let loop ([left parents] [n 1] [found (list)])
+        (if (null? left)
+            (reverse found)
+            (loop (cdr left) (+ n 1)
+                  (cons (list (number->string n) (string-append "parent " (number->string n) ": " (car left)) "" "" question) found))))
+      (list action (car at) (cadr at) (caddr at) (number->string (length parents))))
+     (set-history-order! cx #f)]
     [else
      (vc-log-ask!
       cx
@@ -1294,6 +1336,26 @@
          (string-append "Cherry-pick " (caddr at) " onto " (vc-log-branch (car at)) " as a new commit? ")]
         [else (string-append "Revert " (caddr at) " with a new commit on " (vc-log-branch (car at)) "? ")])
       (list action (car at) (cadr at) "" (caddr at)))]))
+
+(define-command "vc-log-mainline" "vc"
+  "Take the parent chosen as the mainline of a merge, and ask once more before cherry-picking or reverting it."
+  "M-x v c - l o g - m a i n l i n e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (define number (and answer (pair? data) (if (equal? (trim answer) "") "1" (trim answer))))
+    (define count (and (pair? data) (string->number (list-ref data 4))))
+    (define n (and number (string->number number)))
+    (cond
+      [(not number) (message! cx "Nothing done")]
+      [(not (and n count (integer? n) (>= n 1) (<= n count)))
+       (message! cx (string-append "The mainline is a number from 1 to " (list-ref data 4) ", not " answer))]
+      [else
+       (vc-log-ask!
+        cx
+        (string-append (if (equal? (car data) "revert") "Revert " "Cherry-pick ") (list-ref data 3)
+                       " (a merge) on " (vc-log-branch (cadr data)) ", with parent " number " as the mainline? ")
+        (list (car data) (cadr data) (caddr data) number (list-ref data 3)))])))
 
 (define-command "vc-log-reset-mode" "vc"
   "Take the kind of reset chosen for a commit, and ask once more before doing it."
@@ -1445,6 +1507,8 @@
          (menu-switch "- m" "leave out merges" "--no-merges")
          (menu-option "- a" "author contains" "--author=")
          (menu-option "- g" "message contains" "--grep=")
+         (menu-option "- s" "changes that add or remove this text (git log -S)" "-S")
+         (menu-option "- r" "changes that match this regexp (git log -G)" "-G")
          (menu-option "- n" "at most this many commits" "--max-count=")
          (menu-switch "- G" "no graph" "--no-graph")
          (menu-switch "- d" "no branch names" "--no-decorate"))
@@ -1516,6 +1580,43 @@
 (font-lock! "vc-log-more" (list "mode" "vc-log-mode") "^  … more commits.*$" 'subtle)
 (set-setting-for! (list 'mode 'vc-log-mode) 'line-numbers 'off)
 (define-reload! "vc-log-mode" "vc-log-refresh")
+
+;;; Following the cursor and the wheel
+
+;; `cursor-moved-hook` runs beside typing, after any motion of the cursor, a click and the wheel
+;; (which moves the window and not the cursor) too. It may start a task but change nothing, so
+;; it only looks at the buffer and starts one that the command (vc-stashes-follow, vc-log-follow)
+;; takes up: the stash list shows what the stash under the cursor holds, and the log reads its next
+;; page once the cursor or the bottom of the window is near the end.
+(define (vc-follow-text cx line) (buffer-substring cx (line-start cx line) (line-end cx line)))
+
+(define (vc-follow! cx)
+  (define name (buffer-name cx))
+  (cond
+    [(starts-with? name "*vc-stashes: ")
+     (define text (vc-follow-text cx (vc-current-line cx)))
+     ;; A row that is not the one shown starts with two spaces (the one shown, with a mark).
+     (when (starts-with? text "  stash@{")
+       (let ([ref (car (filter (lambda (word) (not (equal? word ""))) (split-many text " ")))])
+         (start-task! cx "vc stash follow" "vc-stashes-follow" (lambda () (list name ref)))))]
+    [(starts-with? name "*vc-log: ")
+     (define last (- (line-count cx) 1))
+     (define window (current-window cx))
+     (define cursor (vc-current-line cx))
+     (define first (window-first-line cx window))
+     (define height (window-height cx window))
+     (when (and (>= (max cursor (+ first height)) (- last 12)) (string-contains? (vc-follow-text cx last) "more commits"))
+       (start-task! cx "vc log follow" "vc-log-follow"
+                    (lambda () (list name (number->string cursor) (number->string first) (number->string height)))))]
+    [(null? (filter (lambda (buffer) (or (starts-with? buffer "*vc-log: ") (starts-with? buffer "*vc-stashes: ")))
+                   (buffer-names cx)))
+     ;; No log or stash list is left to follow: other buffers' moves run nothing.
+     (remove-hook! 'cursor-moved-hook 'vc-follow)]
+    [else #f]))
+
+;; Added while a log or a stash list is open, so typing elsewhere runs no hook of vc's.
+(define (vc-follow-on!)
+  (add-hook! 'cursor-moved-hook 'vc-follow (lambda (cx) (with-handler (lambda (failure) #f) (vc-follow! cx)))))
 
 ;;; Branches and worktrees (G7)
 
@@ -2955,7 +3056,9 @@
 (define-menu 'vc-rebase-menu "Rebase" "Move this branch's commits onto another, or go on with a rebase that stopped."
   (list
    (list "Arguments"
-         (menu-switch "- a" "stash changes first, and put them back" "--autostash"))
+         (menu-switch "- a" "stash changes first, and put them back" "--autostash")
+         (menu-switch "- m" "keep the merges, making them again" "--rebase-merges")
+         (menu-switch "- u" "move the branches that point into the commits" "--update-refs"))
    (list "Rebase"
          (menu-action "r" "onto a branch..."
                       (lambda (cx arguments)
@@ -3230,7 +3333,7 @@
 ;; verb and a commit of the range, and nothing else gets to Git. Git is given the checked
 ;; text as its todo. It is a buffer of keys (read-only) until t lets you type in it.
 (define-major-mode "vc-rebase-todo-mode" "Rebase todo"
-  "Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it."
+  "Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, F fixup -C (keep the message of this commit), c fixup -c (the same, and edit it), d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it. With --rebase-merges and --update-refs the todo also has label, reset, merge and update-ref lines, which keep the shape of the merges and move branches: leave them where they are, or move them with care."
   (list))
 (define-major-mode "vc-rebase-text-mode" "Rebase todo text"
   "Type in the rebase todo as in any text. C-c C-t goes back to the keys, C-c C-c starts the rebase and C-c C-k leaves it."
@@ -3259,11 +3362,20 @@
 
 (define (vc-rebase-line-text cx line) (buffer-substring cx (line-start cx line) (line-end cx line)))
 
+;; The commit a todo line names: the word after the verb, or after its -C or -c of a fixup.
+(define (vc-rebase-hash text)
+  (define words (vc-rebase-words text))
+  (if (and (pair? (cdr words)) (member (car words) (list "fixup" "f")) (member (cadr words) (list "-C" "-c"))
+           (pair? (cddr words)))
+      (caddr words)
+      (cadr words)))
+
 (define (vc-rebase-lead text)
   (let loop ([at 0])
     (if (and (< at (string-length text)) (equal? (substring text at (+ at 1)) " ")) (loop (+ at 1)) at)))
 
-;; Puts the verb `word` on the line at point, keeping the rest of it.
+;; Puts the verb `word` (a verb, or `fixup -C` or `fixup -c`) on the line at point, keeping the
+;; rest of it: the -C or -c a fixup had goes with its verb.
 (define (vc-rebase-choose! cx word)
   (define line (vc-current-line cx))
   (define text (vc-rebase-line-text cx line))
@@ -3272,8 +3384,13 @@
     [(not (vc-rebase-verb text)) (message! cx "Not on a commit line")]
     [else
      (define from (+ (line-start cx line) (vc-rebase-lead text)))
+     (define after (substring text (+ (vc-rebase-lead text) (string-length (car words))) (string-length text)))
+     (define flagged (and (member (car words) (list "fixup" "f")) (member (cadr words) (list "-C" "-c"))))
+     (define gap (vc-rebase-lead after))
      (inhibit-read-only! cx)
-     (replace! cx from (+ from (string-length (car words))) word)]))
+     (replace! cx from
+               (+ from (string-length (car words)) (if flagged (+ gap (string-length (cadr words))) 0))
+               word)]))
 
 (define (vc-rebase-key! cx word)
   (if (equal? (buffer-name cx) vc-rebase-name)
@@ -3292,6 +3409,10 @@
   (lambda (cx) (vc-rebase-key! cx "fixup")))
 (define-command "vc-rebase-drop" "vc" "Leave the commit on this line out of the rebase." "M-x v c - r e b a s e - d r o p RET"
   (lambda (cx) (vc-rebase-key! cx "drop")))
+(define-command "vc-rebase-fixup-message" "vc" "Fold the commit on this line into the one above it, keeping the message of this commit (fixup -C)." "M-x v c - r e b a s e - f i x u p - m e s s a g e RET"
+  (lambda (cx) (vc-rebase-key! cx "fixup -C")))
+(define-command "vc-rebase-fixup-edit" "vc" "Fold the commit on this line into the one above it, with this commit's message opened to change (fixup -c)." "M-x v c - r e b a s e - f i x u p - e d i t RET"
+  (lambda (cx) (vc-rebase-key! cx "fixup -c")))
 
 ;; Swaps the commit line at point with the one above or below, and goes with it.
 (define (vc-rebase-move! cx step)
@@ -3325,7 +3446,7 @@
     (define text (vc-rebase-line-text cx (vc-current-line cx)))
     (define root (vc-rebase-get "root"))
     (if (and root (vc-rebase-verb text))
-        (vc-diff-start! cx root "commit" (cadr (vc-rebase-words text)) (list) (cadr (vc-rebase-words text)))
+        (vc-diff-start! cx root "commit" (vc-rebase-hash text) (list) (vc-rebase-hash text))
         (message! cx "Not on a commit line"))))
 
 (define-command "vc-rebase-undo" "vc" "Undo the last change made to the todo." "u"
@@ -3362,7 +3483,7 @@
                (lambda ()
                  (with-handler
                   (lambda (failure) (list "failed" root base (vc-g7-plain failure)))
-                  (append (list "ok" root base) (vc-git-rebase-todo root base))))))
+                  (append (list "ok" root base) (vc-git-rebase-todo-for root base options))))))
 
 (define-command "vc-rebase-opened" "vc"
   "Show the todo of a rebase that a task has read."
@@ -3454,6 +3575,7 @@
  (lambda (binding) (bind-key-in "vc-rebase-todo-mode" (car binding) (cadr binding)))
  (list (list "p" "vc-rebase-pick") (list "r" "vc-rebase-reword") (list "e" "vc-rebase-edit")
        (list "s" "vc-rebase-squash") (list "f" "vc-rebase-fixup") (list "d" "vc-rebase-drop")
+       (list "F" "vc-rebase-fixup-message") (list "c" "vc-rebase-fixup-edit")
        (list "t" "vc-rebase-type") (list "?" "describe-mode")))
 (for-each
  (lambda (mode)
@@ -3477,6 +3599,8 @@
 (vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'function 1)
 (vc-rebase-colour "vc-rebase-drop" "^(drop|d) " 'error 1)
 (vc-rebase-colour "vc-rebase-id" "^[a-z]+ ([0-9a-f]{7,40}) " 'number 1)
+(vc-rebase-colour "vc-rebase-id-flagged" "^(?:fixup|f) -[Cc] ([0-9a-f]{7,40}) " 'number 1)
+(vc-rebase-colour "vc-rebase-shape" "^(label|l|reset|t|merge|m|update-ref|u) " 'keyword 1)
 ;; The todo takes the window, as the merge editor's files do, and the keyboard with it.
 (display-rule! "vc-rebase-todo" (list "pattern" "^git-rebase-todo$") (list "this-window") #f #t)
 
@@ -3492,7 +3616,7 @@
        (define verb (if (and (pair? words) (not (starts-with? (car lines) "#"))) (car words) ""))
        (cond
          [(member verb (list "drop" "d")) (loop (cdr lines) (+ all 1) (+ dropped 1))]
-         [(and (pair? words) (> (length words) 1) (member verb (list "pick" "p" "reword" "r" "edit" "e" "squash" "s" "fixup" "f")))
+         [(and (pair? words) (> (length words) 1) (member verb (list "pick" "p" "reword" "r" "edit" "e" "squash" "s" "fixup" "f" "merge" "m")))
           (loop (cdr lines) (+ all 1) dropped)]
          [else (loop (cdr lines) all dropped)])])))
 
@@ -3640,6 +3764,7 @@
 (define (vc-stashes-open! cx root)
   (define name (vc-stashes-name root))
   (define before (vc-stash-view name))
+  (vc-follow-on!)
   (set! vc-stash-views
         (hash-insert vc-stash-views name
                      (hash "root" root "rows" (list) "at" (and before (hash-ref before "at"))
@@ -3691,6 +3816,16 @@
   (if (and target (>= target 0) (< target (length refs)))
       (vc-stashes-show! cx (list-ref refs target))
       (message! cx "No more stashes")))
+
+(define-command "vc-stashes-follow" "vc"
+  "Show what the stash the cursor moved onto holds."
+  "M-x v c - s t a s h e s - f o l l o w RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (equal? (car data) (buffer-name cx)) (vc-stash-view (car data))))
+    (define ref (and view (vc-stash-at cx)))
+    (when (and ref (equal? ref (cadr data)) (not (equal? ref (hash-ref view "at"))))
+      (vc-stashes-show! cx ref))))
 
 (define-command "vc-stashes-next" "vc" "Go to the next stash and show what it holds." "M-x v c - s t a s h e s - n e x t RET"
   (lambda (cx) (vc-stashes-move! cx 1)))

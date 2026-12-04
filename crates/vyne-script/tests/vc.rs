@@ -4525,3 +4525,480 @@ fn an_untracked_file_is_moved_to_the_trash_after_one_question() {
     assert_eq!(std::fs::read_to_string(trash.0.join("files/loose 2")).unwrap(), "z");
     assert!(r.0.join("loose2").exists());
 }
+
+// The last of G6 and G8: search and the pickaxe in the log, the mainline of a merge, paging by
+// the wheel, the stash preview that follows the cursor, and the todo's new verbs and switches.
+
+/// The line the cursor is on in the text of the buffer on show.
+fn cursor_line(s: &Server) -> String {
+    let at = s.selection()[0].1;
+    let text = s.text();
+    let before = &text[..at];
+    let start = before.rfind('\n').map_or(0, |n| n + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    text[start..end].to_owned()
+}
+
+#[test]
+fn the_log_is_searched_as_any_buffer_is_and_filtered_by_what_a_commit_changed() {
+    let r = repository("vc-log-search", &[("a.txt", b"a\n")]);
+    identity(&r);
+    commit_file(&r, "n.txt", "a needle here\n", "add the thing");
+    commit_file(&r, "m.txt", "plain\n", "other work");
+    commit_file(&r, "n.txt", "plain now\n", "remove it");
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "other work");
+    // C-s works in the log, as in every buffer: the cursor comes to the end of what it finds.
+    s.run("C-s o t h e r RET");
+    assert!(cursor_line(&s).contains("other work"), "{}", cursor_line(&s));
+    s.run("C-s a d d RET");
+    assert!(cursor_line(&s).contains("add the thing"), "{}", cursor_line(&s));
+    // -S: the commits that add or remove the text; -G: those with a changed line that matches.
+    s.run("l - s n e e d l e RET l");
+    let text = log_text(&mut s, "-Sneedle");
+    assert!(
+        text.contains("add the thing") && text.contains("remove it") && !text.contains("other work"),
+        "{text}"
+    );
+    s.run("l - r n e . d l e RET l");
+    let text = log_text(&mut s, "-Gne.dle");
+    assert!(
+        text.contains("add the thing") && text.contains("remove it") && !text.contains("other work"),
+        "{text}"
+    );
+    // The two together with a message filter narrow it down; what is not a pickaxe is refused.
+    s.run("l - s p l a i n RET - g r e m o v e RET l");
+    let text = log_text(&mut s, "--grep=remove");
+    assert!(text.contains("remove it") && !text.contains("add the thing"), "{text}");
+    let root = r.0.display().to_string();
+    for bad in ["-O/tmp/x", "-Sa\\nb", "--pickaxe-all"] {
+        let said = value(
+            &mut s,
+            &format!("(vc-git-log {} \"current\" \"\" (list \"{bad}\") 0 10 (list))", quoted(&root)),
+        );
+        assert!(said.contains("is not a log switch") || said.contains("needs text"), "{bad}: {said}");
+    }
+}
+
+/// A repository whose main has a merge of `side` as its last commit, and a branch `other` at
+/// its first.
+fn merged(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["branch", "other"]);
+    git(&r, &["checkout", "-q", "-b", "side"]);
+    commit_file(&r, "c.txt", "c\n", "side work");
+    git(&r, &["checkout", "-q", "main"]);
+    commit_file(&r, "m.txt", "m\n", "main work");
+    git(&r, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+#[test]
+fn a_merge_asks_for_its_mainline_before_it_is_cherry_picked_or_reverted() {
+    let (r, mut s) = merged("vc-log-mainline");
+    let root = r.0.display().to_string();
+    let merge = git_text(&r, &["rev-parse", "HEAD"]).trim().to_owned();
+    // The parents are listed first parent first, each as a short hash and its subject.
+    let parents = value(
+        &mut s,
+        &format!("(string-join (vc-git-commit-parents {} \"HEAD\") \"|\")", quoted(&root)),
+    );
+    let main_work = git_text(&r, &["rev-parse", "--short", "HEAD^1"]).trim().to_owned();
+    let side_work = git_text(&r, &["rev-parse", "--short", "HEAD^2"]).trim().to_owned();
+    assert_eq!(parents, format!("{main_work} main work|{side_work} side work"));
+    // Rust refuses what has no mainline, and a number that is not a parent's.
+    for (rev, mode, why) in [
+        ("HEAD", "", "is a merge: say which of its 2 parents"),
+        ("HEAD", "3", "from 1 to 2"),
+        ("HEAD", "0", "from 1 to 2"),
+        ("HEAD", "x", "from 1 to 2"),
+        ("HEAD^1", "1", "is not a merge"),
+    ] {
+        let said = value(
+            &mut s,
+            &format!("(vc-git-act {} \"cherry-pick\" \"{rev}\" \"{mode}\")", quoted(&root)),
+        );
+        assert!(said.contains(why), "{rev} {mode}: {said}");
+    }
+    assert_eq!(git_text(&r, &["rev-parse", "HEAD"]).trim(), merge);
+
+    // From the log: V asks for the mainline, RET takes 1, and then it asks as it always does.
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "merge side");
+    s.run("V");
+    let label = question(&s).expect("the mainline is asked");
+    assert!(label.contains("Mainline of") && label.contains("1 to 2"), "{label}");
+    s.run("RET");
+    let label = question(&s).expect("the usual question follows");
+    assert!(label.contains("parent 1 as the mainline"), "{label}");
+    s.run("y e s RET");
+    until(&mut s, |_| git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "5");
+    assert!(git_text(&r, &["log", "-1", "--format=%s"]).starts_with("Revert \"merge side\""));
+    // With parent 1 the mainline, the side's work is what was undone.
+    assert!(!r.0.join("c.txt").exists() && r.0.join("m.txt").exists());
+
+    // A cherry-pick of the merge with parent 2 as the mainline brings what main did.
+    git(&r, &["checkout", "-q", "other"]);
+    let said = value(
+        &mut s,
+        &format!("(vc-git-act {} \"cherry-pick\" \"{merge}\" \"2\")", quoted(&root)),
+    );
+    assert_eq!(said, merge[..7].to_owned());
+    assert!(r.0.join("m.txt").exists() && !r.0.join("c.txt").exists());
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]).trim(), "merge side");
+    assert_eq!(git_text(&r, &["rev-list", "--parents", "-n1", "HEAD"]).split_whitespace().count(), 2);
+}
+
+#[test]
+fn a_mainline_that_is_not_a_parent_is_said_and_nothing_is_done() {
+    let (r, mut s) = merged("vc-log-mainline-bad");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "merge side");
+    s.run("A 7 RET");
+    // The prompt takes only a parent's number: nothing else goes on.
+    assert!(s.heard().contains(&"No match".to_owned()));
+    s.run("C-g");
+    assert!(question(&s).is_none());
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]).trim(), "4");
+    // A commit that is not a merge is asked as it always was, with no mainline.
+    s.run("n");
+    s.run("n");
+    s.run("A");
+    let label = question(&s).expect("the usual question");
+    assert!(label.starts_with("Cherry-pick ") && !label.contains("mainline"), "{label}");
+}
+
+#[test]
+fn the_wheel_that_reaches_the_end_of_the_log_reads_the_next_page() {
+    let r = repository("vc-log-wheel", &[("a.txt", b"0\n")]);
+    identity(&r);
+    let mut stream = String::new();
+    for n in 1..=230 {
+        let from = if n == 1 { "from refs/heads/main^0\n" } else { "" };
+        stream.push_str(&format!(
+            "commit refs/heads/main\ncommitter t <t@t> {} +0000\ndata 3\nc{}\n{from}\n",
+            1_700_000_000 + n,
+            n % 10
+        ));
+    }
+    let mut importer = Command::new("git")
+        .args(["fast-import", "--quiet", "--force"])
+        .current_dir(&r.0)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        importer.stdin.take().unwrap().write_all(stream.as_bytes()).unwrap();
+    }
+    assert!(importer.wait().unwrap().success());
+    git(&r, &["reset", "-q", "--hard", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    s.send(Event::Viewport { session: A, rows: 30 });
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    let text = log_text(&mut s, "more commits");
+    assert!(text.lines().next().unwrap().contains("200 of 231"), "{text}");
+    let first = |s: &Server| {
+        let window = s.editor.session(A).unwrap().window();
+        s.editor.first_line_of(window).unwrap()
+    };
+    // The wheel down a little reads nothing: the end is far.
+    s.send(Event::Scroll { session: A, window: None, lines: 20, offset: 0 });
+    s.settle();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    s.take_reports();
+    assert!(log_text(&mut s, "more commits").contains("more commits"));
+    // The wheel down to the end does; the cursor never moved, and the window stays there.
+    s.send(Event::Scroll { session: A, window: None, lines: 160, offset: 0 });
+    let text = log_text(&mut s, "main · 231 commits");
+    assert!(!text.contains("more commits"), "{text}");
+    assert_eq!(first(&s), 180);
+}
+
+#[test]
+fn the_stash_preview_follows_any_motion_of_the_cursor() {
+    let r = repository("vc-stashes-follow", &[("a.txt", b"a\n")]);
+    identity(&r);
+    for (note, text) in [("first stash", "a1\n"), ("second stash", "a2\n")] {
+        std::fs::write(r.0.join("a.txt"), text).unwrap();
+        git(&r, &["stash", "push", "-m", note]);
+    }
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("z l");
+    until(&mut s, |s| s.text().contains("+a2"));
+    assert!(s.text().contains("▸ stash@{0}"), "{}", s.text());
+    // Any move of the cursor, here one that no key of the list is bound to, shows the
+    // stash it comes to: the second row of the list is the third line.
+    s.command(
+        "probe-move",
+        "C-c m",
+        "(let ([at (line-start cx 3)]) (select! cx (list (list at at)) 0))",
+    );
+    s.run("C-c m");
+    until(&mut s, |s| s.text().contains("▸ stash@{1}") && s.text().contains("+a1"));
+    assert!(!s.text().contains("▸ stash@{0}"), "{}", s.text());
+    assert!(cursor_line(&s).starts_with("▸ stash@{1}"), "{}", cursor_line(&s));
+    // And back, by a motion of the list's own.
+    s.run("<up>");
+    until(&mut s, |s| s.text().contains("▸ stash@{0}") && s.text().contains("+a2"));
+}
+
+#[test]
+fn a_fixup_with_a_message_keeps_the_message_of_the_commit_folded_in() {
+    let (r, mut s) = five("vc-g8-fixup-c");
+    let root = r.0.display().to_string();
+    let todo = value(
+        &mut s,
+        &format!("(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")", quoted(&root)),
+    );
+    let todo = todo.replace("\\n", "\n");
+    let text = todo.split("@@@").nth(4).unwrap();
+    let text: String = text
+        .lines()
+        .map(|line| {
+            if line.ends_with(" three") {
+                line.replacen("pick", "fixup -C", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let saved = value(
+        &mut s,
+        &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&text)),
+    );
+    assert!(saved.contains("\\nfixup -C "), "{saved}");
+    let line = built(&mut s, &root, "rebase-i", &[], "", "base").unwrap();
+    let (out, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{out}");
+    // Three went into two, with the message of three.
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(),
+        ["five", "four", "three", "one"]
+    );
+    assert_eq!(
+        git_text(&r, &["show", "--stat", "--format=", "HEAD~2"]).lines().filter(|l| l.contains("f")).count(),
+        3
+    );
+}
+
+#[test]
+fn a_fixup_with_a_message_to_edit_stops_to_open_it_in_the_commit_buffer() {
+    let (r, mut s) = rebased_with(
+        "vc-g8-fixup-edit",
+        (" three", "fixup -c"),
+        "joined message of a squash",
+    );
+    assert!(s.text().starts_with("three\n"), "{}", s.text());
+    s.enter(A, "edited ");
+    s.run("C-c C-c");
+    run_process(&mut s);
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |_| !r.0.join(".git/rebase-merge").exists());
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(),
+        ["five", "four", "edited three", "one"]
+    );
+}
+
+#[test]
+fn the_keys_of_the_todo_set_and_change_a_fixup_with_a_message() {
+    let (r, mut s) = five("vc-g8-fixup-keys");
+    let root = r.0.display().to_string();
+    s.command(
+        "open-todo",
+        "C-c T",
+        &format!("(vc-rebase-start! cx {} \"base\" (list))", quoted(&root)),
+    );
+    s.run("C-c T");
+    until(&mut s, |s| s.text().starts_with("# Rebase 5 commits"));
+    // F makes `fixup -C` of the pick on the second commit line; s turns it to a squash with
+    // no -C left; c makes `fixup -c`, f a plain fixup, and RET still shows the right commit.
+    s.run("n");
+    s.command(
+        "probe-down",
+        "C-c j",
+        "(let ([at (line-start cx 2)]) (select! cx (list (list at at)) 0))",
+    );
+    s.run("C-c j");
+    s.run("F");
+    assert!(cursor_line(&s).starts_with("fixup -C "), "{}", cursor_line(&s));
+    s.run("c");
+    assert!(cursor_line(&s).starts_with("fixup -c "), "{}", cursor_line(&s));
+    s.run("s");
+    assert!(cursor_line(&s).starts_with("squash ") && !cursor_line(&s).contains("-c"), "{}", cursor_line(&s));
+    s.run("F f");
+    assert!(cursor_line(&s).starts_with("fixup ") && !cursor_line(&s).contains("-C"), "{}", cursor_line(&s));
+    s.run("F");
+    assert_eq!(
+        value(&mut s, "(vc-rebase-hash \"fixup -C 1234567 two\")"),
+        "1234567"
+    );
+    s.run("RET");
+    until(&mut s, |s| s.text().starts_with("commit "));
+}
+
+/// A repository with `newbase` one commit after `base`, and above `base` a branch `topic`, a
+/// merge of it into main, and another branch `other` at the merge.
+fn shaped_history(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["branch", "base"]);
+    git(&r, &["checkout", "-q", "-b", "newbase"]);
+    commit_file(&r, "x.txt", "x\n", "new base");
+    git(&r, &["checkout", "-q", "-b", "topic", "base"]);
+    commit_file(&r, "t.txt", "t\n", "topic one");
+    git(&r, &["checkout", "-q", "main"]);
+    commit_file(&r, "m.txt", "m\n", "main one");
+    git(&r, &["merge", "-q", "--no-ff", "-m", "merge topic", "topic"]);
+    git(&r, &["branch", "other"]);
+    commit_file(&r, "n.txt", "n\n", "main two");
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+#[test]
+fn a_rebase_of_merges_and_of_refs_keeps_their_shape_and_moves_the_branches() {
+    let (r, mut s) = shaped_history("vc-g8-merges");
+    let root = r.0.display().to_string();
+    let head = git_text(&r, &["rev-parse", "HEAD"]).trim().to_owned();
+    // Git's own todo, which says the shape: labels, resets, the merge and the branches.
+    let todo = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-rebase-todo-for {} \"newbase\" (list \"--rebase-merges\" \"--update-refs\")) \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    let todo = todo.replace("\\n", "\n");
+    let parts: Vec<&str> = todo.split("@@@").collect();
+    let text = parts[4];
+    for wanted in ["label onto\n", "reset onto\n", "merge -C ", "update-ref refs/heads/topic", "update-ref refs/heads/other"] {
+        assert!(text.contains(wanted), "{wanted}: {text}");
+    }
+    // Reading it changed nothing: no rebase is going on, HEAD is where it was.
+    assert!(!r.0.join(".git/rebase-merge").exists());
+    assert_eq!(git_text(&r, &["rev-parse", "HEAD"]).trim(), head);
+    // What Git's todo helps with is not left in the buffer.
+    assert!(!text.contains("# Commands:") && !text.contains("exec <command>"), "{text}");
+    // The todo is checked and kept; Git is given the switches and the checked todo.
+    let saved = value(
+        &mut s,
+        &format!("(vc-git-rebase-save {} \"newbase\" {})", quoted(&root), quoted(text)),
+    );
+    assert!(saved.contains("\\nmerge -C ") && saved.contains("topic # merge topic"), "{saved}");
+    let line = built(&mut s, &root, "rebase-i", &["--rebase-merges", "--update-refs"], "", "newbase").unwrap();
+    let all = line.join(" ");
+    assert!(all.contains("--rebase-merges") && all.contains("--update-refs"), "{all}");
+    let (out, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{out}");
+    // The merge is still a merge, the commits are on the new base, and the two branches moved.
+    assert_eq!(git_text(&r, &["log", "--merges", "-1", "--format=%s"]).trim(), "merge topic");
+    assert_eq!(git_text(&r, &["merge-base", "--is-ancestor", "newbase", "HEAD"]), "");
+    assert_eq!(git_text(&r, &["rev-parse", "other"]).trim(), git_text(&r, &["rev-parse", "HEAD~1"]).trim());
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s", "topic"]).trim(), "topic one");
+    assert_eq!(git_text(&r, &["merge-base", "--is-ancestor", "newbase", "topic"]), "");
+    assert!(r.0.join("t.txt").exists() && r.0.join("x.txt").exists() && r.0.join("m.txt").exists());
+    // Without the switches the same range is picked without merges, as it was.
+    let plain = value(
+        &mut s,
+        &format!("(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")", quoted(&root)),
+    );
+    assert!(!plain.contains("label onto"), "{plain}");
+}
+
+#[test]
+fn a_todo_of_merges_is_not_made_in_the_middle_of_changes_and_is_not_run_from_a_hand_made_file() {
+    let (r, mut s) = shaped_history("vc-g8-merges-dirty");
+    let root = r.0.display().to_string();
+    // Git will not make the todo with changes in the way: it is said, and nothing is left.
+    std::fs::write(r.0.join("a.txt"), "changed\n").unwrap();
+    let said = value(
+        &mut s,
+        &format!(
+            "(vc-git-rebase-todo-for {} \"newbase\" (list \"--update-refs\"))",
+            quoted(&root)
+        ),
+    );
+    assert!(said.contains("Git cannot make the todo"), "{said}");
+    assert!(!r.0.join(".git/rebase-merge").exists());
+    // A switch the todo has no use of is refused.
+    let said = value(
+        &mut s,
+        &format!("(vc-git-rebase-todo-for {} \"newbase\" (list \"--exec=true\"))", quoted(&root)),
+    );
+    assert!(said.contains("not an argument"), "{said}");
+}
+
+#[test]
+fn the_rebase_menu_has_the_switches_and_the_todo_shows_the_shape_of_the_merges() {
+    let (r, mut s) = shaped_history("vc-g8-merges-ui");
+    s.run("C-x g");
+    s.heard();
+    // The menu has the two switches (the prompt after them is read by a task, as for every
+    // base); what they come to is the arguments the todo is started with.
+    let source = include_str!("../packages/vc/vc.scm");
+    assert!(source.contains("(menu-switch \"- m\" \"keep the merges, making them again\" \"--rebase-merges\")"));
+    assert!(source.contains("(menu-switch \"- u\" \"move the branches that point into the commits\" \"--update-refs\")"));
+    let root = r.0.display().to_string();
+    s.command(
+        "open-todo",
+        "C-c T",
+        &format!(
+            "(vc-rebase-start! cx {} \"newbase\" (list \"--rebase-merges\" \"--update-refs\"))",
+            quoted(&root)
+        ),
+    );
+    s.run("C-c T");
+    until(&mut s, |s| s.text().contains("label onto"));
+    let text = s.text();
+    assert!(text.contains("update-ref refs/heads/other") && text.contains("merge -C "), "{text}");
+    assert!(text.contains("fixup -C keeps the message"), "{text}");
+    // The count in the mode line counts the merge among the commits.
+    assert_eq!(
+        value(&mut s, "(vc-rebase-counts \"label onto\\npick aaa a\\nmerge -C bbb x # m\\nupdate-ref refs/heads/x\\n\")"),
+        "(2 0)"
+    );
+    s.run("C-c C-k");
+    drop(r);
+}
+
+#[test]
+fn under_evil_the_log_is_searched_with_a_slash() {
+    let r = repository("vc-log-evil", &[("a.txt", b"a\n")]);
+    identity(&r);
+    commit_file(&r, "m.txt", "plain\n", "other work");
+    commit_file(&r, "n.txt", "plain\n", "other again");
+    commit_file(&r, "o.txt", "plain\n", "third thing");
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/evil/evil.scm")).unwrap();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    s.eval("(set-setting! 'evil #t)").unwrap();
+    visit(&mut s, &format!("{}/a.txt", r.0.display()), "x");
+    s.settle();
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "third thing");
+    // Evil's search, and its `n` goes to the next match (the log's `n` is the next commit
+    // with Evil off).
+    s.run("/ o t h e r RET");
+    assert!(cursor_line(&s).contains("other again"), "{}", cursor_line(&s));
+    s.run("n");
+    assert!(cursor_line(&s).contains("other work"), "{}", cursor_line(&s));
+}

@@ -3321,8 +3321,10 @@ wanted before G4). A bundled package, `vc`; one commit each:
       N), `- G` (no graph) and `- d` (no branch names) in the menu, `h` for HEAD, `--follow` in a
       file's log, and `--topo-order`, so a commit dated before its parent leaves no stray lane. Not
       built, and not wanted: extra connector rows, as the canvas draws none and the cursor, RET and
-      paging rely on one line for each commit (a link is drawn on its commit's line). Left: no search in the log; a merge needs a mainline for cherry-pick and revert, so
-      Git refuses it; no mouse paging)
+      paging rely on one line for each commit (a link is drawn on its commit's line). Built 2026-12-04, the last of it: the log is searched
+      with C-s (and `/` under Evil), as any buffer is, and `- s` and `- r` in the menu are Git's pickaxe (`-S` and `-G`); a merge asks which
+      parent is the mainline (1 by default, the parents listed) before a cherry-pick or a revert, Rust passes `-m N`; the wheel that brings the
+      window near the end reads the next page, as `cursor-moved-hook` now runs when the window's top moves too)
 - [x] G7 Branches, checkout, worktrees (done 2026-12-04: `b` menu (check out, a local from a remote
       branch, new branch with or without checking out, rename, upstream, delete, delete anyway) and
       `*vc-branches: …*`, a `ui-table` read from one `for-each-ref` on a task, with upstream,
@@ -3364,8 +3366,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       `git-rebase-todo`, a read-only buffer of `verb hash subject` lines with the keys p r e s f d, M-p and
       M-n to move, RET to show the commit, u to undo, t to type in it as text, C-c C-c to start and C-c C-k
       to leave with nothing run; the mode line counts commits and drops. Rust (`vctodo.rs`) checks the text
-      (verbs pick, reword, edit, squash, fixup, drop and a commit of the range; `exec`, `break`, `label`,
-      `reset`, `merge`, `update-ref` and anything else refused; what follows the hash is replaced by Git's own
+      (verbs pick, reword, edit, squash, fixup, drop and a commit of the range; `exec`, `break`
+      and anything else refused, `label`, `reset`, `merge -C` and `update-ref` checked, as below; what follows the hash is replaced by Git's own
       subject), keeps it in a file of a directory only the user enters and checks it again as the command is
       built; Git gets `GIT_SEQUENCE_EDITOR=/bin/cp -- <file>`. `z` is the stash menu (`- u`, `- k`; stash now with
       a message, list, apply, pop, drop after a question, branch) and `*vc-stashes: …*` lists the stashes
@@ -3373,8 +3375,10 @@ wanted before G4). A bundled package, `vc`; one commit each:
       from the list); a stash that conflicts is said plainly and a pop keeps it. Built
       2026-12-04: a squash stops once its chain is folded (Git is given `fixup` and a `break`) and opens the joined message
       in the commit buffer; the status buffer has a Stashes section (folded, RET opens the list at that stash); the todo's mode
-      line counts its lines (it said "0 commits"). Left: the stash preview follows M-n, M-p, the arrows and RET, not other
-      cursor motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
+      line counts its lines (it said "0 commits"). The stash preview follows any
+      motion of the cursor (`cursor-moved-hook` starts a task); the todo has `fixup -C` and `-c` (the latter stops to edit the message as a squash does),
+      and `--rebase-merges` and `--update-refs` in the rebase menu, with Git's own todo (read by an editor that copies it out and fails, so nothing is
+      changed) checked in Rust for `label`, `reset`, `merge -C` and `update-ref` lines
 - [x] G9 Merge editor for text conflicts
       G9 done 2026-12-04: RET on an unmerged file (status buffer and `*vc-process*`) opens the merge editor:
       three read-only panes (ours, the common ancestor, theirs; `merge-*` faces; changed words underlined) over the

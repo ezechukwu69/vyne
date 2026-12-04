@@ -82,8 +82,10 @@ They are not read until you press `RET` on one: its diff is read and drawn in it
 ## The log
 
 `l` opens the Log menu. Its arguments are `- f` first parent only, `- m` leave out merges, `- a` author contains
-`- g` message contains (the last two match the text you type as it is, in any case), `- n` at most that many
-commits, `- G` no graph and `- d` no branch names. Then: `l` the current branch, `h` HEAD, `o` another branch or ref (typed), `a` all branches (the stash is left out), `L` the local branches,
+`- g` message contains (the last two match the text you type as it is, in any case), `- s` changes that add or
+remove the text you type (`git log -S`, the pickaxe) and `- r` changes with a line that matches the regexp you type
+(`git log -G`), `- n` at most that many commits, `- G` no graph and `- d` no branch names. `- s` and `- r` are
+taken as they are and may not be empty; with them the first line has no total, as Git cannot count them first. Then: `l` the current branch, `h` HEAD, `o` another branch or ref (typed), `a` all branches (the stash is left out), `L` the local branches,
 `f` a file (the file at point in the status buffer, or one typed, a path in the repository; it follows the file across
 renames) and `r` a range written
 `A..B` or `A...B`. A name or range that starts with `-` is refused, as is any other switch. `M-x vc-log-this-file` logs the file a buffer
@@ -95,7 +97,10 @@ brackets (the branch HEAD is on first, remote branches, tags), the subject, the 
 `│` a lane, `─╮` and `─╭` a branch that begins, `╯` and `╰` lanes that meet, `┤` and `├` a merge into a lane that is there,
 `┼` a link that crosses a lane. It is drawn as text, so the window and the terminal client show it alike; it is not on
 an M20 canvas. Git is read 200 commits at a time on a task, so a large history opens at once; the next 200 are read
-when the cursor comes within 12 lines of the end, with `n`, `p`, the arrows or on the last line with RET.
+when the cursor comes within 12 lines of the end, with `n`, `p`, the arrows or on the last line with RET, and when the
+mouse wheel brings the bottom of the window within 12 lines of the end: `cursor-moved-hook` runs when the window's top
+moves as well, and the log asks for its page there (the cursor stays on its commit if it is in the window, or goes to
+the first line shown, so that the window stays where the wheel left it).
 Commits are read in topological order, so a commit dated before its parent leaves no stray lane. The first line
 says how many commits there are in all (`200 of 1412 commits, more below`; not for a file's log, which Git cannot
 count first). Each commit takes one line: links are drawn on its own line, so there are no extra connector rows.
@@ -111,12 +116,16 @@ count first). Each commit takes one line: links are drawn on its own line, so th
 | `l` | Open the Log menu |
 | `g` | Read the log again from the top, keeping the commit you are on |
 | `q` | Close the window |
+| `C-s`, `C-r` | Search the text of the log, as in any buffer (with Evil on, `/` and `?`, and `n` is the next match, not the next commit); filter it by what a commit changed with the menu's `- s` and `- r`, or by its message with `- g` |
 
 `o`, `A`, `V` and `X` work in a commit's own diff buffer too, and RET on a line of the status buffer's recent
-commits shows that commit. Each asks first, with no first so that RET alone keeps things as they are. A hard reset
+commits shows that commit. Each asks first, with no first so that RET alone keeps things as they are. A cherry-pick or a revert of a **merge** first asks which parent is the mainline, the side that stays (Git's `-m`): the
+parents are listed, first parent first, each as its short hash and subject, RET alone takes 1, and a number that is not a
+parent's is not taken. The question that follows names the parent. Rust refuses a merge with no mainline, a number outside 1 to
+its parents and a mainline for a commit that is not a merge. A hard reset
 asks which kind (soft keeps every change staged, mixed unstages, hard discards), then says plainly that it **discards
 every uncommitted change in your files and the index, and cannot be undone**. When Git refuses (a conflicting
-cherry-pick, a checkout over changes, a merge commit that needs a mainline) its reason is the message, and the repository is as Git left it, so a
+cherry-pick, a checkout over changes) its reason is the message, and the repository is as Git left it, so a
 conflict is resolved from the status buffer. Hooks are not run, nothing is signed, and no editor is started; a
 repository whose own settings name a filter or a merge driver is refused for checkout, hard reset, cherry-pick and revert, as Git would
 run that program: do it in a terminal. The status buffer and the log are read again afterwards.
@@ -196,7 +205,7 @@ and while a rebase, a merge, a cherry-pick or a revert is going on, a line says 
 | `F` Pull | `- r` `--rebase`, `- f` `--ff-only`, `- a` `--autostash` | `u` the upstream, `e` a remote and branch |
 | `P` Push | `- u` `--set-upstream` | `u` the upstream (a branch with none asks for a remote and sets it: the first push), `e` a remote and branch, `f` force with lease |
 | `m` Merge | `- n` `--no-ff`, `- f` `--ff-only`, `- a` `--autostash` | `m` a branch, `c` continue, `a` abort |
-| `r` Rebase | `- a` `--autostash` | `r` onto a branch, `u` onto the upstream, `i` interactively, `c` continue, `s` skip, `a` abort |
+| `r` Rebase | `- a` `--autostash`, `- m` `--rebase-merges`, `- u` `--update-refs` | `r` onto a branch, `u` onto the upstream, `i` interactively, `c` continue, `s` skip, `a` abort |
 
 Git runs on a task, never on the editor's thread, and writes into a buffer of its own so that its progress is seen as it comes
 (`--progress`, read from stderr). `*vc-process: <repository>*` has an entry for each run: `▸`/`▾` to fold it, `✓` done, `●` going on or `✗`
@@ -240,7 +249,7 @@ fails saying it needed one). No URL's user or password is shown. A file in confl
 ## Interactive rebase
 
 `r i` rebases interactively. In a log (or a commit's diff) the commit at point is the base, the commits after it being the ones rebased; elsewhere it asks
-for a branch or a commit. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does):
+for a branch or a commit. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does, unless `- m` is on, below):
 
 ```
 # Rebase 5 commits of m9-git-jj onto main · oldest first · edit the words or use the keys
@@ -256,6 +265,7 @@ The todo takes the window, and the keys with it, and its mode line names the rep
 | Key | Does |
 |---|---|
 | `p`, `r`, `e`, `s`, `f`, `d` | Put pick, reword, edit, squash, fixup or drop on the line at point |
+| `F`, `c` | Put `fixup -C` or `fixup -c` on it: folded into the commit above, with this commit's message instead of the upper one; with `-c` the message opens in the commit buffer to be changed |
 | `M-p`, `M-n` | Move the commit up or down |
 | `RET` | Show the commit in a diff buffer beside |
 | `u` | Undo the last change |
@@ -264,8 +274,11 @@ The todo takes the window, and the keys with it, and its mode line names the rep
 | `C-c C-k` | Leave, with nothing run |
 
 Typed text is read, not trusted. When the rebase is started, Rust checks every line: a blank line or a `#` comment, or one of the six verbs (or its letter)
-and the hash of a commit of the range, by four or more letters, on one line only. Everything else is refused with its line and why: `exec`, `break`,
-`label`, `reset`, `merge`, `update-ref` and any other verb, a hash that is not one of the commits, and a `squash` or `fixup` with no commit above it. What you
+and the hash of a commit of the range, by four or more letters, on one line only; a `fixup` may have `-C` or `-c` before the hash, and nothing else may. Everything
+else is refused with its line and why: `exec`, `break` and any other verb, a hash that is not one of the commits, and a `squash` or `fixup` with no commit above it.
+The lines of a rebase of merges are checked as well, and are not run as they are typed: `label name` (letters, digits and `- _ .`, once each), `reset name` (a label made above),
+`merge -C commit name...` (a merge of the range, the labels made above; `merge -c`, which would open an editor, is refused) and `update-ref refs/heads/branch` (a local branch
+other than this one whose tip is a commit of the range). What you
 typed after the hash is not kept: Git is given the commit's own subject. A line you delete drops that commit. The checked todo is written to a file in a
 directory only you can enter, and Git is started with `GIT_SEQUENCE_EDITOR` set to `/bin/cp -- <that file>`, which copies it over Git's own todo; no shell
 text is built from what you typed. The file is checked again as the command is built, and a repository whose settings name a filter or a merge driver is refused, as for any rebase.
@@ -278,6 +291,14 @@ a stop at a commit the todo marked `edit` is an ordinary stop, for `c a`, `c w` 
 once it is staged and `r c` goes on, the message opens. A squash stops the same way once its chain is folded (Git is given the squash as a `fixup`
 and a `break` after the chain, as no editor can run inside the rebase) and opens the joined message, the commit's own and then each commit folded
 into it, in the commit buffer: `C-c C-c` amends it and goes on, `C-c C-k` goes on with the commit's own message.
+A `fixup -C` needs no stop: Git replaces the message itself. A `fixup -c` stops as a squash does, with the folded commit's message in the commit buffer; a squash that
+follows a `fixup -C` or `-c` joins its message to that one, not to those before it.
+
+With `- m` (`--rebase-merges`) or `- u` (`--update-refs`) in the menu, the todo is Git's own for them, as Git would write it, so that the shape is kept: `label onto`, `reset`
+and `label` lines that bring each branch back to where it began, `merge -C <merge> <label>` for each merge it remakes, and `update-ref refs/heads/<branch>` after the commit
+each other branch pointed at, which the rebase moves along with the commits. The lines are coloured like the verbs, and the mode line counts a merge among the commits.
+Vyne makes it by running Git with an editor that copies the todo out and fails, which ends the rebase before anything is changed, so Git needs a clean working tree for it and
+says so if there are changes; the help Git adds under the todo (which names `exec` and the others) is left out. Keep the lines in order: a `reset` or a `merge` names a label made above it.
 A conflict stops the rebase as it does for `r r`: fix the files, stage them and `r c`; `r s` skips and `r a` aborts. The status buffer says `(interactive)` on its Rebasing line.
 
 ## Stashes
@@ -296,6 +317,7 @@ added and removed, the untracked files it keeps, whether it kept what was staged
 | `b` | Make a branch from it (asks for the name): Git applies the stash there and drops it |
 | `z` | The stash menu |
 | `RET`, `M-n`, `M-p` | Show the stash at point; the next and the previous stash (the arrow keys and `C-n`, `C-p` do the same) |
+| any motion | The preview follows the cursor: a click, a page, `M-<`, a search or any other move that brings it to another stash's row shows that stash (`cursor-moved-hook` starts a task that does it) |
 | `g`, `q` | Read the list again, leave |
 
 Each is a run of the process buffer. An apply or a pop that conflicts with the files says so, leaves the conflicted files in the working tree and lists them

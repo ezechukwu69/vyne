@@ -28,7 +28,7 @@ fn allowed(verb: &str) -> &'static [&'static str] {
         "pull" => &["--rebase", "--ff-only", "--autostash"],
         "push" => &["--set-upstream", "--force-with-lease"],
         "merge" => &["--no-ff", "--ff-only", "--autostash"],
-        "rebase" | "rebase-i" => &["--autostash"],
+        "rebase" | "rebase-i" => &["--autostash", "--rebase-merges", "--update-refs"],
         "stash-push" => &["--include-untracked", "--keep-index"],
         _ => &[],
     }

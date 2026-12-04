@@ -1290,8 +1290,9 @@ pub struct Session {
     completing: completion::Completer,
     /// What a language server says of where the cursor came to rest.
     hover: hover::Hovered,
-    /// The buffer and cursor the hook for movement last saw, once one is added.
-    cursor_seen: Option<(BufferId, usize)>,
+    /// The buffer, cursor and top of the window the hook for movement last saw, once one
+    /// is added.
+    cursor_seen: Option<(BufferId, usize, usize)>,
     /// Whether the user has done something since the last pause.
     typed: bool,
     /// Whether the session's client reaches a clipboard.
