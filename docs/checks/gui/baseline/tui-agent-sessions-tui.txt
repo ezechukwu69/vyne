@@ -7,6 +7,7 @@ State        Agent    Kind    Project                               Files    Wai
 ⏸ needs you  fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0        Run cargo test
 ● running    fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0
 ○ idle       fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0
+✕ ended      fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0        end of output
 
 
 
@@ -15,14 +16,13 @@ State        Agent    Kind    Project                               Files    Wai
 
 
 
+╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│fake, /tmp/vgc/tui-agent-sessions-tui/vyne: end of output. Close it with x.                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 [ Open (RET) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
 
 RET opens the panel of a session; k asks before stopping it; x forgets an ended one; s starts another.
-
-
-
-
 
 
 

@@ -176,6 +176,11 @@ pub(crate) fn acp_agents() -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether a program is found on the PATH.
+pub(crate) fn program_on_path(program: String) -> bool {
+    registry::on_path(&program)
+}
+
 /// Starts the agent of this name in this folder, and a session in it. It waits for the
 /// agent, so it is for a task, not a command. Returns the session's number.
 pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {

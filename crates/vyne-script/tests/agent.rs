@@ -371,3 +371,15 @@ fn choosing_an_agent_for_a_terminal_queues_it_in_the_project() {
         "{heard:?}"
     );
 }
+
+#[test]
+fn the_picker_tells_which_programs_are_installed() {
+    let mut s = Server::new();
+    s.eval(r#"(unless (program-on-path? "sh") (error "sh is on the PATH"))"#)
+        .unwrap();
+    s.eval(r#"(when (program-on-path? "no-such-agent-program") (error "found"))"#)
+        .unwrap();
+    // One row for every agent of the panel and every terminal agent, each saying if it is found.
+    s.eval(r#"(unless (>= (length (%agent-choices)) 13) (error "choices"))"#)
+        .unwrap();
+}

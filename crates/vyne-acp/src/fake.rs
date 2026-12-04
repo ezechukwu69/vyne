@@ -377,6 +377,8 @@ fn turn(
             );
             say(peer, "wrote");
         }
+        // The process ends in the middle of the turn, as a crashed agent does.
+        "die" => std::process::exit(1),
         "json" => say(peer, "Here it is: {\"answer\": 42}"),
         "loop" => {
             loop {

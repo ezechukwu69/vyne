@@ -304,7 +304,7 @@ name = "agent-sessions"
 design = "AgentSessions.dc.html"
 about = "All agent sessions: what each is doing and which wait for you"
 fixture = "agent-many"
-keys = "wait:3000 ctrl-c j wait:1500"
+keys = "wait:3000 ctrl-c j wait:800 down down wait:1500"
 
 [[scenario]]
 name = "agent-panel"
@@ -340,7 +340,7 @@ mask = [[0, 72, 700, 185]]  # the animated stars and mascot of its welcome scree
 name = "agent-picker"
 design = "AgentPicker.dc.html"
 about = "Starting an agent: which agent, in which project"
-fixture = "agent-plan"
+fixture = "agent-picker"
 keys = "wait:1000 ctrl-c a s wait:1000"
 
 [[scenario]]

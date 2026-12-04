@@ -634,6 +634,9 @@ helpers! {
     crate::acp::acp_agents => "acp-agents", "agents", "",
         "Return the agents that can be started, as rows of text: the name, the program, its arguments, yes or no for whether version 2 is asked for, and yes or no for whether the program is found on the PATH.",
         "(map car (acp-agents))";
+    crate::acp::program_on_path => "program-on-path?", "agents", "program",
+        "Return whether a program of this name is found on the PATH Vyne runs with.",
+        "(program-on-path? \"claude\")";
     crate::acp::acp_start => "acp-start!", "agents", "name folder",
         "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
         "(acp-start! \"Claude\" \"/home/ada/work\")";

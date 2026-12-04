@@ -299,6 +299,13 @@ def agent_terminal(name):
     return make
 
 
+def agent_picker(base):
+    """The picker with one terminal agent installed (a link named claude on the PATH, never run)."""
+    fx = agent(["plan"])(base)
+    (base / "bin" / "claude").symlink_to("/usr/bin/true")
+    return fx
+
+
 def agent(prompts):
     """The fake ACP agent started at launch, once for each prompt, in the project."""
     def make(base):
@@ -375,8 +382,8 @@ def nofile(base):
 
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
-            "agent-plan": agent(["plan"]), "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
+            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

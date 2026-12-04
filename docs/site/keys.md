@@ -28,7 +28,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |
-| `agent-session-open` |  | Open the panel of the agent session of the row the cursor is on. |
+| `agent-session-open` |  | Open the panel of the agent session of the row the cursor is on; for an agent in a terminal, show its terminal. |
 | `agent-session-stop` | `k` | Ask whether to end the agent session of the row the cursor is on. |
 | `agent-session-stopped` |  | End the agent session that agent-session-stop asked about, if the answer was yes. |
 | `agent-sessions` | `C-c j` | Show every agent session, what each is doing and which wait for you. |
@@ -692,9 +692,11 @@ list that `C-x r l` shows.
 | `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
 | `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
 | `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
-| `vc-signin-close` | `C-g`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
+| `vc-signin-close` | `C-g`, `n`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
+| `vc-signin-token` | `t` | Say how to keep a token in the system keychain, which Vyne reads and never asks for. |
+| `vc-signin-tool` | `g` | Say the command that signs in with the forge's own tool: run it in a terminal, then r reads the pull request again. |
 | `vc-split-mode` |  | Choose what goes into the first change of a jj split, or what a jj squash moves into the parent, by line, hunk, Tree-sitter item or file. SPC chooses the line, item, hunk or file at point, o the item at point, O widens the choice to the item around it, h the hunk, f the file, a all or none, TAB switches between lines and syntax items, RET folds, n and p move, C-c C-c does it and C-c C-k cancels. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |

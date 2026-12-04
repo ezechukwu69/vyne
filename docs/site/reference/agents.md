@@ -435,3 +435,17 @@ Example:
 ```scheme
 (agent-write! cx "Claude" 1 "/home/ada/work/a.rs" "fn main() {}" "show-wrote")
 ```
+
+## `program-on-path?`
+
+```scheme
+(program-on-path? program)
+```
+
+Return whether a program of this name is found on the PATH Vyne runs with.
+
+Example:
+
+```scheme
+(program-on-path? "claude")
+```
