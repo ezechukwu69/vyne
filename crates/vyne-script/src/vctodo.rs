@@ -32,7 +32,20 @@ const VERBS: [(&str, &str, &str); 6] = [
 
 /// The verbs of Git's todo that run a command or change what is rebased: refused.
 const REFUSED: [&str; 14] = [
-    "exec", "x", "break", "b", "label", "l", "reset", "t", "merge", "m", "update-ref", "u", "noop", "revert",
+    "exec",
+    "x",
+    "break",
+    "b",
+    "label",
+    "l",
+    "reset",
+    "t",
+    "merge",
+    "m",
+    "update-ref",
+    "u",
+    "noop",
+    "revert",
 ];
 
 /// The file of each repository's todo that is waiting, in a directory of its own that only
@@ -52,19 +65,34 @@ fn keep_rewords(root: &Path, hashes: Vec<String>) {
 /// Whether the rebase of `root` is stopped at a commit its todo said to reword: Git
 /// keeps the commit it stopped at, as it was before the rebase, in `stopped-sha`.
 pub(crate) fn stopped_at_reword(root: &Path) -> bool {
-    let Ok(said) = repository::query(root, &["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge/stopped-sha"]) else {
+    let Ok(said) = repository::query(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "rebase-merge/stopped-sha",
+        ],
+    ) else {
         return false;
     };
-    let stopped = std::fs::read_to_string(String::from_utf8_lossy(&said).trim()).unwrap_or_default();
+    let stopped =
+        std::fs::read_to_string(String::from_utf8_lossy(&said).trim()).unwrap_or_default();
     let stopped = stopped.trim();
-    let Ok(held) = REWORDS.lock() else { return false };
+    let Ok(held) = REWORDS.lock() else {
+        return false;
+    };
     stopped.len() >= 7
-        && held.iter().any(|(name, hashes)| Path::new(name) == root && hashes.iter().any(|hash| hash.starts_with(stopped)))
+        && held.iter().any(|(name, hashes)| {
+            Path::new(name) == root && hashes.iter().any(|hash| hash.starts_with(stopped))
+        })
 }
 
 fn waiting(root: &Path) -> Option<PathBuf> {
     let held = WAITING.lock().ok()?;
-    held.iter().find(|(name, _)| Path::new(name) == root).map(|(_, path)| path.clone())
+    held.iter()
+        .find(|(name, _)| Path::new(name) == root)
+        .map(|(_, path)| path.clone())
 }
 
 /// The file the todo of `root` is kept in: made, in a new directory, the first time.
@@ -87,7 +115,10 @@ fn todo_file(root: &Path, make: bool) -> Result<PathBuf, String> {
         .create(&directory)
         .map_err(|error| format!("cannot make a place for the todo: {error}"))?;
     let path = directory.join("git-rebase-todo");
-    WAITING.lock().map_err(|_| "the todo is locked".to_owned())?.push((root.display().to_string(), path.clone()));
+    WAITING
+        .lock()
+        .map_err(|_| "the todo is locked".to_owned())?
+        .push((root.display().to_string(), path.clone()));
     Ok(path)
 }
 
@@ -109,7 +140,9 @@ pub(crate) fn editor_for(root: &Path) -> Result<String, String> {
     let path = todo_file(root, false)?;
     let text = path.to_str().ok_or("the todo's path is not text")?;
     if text.contains(['\'', '\n', '\0']) {
-        return Err("the place for the todo has a character in its name that cannot be quoted".to_owned());
+        return Err(
+            "the place for the todo has a character in its name that cannot be quoted".to_owned(),
+        );
     }
     Ok(format!("/bin/cp -- '{text}'"))
 }
@@ -120,7 +153,16 @@ fn range(root: &Path, base: &str) -> Result<Vec<[String; 3]>, String> {
     let range = format!("{base}..HEAD");
     let said = repository::query(
         root,
-        &["log", "--reverse", "--topo-order", "--no-merges", "--no-show-signature", "--format=%H%x00%h%x00%s%x00", "--end-of-options", &range],
+        &[
+            "log",
+            "--reverse",
+            "--topo-order",
+            "--no-merges",
+            "--no-show-signature",
+            "--format=%H%x00%h%x00%s%x00",
+            "--end-of-options",
+            &range,
+        ],
     )?;
     let text = String::from_utf8_lossy(&said);
     let fields: Vec<&str> = text.split('\0').collect();
@@ -128,7 +170,13 @@ fn range(root: &Path, base: &str) -> Result<Vec<[String; 3]>, String> {
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|f| [f[0].trim_start_matches('\n').to_owned(), f[1].to_owned(), f[2].to_owned()])
+        .map(|f| {
+            [
+                f[0].trim_start_matches('\n').to_owned(),
+                f[1].to_owned(),
+                f[2].to_owned(),
+            ]
+        })
         .filter(|commit| !commit[0].is_empty())
         .collect())
 }
@@ -164,23 +212,45 @@ fn checked(text: &str, commits: &[[String; 3]]) -> Result<(String, Vec<String>),
                 "Line {at}: {verb} is not allowed here, as it would run something or change what is rebased: use pick, reword, edit, squash, fixup or drop"
             ));
         }
-        let Some((_, _, given)) = VERBS.iter().find(|(word, letter, _)| verb == *word || verb == *letter) else {
-            return Err(format!("Line {at}: {verb:?} is not a command: use pick, reword, edit, squash, fixup or drop"));
+        let Some((_, _, given)) = VERBS
+            .iter()
+            .find(|(word, letter, _)| verb == *word || verb == *letter)
+        else {
+            return Err(format!(
+                "Line {at}: {verb:?} is not a command: use pick, reword, edit, squash, fixup or drop"
+            ));
         };
-        let wanted = !hash.is_empty() && hash.len() >= 4 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
-        let matches: Vec<&[String; 3]> =
-            commits.iter().filter(|commit| wanted && commit[0].starts_with(&hash.to_ascii_lowercase())).collect();
+        let wanted = !hash.is_empty()
+            && hash.len() >= 4
+            && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let matches: Vec<&[String; 3]> = commits
+            .iter()
+            .filter(|commit| wanted && commit[0].starts_with(&hash.to_ascii_lowercase()))
+            .collect();
         let commit = match matches.as_slice() {
             [one] => *one,
-            [] => return Err(format!("Line {at}: {hash:?} is not one of the commits being rebased")),
-            _ => return Err(format!("Line {at}: {hash} is the start of more than one commit")),
+            [] => {
+                return Err(format!(
+                    "Line {at}: {hash:?} is not one of the commits being rebased"
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "Line {at}: {hash} is the start of more than one commit"
+                ));
+            }
         };
         if seen.contains(&commit[0].as_str()) {
-            return Err(format!("Line {at}: {} is on a line above as well", commit[1]));
+            return Err(format!(
+                "Line {at}: {} is on a line above as well",
+                commit[1]
+            ));
         }
         seen.push(&commit[0]);
         if matches!(*given, "squash" | "fixup") && !picked {
-            return Err(format!("Line {at}: {verb} folds a commit into the one above it, and there is none above"));
+            return Err(format!(
+                "Line {at}: {verb} folds a commit into the one above it, and there is none above"
+            ));
         }
         if *given != "drop" {
             picked = true;
@@ -201,7 +271,14 @@ fn checked(text: &str, commits: &[[String; 3]]) -> Result<(String, Vec<String>),
 /// What is going on that a rebase must wait for.
 fn ready(root: &Path) -> Result<(), String> {
     let now = operation(root)?;
-    if now[0].is_empty() { Ok(()) } else { Err(format!("A {} is going on: go on with it or abort it first", now[0])) }
+    if now[0].is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "A {} is going on: go on with it or abort it first",
+            now[0]
+        ))
+    }
 }
 
 /// The todo of a rebase onto `base`, written to its file and given as the text of the
@@ -213,9 +290,13 @@ fn begin(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let onto = resolve(root, target)?;
     let commits = range(root, &onto)?;
     if commits.is_empty() {
-        return Err(format!("Nothing to rebase: there are no commits after {target}"));
+        return Err(format!(
+            "Nothing to rebase: there are no commits after {target}"
+        ));
     }
-    let branch = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map(text_of).unwrap_or_default();
+    let branch = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .map(text_of)
+        .unwrap_or_default();
     let short: String = onto.chars().take(7).collect();
     let count = commits.len();
     let mut text = format!(
@@ -234,7 +315,13 @@ fn begin(root: &Path, base: &str) -> Result<Vec<String>, String> {
     check(&text, &commits)?;
     keep_rewords(root, Vec::new());
     std::fs::write(&file, &text).map_err(|error| format!("cannot write the todo: {error}"))?;
-    Ok(vec![file.display().to_string(), branch, short, count.to_string(), text])
+    Ok(vec![
+        file.display().to_string(),
+        branch,
+        short,
+        count.to_string(),
+        text,
+    ])
 }
 
 /// Checks the text of the buffer against the commits of `base..HEAD` as they are now, and
@@ -253,20 +340,31 @@ fn save(root: &Path, base: &str, text: &str) -> Result<String, String> {
 /// whatever is in the file gets no further than this.
 pub(crate) fn kept(root: &Path, base: &str) -> Result<(), String> {
     let file = todo_file(root, false)?;
-    let text = std::fs::read_to_string(&file).map_err(|error| format!("cannot read the todo: {error}"))?;
+    let text =
+        std::fs::read_to_string(&file).map_err(|error| format!("cannot read the todo: {error}"))?;
     let onto = resolve(root, base)?;
-    if check(&text, &range(root, &onto)?)? == text { Ok(()) } else { Err("The todo changed since it was checked".to_owned()) }
+    if check(&text, &range(root, &onto)?)? == text {
+        Ok(())
+    } else {
+        Err("The todo changed since it was checked".to_owned())
+    }
 }
 
 pub(crate) fn register(engine: &mut Engine) {
-    engine.register_fn("vc-git-rebase-todo", |root: String, base: String| begin(full(&root)?, &base));
-    engine.register_fn("vc-git-rebase-save", |root: String, base: String, text: String| {
-        save(full(&root)?, &base, &text)
+    engine.register_fn("vc-git-rebase-todo", |root: String, base: String| {
+        begin(full(&root)?, &base)
     });
-    engine.register_fn("vc-git-rebase-forget", |root: String| -> Result<bool, String> {
-        forget(full(&root)?);
-        Ok(true)
-    });
+    engine.register_fn(
+        "vc-git-rebase-save",
+        |root: String, base: String, text: String| save(full(&root)?, &base, &text),
+    );
+    engine.register_fn(
+        "vc-git-rebase-forget",
+        |root: String| -> Result<bool, String> {
+            forget(full(&root)?);
+            Ok(true)
+        },
+    );
 }
 
 #[cfg(test)]
@@ -276,7 +374,13 @@ mod tests {
     fn commits() -> Vec<[String; 3]> {
         ["aaaa111", "bbbb222", "cccc333"]
             .iter()
-            .map(|short| [format!("{short}{}", "0".repeat(33)), (*short).to_owned(), format!("subject {short}")])
+            .map(|short| {
+                [
+                    format!("{short}{}", "0".repeat(33)),
+                    (*short).to_owned(),
+                    format!("subject {short}"),
+                ]
+            })
             .collect()
     }
 
@@ -289,7 +393,8 @@ mod tests {
         // A reword stops, as an edit does.
         assert!(out.contains("\nedit cccc3330000"), "{out}");
         // And it is known as a reword, which an edit is not.
-        let (_, rewords) = checked("pick aaaa111 a\nedit bbbb222 b\nr cccc333 c\n", &commits()).unwrap();
+        let (_, rewords) =
+            checked("pick aaaa111 a\nedit bbbb222 b\nr cccc333 c\n", &commits()).unwrap();
         assert_eq!(rewords, vec![format!("cccc333{}", "0".repeat(33))]);
     }
 

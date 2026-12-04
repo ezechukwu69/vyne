@@ -40,7 +40,9 @@ struct Vars {
 fn parse_vars(text: &str) -> Vars {
     let mut vars = Vars::default();
     for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         let number = value.trim().trim_matches('\'').parse().unwrap_or(0);
         match key.trim() {
             "bisect_all" => vars.all = number,
@@ -52,12 +54,20 @@ fn parse_vars(text: &str) -> Vars {
 }
 
 /// What a list of `refs/bisect` (`hash refname` on each line) and the terms stand for.
-fn parse_refs(listed: &str, bad_term: &str, good_term: &str) -> (Option<String>, Vec<String>, Vec<String>) {
+fn parse_refs(
+    listed: &str,
+    bad_term: &str,
+    good_term: &str,
+) -> (Option<String>, Vec<String>, Vec<String>) {
     let (mut bad, mut good, mut skip) = (None, Vec::new(), Vec::new());
     let good_prefix = format!("{good_term}-");
     for line in listed.lines() {
-        let Some((hash, name)) = line.split_once(' ') else { continue };
-        let Some(name) = name.strip_prefix("refs/bisect/") else { continue };
+        let Some((hash, name)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some(name) = name.strip_prefix("refs/bisect/") else {
+            continue;
+        };
         if name == bad_term {
             bad = Some(hash.to_owned());
         } else if name.starts_with(&good_prefix) {
@@ -73,7 +83,14 @@ fn parse_refs(listed: &str, bad_term: &str, good_term: &str) -> (Option<String>,
 pub(crate) fn refs(root: &Path) -> Result<Refs, String> {
     let said = repository::query(
         root,
-        &["rev-parse", "--path-format=absolute", "--git-path", "BISECT_START", "--git-path", "BISECT_TERMS"],
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "BISECT_START",
+            "--git-path",
+            "BISECT_TERMS",
+        ],
     )?;
     let said = String::from_utf8_lossy(&said).into_owned();
     let mut paths = said.lines().map(Path::new);
@@ -87,13 +104,23 @@ pub(crate) fn refs(root: &Path) -> Result<Refs, String> {
     let mut words = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let bad_term = words.next().unwrap_or("bad").to_owned();
     let good_term = words.next().unwrap_or("good").to_owned();
-    let listed = repository::query(root, &["for-each-ref", "--format=%(objectname) %(refname)", "refs/bisect"])?;
+    let listed = repository::query(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/bisect",
+        ],
+    )?;
     let (bad, good, skip) = parse_refs(&String::from_utf8_lossy(&listed), &bad_term, &good_term);
     Ok(Refs {
         active: true,
         bad_term,
         good_term,
-        start: std::fs::read_to_string(start).unwrap_or_default().trim().to_owned(),
+        start: std::fs::read_to_string(start)
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
         bad,
         good,
         skip,
@@ -107,7 +134,15 @@ fn short(hash: &str) -> String {
 /// The commits of the range, newest first, with their subjects.
 fn listed(root: &Path, bad: &str, good: &[String]) -> Result<Vec<(String, String)>, String> {
     let limit = format!("-n{}", LISTED + 1);
-    let mut arguments = vec!["log", "--no-show-signature", "--topo-order", "--format=%H%x1f%s", &limit, bad, "--not"];
+    let mut arguments = vec![
+        "log",
+        "--no-show-signature",
+        "--topo-order",
+        "--format=%H%x1f%s",
+        &limit,
+        bad,
+        "--not",
+    ];
     arguments.extend(good.iter().map(String::as_str));
     let said = repository::query(root, &arguments)?;
     Ok(subjects(&String::from_utf8_lossy(&said)))
@@ -133,7 +168,9 @@ pub(crate) fn state(root: &Path) -> Result<Vec<Vec<String>>, String> {
     if !now.active {
         return Ok(vec![vec!["none".to_owned()]]);
     }
-    let head = repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).map(text_of).unwrap_or_default();
+    let head = repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD"])
+        .map(text_of)
+        .unwrap_or_default();
     let need = match (&now.bad, now.good.is_empty()) {
         (None, true) => "both",
         (None, false) => "bad",
@@ -174,7 +211,10 @@ pub(crate) fn state(root: &Path) -> Result<Vec<Vec<String>>, String> {
     let vars = parse_vars(&String::from_utf8_lossy(&said));
     let commits = listed(root, bad, &now.good)?;
     let hidden = commits.len().saturating_sub(LISTED);
-    let untested = commits.iter().filter(|(hash, _)| hash != bad && !now.skip.contains(hash)).count();
+    let untested = commits
+        .iter()
+        .filter(|(hash, _)| hash != bad && !now.skip.contains(hash))
+        .count();
     let status = if vars.all <= 1 {
         "done"
     } else if untested == 0 {
@@ -196,16 +236,35 @@ pub(crate) fn state(root: &Path) -> Result<Vec<Vec<String>>, String> {
         rows.push(vec![kind.to_owned(), hash, subject]);
     }
     if hidden > 0 {
-        rows.push(vec!["more".to_owned(), hidden.to_string(), format!("{hidden} more commits in the range")]);
+        rows.push(vec![
+            "more".to_owned(),
+            hidden.to_string(),
+            format!("{hidden} more commits in the range"),
+        ]);
     }
     for hash in &now.good {
-        rows.push(vec!["good".to_owned(), hash.clone(), subject_of(root, hash)]);
+        rows.push(vec![
+            "good".to_owned(),
+            hash.clone(),
+            subject_of(root, hash),
+        ]);
     }
     Ok(rows)
 }
 
 fn subject_of(root: &Path, hash: &str) -> String {
-    repository::query(root, &["log", "--no-walk", "--no-show-signature", "--format=%s", hash]).map(text_of).unwrap_or_default()
+    repository::query(
+        root,
+        &[
+            "log",
+            "--no-walk",
+            "--no-show-signature",
+            "--format=%s",
+            hash,
+        ],
+    )
+    .map(text_of)
+    .unwrap_or_default()
 }
 
 /// What the status buffer says of a bisect going on: how many commits are left, about how
@@ -216,8 +275,17 @@ pub(crate) fn summary(root: &Path) -> Result<Vec<String>, String> {
     if first[0] == "none" {
         return Err("no bisect is going on".to_owned());
     }
-    let found = if first[0] == "done" { short(&first[6]) } else { String::new() };
-    Ok(vec![first[5].clone(), first[4].clone(), first[3].clone(), found])
+    let found = if first[0] == "done" {
+        short(&first[6])
+    } else {
+        String::new()
+    };
+    Ok(vec![
+        first[5].clone(),
+        first[4].clone(),
+        first[3].clone(),
+        found,
+    ])
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -239,28 +307,55 @@ mod tests {
     fn marks_are_told_by_their_terms() {
         let listed = "aaa refs/bisect/bad\nbbb refs/bisect/good-bbb\nccc refs/bisect/skip-ccc\nddd refs/bisect/good-ddd\neee refs/heads/main\n";
         let (bad, good, skip) = parse_refs(listed, "bad", "good");
-        assert_eq!((bad.as_deref(), good, skip), (Some("aaa"), vec!["bbb".to_owned(), "ddd".to_owned()], vec!["ccc".to_owned()]));
+        assert_eq!(
+            (bad.as_deref(), good, skip),
+            (
+                Some("aaa"),
+                vec!["bbb".to_owned(), "ddd".to_owned()],
+                vec!["ccc".to_owned()]
+            )
+        );
         // Other terms: the new commit is the bad one.
         let listed = "aaa refs/bisect/new\nbbb refs/bisect/old-bbb\n";
         let (bad, good, _) = parse_refs(listed, "new", "old");
-        assert_eq!((bad.as_deref(), good), (Some("aaa"), vec!["bbb".to_owned()]));
+        assert_eq!(
+            (bad.as_deref(), good),
+            (Some("aaa"), vec!["bbb".to_owned()])
+        );
     }
 
     #[test]
     fn the_commits_of_a_range_have_their_subjects() {
-        assert_eq!(subjects("a1\u{1f}fix: x\nb2\u{1f}\n"), [("a1".to_owned(), "fix: x".to_owned()), ("b2".to_owned(), String::new())]);
+        assert_eq!(
+            subjects("a1\u{1f}fix: x\nb2\u{1f}\n"),
+            [
+                ("a1".to_owned(), "fix: x".to_owned()),
+                ("b2".to_owned(), String::new())
+            ]
+        );
     }
 
     fn git(root: &Path, arguments: &[&str]) -> String {
         let done = std::process::Command::new("git")
             .args(["-C"])
             .arg(root)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(arguments)
             .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
             .output()
             .unwrap();
-        assert!(done.status.success(), "git {arguments:?}: {}", String::from_utf8_lossy(&done.stderr));
+        assert!(
+            done.status.success(),
+            "git {arguments:?}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
         String::from_utf8_lossy(&done.stdout).trim().to_owned()
     }
 
@@ -275,18 +370,30 @@ mod tests {
             git(&root, &["add", "f"]);
             git(&root, &["commit", "-q", "-m", &format!("commit {n}")]);
         }
-        let hashes: Vec<String> = (1..=9).map(|n| git(&root, &["rev-parse", &format!("HEAD~{}", 9 - n)])).collect();
+        let hashes: Vec<String> = (1..=9)
+            .map(|n| git(&root, &["rev-parse", &format!("HEAD~{}", 9 - n)]))
+            .collect();
         let hash = |n: usize| hashes[n - 1].clone();
         assert_eq!(state(&root).unwrap(), [["none"]]);
         assert!(summary(&root).is_err());
         git(&root, &["bisect", "start"]);
         git(&root, &["bisect", "bad", &hash(9)]);
         let rows = state(&root).unwrap();
-        assert_eq!((rows[0][0].as_str(), rows[0][7].as_str(), rows.len()), ("waiting", "good", 2));
+        assert_eq!(
+            (rows[0][0].as_str(), rows[0][7].as_str(), rows.len()),
+            ("waiting", "good", 2)
+        );
         git(&root, &["bisect", "good", &hash(1)]);
         let rows = state(&root).unwrap();
         // The range is commits 2 to 9: eight, with the bad one among them.
-        assert_eq!((rows[0][0].as_str(), rows[0][5].as_str(), rows[0][3].as_str()), ("testing", "8", "main"));
+        assert_eq!(
+            (
+                rows[0][0].as_str(),
+                rows[0][5].as_str(),
+                rows[0][3].as_str()
+            ),
+            ("testing", "8", "main")
+        );
         let kinds: Vec<&str> = rows[1..].iter().map(|row| row[0].as_str()).collect();
         assert_eq!(kinds.first(), Some(&"bad"));
         assert_eq!(kinds.last(), Some(&"good"));
@@ -306,7 +413,10 @@ mod tests {
                 assert_eq!(rows[0][6], hash(5));
                 break;
             }
-            let at: usize = git(&root, &["show", "-s", "--format=%s", "HEAD"]).trim_start_matches("commit ").parse().unwrap();
+            let at: usize = git(&root, &["show", "-s", "--format=%s", "HEAD"])
+                .trim_start_matches("commit ")
+                .parse()
+                .unwrap();
             git(&root, &["bisect", if at >= 5 { "bad" } else { "good" }]);
         }
         let found = summary(&root).unwrap();

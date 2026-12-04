@@ -19,8 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::forge::{
-    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS,
-    MOST_FILES, MOST_THREADS, Merge, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, percent,
+    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS, MOST_FILES,
+    MOST_THREADS, Merge, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, percent,
     reviewer_states, text, wait_words,
 };
 use crate::http::{self, Response};

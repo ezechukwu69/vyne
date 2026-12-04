@@ -21,15 +21,23 @@ const PREVIEW_LINES: usize = 400;
 /// Git gave it, when it was made (seconds), how long ago, and the branch it was made on
 /// ("" if the message does not say).
 fn stashes(root: &Path) -> Result<Vec<Vec<String>>, String> {
-    let said = repository::query(root, &["stash", "list", "-z", "--no-color", "--format=%ct%x1f%gs"])?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
+    let said = repository::query(
+        root,
+        &["stash", "list", "-z", "--no-color", "--format=%ct%x1f%gs"],
+    )?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64);
     let text = String::from_utf8_lossy(&said);
     Ok(text
         .split('\0')
         .filter(|record| !record.trim().is_empty())
         .enumerate()
         .map(|(n, record)| {
-            let (time, message) = record.trim_start_matches('\n').split_once('\u{1f}').unwrap_or(("0", record));
+            let (time, message) = record
+                .trim_start_matches('\n')
+                .split_once('\u{1f}')
+                .unwrap_or(("0", record));
             let time: i64 = time.parse().unwrap_or(0);
             vec![
                 n.to_string(),
@@ -45,20 +53,31 @@ fn stashes(root: &Path) -> Result<Vec<Vec<String>>, String> {
 
 /// The branch a stash message names: `WIP on main: ...` and `On main: ...`.
 fn branch_of(message: &str) -> String {
-    let rest = message.strip_prefix("WIP on ").or_else(|| message.strip_prefix("On "));
-    rest.and_then(|rest| rest.split_once(':')).map(|(branch, _)| branch.to_owned()).unwrap_or_default()
+    let rest = message
+        .strip_prefix("WIP on ")
+        .or_else(|| message.strip_prefix("On "));
+    rest.and_then(|rest| rest.split_once(':'))
+        .map(|(branch, _)| branch.to_owned())
+        .unwrap_or_default()
 }
 
 /// A stash's name as Git is to be given it: exactly `stash@{N}` and N a position the
 /// list has now. Anything else, an option or a ref that is not a stash, is refused.
 pub(crate) fn stash_ref(root: &Path, name: &str) -> Result<String, String> {
     let bad = || format!("{name:?} is not a stash of this repository");
-    let digits = name.strip_prefix("stash@{").and_then(|rest| rest.strip_suffix('}')).ok_or_else(bad)?;
+    let digits = name
+        .strip_prefix("stash@{")
+        .and_then(|rest| rest.strip_suffix('}'))
+        .ok_or_else(bad)?;
     if digits.is_empty() || digits.len() > 6 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(bad());
     }
     let n: usize = digits.parse().map_err(|_| bad())?;
-    if n < stashes(root)?.len() { Ok(format!("stash@{{{n}}}")) } else { Err(bad()) }
+    if n < stashes(root)?.len() {
+        Ok(format!("stash@{{{n}}}"))
+    } else {
+        Err(bad())
+    }
 }
 
 /// What a stash's diff comes to, laid out for the stash buffer: a line for each file
@@ -115,12 +134,34 @@ fn lay_out(diff: &str) -> (usize, usize, usize, String) {
 fn preview(root: &Path, name: &str) -> Result<Vec<String>, String> {
     let stash = stash_ref(root, name)?;
     let listed = stashes(root)?;
-    let branch = listed.iter().find(|row| row[1] == stash).map(|row| row[5].clone()).unwrap_or_default();
-    let hash = text_of(repository::query(root, &["rev-parse", "--verify", "--quiet", &format!("{stash}^{{commit}}")])?);
+    let branch = listed
+        .iter()
+        .find(|row| row[1] == stash)
+        .map(|row| row[5].clone())
+        .unwrap_or_default();
+    let hash = text_of(repository::query(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{stash}^{{commit}}"),
+        ],
+    )?);
     let parent = format!("{hash}^1");
     let diff = repository::query(
         root,
-        &["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options", &parent, &hash],
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--end-of-options",
+            &parent,
+            &hash,
+        ],
     )?;
     let (files, plus, minus, body) = lay_out(&String::from_utf8_lossy(&diff));
     // A third parent holds the untracked files, which the tracked diff leaves out.
@@ -146,7 +187,9 @@ fn preview(root: &Path, name: &str) -> Result<Vec<String>, String> {
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-stashes", |root: String| stashes(full(&root)?));
-    engine.register_fn("vc-git-stash-preview", |root: String, name: String| preview(full(&root)?, &name));
+    engine.register_fn("vc-git-stash-preview", |root: String, name: String| {
+        preview(full(&root)?, &name)
+    });
 }
 
 #[cfg(test)]
@@ -166,14 +209,27 @@ mod tests {
 diff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0..3\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+hi\n";
         let (files, plus, minus, text) = lay_out(diff);
         assert_eq!((files, plus, minus), (2, 2, 1));
-        assert_eq!(text, "▾ src/a.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n▾ b.txt  (new file)\n@@ -0,0 +1 @@\n+hi");
+        assert_eq!(
+            text,
+            "▾ src/a.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n▾ b.txt  (new file)\n@@ -0,0 +1 @@\n+hi"
+        );
     }
 
     #[test]
     fn only_a_stash_of_the_list_is_named() {
         let root = Path::new("/nonexistent/repo");
         // Refused before Git is asked anything.
-        for name in ["", "stash@{}", "stash@{-1}", "stash@{0} --x", "refs/stash", "--help", "stash@{1e3}", "HEAD", "stash@{0}\n"] {
+        for name in [
+            "",
+            "stash@{}",
+            "stash@{-1}",
+            "stash@{0} --x",
+            "refs/stash",
+            "--help",
+            "stash@{1e3}",
+            "HEAD",
+            "stash@{0}\n",
+        ] {
             assert!(stash_ref(root, name).is_err(), "{name:?}");
         }
     }

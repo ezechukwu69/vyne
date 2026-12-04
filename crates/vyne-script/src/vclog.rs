@@ -125,7 +125,11 @@ fn new_color(next: &mut usize) -> usize {
 fn layout(commit: &Commit, lanes: &mut Vec<Option<Lane>>, next_color: &mut usize) -> Graph {
     let above = lanes.clone();
     let mut waiting: Vec<usize> = (0..lanes.len())
-        .filter(|&i| lanes[i].as_ref().is_some_and(|lane| lane.hash == commit.hash))
+        .filter(|&i| {
+            lanes[i]
+                .as_ref()
+                .is_some_and(|lane| lane.hash == commit.hash)
+        })
         .collect();
     if waiting.is_empty() {
         let lane = Lane {
@@ -169,7 +173,8 @@ fn layout(commit: &Commit, lanes: &mut Vec<Option<Lane>>, next_color: &mut usize
             continue;
         }
         // A lane free below and above, so that no cell has two meanings.
-        let free = (0..lanes.len()).find(|&i| lanes[i].is_none() && above.get(i).is_none_or(Option::is_none));
+        let free = (0..lanes.len())
+            .find(|&i| lanes[i].is_none() && above.get(i).is_none_or(Option::is_none));
         let lane = Lane {
             hash: parent.clone(),
             color: new_color(next_color),
@@ -195,7 +200,11 @@ fn layout(commit: &Commit, lanes: &mut Vec<Option<Lane>>, next_color: &mut usize
             cells[i].color = lane.color;
         }
     }
-    cells[col].glyph = if commit.parents.len() > 1 { '○' } else { '●' };
+    cells[col].glyph = if commit.parents.len() > 1 {
+        '○'
+    } else {
+        '●'
+    };
     cells[col].color = node_color;
     // The farthest link is drawn first, so that the nearer one's colour is on top.
     links.sort_by_key(|&(at, _, _)| std::cmp::Reverse(at.abs_diff(col)));
@@ -291,7 +300,11 @@ fn refs_text(refs: &[(char, String)]) -> String {
 /// The fields of a row, in the order `row_*` read them.
 const FIELDS: usize = 10;
 
-fn rows_of(commits: &[Commit], lanes: &mut Vec<Option<Lane>>, next_color: &mut usize) -> Vec<Vec<String>> {
+fn rows_of(
+    commits: &[Commit],
+    lanes: &mut Vec<Option<Lane>>,
+    next_color: &mut usize,
+) -> Vec<Vec<String>> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() as i64);
@@ -372,21 +385,34 @@ fn git_log(
     for path in paths {
         inside(path)?;
     }
-    let mut arguments: Vec<String> = ["log", "--no-color", "--no-show-signature", "--decorate=full"]
-        .map(str::to_owned)
-        .into();
+    let mut arguments: Vec<String> = [
+        "log",
+        "--no-color",
+        "--no-show-signature",
+        "--decorate=full",
+    ]
+    .map(str::to_owned)
+    .into();
     arguments.push("--format=%H%x00%P%x00%an%x00%at%x00%D%x00%s%x00".to_owned());
     arguments.push(format!("--skip={skip}"));
     arguments.push(format!("-{}", count.clamp(1, 1000)));
-    if switches.iter().any(|s| s.starts_with("--author=") || s.starts_with("--grep=")) {
-        arguments.extend(["--fixed-strings".to_owned(), "--regexp-ignore-case".to_owned()]);
+    if switches
+        .iter()
+        .any(|s| s.starts_with("--author=") || s.starts_with("--grep="))
+    {
+        arguments.extend([
+            "--fixed-strings".to_owned(),
+            "--regexp-ignore-case".to_owned(),
+        ]);
     }
     arguments.extend(switches.iter().cloned());
     arguments.push("--end-of-options".to_owned());
     match kind {
         "current" => {
             // A repository with no commit has no log, which is not a failure.
-            if repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_err() {
+            if repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+                .is_err()
+            {
                 return Ok(vec![lanes_text(&[], 0)]);
             }
             arguments.push("HEAD".to_owned());
@@ -446,7 +472,11 @@ fn log_lines(rows: &[Vec<String>], first: usize) -> Result<(String, Vec<String>)
     if rows.iter().any(|row| row.len() != FIELDS) {
         return Err(format!("a row of the log has {FIELDS} fields"));
     }
-    let graph_width = rows.iter().map(|row| row[2].chars().count()).max().unwrap_or(0);
+    let graph_width = rows
+        .iter()
+        .map(|row| row[2].chars().count())
+        .max()
+        .unwrap_or(0);
     let mut lines = Vec::new();
     let mut specs = Vec::new();
     for (n, row) in rows.iter().enumerate() {
@@ -487,16 +517,29 @@ fn log_lines(rows: &[Vec<String>], first: usize) -> Result<(String, Vec<String>)
         }
         put(
             &mut line,
-            &pad(&cut(&row[5], SUBJECT_WIDTH.saturating_sub(shown)), SUBJECT_WIDTH.saturating_sub(shown)),
+            &pad(
+                &cut(&row[5], SUBJECT_WIDTH.saturating_sub(shown)),
+                SUBJECT_WIDTH.saturating_sub(shown),
+            ),
             "",
         );
         put(&mut line, "  ", "");
-        put(&mut line, &pad(&cut(&row[6], AUTHOR_WIDTH), AUTHOR_WIDTH), "muted");
+        put(
+            &mut line,
+            &pad(&cut(&row[6], AUTHOR_WIDTH), AUTHOR_WIDTH),
+            "muted",
+        );
         put(&mut line, " ", "");
         put(&mut line, &format!("{:>4}", row[7]), "subtle");
         lines.push(line);
         specs.push((first + n).to_string());
-        specs.push(faces.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" "));
+        specs.push(
+            faces
+                .into_iter()
+                .filter(|f| !f.is_empty())
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
     }
     Ok((lines.join("\n"), specs))
 }
@@ -552,7 +595,11 @@ fn act(root: &Path, action: &str, rev: &str, mode: &str) -> Result<String, Strin
             arguments.extend(["reset", flag, &hash, "--"]);
             mode == "hard"
         }
-        _ => return Err(format!("{action} is not checkout, cherry-pick, revert or reset")),
+        _ => {
+            return Err(format!(
+                "{action} is not checkout, cherry-pick, revert or reset"
+            ));
+        }
     };
     if changes_files && names_programs(root)? {
         return Err(
@@ -690,7 +737,11 @@ mod tests {
         let kept = lanes_text(&lanes, next);
         assert_eq!(kept, ["2", "a 0", "b 1"]);
         let (mut lanes, mut next) = lanes_from(&kept);
-        let rows = rows_of(&[commit("a", &["r"]), commit("b", &["r"])], &mut lanes, &mut next);
+        let rows = rows_of(
+            &[commit("a", &["r"]), commit("b", &["r"])],
+            &mut lanes,
+            &mut next,
+        );
         assert_eq!((rows[0][2].as_str(), rows[1][2].as_str()), ("● │", "│ ●"));
     }
 

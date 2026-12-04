@@ -13,9 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::forge::{
-    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, Merge, MOST_COMMITS, MOST_FILES, Reviewer,
-    MOST_THREADS, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, paged, percent, text,
-    wait_words,
+    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS, MOST_FILES,
+    MOST_THREADS, Merge, NewComment, Pull, REQUEST, Reply, Repo, Reviewer, Thread, clean, paged,
+    percent, text, wait_words,
 };
 use crate::http::{self, Response};
 
@@ -150,7 +150,9 @@ impl GitLab {
             .map(|job| Check {
                 name: text(&job["name"]),
                 state: job_state(&text(&job["status"])),
-                id: job["id"].as_u64().map_or_else(String::new, |id| id.to_string()),
+                id: job["id"]
+                    .as_u64()
+                    .map_or_else(String::new, |id| id.to_string()),
                 url: text(&job["web_url"]),
             })
             .collect())
@@ -602,7 +604,11 @@ fn reviewers(got: &Value, approved: &[String]) -> Vec<Reviewer> {
             state: "approved".to_owned(),
         })
         .collect();
-    for user in got["reviewers"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for user in got["reviewers"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         let login = text(&user["username"]);
         if !login.is_empty() && !approved.contains(&login) {
             found.push(Reviewer {
@@ -627,16 +633,32 @@ fn merge_of(got: &Value) -> Merge {
     };
     let (state, words) = match status.as_str() {
         "mergeable" => ("ready", "Can be merged".to_owned()),
-        "checking" | "unchecked" | "preparing" | "approvals_syncing" => {
-            ("unknown", "GitLab is still working out whether it can be merged".to_owned())
-        }
+        "checking" | "unchecked" | "preparing" | "approvals_syncing" => (
+            "unknown",
+            "GitLab is still working out whether it can be merged".to_owned(),
+        ),
         "conflict" => ("blocked", "Cannot be merged: it has conflicts".to_owned()),
-        "need_rebase" => ("blocked", "Cannot be merged yet: the branch must be rebased".to_owned()),
-        "ci_must_pass" => ("blocked", "Cannot be merged yet: the pipeline must pass".to_owned()),
-        "not_approved" => ("blocked", "Cannot be merged yet: it needs approval".to_owned()),
-        "discussions_not_resolved" => ("blocked", "Cannot be merged yet: threads are not resolved".to_owned()),
+        "need_rebase" => (
+            "blocked",
+            "Cannot be merged yet: the branch must be rebased".to_owned(),
+        ),
+        "ci_must_pass" => (
+            "blocked",
+            "Cannot be merged yet: the pipeline must pass".to_owned(),
+        ),
+        "not_approved" => (
+            "blocked",
+            "Cannot be merged yet: it needs approval".to_owned(),
+        ),
+        "discussions_not_resolved" => (
+            "blocked",
+            "Cannot be merged yet: threads are not resolved".to_owned(),
+        ),
         "draft_status" => ("blocked", "Cannot be merged yet: it is a draft".to_owned()),
-        other => ("blocked", format!("Cannot be merged yet: {}", other.replace('_', " "))),
+        other => (
+            "blocked",
+            format!("Cannot be merged yet: {}", other.replace('_', " ")),
+        ),
     };
     Merge {
         state: state.to_owned(),
@@ -874,7 +896,11 @@ impl Forge for GitLab {
 
     fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String> {
         let (diffs, cut) = self.pages(
-            &format!("/projects/{}/repository/commits/{}/diff", self.project(), percent(sha)),
+            &format!(
+                "/projects/{}/repository/commits/{}/diff",
+                self.project(),
+                percent(sha)
+            ),
             100,
             MOST_FILES,
         )?;
@@ -892,7 +918,10 @@ impl Forge for GitLab {
             percent(from),
             percent(to)
         ))?;
-        let diffs = got["diffs"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let diffs = got["diffs"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         Ok(Listed {
             items: diffs.iter().map(changed_file).collect(),
             cut: got["compare_timeout"].as_bool() == Some(true),

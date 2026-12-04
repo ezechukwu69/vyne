@@ -59,8 +59,16 @@ fn merge3(base: &str, ours: &str, theirs: &str) -> Vec<Piece> {
     let (b, o, t) = (lines_of(base), lines_of(ours), lines_of(theirs));
     let sides = [&o, &t];
     let mut all: Vec<(usize, vyne_core::Change)> = Vec::new();
-    all.extend(line_changes(base, ours).into_iter().map(|change| (0, change)));
-    all.extend(line_changes(base, theirs).into_iter().map(|change| (1, change)));
+    all.extend(
+        line_changes(base, ours)
+            .into_iter()
+            .map(|change| (0, change)),
+    );
+    all.extend(
+        line_changes(base, theirs)
+            .into_iter()
+            .map(|change| (1, change)),
+    );
     all.sort_by_key(|(side, change)| (change.old.start, change.old.end, *side));
     let mut pieces = Vec::new();
     let mut cursor = 0;
@@ -100,7 +108,17 @@ fn merge3(base: &str, ours: &str, theirs: &str) -> Vec<Piece> {
             (true, false) => pieces.push(Piece::Same(our_text)),
             (false, true) => pieces.push(Piece::Same(their_text)),
             _ if our_text == their_text => pieces.push(Piece::Same(our_text)),
-            _ => conflict(&mut pieces, &b[lo..hi], &our_text, &their_text, [lo, lo.saturating_add_signed(before[0]), lo.saturating_add_signed(before[1])]),
+            _ => conflict(
+                &mut pieces,
+                &b[lo..hi],
+                &our_text,
+                &their_text,
+                [
+                    lo,
+                    lo.saturating_add_signed(before[0]),
+                    lo.saturating_add_signed(before[1]),
+                ],
+            ),
         }
         cursor = hi;
         i = j;
@@ -116,7 +134,11 @@ fn rows_of(c: &Conflict, blobs: [&str; 3]) -> Vec<String> {
     let mut out: Vec<String> = c.at.iter().map(usize::to_string).collect();
     out.extend([c.base.clone(), c.ours.clone(), c.theirs.clone()]);
     // Each side's blob in the order ours, base, theirs, with where its part of the conflict starts and what it holds.
-    for (blob, start, part) in [(blobs[1], c.at[1], &c.ours), (blobs[0], c.at[0], &c.base), (blobs[2], c.at[2], &c.theirs)] {
+    for (blob, start, part) in [
+        (blobs[1], c.at[1], &c.ours),
+        (blobs[0], c.at[0], &c.base),
+        (blobs[2], c.at[2], &c.theirs),
+    ] {
         let lines = lines_of(blob);
         let from = start.saturating_sub(1).min(lines.len());
         let to = (from + lines_of(part).len()).min(lines.len());
@@ -131,11 +153,26 @@ fn conflict(pieces: &mut Vec<Piece>, base: &[&str], ours: &str, theirs: &str, at
     let (ol, tl) = (lines_of(ours), lines_of(theirs));
     let most = ol.len().min(tl.len());
     let head = ol.iter().zip(&tl).take_while(|(a, b)| a == b).count();
-    let tail = ol.iter().rev().zip(tl.iter().rev()).take(most - head).take_while(|(a, b)| a == b).count();
+    let tail = ol
+        .iter()
+        .rev()
+        .zip(tl.iter().rev())
+        .take(most - head)
+        .take_while(|(a, b)| a == b)
+        .count();
     let (head_text, tail_text) = (ol[..head].concat(), ol[ol.len() - tail..].concat());
     // The base is cut the same only where it has those lines too.
-    let cut_head = if base.len() >= head && base[..head] == ol[..head] { head } else { 0 };
-    let cut_tail = if base.len() >= cut_head + tail && base[base.len() - tail..] == ol[ol.len() - tail..] { tail } else { 0 };
+    let cut_head = if base.len() >= head && base[..head] == ol[..head] {
+        head
+    } else {
+        0
+    };
+    let cut_tail =
+        if base.len() >= cut_head + tail && base[base.len() - tail..] == ol[ol.len() - tail..] {
+            tail
+        } else {
+            0
+        };
     if head > 0 {
         pieces.push(Piece::Same(head_text));
     }
@@ -162,7 +199,11 @@ fn eol_of(texts: &[&str]) -> &'static str {
 
 /// A side as the lines between two markers: it ends with a line break.
 fn ended(text: &str, eol: &str) -> String {
-    if text.is_empty() || text.ends_with('\n') { text.to_owned() } else { format!("{text}{eol}") }
+    if text.is_empty() || text.ends_with('\n') {
+        text.to_owned()
+    } else {
+        format!("{text}{eol}")
+    }
 }
 
 fn write_result(pieces: &[Piece], eol: &str) -> String {
@@ -173,7 +214,10 @@ fn write_result(pieces: &[Piece], eol: &str) -> String {
             Piece::Conflict(c) => {
                 out.push_str(&format!("<<<<<<< ours{eol}{}", ended(&c.ours, eol)));
                 out.push_str(&format!("||||||| base{eol}{}", ended(&c.base, eol)));
-                out.push_str(&format!("======={eol}{}>>>>>>> theirs{eol}", ended(&c.theirs, eol)));
+                out.push_str(&format!(
+                    "======={eol}{}>>>>>>> theirs{eol}",
+                    ended(&c.theirs, eol)
+                ));
             }
         }
     }
@@ -186,13 +230,22 @@ fn marker_of(line: &str) -> Option<char> {
     let line = line.trim_end_matches(['\r', '\n']);
     ['<', '|', '=', '>'].into_iter().find(|&c| {
         let seven = c.to_string().repeat(7);
-        line == seven || (c != '=' && line.strip_prefix(&seven).is_some_and(|rest| rest.starts_with(' ')))
+        line == seven
+            || (c != '='
+                && line
+                    .strip_prefix(&seven)
+                    .is_some_and(|rest| rest.starts_with(' ')))
     })
 }
 
 /// The lines (counted from one) that are markers, whether or not they make a whole block.
 fn markers_in(text: &str) -> Vec<usize> {
-    lines_of(text).iter().enumerate().filter(|(_, line)| marker_of(line).is_some()).map(|(n, _)| n + 1).collect()
+    lines_of(text)
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| marker_of(line).is_some())
+        .map(|(n, _)| n + 1)
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -216,12 +269,20 @@ fn blocks(text: &str) -> Vec<Block> {
     for (n, line) in lines_of(text).into_iter().enumerate() {
         let end = at + line.len();
         match (marker_of(line), open.as_mut()) {
-            (Some('<'), _) => open = Some((at, n, 0, [String::new(), String::new(), String::new()])),
+            (Some('<'), _) => {
+                open = Some((at, n, 0, [String::new(), String::new(), String::new()]))
+            }
             (Some('|'), Some((_, _, part, _))) if *part == 0 => *part = 1,
             (Some('='), Some((_, _, part, _))) if *part < 2 => *part = 2,
             (Some('>'), Some((_, _, part, _))) if *part == 2 => {
                 if let Some((start, first, _, [ours, base, theirs])) = open.take() {
-                    found.push(Block { span: start..end, line: first, ours, base, theirs });
+                    found.push(Block {
+                        span: start..end,
+                        line: first,
+                        ours,
+                        base,
+                        theirs,
+                    });
                 }
             }
             (_, Some((_, _, part, texts))) => texts[*part].push_str(line),
@@ -239,7 +300,11 @@ fn chosen(block: &Block, how: &str) -> Result<String, String> {
         "theirs" => block.theirs.clone(),
         "both" => format!("{}{}", block.ours, block.theirs),
         "neither" => String::new(),
-        _ => return Err(format!("{how:?} is not a choice: ours, theirs, both or neither")),
+        _ => {
+            return Err(format!(
+                "{how:?} is not a choice: ours, theirs, both or neither"
+            ));
+        }
     })
 }
 
@@ -249,7 +314,10 @@ fn choose(result: &str, which: i64, how: &str) -> Result<Vec<String>, String> {
     let found = blocks(result);
     let none = || "No conflict is left in the result".to_owned();
     if which < 0 {
-        let (first, last) = (found.first().ok_or_else(none)?, found.last().ok_or_else(none)?);
+        let (first, last) = (
+            found.first().ok_or_else(none)?,
+            found.last().ok_or_else(none)?,
+        );
         let mut text = String::new();
         let mut at = first.span.start;
         for block in &found {
@@ -257,13 +325,34 @@ fn choose(result: &str, which: i64, how: &str) -> Result<Vec<String>, String> {
             text.push_str(&chosen(block, how)?);
             at = block.span.end;
         }
-        let whole = format!("{}{text}{}", &result[..first.span.start], &result[last.span.end..]);
-        return Ok(vec![first.span.start.to_string(), last.span.end.to_string(), text, whole]);
+        let whole = format!(
+            "{}{text}{}",
+            &result[..first.span.start],
+            &result[last.span.end..]
+        );
+        return Ok(vec![
+            first.span.start.to_string(),
+            last.span.end.to_string(),
+            text,
+            whole,
+        ]);
     }
-    let block = usize::try_from(which).ok().and_then(|n| found.get(n)).ok_or_else(none)?;
+    let block = usize::try_from(which)
+        .ok()
+        .and_then(|n| found.get(n))
+        .ok_or_else(none)?;
     let put = chosen(block, how)?;
-    let whole = format!("{}{put}{}", &result[..block.span.start], &result[block.span.end..]);
-    Ok(vec![block.span.start.to_string(), block.span.end.to_string(), put, whole])
+    let whole = format!(
+        "{}{put}{}",
+        &result[..block.span.start],
+        &result[block.span.end..]
+    );
+    Ok(vec![
+        block.span.start.to_string(),
+        block.span.end.to_string(),
+        put,
+        whole,
+    ])
 }
 
 /// Where the conflicts of the model stand in a result: for each block, the number of the
@@ -271,17 +360,31 @@ fn choose(result: &str, which: i64, how: &str) -> Result<Vec<String>, String> {
 /// ours and theirs it holds, the next one after the last found; one that was edited is
 /// the next conflict in order.
 fn standing(model: &[String], result: &str) -> Vec<Vec<String>> {
-    let count = model.get(2).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    let side = |n: usize, part: usize| model.get(HEADER + n * STRIDE + 3 + part).map(String::as_str).unwrap_or("");
+    let count = model
+        .get(2)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
+    let side = |n: usize, part: usize| {
+        model
+            .get(HEADER + n * STRIDE + 3 + part)
+            .map(String::as_str)
+            .unwrap_or("")
+    };
     let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
     let mut next = 0;
     let mut out = Vec::new();
     for block in blocks(result) {
-        let found = (next..count).find(|&n| same(side(n, 1), &block.ours) && same(side(n, 2), &block.theirs));
+        let found = (next..count)
+            .find(|&n| same(side(n, 1), &block.ours) && same(side(n, 2), &block.theirs));
         let n = found.unwrap_or(next).min(count.saturating_sub(1));
         next = (n + 1).min(count);
         let lines = result[block.span.clone()].lines().count();
-        out.push(vec![n.to_string(), block.line.to_string(), (block.line + lines.saturating_sub(1)).to_string(), block.span.start.to_string()]);
+        out.push(vec![
+            n.to_string(),
+            block.line.to_string(),
+            (block.line + lines.saturating_sub(1)).to_string(),
+            block.span.start.to_string(),
+        ]);
     }
     out
 }
@@ -292,8 +395,16 @@ fn standing(model: &[String], result: &str) -> Vec<Vec<String>> {
 /// conflict with markers, or one that was chosen and then edited, is left untagged.
 /// `hows` is what each conflict was given, or an empty string if not known.
 fn taken(model: &[String], result: &str, hows: &[String]) -> Vec<Vec<String>> {
-    let count = model.get(2).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    let side = |n: usize, part: usize| model.get(HEADER + n * STRIDE + 3 + part).map(String::as_str).unwrap_or("");
+    let count = model
+        .get(2)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
+    let side = |n: usize, part: usize| {
+        model
+            .get(HEADER + n * STRIDE + 3 + part)
+            .map(String::as_str)
+            .unwrap_or("")
+    };
     let start = model.get(3).map(String::as_str).unwrap_or("");
     let marked = blocks(start);
     if marked.len() != count {
@@ -321,7 +432,9 @@ fn taken(model: &[String], result: &str, hows: &[String]) -> Vec<Vec<String>> {
             "theirs" => vec![(theirs, "theirs")],
             "both" => vec![(ours, "ours"), (theirs, "theirs")],
             "neither" => Vec::new(),
-            _ if !both.is_empty() && rest.starts_with(&both) => vec![(ours, "ours"), (theirs, "theirs")],
+            _ if !both.is_empty() && rest.starts_with(&both) => {
+                vec![(ours, "ours"), (theirs, "theirs")]
+            }
             _ if !ours.is_empty() && rest.starts_with(ours) => vec![(ours, "ours")],
             _ if !theirs.is_empty() && rest.starts_with(theirs) => vec![(theirs, "theirs")],
             _ => Vec::new(),
@@ -334,7 +447,11 @@ fn taken(model: &[String], result: &str, hows: &[String]) -> Vec<Vec<String>> {
             let first = result[..pos].matches('\n').count();
             let lines = lines_of(text).len();
             if lines > 0 {
-                out.push(vec![first.to_string(), (first + lines).to_string(), label.to_owned()]);
+                out.push(vec![
+                    first.to_string(),
+                    (first + lines).to_string(),
+                    label.to_owned(),
+                ]);
             }
             pos += text.len();
         }
@@ -359,16 +476,31 @@ fn top_of(root: &Path) -> Result<PathBuf, String> {
 fn unmerged(root: &Path) -> Result<Vec<Unmerged>, String> {
     let said = repository::query(root, &["ls-files", "-u", "-z", "--full-name"])?;
     let mut files: Vec<Unmerged> = Vec::new();
-    for entry in String::from_utf8_lossy(&said).split('\0').filter(|entry| !entry.is_empty()) {
-        let (meta, path) = entry.split_once('\t').ok_or("Git's list of unmerged files is not as expected")?;
+    for entry in String::from_utf8_lossy(&said)
+        .split('\0')
+        .filter(|entry| !entry.is_empty())
+    {
+        let (meta, path) = entry
+            .split_once('\t')
+            .ok_or("Git's list of unmerged files is not as expected")?;
         let parts: Vec<&str> = meta.split(' ').collect();
-        let [mode, hash, stage] = parts[..] else { return Err("Git's list of unmerged files is not as expected".to_owned()) };
-        let stage: usize = stage.parse().map_err(|_| "Git's list of unmerged files is not as expected")?;
-        if !(1..=3).contains(&stage) || hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let [mode, hash, stage] = parts[..] else {
+            return Err("Git's list of unmerged files is not as expected".to_owned());
+        };
+        let stage: usize = stage
+            .parse()
+            .map_err(|_| "Git's list of unmerged files is not as expected")?;
+        if !(1..=3).contains(&stage)
+            || hash.is_empty()
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
             return Err("Git's list of unmerged files is not as expected".to_owned());
         }
         if files.last().is_none_or(|last| last.path != path) {
-            files.push(Unmerged { path: path.to_owned(), stages: [None, None, None] });
+            files.push(Unmerged {
+                path: path.to_owned(),
+                stages: [None, None, None],
+            });
         }
         if let Some(last) = files.last_mut() {
             last.stages[stage - 1] = Some((mode.to_owned(), hash.to_owned()));
@@ -390,11 +522,17 @@ fn why_not_text(file: &Unmerged) -> Option<String> {
         (false, false, false) => Some("unmerged"),
     };
     if let Some(kind) = kind {
-        return Some(format!("{} is not a text conflict ({kind}): the conflicts buffer (C in the status buffer) settles it", file.path));
+        return Some(format!(
+            "{} is not a text conflict ({kind}): the conflicts buffer (C in the status buffer) settles it",
+            file.path
+        ));
     }
     for (mode, _) in file.stages.iter().flatten() {
         if mode == "120000" || mode == "160000" {
-            return Some(format!("{} is not a text conflict (a link or a submodule): the conflicts buffer (C in the status buffer) settles it", file.path));
+            return Some(format!(
+                "{} is not a text conflict (a link or a submodule): the conflicts buffer (C in the status buffer) settles it",
+                file.path
+            ));
         }
     }
     None
@@ -403,8 +541,9 @@ fn why_not_text(file: &Unmerged) -> Option<String> {
 fn blob(root: &Path, hash: &str) -> Result<String, String> {
     let mut command = repository::git(root);
     command.args(["cat-file", "blob", hash]);
-    let bytes = repository::run(command, BLOB_LIMIT, Duration::from_secs(20))
-        .map_err(|error| format!("cannot read a version of the file ({error}): it may be too big to merge here"))?;
+    let bytes = repository::run(command, BLOB_LIMIT, Duration::from_secs(20)).map_err(|error| {
+        format!("cannot read a version of the file ({error}): it may be too big to merge here")
+    })?;
     if bytes.iter().take(8000).any(|&b| b == 0) {
         return Err("binary".to_owned());
     }
@@ -417,7 +556,9 @@ fn blob(root: &Path, hash: &str) -> Result<String, String> {
 fn checked_path(top: &Path, relative: &str) -> Result<PathBuf, String> {
     let bad = || format!("{relative:?} is not a file of this work tree");
     let path = Path::new(relative);
-    let plain = path.components().all(|part| matches!(part, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")));
+    let plain = path
+        .components()
+        .all(|part| matches!(part, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")));
     if relative.is_empty() || relative.contains('\0') || path.is_absolute() || !plain {
         return Err(bad());
     }
@@ -427,7 +568,9 @@ fn checked_path(top: &Path, relative: &str) -> Result<PathBuf, String> {
         return Err(bad());
     }
     match std::fs::symlink_metadata(&target) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => Err(format!("{relative} is a link or not a file: resolve it with Git")),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => Err(format!(
+            "{relative} is a link or not a file: resolve it with Git"
+        )),
         _ => Ok(target),
     }
 }
@@ -455,7 +598,9 @@ fn open(root: &Path, path: &str) -> Result<Vec<String>, String> {
     let (base, ours, theirs) = (read(0)?, read(1)?, read(2)?);
     // The file as Git left it is kept if its conflicts are these.
     let top = top_of(root)?;
-    let worked = checked_path(&top, path).ok().and_then(|target| std::fs::read_to_string(target).ok());
+    let worked = checked_path(&top, path)
+        .ok()
+        .and_then(|target| std::fs::read_to_string(target).ok());
     Ok(build(path, [&base, &ours, &theirs], worked))
 }
 
@@ -464,7 +609,16 @@ fn open(root: &Path, path: &str) -> Result<Vec<String>, String> {
 fn build(path: &str, [base, ours, theirs]: [&str; 3], worked: Option<String>) -> Vec<String> {
     let pieces = merge3(base, ours, theirs);
     let eol = eol_of(&[base, ours, theirs]);
-    let conflicts: Vec<&Conflict> = pieces.iter().filter_map(|piece| if let Piece::Conflict(c) = piece { Some(c) } else { None }).collect();
+    let conflicts: Vec<&Conflict> = pieces
+        .iter()
+        .filter_map(|piece| {
+            if let Piece::Conflict(c) = piece {
+                Some(c)
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut result = write_result(&pieces, eol);
     let mut note = String::new();
     if let Some(worked) = worked {
@@ -472,13 +626,22 @@ fn build(path: &str, [base, ours, theirs]: [&str; 3], worked: Option<String>) ->
         let found = blocks(&worked);
         if found.len() == conflicts.len()
             && !found.is_empty()
-            && found.iter().zip(&conflicts).all(|(block, c)| same(&block.ours, &c.ours) && same(&block.theirs, &c.theirs))
+            && found
+                .iter()
+                .zip(&conflicts)
+                .all(|(block, c)| same(&block.ours, &c.ours) && same(&block.theirs, &c.theirs))
         {
             result = worked;
             note = "the file as Git left it".to_owned();
         }
     }
-    let mut out = vec![path.to_owned(), eol.to_owned(), conflicts.len().to_string(), result, note];
+    let mut out = vec![
+        path.to_owned(),
+        eol.to_owned(),
+        conflicts.len().to_string(),
+        result,
+        note,
+    ];
     for c in conflicts {
         out.extend(rows_of(c, [base, ours, theirs]));
     }
@@ -489,46 +652,99 @@ fn build(path: &str, [base, ours, theirs]: [&str; 3], worked: Option<String>) ->
 fn files(root: &Path) -> Result<Vec<Vec<String>>, String> {
     Ok(unmerged(root)?
         .iter()
-        .map(|file| vec![file.path.clone(), why_not_text(file).unwrap_or_else(|| "text".to_owned())])
+        .map(|file| {
+            vec![
+                file.path.clone(),
+                why_not_text(file).unwrap_or_else(|| "text".to_owned()),
+            ]
+        })
         .collect())
 }
 
 /// The branch a commit is the tip of, if Git says so, else what it was given as.
 fn branch_named(root: &Path, onto: &str) -> String {
-    let named = repository::query(root, &["name-rev", "--name-only", "--no-undefined", "--refs=refs/heads/*", "--refs=refs/remotes/*", "--", onto])
-        .map(text_of)
-        .unwrap_or_default();
+    let named = repository::query(
+        root,
+        &[
+            "name-rev",
+            "--name-only",
+            "--no-undefined",
+            "--refs=refs/heads/*",
+            "--refs=refs/remotes/*",
+            "--",
+            onto,
+        ],
+    )
+    .map(text_of)
+    .unwrap_or_default();
     let named = named.trim().trim_start_matches("remotes/");
-    if named.is_empty() || named.contains(['~', '^', ' ']) { onto.to_owned() } else { named.to_owned() }
+    if named.is_empty() || named.contains(['~', '^', ' ']) {
+        onto.to_owned()
+    } else {
+        named.to_owned()
+    }
 }
 
 /// What to call each side: ours, the common ancestor and theirs.
 fn labels(root: &Path) -> Result<Vec<String>, String> {
     let operation = crate::vcremote::operation(root)?;
     let hash = |name: &str| {
-        repository::query(root, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")])
-            .map(text_of)
-            .ok()
-            .filter(|hash| !hash.is_empty())
+        repository::query(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{name}^{{commit}}"),
+            ],
+        )
+        .map(text_of)
+        .ok()
+        .filter(|hash| !hash.is_empty())
     };
     let short = |hash: &str| hash.chars().take(7).collect::<String>();
-    let theirs = ["REBASE_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].into_iter().find_map(hash);
+    let theirs = [
+        "REBASE_HEAD",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+    ]
+    .into_iter()
+    .find_map(hash);
     let ours = match operation[0].as_str() {
-        "rebase" if !operation[4].is_empty() => format!("HEAD · {}", branch_named(root, &operation[4])),
+        "rebase" if !operation[4].is_empty() => {
+            format!("HEAD · {}", branch_named(root, &operation[4]))
+        }
         "merge" if !operation[3].is_empty() => format!("HEAD · {}", operation[3]),
         _ => "HEAD".to_owned(),
     };
     let Some(theirs_hash) = theirs else {
-        return Ok(vec![ours, "common ancestor".to_owned(), "theirs".to_owned()]);
+        return Ok(vec![
+            ours,
+            "common ancestor".to_owned(),
+            "theirs".to_owned(),
+        ]);
     };
-    let base = repository::query(root, &["merge-base", "HEAD", &theirs_hash]).map(text_of).unwrap_or_default();
+    let base = repository::query(root, &["merge-base", "HEAD", &theirs_hash])
+        .map(text_of)
+        .unwrap_or_default();
     let what = if operation[0] == "rebase" && !operation[3].is_empty() {
         operation[3].clone()
     } else {
-        repository::query(root, &["log", "-1", "--format=%s", &theirs_hash]).map(text_of).unwrap_or_default()
+        repository::query(root, &["log", "-1", "--format=%s", &theirs_hash])
+            .map(text_of)
+            .unwrap_or_default()
     };
-    let theirs_label = if what.is_empty() { short(&theirs_hash) } else { format!("{} · {what}", short(&theirs_hash)) };
-    let base_label = if base.is_empty() { "common ancestor".to_owned() } else { format!("common ancestor {}", short(&base)) };
+    let theirs_label = if what.is_empty() {
+        short(&theirs_hash)
+    } else {
+        format!("{} · {what}", short(&theirs_hash))
+    };
+    let base_label = if base.is_empty() {
+        "common ancestor".to_owned()
+    } else {
+        format!("common ancestor {}", short(&base))
+    };
     Ok(vec![ours, base_label, theirs_label])
 }
 
@@ -545,17 +761,23 @@ fn resolve(root: &Path, path: &str, text: &str) -> Result<String, String> {
     }
     let target = checked_path(&top_of(root)?, path)?;
     write_atomically(&target, text.as_bytes())?;
-    repository::query(root, &["add", "--", path]).map_err(|error| format!("The result is written but {path} is not staged: {error}"))?;
+    repository::query(root, &["add", "--", path])
+        .map_err(|error| format!("The result is written but {path} is not staged: {error}"))?;
     Ok(format!("Staged {path}"))
 }
 
 /// A temporary file in the file's directory, made whole and then renamed over it.
 fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let directory = target.parent().ok_or("the file has no directory")?;
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
     let temporary = directory.join(format!(".vyne-merge-{}-{nanos}", std::process::id()));
     let written = (|| -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
         if let Ok(meta) = std::fs::metadata(target) {
             file.set_permissions(meta.permissions())?;
         }
@@ -598,18 +820,39 @@ fn is_binary(bytes: &[u8]) -> bool {
 
 /// Whether Git's attributes make a path binary (the `binary` macro unsets `diff` and `merge`).
 fn binary_by_attributes(root: &Path, path: &str) -> bool {
-    let Ok(said) = repository::query(root, &["check-attr", "-z", "diff", "merge", "--", path]) else { return false };
+    let Ok(said) = repository::query(root, &["check-attr", "-z", "diff", "merge", "--", path])
+    else {
+        return false;
+    };
     let text = String::from_utf8_lossy(&said).into_owned();
     let parts: Vec<&str> = text.split('\0').collect();
-    parts.chunks(3).any(|part| part.len() == 3 && part[2] == "unset")
+    parts
+        .chunks(3)
+        .any(|part| part.len() == 3 && part[2] == "unset")
 }
 
 /// The width and height of an image that starts with these bytes: PNG, GIF, BMP and JPEG.
 fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    let be16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(b[0]) << 8 | u32::from(b[1]));
-    let le16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(b[1]) << 8 | u32::from(b[0]));
-    let be32 = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
-    let le32 = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let be16 = |at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u32::from(b[0]) << 8 | u32::from(b[1]))
+    };
+    let le16 = |at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u32::from(b[1]) << 8 | u32::from(b[0]))
+    };
+    let be32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let le32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(12..16) == Some(b"IHDR") {
         return Some((be32(16)?, be32(20)?)).filter(|(w, h)| *w > 0 && *h > 0);
     }
@@ -657,12 +900,19 @@ fn size_text(bytes: usize) -> String {
 }
 
 fn lines_word(n: usize) -> String {
-    if n == 1 { "1 line".to_owned() } else { format!("{n} lines") }
+    if n == 1 {
+        "1 line".to_owned()
+    } else {
+        format!("{n} lines")
+    }
 }
 
 /// The lines of `from` that `to` changed or removed, or added if more.
 fn changed_lines(from: &str, to: &str) -> usize {
-    line_changes(from, to).iter().map(|change| change.old.len().max(change.new.len())).sum()
+    line_changes(from, to)
+        .iter()
+        .map(|change| change.old.len().max(change.new.len()))
+        .sum()
 }
 
 /// The commit (short hash and subject) at the end of a range that touched some paths,
@@ -674,25 +924,62 @@ fn commit_in(root: &Path, range: &str, paths: &[&str], deleted: bool) -> String 
     }
     arguments.extend([range, "--"]);
     arguments.extend(paths);
-    repository::query(root, &arguments).map(text_of).unwrap_or_default()
+    repository::query(root, &arguments)
+        .map(text_of)
+        .unwrap_or_default()
 }
 
 /// The commit being applied (the one Git calls theirs) and the common ancestor of it and HEAD.
 fn heads(root: &Path) -> (Option<String>, Option<String>) {
     let hash = |name: &str| {
-        repository::query(root, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")]).map(text_of).ok().filter(|hash| !hash.is_empty())
+        repository::query(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{name}^{{commit}}"),
+            ],
+        )
+        .map(text_of)
+        .ok()
+        .filter(|hash| !hash.is_empty())
     };
-    let theirs = ["REBASE_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].into_iter().find_map(hash);
+    let theirs = [
+        "REBASE_HEAD",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+    ]
+    .into_iter()
+    .find_map(hash);
     let base = theirs
         .as_ref()
-        .and_then(|theirs| repository::query(root, &["merge-base", "HEAD", theirs]).map(text_of).ok())
+        .and_then(|theirs| {
+            repository::query(root, &["merge-base", "HEAD", theirs])
+                .map(text_of)
+                .ok()
+        })
         .filter(|base| !base.is_empty());
     (base, theirs)
 }
 
 /// The renames Git finds between two commits, as the old and the new path.
 fn renames(root: &Path, from: &str, to: &str) -> Vec<(String, String)> {
-    let Ok(said) = repository::query(root, &["diff", "-M", "--name-status", "-z", "--no-ext-diff", "--no-color", from, to, "--"]) else {
+    let Ok(said) = repository::query(
+        root,
+        &[
+            "diff",
+            "-M",
+            "--name-status",
+            "-z",
+            "--no-ext-diff",
+            "--no-color",
+            from,
+            to,
+            "--",
+        ],
+    ) else {
         return Vec::new();
     };
     let text = String::from_utf8_lossy(&said).into_owned();
@@ -719,21 +1006,30 @@ fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
     let files = unmerged(root)?;
     let (base, theirs) = heads(root);
     let (ours_renames, their_renames) = match (&base, &theirs) {
-        (Some(base), Some(theirs)) if !files.is_empty() => (renames(root, base, "HEAD"), renames(root, base, theirs)),
+        (Some(base), Some(theirs)) if !files.is_empty() => {
+            (renames(root, base, "HEAD"), renames(root, base, theirs))
+        }
         _ => (Vec::new(), Vec::new()),
     };
     let mut rows = Vec::new();
     for file in files.iter().take(MOST_FILES) {
         let has: [bool; 3] = std::array::from_fn(|n| file.stages[n].is_some());
         let blob_hash = |n: usize| file.stages[n].as_ref().map(|(_, hash)| hash.as_str());
-        let data: [Option<Vec<u8>>; 3] = std::array::from_fn(|n| blob_hash(n).and_then(|hash| raw_blob(root, hash).ok()));
+        let data: [Option<Vec<u8>>; 3] =
+            std::array::from_fn(|n| blob_hash(n).and_then(|hash| raw_blob(root, hash).ok()));
         let modes = || file.stages.iter().flatten().map(|(mode, _)| mode.as_str());
-        let binary = data.iter().flatten().any(|bytes| is_binary(bytes)) || binary_by_attributes(root, &file.path);
+        let binary = data.iter().flatten().any(|bytes| is_binary(bytes))
+            || binary_by_attributes(root, &file.path);
         let from = ours_renames
             .iter()
             .find(|(_, new)| *new == file.path)
             .map(|(old, _)| (old.clone(), "ours"))
-            .or_else(|| their_renames.iter().find(|(_, new)| *new == file.path).map(|(old, _)| (old.clone(), "theirs")));
+            .or_else(|| {
+                their_renames
+                    .iter()
+                    .find(|(_, new)| *new == file.path)
+                    .map(|(old, _)| (old.clone(), "theirs"))
+            });
         let by_stages = match (has[0], has[1], has[2]) {
             (true, true, false) => "deleted by them",
             (true, false, true) => "deleted by us",
@@ -767,7 +1063,8 @@ fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
                     None => size_text(bytes.len()),
                 },
                 (Some(bytes), Some(hash)) => {
-                    let lines = bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
+                    let lines = bytes.iter().filter(|&&b| b == b'\n').count()
+                        + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
                     let how = match blob_hash(0) {
                         None => "added",
                         Some(base) if base != hash => "changed",
@@ -784,16 +1081,32 @@ fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
                 (_, None) => "absent".to_owned(),
             }
         };
-        let text_of_side = |n: usize| data[n].as_deref().filter(|_| !binary).and_then(|bytes| std::str::from_utf8(bytes).ok());
+        let text_of_side = |n: usize| {
+            data[n]
+                .as_deref()
+                .filter(|_| !binary)
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        };
         let changed = |n: usize| match (text_of_side(0), text_of_side(n)) {
             (Some(base), Some(side)) if has[0] && has[n] => changed_lines(base, side).to_string(),
             _ => String::new(),
         };
-        let paths: Vec<&str> = std::iter::once(file.path.as_str()).chain(from.iter().map(|(old, _)| old.as_str())).collect();
+        let paths: Vec<&str> = std::iter::once(file.path.as_str())
+            .chain(from.iter().map(|(old, _)| old.as_str()))
+            .collect();
         let commit = |n: usize| match (&base, &theirs) {
             (Some(base), tip) if kind != "text" => {
-                let range = if n == 1 { format!("{base}..HEAD") } else { tip.as_ref().map_or_else(String::new, |tip| format!("{base}..{tip}")) };
-                if range.is_empty() { String::new() } else { commit_in(root, &range, &paths, has[0] && !has[n]) }
+                let range = if n == 1 {
+                    format!("{base}..HEAD")
+                } else {
+                    tip.as_ref()
+                        .map_or_else(String::new, |tip| format!("{base}..{tip}"))
+                };
+                if range.is_empty() {
+                    String::new()
+                } else {
+                    commit_in(root, &range, &paths, has[0] && !has[n])
+                }
             }
             _ => String::new(),
         };
@@ -813,8 +1126,12 @@ fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
             commit(2),
             changed(1),
             changed(2),
-            from.as_ref().map(|(old, _)| old.clone()).unwrap_or_default(),
-            from.as_ref().map(|(_, side)| (*side).to_owned()).unwrap_or_default(),
+            from.as_ref()
+                .map(|(old, _)| old.clone())
+                .unwrap_or_default(),
+            from.as_ref()
+                .map(|(_, side)| (*side).to_owned())
+                .unwrap_or_default(),
             survives.to_owned(),
             if binary { "1" } else { "" }.to_owned(),
         ]);
@@ -832,8 +1149,16 @@ fn conflict_rows(root: &Path) -> Result<Vec<Vec<String>>, String> {
 /// and in a repository whose settings name a filter or a merge driver. Returns what was
 /// done and, for "edit", the path of the file to open.
 fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
-    let file = unmerged(root)?.into_iter().find(|file| file.path == path).ok_or_else(|| format!("{path} has no conflict left"))?;
-    if file.stages.iter().flatten().any(|(mode, _)| mode == "160000") {
+    let file = unmerged(root)?
+        .into_iter()
+        .find(|file| file.path == path)
+        .ok_or_else(|| format!("{path} has no conflict left"))?;
+    if file
+        .stages
+        .iter()
+        .flatten()
+        .any(|(mode, _)| mode == "160000")
+    {
         return Err(format!("{path} is a submodule: resolve it with Git"));
     }
     let has = |n: usize| file.stages[n].is_some();
@@ -844,7 +1169,11 @@ fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
         "edit" if has(2) => Some(2),
         "edit" => return Err(format!("Neither side has {path}: there is nothing to edit")),
         "delete" => None,
-        _ => return Err(format!("{how:?} is not what to do with a conflict: ours, theirs, edit or delete")),
+        _ => {
+            return Err(format!(
+                "{how:?} is not what to do with a conflict: ours, theirs, edit or delete"
+            ));
+        }
     };
     if names_programs(root)? {
         return Err("This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned());
@@ -852,10 +1181,28 @@ fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
     let target = checked_path(&top_of(root)?, path)?;
     match side.filter(|&n| has(n)) {
         Some(n) => {
-            repository::query(root, &["checkout", if n == 1 { "--ours" } else { "--theirs" }, "--", path])?;
+            repository::query(
+                root,
+                &[
+                    "checkout",
+                    if n == 1 { "--ours" } else { "--theirs" },
+                    "--",
+                    path,
+                ],
+            )?;
             repository::query(root, &["add", "--", path])?;
-            let opened = if how == "edit" { target.display().to_string() } else { String::new() };
-            Ok(vec![format!("Kept {} for {path}: staged", if n == 1 { "ours" } else { "theirs" }), opened])
+            let opened = if how == "edit" {
+                target.display().to_string()
+            } else {
+                String::new()
+            };
+            Ok(vec![
+                format!(
+                    "Kept {} for {path}: staged",
+                    if n == 1 { "ours" } else { "theirs" }
+                ),
+                opened,
+            ])
         }
         None => {
             // `git rm --cached` takes every stage out of the index and refuses nothing, so the
@@ -864,7 +1211,11 @@ fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
             match std::fs::remove_file(&target) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("{path} is out of the index but cannot be removed: {error}")),
+                Err(error) => {
+                    return Err(format!(
+                        "{path} is out of the index but cannot be removed: {error}"
+                    ));
+                }
             }
             Ok(vec![format!("Deleted {path}"), String::new()])
         }
@@ -873,19 +1224,43 @@ fn act(root: &Path, path: &str, how: &str) -> Result<Vec<String>, String> {
 
 /// What one side changed from the common ancestor, as a diff: its heading, then the hunks.
 fn side_diff(root: &Path, path: &str, which: &str) -> Result<String, String> {
-    let file = unmerged(root)?.into_iter().find(|file| file.path == path).ok_or_else(|| format!("{path} has no conflict left"))?;
+    let file = unmerged(root)?
+        .into_iter()
+        .find(|file| file.path == path)
+        .ok_or_else(|| format!("{path} has no conflict left"))?;
     let n = if which == "theirs" { 2 } else { 1 };
     let (Some((_, base)), Some((_, side))) = (&file.stages[0], &file.stages[n]) else {
-        return Err(format!("{path} has no {which} version to compare with the common ancestor"));
+        return Err(format!(
+            "{path} has no {which} version to compare with the common ancestor"
+        ));
     };
-    let said = repository::query(root, &["diff", "--no-ext-diff", "--no-textconv", "--no-color", base, side])?;
+    let said = repository::query(
+        root,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            base,
+            side,
+        ],
+    )?;
     let text = String::from_utf8_lossy(&said).into_owned();
     let heading = format!("{path}: what {which} changed from the common ancestor\n\n");
     if text.contains("Binary files") || text.contains("GIT binary patch") {
-        return Ok(format!("{heading}(a binary file: there are no lines to show)\n"));
+        return Ok(format!(
+            "{heading}(a binary file: there are no lines to show)\n"
+        ));
     }
     let hunks = text.find("\n@@").map_or("", |at| &text[at + 1..]);
-    Ok(format!("{heading}{}", if hunks.is_empty() { "(no text changes)\n" } else { hunks }))
+    Ok(format!(
+        "{heading}{}",
+        if hunks.is_empty() {
+            "(no text changes)\n"
+        } else {
+            hunks
+        }
+    ))
 }
 
 // `vyne mergetool`: the merge editor on the files Git's merge tool is given
@@ -913,8 +1288,14 @@ fn answer_checked(done: &Path) -> Result<(), String> {
     if !done.is_absolute() || done.file_name().is_none_or(|name| name != "done") {
         return Err(bad());
     }
-    let meta = done.parent().and_then(|directory| std::fs::symlink_metadata(directory).ok()).ok_or_else(bad)?;
-    if !meta.is_dir() || meta.uid() != rustix::process::getuid().as_raw() || meta.mode() & 0o077 != 0 {
+    let meta = done
+        .parent()
+        .and_then(|directory| std::fs::symlink_metadata(directory).ok())
+        .ok_or_else(bad)?;
+    if !meta.is_dir()
+        || meta.uid() != rustix::process::getuid().as_raw()
+        || meta.mode() & 0o077 != 0
+    {
         return Err(bad());
     }
     Ok(())
@@ -924,8 +1305,14 @@ fn answer_checked(done: &Path) -> Result<(), String> {
 fn answer(done: &Path, text: &str) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     answer_checked(done)?;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(done).map_err(|error| format!("cannot answer: {error}"))?;
-    file.write_all(format!("{text}\n").as_bytes()).map_err(|error| format!("cannot answer: {error}"))
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(done)
+        .map_err(|error| format!("cannot answer: {error}"))?;
+    file.write_all(format!("{text}\n").as_bytes())
+        .map_err(|error| format!("cannot answer: {error}"))
 }
 
 /// A file the tool reads: one that is there, plain and not a link. `optional` allows
@@ -936,13 +1323,20 @@ fn tool_input(path: &str, what: &str, optional: bool) -> Result<Option<String>, 
         return Err(format!("{what} is not an absolute path"));
     }
     match std::fs::symlink_metadata(given) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(format!("{what} is a link: not merged here")),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(format!("{what} is a link: not merged here"))
+        }
         Ok(meta) if meta.is_file() && meta.len() <= BLOB_LIMIT as u64 => {
-            let bytes = std::fs::read(given).map_err(|error| format!("cannot read {what}: {error}"))?;
+            let bytes =
+                std::fs::read(given).map_err(|error| format!("cannot read {what}: {error}"))?;
             if is_binary(&bytes) {
-                return Err(format!("{what} is binary: choose a side in Git's own prompt, or use the conflicts buffer of a merge"));
+                return Err(format!(
+                    "{what} is binary: choose a side in Git's own prompt, or use the conflicts buffer of a merge"
+                ));
             }
-            String::from_utf8(bytes).map(Some).map_err(|_| format!("{what} is not text: choose a side in Git's own prompt"))
+            String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| format!("{what} is not text: choose a side in Git's own prompt"))
         }
         Ok(meta) if meta.is_file() => Err(format!("{what} is over 4 MiB: too big to merge here")),
         Ok(_) => Err(format!("{what} is not a plain file")),
@@ -956,21 +1350,48 @@ fn tool_input(path: &str, what: &str, optional: bool) -> Result<Option<String>, 
 /// links, and MERGED must lie in a work tree, outside `.git`. Returns the work tree and
 /// then what `open` returns, whose path is MERGED's within the tree. A failure is also
 /// written as the answer, so that the waiting `vyne mergetool` ends with it.
-fn tool_open(base: &str, local: &str, remote: &str, merged: &str, done: &str) -> Result<Vec<String>, String> {
+fn tool_open(
+    base: &str,
+    local: &str,
+    remote: &str,
+    merged: &str,
+    done: &str,
+) -> Result<Vec<String>, String> {
     let done = Path::new(done);
     answer_checked(done)?;
     let read = || -> Result<Vec<String>, String> {
-        let (base, ours, theirs) = (tool_input(base, "BASE", true)?, tool_input(local, "LOCAL", false)?, tool_input(remote, "REMOTE", false)?);
+        let (base, ours, theirs) = (
+            tool_input(base, "BASE", true)?,
+            tool_input(local, "LOCAL", false)?,
+            tool_input(remote, "REMOTE", false)?,
+        );
         let worked = tool_input(merged, "MERGED", false)?;
-        let merged = std::fs::canonicalize(merged).map_err(|error| format!("cannot find MERGED: {error}"))?;
+        let merged = std::fs::canonicalize(merged)
+            .map_err(|error| format!("cannot find MERGED: {error}"))?;
         let directory = merged.parent().ok_or("MERGED has no directory")?;
-        let top = std::fs::canonicalize(text_of(repository::query(directory, &["rev-parse", "--show-toplevel"])?)).map_err(|error| format!("MERGED is not in a work tree: {error}"))?;
-        let relative = merged.strip_prefix(&top).map_err(|_| "MERGED is not inside the work tree".to_owned())?.to_str().ok_or("the path is not text")?.to_owned();
+        let top = std::fs::canonicalize(text_of(repository::query(
+            directory,
+            &["rev-parse", "--show-toplevel"],
+        )?))
+        .map_err(|error| format!("MERGED is not in a work tree: {error}"))?;
+        let relative = merged
+            .strip_prefix(&top)
+            .map_err(|_| "MERGED is not inside the work tree".to_owned())?
+            .to_str()
+            .ok_or("the path is not text")?
+            .to_owned();
         checked_path(&top, &relative)?;
-        let (base, ours, theirs) = (base.unwrap_or_default(), ours.unwrap_or_default(), theirs.unwrap_or_default());
+        let (base, ours, theirs) = (
+            base.unwrap_or_default(),
+            ours.unwrap_or_default(),
+            theirs.unwrap_or_default(),
+        );
         let mut out = vec![top.display().to_string()];
         out.extend(build(&relative, [&base, &ours, &theirs], worked));
-        TOOLS.lock().map_err(|_| "the merge tools are locked".to_owned())?.push((done.to_path_buf(), merged));
+        TOOLS
+            .lock()
+            .map_err(|_| "the merge tools are locked".to_owned())?
+            .push((done.to_path_buf(), merged));
         Ok(out)
     };
     read().inspect_err(|why| {
@@ -983,8 +1404,13 @@ fn tool_open(base: &str, local: &str, remote: &str, merged: &str, done: &str) ->
 fn tool_resolve(done: &str, text: &str) -> Result<String, String> {
     let done = Path::new(done);
     let merged = {
-        let mut held = TOOLS.lock().map_err(|_| "the merge tools are locked".to_owned())?;
-        let at = held.iter().position(|(file, _)| file == done).ok_or("This merge tool is not waiting any more")?;
+        let mut held = TOOLS
+            .lock()
+            .map_err(|_| "the merge tools are locked".to_owned())?;
+        let at = held
+            .iter()
+            .position(|(file, _)| file == done)
+            .ok_or("This merge tool is not waiting any more")?;
         held.remove(at).1
     };
     write_atomically(&merged, text.as_bytes())?;
@@ -1007,13 +1433,23 @@ fn tool_leave(done: &str) -> Result<String, String> {
 /// A text's tokens as byte ranges: runs of word characters, runs of space, and each
 /// other character alone.
 fn tokens(text: &str) -> Vec<Range<usize>> {
-    let class = |c: char| if c.is_alphanumeric() || c == '_' { 0 } else if c.is_whitespace() { 1 } else { 2 };
+    let class = |c: char| {
+        if c.is_alphanumeric() || c == '_' {
+            0
+        } else if c.is_whitespace() {
+            1
+        } else {
+            2
+        }
+    };
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut last = None;
     for (at, c) in text.char_indices() {
         let kind = class(c);
         match (found.last_mut(), last) {
-            (Some(range), Some(before)) if before == kind && kind != 2 => range.end = at + c.len_utf8(),
+            (Some(range), Some(before)) if before == kind && kind != 2 => {
+                range.end = at + c.len_utf8()
+            }
             _ => found.push(at..at + c.len_utf8()),
         }
         last = Some(kind);
@@ -1025,9 +1461,17 @@ fn tokens(text: &str) -> Vec<Range<usize>> {
 /// outside a longest common run of tokens. Space alone is not a word.
 fn words_apart(a: &str, b: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let (ta, tb) = (tokens(a), tokens(b));
-    let (sa, sb): (Vec<&str>, Vec<&str>) = (ta.iter().map(|r| &a[r.clone()]).collect(), tb.iter().map(|r| &b[r.clone()]).collect());
+    let (sa, sb): (Vec<&str>, Vec<&str>) = (
+        ta.iter().map(|r| &a[r.clone()]).collect(),
+        tb.iter().map(|r| &b[r.clone()]).collect(),
+    );
     let head = sa.iter().zip(&sb).take_while(|(x, y)| x == y).count();
-    let tail = sa[head..].iter().rev().zip(sb[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let tail = sa[head..]
+        .iter()
+        .rev()
+        .zip(sb[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
     let (ma, mb) = (&sa[head..sa.len() - tail], &sb[head..sb.len() - tail]);
     let (mut gone, mut come) = (vec![true; ma.len()], vec![true; mb.len()]);
     if ma.len() * mb.len() <= WORD_LIMIT {
@@ -1035,7 +1479,11 @@ fn words_apart(a: &str, b: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
         let mut table = vec![0u32; (ma.len() + 1) * width];
         for i in (0..ma.len()).rev() {
             for j in (0..mb.len()).rev() {
-                table[i * width + j] = if ma[i] == mb[j] { table[(i + 1) * width + j + 1] + 1 } else { table[(i + 1) * width + j].max(table[i * width + j + 1]) };
+                table[i * width + j] = if ma[i] == mb[j] {
+                    table[(i + 1) * width + j + 1] + 1
+                } else {
+                    table[(i + 1) * width + j].max(table[i * width + j + 1])
+                };
             }
         }
         let (mut i, mut j) = (0, 0);
@@ -1052,7 +1500,12 @@ fn words_apart(a: &str, b: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     }
     let ranges = |tokens: &[Range<usize>], text: &str, flags: &[bool]| -> Vec<Range<usize>> {
         let middle = &tokens[head..tokens.len() - tail];
-        middle.iter().zip(flags).filter(|(r, on)| **on && !text[(*r).clone()].trim().is_empty()).map(|(r, _)| r.clone()).collect()
+        middle
+            .iter()
+            .zip(flags)
+            .filter(|(r, on)| **on && !text[(*r).clone()].trim().is_empty())
+            .map(|(r, _)| r.clone())
+            .collect()
     };
     (ranges(&ta, a, &gone), ranges(&tb, b, &come))
 }
@@ -1063,7 +1516,13 @@ fn by_line(text: &str, ranges: &[Range<usize>]) -> Vec<Vec<Range<usize>>> {
     let mut at = 0;
     for line in lines_of(text) {
         let end = at + line.len();
-        out.push(ranges.iter().filter(|r| r.start >= at && r.start < end).map(|r| r.start - at..r.end.min(end) - at).collect());
+        out.push(
+            ranges
+                .iter()
+                .filter(|r| r.start >= at && r.start < end)
+                .map(|r| r.start - at..r.end.min(end) - at)
+                .collect(),
+        );
         at = end;
     }
     out
@@ -1071,7 +1530,12 @@ fn by_line(text: &str, ranges: &[Range<usize>]) -> Vec<Vec<Range<usize>>> {
 
 /// One cell of a pane: its number, its text cut or padded to `width` characters, and
 /// the byte ranges of the line (counted in the cell) the words that differ are in.
-fn cell(number: Option<usize>, text: &str, words: &[Range<usize>], width: usize) -> (String, Vec<Range<usize>>) {
+fn cell(
+    number: Option<usize>,
+    text: &str,
+    words: &[Range<usize>],
+    width: usize,
+) -> (String, Vec<Range<usize>>) {
     let prefix = number.map_or_else(|| "     ".to_owned(), |n| format!("{n:>4} "));
     let text = text.trim_end_matches(['\r', '\n']);
     let room = width.saturating_sub(5);
@@ -1101,7 +1565,11 @@ fn cell(number: Option<usize>, text: &str, words: &[Range<usize>], width: usize)
     }
     let end = out.len();
     out.push_str(&" ".repeat(width.saturating_sub(5 + shown)));
-    let marked = words.iter().filter(|r| r.start < text.len() && map[r.start] < end).map(|r| map[r.start]..map[r.end.min(text.len())].max(map[r.start]).min(end)).collect();
+    let marked = words
+        .iter()
+        .filter(|r| r.start < text.len() && map[r.start] < end)
+        .map(|r| map[r.start]..map[r.end.min(text.len())].max(map[r.start]).min(end))
+        .collect();
     (out, marked)
 }
 
@@ -1112,47 +1580,83 @@ fn cell(number: Option<usize>, text: &str, words: &[Range<usize>], width: usize)
 /// A pane's row: its number, its text, the ranges of its words that differ and whether it is the conflict's.
 type Cell<'a> = (Option<usize>, &'a str, Vec<Range<usize>>, bool);
 
-fn panes(model: &[String], index: usize, width: usize, heading: &str, names: [&str; 3], rows: usize) -> Result<Vec<String>, String> {
-    let count = model.get(2).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+fn panes(
+    model: &[String],
+    index: usize,
+    width: usize,
+    heading: &str,
+    names: [&str; 3],
+    rows: usize,
+) -> Result<Vec<String>, String> {
+    let count = model
+        .get(2)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
     if index >= count || model.len() < HEADER + count * STRIDE {
         return Err(format!("There is no conflict {}", index + 1));
     }
     let at = HEADER + index * STRIDE;
-    let numbers: Vec<usize> = model[at..at + 3].iter().map(|n| n.parse().unwrap_or(1)).collect();
+    let numbers: Vec<usize> = model[at..at + 3]
+        .iter()
+        .map(|n| n.parse().unwrap_or(1))
+        .collect();
     let (base, ours, theirs) = (&model[at + 3], &model[at + 4], &model[at + 5]);
     let (our_words, base_from_ours) = words_apart(ours, base);
     let (their_words, base_from_theirs) = words_apart(theirs, base);
     let mut base_words = base_from_ours;
     base_words.extend(base_from_theirs);
-    let sides = [("merge-ours", "diff-added-word"), ("merge-base", "diff-removed-word"), ("merge-theirs", "diff-added-word")];
+    let sides = [
+        ("merge-ours", "diff-added-word"),
+        ("merge-base", "diff-removed-word"),
+        ("merge-theirs", "diff-added-word"),
+    ];
     let cw = (width.saturating_sub(2) / 3).max(24);
     // For each pane: the lines before, the conflict's and the lines after, each with its
     // number, its words that differ and whether it is the conflict's; blank rows at the
     // top bring the conflicts level.
-    let context = |part: usize, at: usize| model.get(at + 6 + part).map(String::as_str).unwrap_or("");
-    let cells: Vec<Vec<Cell>> = [(0, ours, &our_words, numbers[1]), (1, base, &base_words, numbers[0]), (2, theirs, &their_words, numbers[2])]
-        .iter()
-        .map(|(n, text, words, first)| {
-            let (before, after) = (lines_of(context(n * 2, at)), lines_of(context(n * 2 + 1, at)));
-            let mut rows = Vec::new();
-            for (k, line) in before.iter().enumerate() {
-                rows.push((first.checked_sub(before.len() - k), *line, Vec::new(), false));
-            }
-            for (k, (line, marked)) in lines_of(text).into_iter().zip(by_line(text, words)).enumerate() {
-                rows.push((Some(first + k), line, marked, true));
-            }
-            let used = lines_of(text).len();
-            for (k, line) in after.iter().enumerate() {
-                rows.push((Some(first + used + k), *line, Vec::new(), false));
-            }
-            rows
-        })
-        .collect();
+    let context =
+        |part: usize, at: usize| model.get(at + 6 + part).map(String::as_str).unwrap_or("");
+    let cells: Vec<Vec<Cell>> = [
+        (0, ours, &our_words, numbers[1]),
+        (1, base, &base_words, numbers[0]),
+        (2, theirs, &their_words, numbers[2]),
+    ]
+    .iter()
+    .map(|(n, text, words, first)| {
+        let (before, after) = (
+            lines_of(context(n * 2, at)),
+            lines_of(context(n * 2 + 1, at)),
+        );
+        let mut rows = Vec::new();
+        for (k, line) in before.iter().enumerate() {
+            rows.push((
+                first.checked_sub(before.len() - k),
+                *line,
+                Vec::new(),
+                false,
+            ));
+        }
+        for (k, (line, marked)) in lines_of(text)
+            .into_iter()
+            .zip(by_line(text, words))
+            .enumerate()
+        {
+            rows.push((Some(first + k), line, marked, true));
+        }
+        let used = lines_of(text).len();
+        for (k, line) in after.iter().enumerate() {
+            rows.push((Some(first + used + k), *line, Vec::new(), false));
+        }
+        rows
+    })
+    .collect();
     let lead = |n: usize| cells[n].iter().take_while(|row| !row.3).count();
     let top = (0..3).map(lead).max().unwrap_or(0);
     let columns: Vec<Vec<Cell>> = (0..3)
         .map(|n| {
-            let mut rows: Vec<_> = (0..top - lead(n)).map(|_| (None, "", Vec::new(), false)).collect();
+            let mut rows: Vec<_> = (0..top - lead(n))
+                .map(|_| (None, "", Vec::new(), false))
+                .collect();
             rows.extend(cells[n].iter().cloned());
             rows
         })
@@ -1200,7 +1704,12 @@ fn panes(model: &[String], index: usize, width: usize, heading: &str, names: [&s
                 }
                 specs.push(format!("{from} {} muted", from + 5));
                 for range in marked.iter().filter(|r| r.end > r.start) {
-                    specs.push(format!("{} {} {}", from + range.start, from + range.end, sides[n].1));
+                    specs.push(format!(
+                        "{} {} {}",
+                        from + range.start,
+                        from + range.end,
+                        sides[n].1
+                    ));
                 }
             } else {
                 let (one, _) = cell(None, "", &[], cw);
@@ -1220,27 +1729,76 @@ fn panes(model: &[String], index: usize, width: usize, heading: &str, names: [&s
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-merge-files", |root: String| files(full(&root)?));
-    engine.register_fn("vc-merge-open", |root: String, path: String| open(full(&root)?, &path));
-    engine.register_fn("vc-merge-labels", |root: String| labels(full(&root)?));
-    engine.register_fn("vc-merge-conflicts", |root: String| conflict_rows(full(&root)?));
-    engine.register_fn("vc-merge-act", |root: String, path: String, how: String| act(full(&root)?, &path, &how));
-    engine.register_fn("vc-merge-side-diff", |root: String, path: String, side: String| side_diff(full(&root)?, &path, &side));
-    engine.register_fn("vc-mergetool-asked", || -> Vec<Vec<String>> { ASKED.lock().map(|mut held| std::mem::take(&mut *held)).unwrap_or_default() });
-    engine.register_fn("vc-mergetool-open", |base: String, local: String, remote: String, merged: String, done: String| {
-        tool_open(&base, &local, &remote, &merged, &done)
+    engine.register_fn("vc-merge-open", |root: String, path: String| {
+        open(full(&root)?, &path)
     });
-    engine.register_fn("vc-mergetool-resolve", |done: String, text: String| tool_resolve(&done, &text));
+    engine.register_fn("vc-merge-labels", |root: String| labels(full(&root)?));
+    engine.register_fn("vc-merge-conflicts", |root: String| {
+        conflict_rows(full(&root)?)
+    });
+    engine.register_fn("vc-merge-act", |root: String, path: String, how: String| {
+        act(full(&root)?, &path, &how)
+    });
+    engine.register_fn(
+        "vc-merge-side-diff",
+        |root: String, path: String, side: String| side_diff(full(&root)?, &path, &side),
+    );
+    engine.register_fn("vc-mergetool-asked", || -> Vec<Vec<String>> {
+        ASKED
+            .lock()
+            .map(|mut held| std::mem::take(&mut *held))
+            .unwrap_or_default()
+    });
+    engine.register_fn(
+        "vc-mergetool-open",
+        |base: String, local: String, remote: String, merged: String, done: String| {
+            tool_open(&base, &local, &remote, &merged, &done)
+        },
+    );
+    engine.register_fn("vc-mergetool-resolve", |done: String, text: String| {
+        tool_resolve(&done, &text)
+    });
     engine.register_fn("vc-mergetool-leave", |done: String| tool_leave(&done));
-    engine.register_fn("vc-merge-resolve", |root: String, path: String, text: String| resolve(full(&root)?, &path, &text));
-    engine.register_fn("vc-merge-choose", |result: String, which: i64, how: String| choose(&result, which, &how));
-    engine.register_fn("vc-merge-standing", |model: Vec<String>, result: String| standing(&model, &result));
-    engine.register_fn("vc-merge-taken", |model: Vec<String>, result: String, hows: Vec<String>| taken(&model, &result, &hows));
-    engine.register_fn("vc-merge-markers", |result: String| markers_in(&result).iter().map(usize::to_string).collect::<Vec<_>>());
+    engine.register_fn(
+        "vc-merge-resolve",
+        |root: String, path: String, text: String| resolve(full(&root)?, &path, &text),
+    );
+    engine.register_fn(
+        "vc-merge-choose",
+        |result: String, which: i64, how: String| choose(&result, which, &how),
+    );
+    engine.register_fn("vc-merge-standing", |model: Vec<String>, result: String| {
+        standing(&model, &result)
+    });
+    engine.register_fn(
+        "vc-merge-taken",
+        |model: Vec<String>, result: String, hows: Vec<String>| taken(&model, &result, &hows),
+    );
+    engine.register_fn("vc-merge-markers", |result: String| {
+        markers_in(&result)
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+    });
     engine.register_fn(
         "vc-merge-panes",
-        |model: Vec<String>, index: i64, width: i64, heading: String, ours: String, base: String, theirs: String, rows: i64| {
+        |model: Vec<String>,
+         index: i64,
+         width: i64,
+         heading: String,
+         ours: String,
+         base: String,
+         theirs: String,
+         rows: i64| {
             let to = |n: i64| usize::try_from(n).unwrap_or(0);
-            panes(&model, to(index), to(width), &heading, [&ours, &base, &theirs], to(rows).max(1))
+            panes(
+                &model,
+                to(index),
+                to(width),
+                &heading,
+                [&ours, &base, &theirs],
+                to(rows).max(1),
+            )
         },
     );
 }
@@ -1256,15 +1814,29 @@ mod tests {
         assert_eq!(image_size(&png), Some((256, 200)));
         assert_eq!(image_size(b"GIF89a\x0a\0\x14\0"), Some((10, 20)));
         assert_eq!(image_size(b"not an image"), None);
-        assert_eq!(image_size(b"\x89PNG\r\n\x1a\n"), None, "a cut header is no size");
+        assert_eq!(
+            image_size(b"\x89PNG\r\n\x1a\n"),
+            None,
+            "a cut header is no size"
+        );
         let jpeg = [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 30, 0, 40, 1, 0, 0];
         assert_eq!(image_size(&jpeg), Some((40, 30)));
     }
 
     #[test]
     fn sizes_and_lines_are_said_in_words() {
-        assert_eq!((size_text(812).as_str(), size_text(182 * 1024).as_str(), size_text(3 << 20).as_str()), ("812 B", "182 KB", "3.0 MB"));
-        assert_eq!((lines_word(1).as_str(), lines_word(2).as_str()), ("1 line", "2 lines"));
+        assert_eq!(
+            (
+                size_text(812).as_str(),
+                size_text(182 * 1024).as_str(),
+                size_text(3 << 20).as_str()
+            ),
+            ("812 B", "182 KB", "3.0 MB")
+        );
+        assert_eq!(
+            (lines_word(1).as_str(), lines_word(2).as_str()),
+            ("1 line", "2 lines")
+        );
         assert!(is_binary(b"a\0b") && !is_binary(b"abc"));
     }
 
@@ -1275,10 +1847,19 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let done = directory.join("done");
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(answer(&done, "resolved").is_err(), "a place others can enter is refused");
+        assert!(
+            answer(&done, "resolved").is_err(),
+            "a place others can enter is refused"
+        );
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(answer(&directory.join("other"), "resolved").is_err(), "only a file named done");
-        assert!(answer(Path::new("done"), "resolved").is_err(), "only an absolute path");
+        assert!(
+            answer(&directory.join("other"), "resolved").is_err(),
+            "only a file named done"
+        );
+        assert!(
+            answer(Path::new("done"), "resolved").is_err(),
+            "only an absolute path"
+        );
         answer(&done, "resolved").unwrap();
         assert_eq!(std::fs::read_to_string(&done).unwrap(), "resolved\n");
         assert!(answer(&done, "left").is_err(), "an answer is given once");
@@ -1294,19 +1875,54 @@ mod tests {
         let link = directory.join("l");
         let _ = std::os::unix::fs::symlink(&file, &link);
         let (f, l) = (file.to_str().unwrap(), link.to_str().unwrap());
-        assert_eq!(tool_input(f, "LOCAL", false).unwrap().as_deref(), Some("text\n"));
-        assert!(tool_input(l, "LOCAL", false).unwrap_err().contains("is a link"));
-        assert!(tool_input("relative", "LOCAL", false).unwrap_err().contains("absolute"));
-        assert!(tool_input(directory.to_str().unwrap(), "LOCAL", false).unwrap_err().contains("not a plain file"));
-        assert_eq!(tool_input(directory.join("none").to_str().unwrap(), "BASE", true).unwrap(), None);
-        assert!(tool_input(directory.join("none").to_str().unwrap(), "LOCAL", false).unwrap_err().contains("does not exist"));
+        assert_eq!(
+            tool_input(f, "LOCAL", false).unwrap().as_deref(),
+            Some("text\n")
+        );
+        assert!(
+            tool_input(l, "LOCAL", false)
+                .unwrap_err()
+                .contains("is a link")
+        );
+        assert!(
+            tool_input("relative", "LOCAL", false)
+                .unwrap_err()
+                .contains("absolute")
+        );
+        assert!(
+            tool_input(directory.to_str().unwrap(), "LOCAL", false)
+                .unwrap_err()
+                .contains("not a plain file")
+        );
+        assert_eq!(
+            tool_input(directory.join("none").to_str().unwrap(), "BASE", true).unwrap(),
+            None
+        );
+        assert!(
+            tool_input(directory.join("none").to_str().unwrap(), "LOCAL", false)
+                .unwrap_err()
+                .contains("does not exist")
+        );
         std::fs::write(&file, b"a\0b").unwrap();
-        assert!(tool_input(f, "LOCAL", false).unwrap_err().contains("binary"));
+        assert!(
+            tool_input(f, "LOCAL", false)
+                .unwrap_err()
+                .contains("binary")
+        );
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
     fn conflicts(pieces: &[Piece]) -> Vec<&Conflict> {
-        pieces.iter().filter_map(|piece| if let Piece::Conflict(c) = piece { Some(c) } else { None }).collect()
+        pieces
+            .iter()
+            .filter_map(|piece| {
+                if let Piece::Conflict(c) = piece {
+                    Some(c)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -1317,9 +1933,19 @@ mod tests {
         let pieces = merge3("a\nb\nc\n", "a\nx\nc\n", "a\ny\nc\n");
         let found = conflicts(&pieces);
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].base.as_str(), found[0].ours.as_str(), found[0].theirs.as_str()), ("b\n", "x\n", "y\n"));
+        assert_eq!(
+            (
+                found[0].base.as_str(),
+                found[0].ours.as_str(),
+                found[0].theirs.as_str()
+            ),
+            ("b\n", "x\n", "y\n")
+        );
         assert_eq!(found[0].at, [2, 2, 2]);
-        assert_eq!(write_result(&pieces, "\n"), "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\nc\n");
+        assert_eq!(
+            write_result(&pieces, "\n"),
+            "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\nc\n"
+        );
         // The same change on both sides is no conflict.
         assert!(conflicts(&merge3("a\nb\n", "a\nz\n", "a\nz\n")).is_empty());
     }
@@ -1328,7 +1954,10 @@ mod tests {
     fn lines_both_sides_share_are_kept_out_of_a_conflict() {
         let pieces = merge3("a\nb\nc\n", "a\nx\nq\nc\n", "a\ny\nq\nc\n");
         let found = conflicts(&pieces);
-        assert_eq!((found[0].ours.as_str(), found[0].theirs.as_str()), ("x\n", "y\n"));
+        assert_eq!(
+            (found[0].ours.as_str(), found[0].theirs.as_str()),
+            ("x\n", "y\n")
+        );
         assert_eq!(write_result(&pieces, "\n").lines().last(), Some("c"));
         assert!(write_result(&pieces, "\n").contains(">>>>>>> theirs\nq\nc\n"));
     }
@@ -1345,7 +1974,10 @@ mod tests {
         assert_eq!(conflicts(&pieces)[0].base, "");
         // The last line has no line break: the markers still stand on lines of their own.
         let pieces = merge3("a\nb", "a\nx", "a\ny");
-        assert_eq!(write_result(&pieces, "\n"), "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\n");
+        assert_eq!(
+            write_result(&pieces, "\n"),
+            "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\n"
+        );
     }
 
     #[test]
@@ -1356,10 +1988,22 @@ mod tests {
             let (from, to): (usize, usize) = (said[0].parse().unwrap(), said[1].parse().unwrap());
             format!("{}{}{}", &text[..from], said[2], &text[to..])
         };
-        assert_eq!(apply(0, "ours"), "a\nx\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n");
-        assert_eq!(apply(0, "theirs"), "a\ny\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n");
-        assert_eq!(apply(0, "both"), "a\nx\ny\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n");
-        assert_eq!(apply(1, "neither"), "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\nc\n");
+        assert_eq!(
+            apply(0, "ours"),
+            "a\nx\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n"
+        );
+        assert_eq!(
+            apply(0, "theirs"),
+            "a\ny\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n"
+        );
+        assert_eq!(
+            apply(0, "both"),
+            "a\nx\ny\nc\n<<<<<<< ours\n1\n=======\n2\n>>>>>>> theirs\n"
+        );
+        assert_eq!(
+            apply(1, "neither"),
+            "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\nc\n"
+        );
         assert_eq!(apply(-1, "both"), "a\nx\ny\nc\n1\n2\n");
         assert_eq!(apply(-1, "neither"), "a\nc\n");
         assert!(choose(text, 2, "ours").is_err());
@@ -1374,14 +2018,22 @@ mod tests {
         let (from, to): (usize, usize) = (said[0].parse().unwrap(), said[1].parse().unwrap());
         let after = format!("{}{}{}", &text[..from], said[2], &text[to..]);
         // What a text editor's undo does: the new span is given back what it replaced.
-        let back = format!("{}{}{}", &after[..from], &text[from..to], &after[from + said[2].len()..]);
+        let back = format!(
+            "{}{}{}",
+            &after[..from],
+            &text[from..to],
+            &after[from + said[2].len()..]
+        );
         assert_eq!(back, text);
     }
 
     #[test]
     fn markers_left_are_found() {
         assert!(markers_in("a\nb\n").is_empty());
-        assert_eq!(markers_in("a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n"), [2, 4, 6]);
+        assert_eq!(
+            markers_in("a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n"),
+            [2, 4, 6]
+        );
         // A line of equals signs that is part of a heading, or a longer run, is not one.
         assert!(markers_in("Title\n=====\n<<<<<<<<\n==== ===\n").is_empty());
         assert_eq!(markers_in("<<<<<<<\r\n=======\r\n>>>>>>>\r\n"), [1, 2, 3]);
@@ -1395,9 +2047,15 @@ mod tests {
         let (base, ours, theirs) = ("a\r\nb\r\nc\r\n", "a\r\nx\r\nc\r\n", "a\r\ny\r\nc\r\n");
         assert_eq!(eol_of(&[base, ours, theirs]), "\r\n");
         let result = write_result(&merge3(base, ours, theirs), "\r\n");
-        assert_eq!(result, "a\r\n<<<<<<< ours\r\nx\r\n||||||| base\r\nb\r\n=======\r\ny\r\n>>>>>>> theirs\r\nc\r\n");
+        assert_eq!(
+            result,
+            "a\r\n<<<<<<< ours\r\nx\r\n||||||| base\r\nb\r\n=======\r\ny\r\n>>>>>>> theirs\r\nc\r\n"
+        );
         let found = blocks(&result);
-        assert_eq!((found[0].ours.as_str(), found[0].theirs.as_str()), ("x\r\n", "y\r\n"));
+        assert_eq!(
+            (found[0].ours.as_str(), found[0].theirs.as_str()),
+            ("x\r\n", "y\r\n")
+        );
         let said = choose(&result, -1, "both").unwrap();
         assert_eq!(said[2], "x\r\ny\r\n");
         assert_eq!(eol_of(&["a\nb\n", "a\n"]), "\n");
@@ -1406,16 +2064,33 @@ mod tests {
     #[test]
     fn blocks_are_the_conflicts_of_the_model_after_hand_edits() {
         let pieces = merge3("a\nb\nc\nd\ne\n", "a\nx\nc\nd\nq\n", "a\ny\nc\nd\nr\n");
-        let mut model = vec!["f".to_owned(), "\n".to_owned(), "2".to_owned(), String::new(), String::new()];
+        let mut model = vec![
+            "f".to_owned(),
+            "\n".to_owned(),
+            "2".to_owned(),
+            String::new(),
+            String::new(),
+        ];
         for c in conflicts(&pieces) {
-            model.extend(rows_of(c, ["a\nb\nc\nd\ne\n", "a\nx\nc\nd\nq\n", "a\ny\nc\nd\nr\n"]));
+            model.extend(rows_of(
+                c,
+                ["a\nb\nc\nd\ne\n", "a\nx\nc\nd\nq\n", "a\ny\nc\nd\nr\n"],
+            ));
         }
         let result = write_result(&pieces, "\n");
         let all = standing(&model, &result);
-        assert_eq!(all.iter().map(|row| row[0].as_str()).collect::<Vec<_>>(), ["0", "1"]);
+        assert_eq!(
+            all.iter().map(|row| row[0].as_str()).collect::<Vec<_>>(),
+            ["0", "1"]
+        );
         // The first is chosen: the one left is still the second conflict.
         let said = choose(&result, 0, "ours").unwrap();
-        let after = format!("{}{}{}", &result[..said[0].parse::<usize>().unwrap()], said[2], &result[said[1].parse::<usize>().unwrap()..]);
+        let after = format!(
+            "{}{}{}",
+            &result[..said[0].parse::<usize>().unwrap()],
+            said[2],
+            &result[said[1].parse::<usize>().unwrap()..]
+        );
         let left = standing(&model, &after);
         assert_eq!(left.len(), 1);
         assert_eq!(left[0][0], "1");
@@ -1426,7 +2101,13 @@ mod tests {
         let pieces = merge3(base, ours, theirs);
         let result = write_result(&pieces, "\n");
         let found = conflicts(&pieces);
-        let mut model = vec!["f".to_owned(), "\n".to_owned(), found.len().to_string(), result.clone(), String::new()];
+        let mut model = vec![
+            "f".to_owned(),
+            "\n".to_owned(),
+            found.len().to_string(),
+            result.clone(),
+            String::new(),
+        ];
         for c in found {
             model.extend(rows_of(c, [base, ours, theirs]));
         }
@@ -1435,14 +2116,30 @@ mod tests {
 
     #[test]
     fn panes_show_lines_of_context_in_plain_and_the_conflict_in_the_faces() {
-        let (model, _) = model_of("1\n2\n3\n4\nb\n6\n7\n8\n9\n", "1\n2\n3\n4\no\n6\n7\n8\n9\n", "1\n2\n3\n4\nt\n6\n7\n8\n9\n");
+        let (model, _) = model_of(
+            "1\n2\n3\n4\nb\n6\n7\n8\n9\n",
+            "1\n2\n3\n4\no\n6\n7\n8\n9\n",
+            "1\n2\n3\n4\nt\n6\n7\n8\n9\n",
+        );
         let said = panes(&model, 0, 90, "h", ["Ours", "Base", "Theirs"], 20).unwrap();
         let lines: Vec<&str> = said[0].lines().collect();
         // A heading, the names, three lines before, the conflict, three after.
         assert_eq!(lines.len(), 2 + 3 + 1 + 3, "{lines:?}");
-        assert!(lines[2].contains("2") && lines[4].contains("4") && lines[5].contains("o") && lines[5].contains("b") && lines[5].contains("t"));
+        assert!(
+            lines[2].contains("2")
+                && lines[4].contains("4")
+                && lines[5].contains("o")
+                && lines[5].contains("b")
+                && lines[5].contains("t")
+        );
         assert!(lines[8].contains("8"));
-        let faces = |row: usize| said[1..].chunks(2).find(|pair| pair[0] == row.to_string()).unwrap()[1].clone();
+        let faces = |row: usize| {
+            said[1..]
+                .chunks(2)
+                .find(|pair| pair[0] == row.to_string())
+                .unwrap()[1]
+                .clone()
+        };
         assert!(faces(5).contains("merge-ours") && !faces(4).contains("merge-ours"));
     }
 
@@ -1450,20 +2147,38 @@ mod tests {
     fn a_choice_is_tagged_with_the_side_it_took_and_markers_and_edits_are_not() {
         let (model, result) = model_of("a\nb\nc\nd\ne\n", "a\nx\nc\nd\nq\n", "a\ny\nc\nd\nr\n");
         let first = choose(&result, 0, "both").unwrap();
-        let after = format!("{}{}{}", &result[..first[0].parse::<usize>().unwrap()], first[2], &result[first[1].parse::<usize>().unwrap()..]);
+        let after = format!(
+            "{}{}{}",
+            &result[..first[0].parse::<usize>().unwrap()],
+            first[2],
+            &result[first[1].parse::<usize>().unwrap()..]
+        );
         let rows = taken(&model, &after, &["both".to_owned(), String::new()]);
         assert_eq!(rows, vec![vec!["1", "2", "ours"], vec!["2", "3", "theirs"]]);
         // Neither is tagged until it is chosen, and a hand edit of a chosen block drops its tag.
         assert!(taken(&model, &result, &[]).is_empty());
         let edited = after.replace("x\n", "xx\n");
-        assert_eq!(taken(&model, &edited, &["both".to_owned(), String::new()]).len(), 0);
+        assert_eq!(
+            taken(&model, &edited, &["both".to_owned(), String::new()]).len(),
+            0
+        );
     }
 
     #[test]
     fn words_that_differ_are_found() {
         let (ours, base) = words_apart("self.write_atomic(&path)?;", "self.write(&path)?;");
-        assert_eq!(ours.iter().map(|r| &"self.write_atomic(&path)?;"[r.clone()]).collect::<Vec<_>>(), ["write_atomic"]);
-        assert_eq!(base.iter().map(|r| &"self.write(&path)?;"[r.clone()]).collect::<Vec<_>>(), ["write"]);
+        assert_eq!(
+            ours.iter()
+                .map(|r| &"self.write_atomic(&path)?;"[r.clone()])
+                .collect::<Vec<_>>(),
+            ["write_atomic"]
+        );
+        assert_eq!(
+            base.iter()
+                .map(|r| &"self.write(&path)?;"[r.clone()])
+                .collect::<Vec<_>>(),
+            ["write"]
+        );
         let (a, b) = words_apart("same", "same");
         assert!(a.is_empty() && b.is_empty());
     }
@@ -1472,21 +2187,54 @@ mod tests {
     fn panes_lay_the_three_sides_out() {
         let pieces = merge3("let a = 1;\n", "let a = 2;\n", "let b = 1;\n");
         let c = conflicts(&pieces)[0].clone();
-        let mut model = vec!["f".to_owned(), "\n".to_owned(), "1".to_owned(), String::new(), String::new()];
-        model.extend(rows_of(&c, ["let a = 1;\n", "let a = 2;\n", "let b = 1;\n"]));
-        let said = panes(&model, 0, 90, "conflict 1 of 1", ["Ours", "Base", "Theirs"], 5).unwrap();
+        let mut model = vec![
+            "f".to_owned(),
+            "\n".to_owned(),
+            "1".to_owned(),
+            String::new(),
+            String::new(),
+        ];
+        model.extend(rows_of(
+            &c,
+            ["let a = 1;\n", "let a = 2;\n", "let b = 1;\n"],
+        ));
+        let said = panes(
+            &model,
+            0,
+            90,
+            "conflict 1 of 1",
+            ["Ours", "Base", "Theirs"],
+            5,
+        )
+        .unwrap();
         let lines: Vec<&str> = said[0].lines().collect();
         assert_eq!(lines[0], "conflict 1 of 1");
         assert!(lines[1].contains("Ours") && lines[1].contains("Theirs"));
-        assert!(lines[2].contains("let a = 2;") && lines[2].contains("let a = 1;") && lines[2].contains("let b = 1;"));
-        assert!(said[1..].chunks(2).any(|pair| pair[1].contains("diff-added-word")));
+        assert!(
+            lines[2].contains("let a = 2;")
+                && lines[2].contains("let a = 1;")
+                && lines[2].contains("let b = 1;")
+        );
+        assert!(
+            said[1..]
+                .chunks(2)
+                .any(|pair| pair[1].contains("diff-added-word"))
+        );
         assert!(panes(&model, 3, 90, "", ["", "", ""], 5).is_err());
     }
 
     #[test]
     fn only_a_path_inside_the_work_tree_is_written() {
         let top = std::env::temp_dir().canonicalize().unwrap();
-        for bad in ["", "/etc/passwd", "../x", "a/../../x", ".git/config", "dir/.GIT/hooks/x", "a\0b"] {
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            ".git/config",
+            "dir/.GIT/hooks/x",
+            "a\0b",
+        ] {
             assert!(checked_path(&top, bad).is_err(), "{bad:?}");
         }
     }

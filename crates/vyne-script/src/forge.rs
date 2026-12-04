@@ -491,7 +491,13 @@ fn token_from_keychain(_: &str) -> Option<String> {
 fn env_names(host: &str) -> Vec<String> {
     let host_part: String = host
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut names = vec![format!("VYNE_FORGE_TOKEN_{host_part}")];
     match host {
@@ -815,7 +821,9 @@ impl GitHub {
                 Check {
                     name: text(&run["name"]),
                     state,
-                    id: run["id"].as_u64().map_or_else(String::new, |id| id.to_string()),
+                    id: run["id"]
+                        .as_u64()
+                        .map_or_else(String::new, |id| id.to_string()),
                     url: text(&run["html_url"]),
                 }
             })
@@ -854,8 +862,14 @@ impl GitHub {
             ),
             ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
         ];
-        let response = http::request("GET", &format!("{}{path}", self.rest), &headers, b"", REQUEST)
-            .map_err(|error| error.replace(&self.token, "[redacted]"))?;
+        let response = http::request(
+            "GET",
+            &format!("{}{path}", self.rest),
+            &headers,
+            b"",
+            REQUEST,
+        )
+        .map_err(|error| error.replace(&self.token, "[redacted]"))?;
         if (200..300).contains(&response.status) {
             Ok(String::from_utf8_lossy(&response.body).into_owned())
         } else {
@@ -868,7 +882,10 @@ impl GitHub {
 
 /// The files of a commit or a comparison: both answer with a `files` list.
 fn listed_files(got: &Value) -> Listed<ChangedFile> {
-    let files = got["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let files = got["files"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     Listed {
         // GitHub lists at most 300 files of a commit.
         cut: files.len() >= 300,
@@ -923,15 +940,36 @@ pub(crate) fn reviewer_states(said: &[(String, String)], requested: &[String]) -
 /// What GitHub says of whether a pull request can be merged, in a few words.
 fn github_merge(got: &Value) -> Merge {
     let base = text(&got["base"]["ref"]);
-    let (state, words) = match (got["mergeable"].as_bool(), text(&got["mergeable_state"]).as_str()) {
-        (None, _) | (_, "unknown") => ("unknown", "GitHub is still working out whether it can be merged".to_owned()),
+    let (state, words) = match (
+        got["mergeable"].as_bool(),
+        text(&got["mergeable_state"]).as_str(),
+    ) {
+        (None, _) | (_, "unknown") => (
+            "unknown",
+            "GitHub is still working out whether it can be merged".to_owned(),
+        ),
         (_, "clean" | "has_hooks") => ("ready", "Can be merged".to_owned()),
-        (_, "unstable") => ("ready", "Can be merged, though some checks are not passing".to_owned()),
-        (_, "behind") => ("blocked", format!("Cannot be merged yet: the branch is behind {base}")),
-        (_, "dirty") => ("blocked", format!("Cannot be merged: it has conflicts with {base}")),
+        (_, "unstable") => (
+            "ready",
+            "Can be merged, though some checks are not passing".to_owned(),
+        ),
+        (_, "behind") => (
+            "blocked",
+            format!("Cannot be merged yet: the branch is behind {base}"),
+        ),
+        (_, "dirty") => (
+            "blocked",
+            format!("Cannot be merged: it has conflicts with {base}"),
+        ),
         (_, "draft") => ("blocked", "Cannot be merged yet: it is a draft".to_owned()),
-        (_, "blocked") => ("blocked", "Cannot be merged yet: checks or reviews the branch requires are missing".to_owned()),
-        (_, other) => ("blocked", format!("Cannot be merged yet: {}", other.replace('_', " "))),
+        (_, "blocked") => (
+            "blocked",
+            "Cannot be merged yet: checks or reviews the branch requires are missing".to_owned(),
+        ),
+        (_, other) => (
+            "blocked",
+            format!("Cannot be merged yet: {}", other.replace('_', " ")),
+        ),
     };
     Merge {
         state: state.to_owned(),
@@ -1091,7 +1129,10 @@ impl Forge for GitHub {
                 out.push('\n');
             }
         }
-        if let Ok(notes) = self.get(&format!("{prefix}/check-runs/{}/annotations?per_page=50", check.id)) {
+        if let Ok(notes) = self.get(&format!(
+            "{prefix}/check-runs/{}/annotations?per_page=50",
+            check.id
+        )) {
             for note in notes.as_array().map(Vec::as_slice).unwrap_or_default() {
                 let level = match text(&note["annotation_level"]).as_str() {
                     "failure" => "error",
@@ -1513,20 +1554,28 @@ pub(crate) fn digest(log: &str) -> Vec<String> {
             ("error", rest.trim())
         } else if let Some(rest) = trimmed.strip_prefix("##[warning]") {
             ("warning", rest.trim())
-        } else if let Some(mark) = [": error", ": warning"]
-            .iter()
-            .find(|mark| trimmed.find(**mark).is_some_and(|at| located(&trimmed[..at])))
-        {
+        } else if let Some(mark) = [": error", ": warning"].iter().find(|mark| {
+            trimmed
+                .find(**mark)
+                .is_some_and(|at| located(&trimmed[..at]))
+        }) {
             let at = trimmed.find(*mark).unwrap_or_default();
-            let kind = if *mark == ": error" { "error" } else { "warning" };
+            let kind = if *mark == ": error" {
+                "error"
+            } else {
+                "warning"
+            };
             let place = trimmed[..at].to_owned();
-            let said = trimmed[at + mark.len()..].trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+            let said = trimmed[at + mark.len()..]
+                .trim_start_matches(|c: char| c == ':' || c.is_whitespace());
             problems.push([kind.to_owned(), said.chars().take(200).collect(), place]);
             continue;
         } else {
             let lower = trimmed.to_ascii_lowercase();
             let starts = |word: &str| {
-                lower.strip_prefix(word).is_some_and(|rest| rest.starts_with([':', '[', ' ']))
+                lower
+                    .strip_prefix(word)
+                    .is_some_and(|rest| rest.starts_with([':', '[', ' ']))
             };
             // The word is dropped, with its colon: the screen says it already.
             let after = |word: &str| {
@@ -1736,7 +1785,11 @@ pub(crate) fn register(engine: &mut Engine) {
             let files = match kind.as_str() {
                 "commit" => forge.commit_files(&from)?,
                 "since" => forge.compare_files(&from, &to)?,
-                other => return Err(format!("{other:?} is not a kind of changes: commit or since")),
+                other => {
+                    return Err(format!(
+                        "{other:?} is not a kind of changes: commit or since"
+                    ));
+                }
             };
             Ok::<_, String>(encode_files(
                 &files,
@@ -1768,59 +1821,99 @@ pub(crate) fn register(engine: &mut Engine) {
     // "env" (variable, "set" or "not set"), "tool" (its name, state) and "keychain"
     // (service, account, state, the command that keeps a token there, or empty). Only
     // whether there is a token is said, never the token.
-    engine.register_fn("forge-signin", |root: String, hosts: String, base: String| {
-        let found = locate(root_of(&root)?, &hosts)?;
-        let testing = !base.is_empty();
-        let host = found.repo.host.clone();
-        let has = |token: Option<String>| {
-            if testing {
-                "not asked"
-            } else if token.is_some() {
-                "has a token"
-            } else {
-                "has no token"
-            }
-        };
-        let mut out = Vec::new();
-        record(
-            &mut out,
-            "forge",
-            &[
-                found.kind.to_owned(),
-                host.clone(),
-                login_command(&host, found.kind),
-            ],
-        );
-        for name in env_names(&host) {
-            let set = !testing && process_env(&name).is_some_and(|value| !value.trim().is_empty());
+    engine.register_fn(
+        "forge-signin",
+        |root: String, hosts: String, base: String| {
+            let found = locate(root_of(&root)?, &hosts)?;
+            let testing = !base.is_empty();
+            let host = found.repo.host.clone();
+            let has = |token: Option<String>| {
+                if testing {
+                    "not asked"
+                } else if token.is_some() {
+                    "has a token"
+                } else {
+                    "has no token"
+                }
+            };
+            let mut out = Vec::new();
             record(
                 &mut out,
-                "env",
-                &[name, if testing { "not asked" } else if set { "set" } else { "not set" }.to_owned()],
+                "forge",
+                &[
+                    found.kind.to_owned(),
+                    host.clone(),
+                    login_command(&host, found.kind),
+                ],
             );
-        }
-        let (tool, state) = match found.kind {
-            "gitlab" => ("glab", if testing { None } else { token_from_tool(&host, "gitlab") }),
-            "forgejo" | "gitea" => ("tea", if testing { None } else { crate::forgejo::token_from_tea(&host) }),
-            _ => ("gh", if testing { None } else { token_from_tool(&host, "github") }),
-        };
-        record(&mut out, "tool", &[tool.to_owned(), has(state).to_owned()]);
-        record(
-            &mut out,
-            "keychain",
-            &[
-                SERVICE.to_owned(),
-                host.clone(),
-                has(if testing { None } else { token_from_keychain(&host) }).to_owned(),
-                if cfg!(target_os = "macos") {
-                    format!("security add-generic-password -s {SERVICE} -a {host} -w")
-                } else {
-                    String::new()
-                },
-            ],
-        );
-        Ok::<_, String>(out)
-    });
+            for name in env_names(&host) {
+                let set =
+                    !testing && process_env(&name).is_some_and(|value| !value.trim().is_empty());
+                record(
+                    &mut out,
+                    "env",
+                    &[
+                        name,
+                        if testing {
+                            "not asked"
+                        } else if set {
+                            "set"
+                        } else {
+                            "not set"
+                        }
+                        .to_owned(),
+                    ],
+                );
+            }
+            let (tool, state) = match found.kind {
+                "gitlab" => (
+                    "glab",
+                    if testing {
+                        None
+                    } else {
+                        token_from_tool(&host, "gitlab")
+                    },
+                ),
+                "forgejo" | "gitea" => (
+                    "tea",
+                    if testing {
+                        None
+                    } else {
+                        crate::forgejo::token_from_tea(&host)
+                    },
+                ),
+                _ => (
+                    "gh",
+                    if testing {
+                        None
+                    } else {
+                        token_from_tool(&host, "github")
+                    },
+                ),
+            };
+            record(&mut out, "tool", &[tool.to_owned(), has(state).to_owned()]);
+            record(
+                &mut out,
+                "keychain",
+                &[
+                    SERVICE.to_owned(),
+                    host.clone(),
+                    has(if testing {
+                        None
+                    } else {
+                        token_from_keychain(&host)
+                    })
+                    .to_owned(),
+                    if cfg!(target_os = "macos") {
+                        format!("security add-generic-password -s {SERVICE} -a {host} -w")
+                    } else {
+                        String::new()
+                    },
+                ],
+            );
+            Ok::<_, String>(out)
+        },
+    );
     // Where a comment on the rows from a first to a last goes: line, side, and for more
     // than a row the first line and its side, as numbers in the old and new text.
     engine.register_fn(
@@ -2064,7 +2157,12 @@ mod tests {
             .collect();
         assert_eq!(
             pairs,
-            [("ada", "approved"), ("ben", "changes"), ("di", "requested"), ("eve", "requested")]
+            [
+                ("ada", "approved"),
+                ("ben", "changes"),
+                ("di", "requested"),
+                ("eve", "requested")
+            ]
         );
     }
 
@@ -2089,13 +2187,23 @@ an errored line is not an error\n";
         assert_eq!(
             problems,
             [
-                &["error", "this `if` has identical blocks", "crates/a/src/vcs.rs:91:5"][..],
+                &[
+                    "error",
+                    "this `if` has identical blocks",
+                    "crates/a/src/vcs.rs:91:5"
+                ][..],
                 &["error", "expected ;", "src/main.rs:7:3"][..],
                 &["error", "Process completed with exit code 1.", ""][..],
                 &["warning", "unused import: `std::fs`", "src/vcs.rs:4:5"][..],
             ]
         );
-        assert!(records.iter().filter(|text| text.as_str() == "line").count() == 8);
+        assert!(
+            records
+                .iter()
+                .filter(|text| text.as_str() == "line")
+                .count()
+                == 8
+        );
     }
 
     #[test]
@@ -2107,13 +2215,26 @@ an errored line is not an error\n";
                     .map(|(_, value)| (*value).to_owned())
             }
         };
-        let env = get(&[("GH_TOKEN", " ghp_x \n"), ("GITLAB_TOKEN", "glpat_y"), ("VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG", "mine")]);
+        let env = get(&[
+            ("GH_TOKEN", " ghp_x \n"),
+            ("GITLAB_TOKEN", "glpat_y"),
+            ("VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG", "mine"),
+        ]);
         assert_eq!(token_from_env("github.com", &env).as_deref(), Some("ghp_x"));
         // gitlab.com's variable is not sent to a self-hosted GitLab, nor GitHub's to another host.
-        assert_eq!(token_from_env("git.example.org", &env).as_deref(), Some("mine"));
-        assert_eq!(token_from_env("gitlab.com", &env).as_deref(), Some("glpat_y"));
+        assert_eq!(
+            token_from_env("git.example.org", &env).as_deref(),
+            Some("mine")
+        );
+        assert_eq!(
+            token_from_env("gitlab.com", &env).as_deref(),
+            Some("glpat_y")
+        );
         assert_eq!(token_from_env("ghe.example.org", &env), None);
-        assert_eq!(env_names("git.example.org"), ["VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG"]);
+        assert_eq!(
+            env_names("git.example.org"),
+            ["VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG"]
+        );
         let spaced = get(&[("GH_TOKEN", "has space")]);
         assert_eq!(token_from_env("github.com", &spaced), None);
     }
@@ -2121,20 +2242,32 @@ an errored line is not an error\n";
     #[test]
     fn no_token_is_said_in_words_the_sign_in_screen_knows() {
         let said = not_signed_in("git.example.org", "gitlab");
-        assert!(said.starts_with("not signed in to git.example.org: run glab auth login"), "{said}");
+        assert!(
+            said.starts_with("not signed in to git.example.org: run glab auth login"),
+            "{said}"
+        );
         assert!(said.contains("VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG"), "{said}");
     }
 
     #[test]
     fn what_github_says_of_merging_is_said_in_words() {
         let merge = |mergeable: Value, state: &str| {
-            github_merge(&json!({"mergeable": mergeable, "mergeable_state": state, "base": {"ref": "main"}}))
+            github_merge(
+                &json!({"mergeable": mergeable, "mergeable_state": state, "base": {"ref": "main"}}),
+            )
         };
         assert_eq!(merge(json!(true), "clean").state, "ready");
         assert_eq!(merge(Value::Null, "unknown").state, "unknown");
         let behind = merge(json!(true), "behind");
-        assert_eq!((behind.state.as_str(), behind.words.contains("behind main")), ("blocked", true));
-        assert!(merge(json!(false), "dirty").words.contains("conflicts with main"));
+        assert_eq!(
+            (behind.state.as_str(), behind.words.contains("behind main")),
+            ("blocked", true)
+        );
+        assert!(
+            merge(json!(false), "dirty")
+                .words
+                .contains("conflicts with main")
+        );
     }
 
     #[test]

@@ -131,7 +131,10 @@ fn parse_worktrees(bytes: &[u8]) -> Vec<Tree> {
             "worktree" => tree.path = value.to_owned(),
             "HEAD" => tree.head = value.chars().take(7).collect(),
             "branch" => {
-                tree.branch = value.strip_prefix("refs/heads/").unwrap_or(value).to_owned();
+                tree.branch = value
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(value)
+                    .to_owned();
             }
             "bare" => tree.bare = true,
             "locked" => tree.locked = Some(value.to_owned()),
@@ -154,7 +157,11 @@ fn list_trees(root: &Path) -> Result<Vec<Tree>, String> {
 fn changed_count(path: &str) -> String {
     let said = repository::query(Path::new(path), &["status", "--porcelain=v1", "-z"]);
     match said {
-        Ok(said) => said.split(|b| *b == 0).filter(|part| !part.is_empty()).count().to_string(),
+        Ok(said) => said
+            .split(|b| *b == 0)
+            .filter(|part| !part.is_empty())
+            .count()
+            .to_string(),
         Err(_) => String::new(),
     }
 }
@@ -169,7 +176,8 @@ fn git_worktrees(root: &Path) -> Result<Vec<Vec<String>>, String> {
         .into_iter()
         .enumerate()
         .map(|(n, tree)| {
-            let there = std::fs::canonicalize(&tree.path).unwrap_or_else(|_| PathBuf::from(&tree.path));
+            let there =
+                std::fs::canonicalize(&tree.path).unwrap_or_else(|_| PathBuf::from(&tree.path));
             let changed = if tree.prunable.is_some() || tree.bare {
                 String::new()
             } else {
@@ -182,7 +190,15 @@ fn git_worktrees(root: &Path) -> Result<Vec<Vec<String>>, String> {
                 if n == 0 { "1" } else { "" }.to_owned(),
                 if tree.locked.is_some() { "1" } else { "" }.to_owned(),
                 tree.locked.unwrap_or_default(),
-                tree.prunable.map(|why| if why.is_empty() { "prunable".to_owned() } else { why }).unwrap_or_default(),
+                tree.prunable
+                    .map(|why| {
+                        if why.is_empty() {
+                            "prunable".to_owned()
+                        } else {
+                            why
+                        }
+                    })
+                    .unwrap_or_default(),
                 changed,
                 if there == here { "1" } else { "" }.to_owned(),
             ]
@@ -194,11 +210,21 @@ fn git_worktrees(root: &Path) -> Result<Vec<Vec<String>>, String> {
 /// `HEAD` or a shorthand such as `@{-1}` that Git would turn into another name.
 pub(crate) fn branch_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
     let bad = || format!("{name:?} is not a branch name");
-    if name.is_empty() || name.starts_with('-') || name.contains(['\0', '\n']) || name.contains("@{") || name == "HEAD" {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.contains(['\0', '\n'])
+        || name.contains("@{")
+        || name == "HEAD"
+    {
         return Err(bad());
     }
-    let said = repository::query(root, &["check-ref-format", "--branch", name]).map_err(|_| bad())?;
-    if text_of(said) == name { Ok(name) } else { Err(bad()) }
+    let said =
+        repository::query(root, &["check-ref-format", "--branch", name]).map_err(|_| bad())?;
+    if text_of(said) == name {
+        Ok(name)
+    } else {
+        Err(bad())
+    }
 }
 
 fn exists(root: &Path, reference: &str) -> bool {
@@ -242,7 +268,13 @@ fn run_git(root: &Path, arguments: &[&str], changes_files: bool) -> Result<(), S
 /// refuses for a branch not merged), "delete-force" (`-D`) or "upstream" (to `other`, a
 /// branch; "" removes it). `track` makes a new branch follow the branch it starts from.
 /// Returns the branch's name afterwards. Git's reason is the error.
-fn branch_act(root: &Path, action: &str, name: &str, other: &str, track: bool) -> Result<String, String> {
+fn branch_act(
+    root: &Path,
+    action: &str,
+    name: &str,
+    other: &str,
+    track: bool,
+) -> Result<String, String> {
     let name = branch_name(root, name)?;
     let local = format!("refs/heads/{name}");
     // Tracking is of a branch that is named: a branch from HEAD follows nothing.
@@ -255,14 +287,24 @@ fn branch_act(root: &Path, action: &str, name: &str, other: &str, track: bool) -
             }
             let start = start_point(root, other, track)?;
             if action == "create" {
-                run_git(root, &["branch", mode, "--end-of-options", name, &start], false)?;
+                run_git(
+                    root,
+                    &["branch", mode, "--end-of-options", name, &start],
+                    false,
+                )?;
             } else {
-                run_git(root, &["switch", mode, "-c", name, "--end-of-options", &start], true)?;
+                run_git(
+                    root,
+                    &["switch", mode, "-c", name, "--end-of-options", &start],
+                    true,
+                )?;
             }
         }
         "checkout" => {
             if !exists(root, &local) {
-                return Err(format!("{name} is not a local branch: make one from the remote branch first"));
+                return Err(format!(
+                    "{name} is not a local branch: make one from the remote branch first"
+                ));
             }
             run_git(root, &["switch", "--end-of-options", name], true)?;
         }
@@ -277,7 +319,11 @@ fn branch_act(root: &Path, action: &str, name: &str, other: &str, track: bool) -
         }
         "upstream" => {
             if other.is_empty() {
-                run_git(root, &["branch", "--unset-upstream", "--end-of-options", name], false)?;
+                run_git(
+                    root,
+                    &["branch", "--unset-upstream", "--end-of-options", name],
+                    false,
+                )?;
             } else if other.starts_with('-') || other.contains(['\0', '\n']) {
                 return Err(format!("{other:?} is not a branch"));
             } else {
@@ -307,7 +353,9 @@ fn tree_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     let whole = if given.is_absolute() {
         given.to_path_buf()
     } else {
-        root.parent().ok_or_else(|| bad("the repository has no parent directory"))?.join(given)
+        root.parent()
+            .ok_or_else(|| bad("the repository has no parent directory"))?
+            .join(given)
     };
     for part in whole.components() {
         match part {
@@ -316,7 +364,10 @@ fn tree_path(root: &Path, path: &str) -> Result<PathBuf, String> {
             _ => {}
         }
     }
-    let common = repository::query(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = repository::query(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
     if whole.starts_with(text_of(common)) {
         return Err(bad("it is inside the git directory"));
     }
@@ -327,7 +378,13 @@ fn tree_path(root: &Path, path: &str) -> Result<PathBuf, String> {
 /// "add-new" (with the new branch `branch`, from `start` or HEAD), "remove" (the worktree
 /// at `path`, which Git refuses while it has changes), "remove-force" (also then) or
 /// "prune" (what Git calls stale). Returns the path, or "" for prune.
-fn tree_act(root: &Path, action: &str, path: &str, branch: &str, start: &str) -> Result<String, String> {
+fn tree_act(
+    root: &Path,
+    action: &str,
+    path: &str,
+    branch: &str,
+    start: &str,
+) -> Result<String, String> {
     if action == "prune" {
         run_git(root, &["worktree", "prune"], false)?;
         return Ok(String::new());
@@ -341,13 +398,33 @@ fn tree_act(root: &Path, action: &str, path: &str, branch: &str, start: &str) ->
                 if !exists(root, &format!("refs/heads/{branch}")) {
                     return Err(format!("{branch} is not a local branch"));
                 }
-                run_git(root, &["worktree", "add", "--end-of-options", &place, branch], true)?;
+                run_git(
+                    root,
+                    &["worktree", "add", "--end-of-options", &place, branch],
+                    true,
+                )?;
             } else {
                 if exists(root, &format!("refs/heads/{branch}")) {
                     return Err(format!("{branch} is already a branch"));
                 }
-                let from = if start.is_empty() { resolve(root, "HEAD")? } else { resolve(root, start)? };
-                run_git(root, &["worktree", "add", "-b", branch, "--end-of-options", &place, &from], true)?;
+                let from = if start.is_empty() {
+                    resolve(root, "HEAD")?
+                } else {
+                    resolve(root, start)?
+                };
+                run_git(
+                    root,
+                    &[
+                        "worktree",
+                        "add",
+                        "-b",
+                        branch,
+                        "--end-of-options",
+                        &place,
+                        &from,
+                    ],
+                    true,
+                )?;
             }
             Ok(place)
         }
@@ -379,7 +456,9 @@ fn tree_act(root: &Path, action: &str, path: &str, branch: &str, start: &str) ->
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-branches", |root: String| git_branches(full(&root)?));
-    engine.register_fn("vc-git-worktrees", |root: String| git_worktrees(full(&root)?));
+    engine.register_fn("vc-git-worktrees", |root: String| {
+        git_worktrees(full(&root)?)
+    });
     engine.register_fn(
         "vc-git-branch-act",
         |root: String, action: String, name: String, other: String, track: bool| {
@@ -415,7 +494,10 @@ mod tests {
                     \nrefs/heads/old\0ccccccc\0origin/old\0[gone]\x00300\0x\0 \0\0";
         let rows = parse_branches(said.as_bytes(), 1000);
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0][..6], ["local", "main", "origin/main", "1", "2", "bbbbbbb"]);
+        assert_eq!(
+            rows[0][..6],
+            ["local", "main", "origin/main", "1", "2", "bbbbbbb"]
+        );
         assert_eq!(rows[0][9..11], ["1", "/w/r"]);
         assert_eq!(rows[1][1], "old");
         assert_eq!(rows[1][11], "1");
@@ -429,7 +511,10 @@ mod tests {
                     worktree /a/gone\0HEAD 1111111111\0branch refs/heads/x\0prunable gitdir file points to non-existent location\0\0";
         let trees = parse_worktrees(said.as_bytes());
         assert_eq!(trees.len(), 3);
-        assert_eq!((trees[0].branch.as_str(), trees[0].head.as_str()), ("main", "1234567"));
+        assert_eq!(
+            (trees[0].branch.as_str(), trees[0].head.as_str()),
+            ("main", "1234567")
+        );
         assert_eq!(trees[1].branch, "");
         assert_eq!(trees[1].locked.as_deref(), Some("agent working"));
         assert!(trees[2].prunable.is_some());
