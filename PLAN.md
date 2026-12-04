@@ -3071,21 +3071,31 @@ indicators are not part of this: they are [M27](#m27--basic-git), built in and e
 **Risk:** very large scope; parsing command output can break across tool versions,
 and partial staging can corrupt the index if patches are wrong.
 
-- [ ] Shared VCS interface that still exposes what differs between the two
-- [ ] Status buffer, log, diff views with syntax and word-level highlighting
-- [ ] Git: stage and unstage by file, hunk and line
-- [ ] JJ: describe, new, split, squash
-- [ ] Commit, branch or bookmark, checkout, worktrees or workspaces
-- [ ] Push, pull, fetch, rebase
-- [ ] Git and JJ actions and their options offered through transient menus (M2)
-- [ ] Merge editor for conflicts: base, both sides and the editable result shown
+- [x] Shared VCS interface that still exposes what differs between the two (done 2026-12-04:
+      one `vc` package; colocated repositories open as JJ and Git-only keys say they do not
+      apply, J1/J2 1ccb466)
+- [x] Status buffer, log, diff views with syntax and word-level highlighting (done 2026-12-04:
+      G1, G5, G6 381befe, D1; leftovers 388b35b, d69ebe8)
+- [x] Git: stage and unstage by file, hunk and line (done 2026-12-04: G2, G3; new and deleted
+      files by hunk and line 388b35b)
+- [x] JJ: describe, new, split, squash (done 2026-12-04: J2 1ccb466, split -i and squash -i J3
+      8686824, rebase 388b35b)
+- [x] Commit, branch or bookmark, checkout, worktrees or workspaces (done 2026-12-04: G4, G7
+      984e9b0, bookmarks and workspaces 1ccb466, leftovers 388b35b; the worktree for a pull
+      request waits for R5)
+- [x] Push, pull, fetch, rebase (done 2026-12-04: G8 18ec376 and f427a4e, `vyne askpass` and JJ
+      rebase 388b35b, rebase todo leftovers d69ebe8)
+- [x] Git and JJ actions and their options offered through transient menus (M2) (done
+      2026-12-04: every G and J item's menu)
+- [x] Merge editor for conflicts: base, both sides and the editable result shown
       together with word-level differences; take either side, both or neither for
       each conflict or the whole file; move between conflicts; undo; mark resolved
-      and continue the merge or rebase
-- [ ] Merge editor handles conflicts that are not plain text edits (renamed, deleted,
-      binary files), shows JJ conflicts, and can be started as Git's merge tool
-- [ ] Nothing is written as resolved without being asked for, and conflict markers
-      left in a result are reported first
+      and continue the merge or rebase (done 2026-12-04: G9 67621d0)
+- [x] Merge editor handles conflicts that are not plain text edits (renamed, deleted,
+      binary files), shows JJ conflicts, and can be started as Git's merge tool (done
+      2026-12-04: G10 817bd87, J3 8686824)
+- [x] Nothing is written as resolved without being asked for, and conflict markers
+      left in a result are reported first (done 2026-12-04: G9 67621d0)
 
 The owner's design shows the merge editor (section 1.10): check these items against that
 screen before building it.
