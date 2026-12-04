@@ -358,7 +358,7 @@ Example:
 (vc-git-command root verb options remote branch)
 ```
 
-Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip and abort are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
+Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), or the verbs of the interactive rebase and the stash: "rebase-i" (branch is what to rebase onto; the todo kept by vc-git-rebase-save is checked once more and Git is given a copy of it by /bin/cp, as its todo), "stash-push" (branch is the message, "" for none; options --include-untracked and --keep-index), "stash-apply", "stash-pop" and "stash-drop" (remote is the stash, as stash@{N} with N a position of vc-git-stashes) and "stash-branch" (as they, and branch the new branch's name; refused as vc-git-branch-act refuses names), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip, abort and every stash verb but drop are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
 
 Example:
 
@@ -498,12 +498,54 @@ Example:
 (vc-git-operation root)
 ```
 
-Return what is going on in the Git repository at a full path, as a list of six strings: "rebase", "merge", "cherry-pick" or "revert" ("" if nothing is), the step and the count of steps of a rebase ("2" and "5"; "" for the others), the branch it is for, what it is onto (a short hash) or, for a merge, the first line of its message ("" if not known), and a sixth that is always "" for now.
+Return what is going on in the Git repository at a full path, as a list of six strings: "rebase", "merge", "cherry-pick" or "revert" ("" if nothing is), the step and the count of steps of a rebase ("2" and "5"; "" for the others), the branch it is for, what it is onto (a short hash) or, for a merge, the first line of its message ("" if not known), and a sixth that is "1" for an interactive rebase.
 
 Example:
 
 ```scheme
 (lambda () (vc-git-operation "/work/vyne"))
+```
+
+## `vc-git-rebase-forget`
+
+```scheme
+(vc-git-rebase-forget root)
+```
+
+Forget the todo that vc-git-rebase-todo started for the Git repository at a full path, and delete its file. Return #t.
+
+Example:
+
+```scheme
+(lambda () (vc-git-rebase-forget "/work/vyne"))
+```
+
+## `vc-git-rebase-save`
+
+```scheme
+(vc-git-rebase-save root base text)
+```
+
+Check the text of an interactive rebase's buffer and keep it as the todo Git is to be given, and return it as it is kept. A line is blank, a comment (#), or one of pick, reword, edit, squash, fixup and drop (or their letters) and a commit of base..HEAD that is not on another line, by 4 or more letters of its hash; it is written with the verb, the full hash and the commit's own subject, so that nothing the user typed after the hash is kept. A reword is kept as an edit, so that the rebase stops there for the message to be changed. exec, break, label, reset, merge, update-ref and every other line are refused, with the line and why, as a squash or fixup with no commit above it is, and a todo with no line that picks a commit. A line left out drops that commit. It is refused while a rebase is going on, and when no todo was started with vc-git-rebase-todo.
+
+Example:
+
+```scheme
+(lambda () (vc-git-rebase-save "/work/vyne" "main" "pick 1a2b3c4 subject"))
+```
+
+## `vc-git-rebase-todo`
+
+```scheme
+(vc-git-rebase-todo root base)
+```
+
+Start the todo of an interactive rebase of the Git repository at a full path onto base (a commit as vc-git-command takes it for a rebase), and return it as a list of five strings: the file it is kept in, the branch ("" if HEAD is detached), the short hash of base, the number of commits, and the text for the buffer: a comment saying what it is, a line \`pick hash subject\` for each commit that base..HEAD has that is not a merge, oldest first, and comments saying what each verb does. Refused while a rebase, merge, cherry-pick or revert is going on, and when there is nothing to rebase.
+
+Example:
+
+```scheme
+(lambda () (vc-git-rebase-todo "/work/vyne" "main"))
 ```
 
 ## `vc-git-recent`
@@ -562,6 +604,34 @@ Example:
 (lambda () (vc-git-staged-diff "/work/vyne"))
 ```
 
+## `vc-git-stash-preview`
+
+```scheme
+(vc-git-stash-preview root stash)
+```
+
+Return a preview of a stash of the Git repository at a full path, as a list of strings: its name, its branch, the number of files it changes, the lines it adds and removes, the number of untracked files it holds, "1" if it kept what was staged apart from the rest, and its changes as the stash buffer draws them: a line \`▾ path\` for each file (with (new file), (deleted), (binary) or (renamed from ...) after it), then its hunks as Git wrote them, up to 400 lines. stash must be exactly stash@{N} with N a position vc-git-stashes lists, or it is refused. It asks Git several things: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-stash-preview "/work/vyne" "stash@{0}"))
+```
+
+## `vc-git-stashes`
+
+```scheme
+(vc-git-stashes root)
+```
+
+Return the stashes of the Git repository at a full path, newest first, from \`git stash list -z\`, as a list of lists of strings: the position ("0"), the name ("stash@{0}"), the message Git gave it ("WIP on main: 1a2b3c4 subject"), the time it was made in seconds, its age (such as 5m or 2d) and the branch the message names ("" if it names none).
+
+Example:
+
+```scheme
+(lambda () (vc-git-stashes "/work/vyne"))
+```
+
 ## `vc-git-status`
 
 ```scheme
@@ -582,7 +652,7 @@ Example:
 (vc-git-summary root verb output code)
 ```
 
-Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is "ok", "failed" or "stopped" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show ("3 new commits on main", "rejected: the remote has commits you do not have", "stopped at 2/5 on a conflict", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer ("rejected", "conflict", "credentials" or ""), and the output with the user and password of any URL taken out.
+Say what a run of vc-git-command came to, from the verb, what it printed and its exit code (-1 if it was ended): a list of four strings. The state is "ok", "failed" or "stopped" (a conflict that is to be settled, with the rebase or merge still going on). Next a line to show ("3 new commits on main", "rejected: the remote has commits you do not have", "stopped at 2/5 on a conflict", or why it failed; a missing password or passphrase is said in plain words), then a hint of what to offer ("rejected", "conflict", "credentials", "edit" for an interactive rebase that stopped to change a commit, "stash-conflict" for a stash that conflicts with the files, or ""), and the output with the user and password of any URL taken out.
 
 Example:
 

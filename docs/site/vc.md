@@ -173,7 +173,7 @@ and while a rebase, a merge, a cherry-pick or a revert is going on, a line says 
 | `F` Pull | `- r` `--rebase`, `- f` `--ff-only`, `- a` `--autostash` | `u` the upstream, `e` a remote and branch |
 | `P` Push | `- u` `--set-upstream` | `u` the upstream (a branch with none asks for a remote and sets it: the first push), `e` a remote and branch, `f` force with lease |
 | `m` Merge | `- n` `--no-ff`, `- f` `--ff-only`, `- a` `--autostash` | `m` a branch, `c` continue, `a` abort |
-| `r` Rebase | `- a` `--autostash` | `r` onto a branch, `u` onto the upstream, `c` continue, `s` skip, `a` abort |
+| `r` Rebase | `- a` `--autostash` | `r` onto a branch, `u` onto the upstream, `i` interactively, `c` continue, `s` skip, `a` abort |
 
 Git runs on a task, never on the editor's thread, and writes into a buffer of its own so that its progress is seen as it comes
 (`--progress`, read from stderr). `*vc-process: <repository>*` has an entry for each run: `▸`/`▾` to fold it, `✓` done, `●` going on or `✗`
@@ -205,8 +205,69 @@ saying why, when the repository's own settings name `core.sshCommand`, `core.git
 `receivepack` or `vcs`, or a `url.….insteadOf` that leads to `ext::`, whether set in the repository's config or in a file it includes; your own
 Git settings run as usual. Pull, merge, rebase, continue, skip and abort are refused when the repository's settings name a filter or a merge driver.
 Passwords and passphrases are not asked for: ssh and https use your ssh-agent or credential helper, and a run that needed one says so in
-plain words and fails. No URL's user or password is shown. Left for later: the interactive rebase (an `i` entry in the `r` menu), the stash menu,
-a prompt for a passphrase, and the merge editor for conflicts (until then a conflicted file is opened to edit).
+plain words and fails. No URL's user or password is shown. Left for later: a prompt for a passphrase, and the merge editor for conflicts
+(until then a conflicted file is opened to edit).
+
+## Interactive rebase
+
+`r i` rebases interactively. In a log (or a commit's diff) the commit at point is the base, the commits after it being the ones rebased; elsewhere it asks
+for a branch or a commit. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does):
+
+```
+# Rebase 5 commits of m9-git-jj onto main · oldest first · edit the words or use the keys
+pick a41c2e9 feat: the vc status buffer
+fixup 3e91a0c wip: does not build
+reword 5c19e02 fix: run status on a task
+pick 7be0d11 test: status does not wait for Git
+drop c1e0b7d debug prints
+```
+
+The buffer is read-only so that the letters are keys, and the mode line counts the commits and how many are dropped.
+
+| Key | Does |
+|---|---|
+| `p`, `r`, `e`, `s`, `f`, `d` | Put pick, reword, edit, squash, fixup or drop on the line at point |
+| `M-p`, `M-n` | Move the commit up or down |
+| `RET` | Show the commit in a diff buffer beside |
+| `u` | Undo the last change |
+| `t`, `C-c C-t` | Type in the todo as text, and back to the keys |
+| `C-c C-c` | Check the todo and start the rebase |
+| `C-c C-k` | Leave, with nothing run |
+
+Typed text is read, not trusted. When the rebase is started, Rust checks every line: a blank line or a `#` comment, or one of the six verbs (or its letter)
+and the hash of a commit of the range, by four or more letters, on one line only. Everything else is refused with its line and why: `exec`, `break`,
+`label`, `reset`, `merge`, `update-ref` and any other verb, a hash that is not one of the commits, and a `squash` or `fixup` with no commit above it. What you
+typed after the hash is not kept: Git is given the commit's own subject. A line you delete drops that commit. The checked todo is written to a file in a
+directory only you can enter, and Git is started with `GIT_SEQUENCE_EDITOR` set to `/bin/cp -- <that file>`, which copies it over Git's own todo; no shell
+text is built from what you typed. The file is checked again as the command is built, and a repository whose settings name a filter or a merge driver is refused, as for any rebase.
+The run is an entry in the process buffer, like the others.
+
+A reword stops the rebase at that commit (it is given to Git as an edit), because no editor can run inside it: the entry says so, `c w` changes the
+message of the commit with the usual commit buffer, and `r c` goes on. A squash keeps the joined message, as it is, without asking for it to be edited.
+A conflict stops the rebase as it does for `r r`: fix the files, stage them and `r c`; `r s` skips and `r a` aborts. The status buffer says `(interactive)` on its Rebasing line.
+
+## Stashes
+
+`z` is the stash menu. `- u` (`--include-untracked`) and `- k` (`--keep-index`) are its arguments; `z` stashes the changes now (asking for a message, which may be
+empty), `l` opens the stash list, and `a`, `p`, `k` and `b` apply, pop, drop and branch from a stash: the one at point in the list, or one asked for.
+
+`*vc-stashes: <repository>*` lists the stashes (`stash@{0}`, its message and its age) with what the one shown holds below: its branch, how many files, the lines
+added and removed, the untracked files it keeps, whether it kept what was staged apart, and each file with its changes. Only the changes to tracked files are drawn, up to 400 lines.
+
+| Key | Does |
+|---|---|
+| `a` | Apply the stash, keeping it |
+| `p` | Pop it: apply it and drop it |
+| `k` | Drop it, after a question that says it cannot be undone and has no as its first answer; the entry says which commit it was |
+| `b` | Make a branch from it (asks for the name): Git applies the stash there and drops it |
+| `z` | The stash menu |
+| `RET`, `M-n`, `M-p` | Show the stash at point; the next and the previous stash (the arrow keys and `C-n`, `C-p` do the same) |
+| `g`, `q` | Read the list again, leave |
+
+Each is a run of the process buffer. An apply or a pop that conflicts with the files says so, leaves the conflicted files in the working tree and lists them
+under the entry, and a pop keeps the stash. A stash is only given to Git as `stash@{N}`, with N a position of the list as it is when the command is built;
+nothing typed reaches Git as a ref. Stashing, applying, popping and making a branch are refused when the repository's settings name a filter or a merge driver.
+The status buffer shows no section for stashes: its key bar says `z stash`.
 
 ## Committing
 

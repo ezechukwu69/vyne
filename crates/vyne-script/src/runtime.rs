@@ -746,6 +746,8 @@ fn engine(
     crate::vclog::register(&mut engine);
     crate::vcbranch::register(&mut engine);
     crate::vcremote::register(&mut engine);
+    crate::vcstash::register(&mut engine);
+    crate::vctodo::register(&mut engine);
     crate::http::register(&mut engine);
     crate::forge::register(&mut engine);
     crate::suggest::register(&mut engine);

@@ -15,6 +15,8 @@ use crate::repository;
 use crate::vcbranch::branch_name;
 use crate::vclog::names_programs;
 use crate::vcs::{full, revision, text_of};
+use crate::vcstash::stash_ref;
+use crate::vctodo::{editor_for, kept};
 
 /// The protocols a remote command may use: nothing else, `ext::` above all.
 const PROTOCOLS: [&str; 4] = ["https", "ssh", "git", "file"];
@@ -26,7 +28,8 @@ fn allowed(verb: &str) -> &'static [&'static str] {
         "pull" => &["--rebase", "--ff-only", "--autostash"],
         "push" => &["--set-upstream", "--force-with-lease"],
         "merge" => &["--no-ff", "--ff-only", "--autostash"],
-        "rebase" => &["--autostash"],
+        "rebase" | "rebase-i" => &["--autostash"],
+        "stash-push" => &["--include-untracked", "--keep-index"],
         _ => &[],
     }
 }
@@ -77,7 +80,7 @@ fn ref_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
 
 /// What a merge or a rebase is to take: a name that is a commit, as it was typed, as it
 /// is the name that Git says in its messages. Not an option, and not a range.
-fn commit_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
+pub(crate) fn commit_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
     revision(name)?;
     if name.contains("..") {
         return Err(format!("{name:?} is not a commit"));
@@ -150,8 +153,8 @@ fn limits() -> Vec<String> {
 /// Which operation is going on in the repository: "rebase", "merge", "cherry-pick" or
 /// "revert", the step and the count of steps ("" for those without), the branch it is
 /// for and what it is onto or merging ("" if not known), and a last one kept empty for
-/// the interactive rebase of G8b. (All empty if there is none.)
-fn operation(root: &Path) -> Result<Vec<String>, String> {
+/// "1" for a rebase that is interactive. (All empty if there is none.)
+pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
     let names = [
         "rebase-merge",
         "rebase-apply",
@@ -182,7 +185,7 @@ fn operation(root: &Path) -> Result<Vec<String>, String> {
             read(paths[0], "end"),
             branch_of(read(paths[0], "head-name")),
             short(read(paths[0], "onto")),
-            String::new(),
+            if paths[0].join("interactive").exists() { "1" } else { "" }.to_owned(),
         ]);
     }
     if paths[1].is_dir() && !paths[1].join("applying").exists() {
@@ -243,7 +246,10 @@ fn has_upstream(root: &Path) -> bool {
 /// `refused_for_remote` and `names_programs`.
 fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &str) -> Result<Vec<String>, String> {
     let reaches = matches!(verb, "fetch" | "pull" | "push");
-    if matches!(verb, "fetch" | "pull" | "push" | "merge" | "rebase") {
+    if matches!(
+        verb,
+        "fetch" | "pull" | "push" | "merge" | "rebase" | "rebase-i" | "stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch"
+    ) {
         for option in options {
             if !allowed(verb).contains(&option.as_str()) {
                 return Err(format!("{option} is not an argument of {verb}"));
@@ -255,12 +261,17 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     if reaches {
         refused_for_remote(root)?;
     }
-    if matches!(verb, "pull" | "merge" | "rebase" | "continue" | "skip" | "abort") && names_programs(root)? {
+    let filtered = matches!(
+        verb,
+        "pull" | "merge" | "rebase" | "rebase-i" | "continue" | "skip" | "abort" | "stash-push" | "stash-apply" | "stash-pop" | "stash-branch"
+    );
+    if filtered && names_programs(root)? {
         return Err(
             "This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned(),
         );
     }
     let mut git = repository::git(root);
+    let mut sequence_editor: Option<String> = None;
     let mut shown = vec!["git".to_owned()];
     let mut rest: Vec<String> = Vec::new();
     let separate = |rest: &mut Vec<String>| rest.push("--end-of-options".to_owned());
@@ -338,6 +349,52 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             rest.push(target.to_owned());
             shown.push(target.to_owned());
         }
+        "rebase-i" => {
+            // The todo that the user's buffer held, checked again: Git's own is replaced
+            // by a copy of that file, by a fixed program with the file as its argument.
+            let now = operation(root)?;
+            if !now[0].is_empty() {
+                return Err(format!("A {} is going on: go on with it or abort it first", now[0]));
+            }
+            let target = commit_name(root, branch)?;
+            kept(root, target)?;
+            sequence_editor = Some(editor_for(root)?);
+            rest.extend(["rebase".to_owned(), "--interactive".to_owned()]);
+            rest.extend(options.iter().cloned());
+            separate(&mut rest);
+            rest.push(target.to_owned());
+            shown.extend(["rebase".to_owned(), "-i".to_owned()]);
+            shown.extend(options.iter().cloned());
+            shown.push(target.to_owned());
+        }
+        "stash-push" => {
+            rest.extend(["stash".to_owned(), "push".to_owned()]);
+            rest.extend(options.iter().cloned());
+            shown.extend(["stash".to_owned(), "push".to_owned()]);
+            shown.extend(options.iter().cloned());
+            // The message is the value of -m, which Git takes whatever it starts with.
+            if !branch.is_empty() {
+                if branch.contains(['\0', '\n', '\r']) {
+                    return Err("A stash message is one line".to_owned());
+                }
+                rest.extend(["-m".to_owned(), branch.to_owned()]);
+                shown.extend(["-m".to_owned(), format!("{branch:?}")]);
+            }
+        }
+        "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch" => {
+            // `remote` is the stash, as stash@{N}; checked against the list.
+            let stash = stash_ref(root, remote)?;
+            let what = verb.trim_start_matches("stash-");
+            rest.extend(["stash".to_owned(), what.to_owned()]);
+            shown.extend(["stash".to_owned(), what.to_owned()]);
+            if verb == "stash-branch" {
+                let name = branch_name(root, branch)?;
+                rest.push(name.to_owned());
+                shown.push(name.to_owned());
+            }
+            rest.push(stash.clone());
+            shown.push(stash);
+        }
         _ => {
             let now = operation(root)?;
             let kind = now[0].as_str();
@@ -357,10 +414,14 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
         git.args(limits());
     } else {
         git.args(["-c", "submodule.recurse=false", "-c", "sequence.editor=true"]);
+        if verb == "rebase-i" {
+            // Lines missing from the todo are dropped, and nothing else is added to it.
+            git.args(["-c", "rebase.missingCommitsCheck=ignore", "-c", "rebase.updateRefs=false"]);
+        }
     }
     git.args(&rest);
     git.env("GIT_EDITOR", "true");
-    git.env("GIT_SEQUENCE_EDITOR", "true");
+    git.env("GIT_SEQUENCE_EDITOR", sequence_editor.as_deref().unwrap_or("true"));
     if reaches {
         // The environment's list is the one that holds over the repository's own.
         git.env("GIT_ALLOW_PROTOCOL", PROTOCOLS.join(":"));
@@ -381,7 +442,13 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     }
     line.extend(sets);
     line.push("git".to_owned());
-    line.extend(git.get_args().map(|argument| argument.to_string_lossy().into_owned()));
+    // Git's own clean of the untracked files a stash takes is told to match pathspecs
+    // literally too, and then leaves them where they were: a stash is given no pathspec.
+    line.extend(
+        git.get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .filter(|argument| !(verb == "stash-push" && argument == "--literal-pathspecs")),
+    );
     Ok(line)
 }
 
@@ -436,6 +503,9 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
     if code < 0 {
         return done("failed", "stopped before it ended".to_owned(), "");
     }
+    if verb.starts_with("stash-") {
+        return summarize_stash(verb, &lines, code, done);
+    }
     if code != 0 {
         if find("[rejected]") || find("[remote rejected]") {
             let why = if find("(fetch first)") || find("(non-fast-forward)") {
@@ -470,6 +540,15 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
             line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned()
         });
         return done("failed", said, "");
+    }
+    // An interactive rebase that stops at a commit to be edited, as Git does for an edit
+    // line, ends without failing, with the rebase still going on.
+    if matches!(verb, "rebase-i" | "continue" | "skip")
+        && let Ok(now) = operation(root)
+        && now[0] == "rebase"
+    {
+        let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
+        return done("stopped", format!("stopped{step}, to change the commit: c w rewords it, then r c goes on"), "edit");
     }
     let (commits, names, fresh) = ref_changes(root, &text);
     let mut bits: Vec<String> = Vec::new();
@@ -509,6 +588,34 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
         _ => bits.join(" · "),
     };
     done("ok", summary, "")
+}
+
+/// What a stash command came to: "ok" with a line, or "failed" and, if apply, pop or
+/// branch stopped on a conflict, the hint "stash-conflict".
+fn summarize_stash(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, String, &str) -> Vec<String>) -> Vec<String> {
+    let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
+    if code != 0 {
+        if find("CONFLICT") || find("conflict") {
+            let kept = if verb == "stash-apply" { "" } else { ": the stash is kept" };
+            return done("failed", format!("it conflicts with what is here{kept}"), "stash-conflict");
+        }
+        let last = lines.iter().rev().find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
+        let last = last.or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()));
+        let said = last.map_or(format!("exit code {code}"), |line| {
+            line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned()
+        });
+        return done("failed", said, "");
+    }
+    let dropped = lines.iter().find(|line| line.starts_with("Dropped ")).map(|line| line.trim().to_owned());
+    let said = match verb {
+        "stash-push" if find("No local changes") => "nothing to stash: no changes".to_owned(),
+        "stash-push" => "stashed".to_owned(),
+        "stash-apply" => "applied, the stash is kept".to_owned(),
+        "stash-pop" => "applied, and the stash dropped".to_owned(),
+        "stash-drop" => dropped.unwrap_or_else(|| "dropped".to_owned()),
+        _ => "branch made from the stash, which is applied and dropped".to_owned(),
+    };
+    done("ok", said, "")
 }
 
 fn now_ms() -> i64 {

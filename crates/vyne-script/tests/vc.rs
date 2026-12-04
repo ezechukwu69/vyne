@@ -2180,3 +2180,170 @@ fn a_pull_that_conflicts_stops_and_the_status_says_which_rebase_and_offers_its_k
     s.run("r c");
     assert!(s.heard().join(" ").contains("still have conflicts"));
 }
+
+// G8b: the interactive rebase's todo, and stashes.
+
+/// A string as Scheme text, for code that is built here.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+/// A repository with a branch `base` at its first commit and five commits above it.
+fn five(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["branch", "base"]);
+    for (n, word) in ["one", "two", "three", "four", "five"].iter().enumerate() {
+        commit_file(&r, &format!("f{n}.txt"), &format!("{word}\n"), word);
+    }
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+#[test]
+fn an_interactive_rebase_is_given_the_checked_todo_and_stops_at_a_reword() {
+    let (r, mut s) = five("vc-g8b-rebase");
+    let root = r.0.display().to_string();
+    let todo = value(&mut s, &format!("(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")", quoted(&root)));
+    let todo = todo.replace("\\n", "\n");
+    let parts: Vec<&str> = todo.split("@@@").collect();
+    assert_eq!((parts[1], parts[3]), ("main", "5"), "{todo}");
+    assert!(parts[4].starts_with("# Rebase 5 commits of main onto "), "{todo}");
+    // A fixup, a reword and a drop; the rest are picked.
+    let mut chosen = String::new();
+    for line in parts[4].lines() {
+        let verb = [(" two", "fixup"), (" three", "reword"), (" four", "drop")]
+            .iter()
+            .find(|(subject, _)| line.ends_with(subject))
+            .map(|(_, verb)| *verb);
+        match verb {
+            Some(verb) => chosen.push_str(&line.replacen("pick", verb, 1)),
+            None => chosen.push_str(line),
+        }
+        chosen.push('\n');
+    }
+    let saved = value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&chosen)));
+    let saved = saved.replace("\\n", "\n");
+    assert!(saved.contains("\nfixup ") && saved.contains("\nedit ") && saved.contains("\ndrop ") && !saved.contains("\nreword "), "{saved}");
+    // What is not a verb Vyne allows, or not a commit of the range, is refused.
+    for (text, why) in [
+        ("pick 0000000 x\n", "not one of the commits"),
+        ("exec touch /tmp/vyne-ran-it\n", "not allowed"),
+        ("break\n", "break"),
+        ("# nothing\n", "Nothing to rebase"),
+    ] {
+        let said = value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(text)));
+        assert!(said.contains(why), "{text:?}: {said}");
+    }
+    // The file is checked once more as Git is started: a line put in it by hand is refused.
+    let file = parts[0];
+    std::fs::write(file, "exec true\n").unwrap();
+    assert!(built(&mut s, &root, "rebase-i", &[], "", "base").unwrap_err().contains("not allowed"));
+    let again = value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&chosen)));
+    assert_eq!(again.replace("\\n", "\n"), saved);
+
+    let line = built(&mut s, &root, "rebase-i", &[], "", "base").unwrap();
+    let all = line.join(" ");
+    assert!(all.contains("GIT_SEQUENCE_EDITOR=/bin/cp -- '") && all.contains("--end-of-options"), "{all}");
+    assert!(all.contains("GIT_EDITOR=true") && all.contains("-c commit.gpgsign=false"), "{all}");
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    // The rebase stopped at the commit that was to be reworded.
+    let said = summary(&mut s, &root, "rebase-i", &text, code);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("stopped", "edit"), "{said:?}");
+    assert_eq!(git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(), ["three", "one"]);
+    let operation = value(&mut s, &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)));
+    assert!(operation.starts_with("rebase|") && operation.ends_with("|1"), "{operation}");
+    let go = built(&mut s, &root, "continue", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &go);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(git_text(&r, &["log", "--format=%s", "base..HEAD"]).lines().collect::<Vec<_>>(), ["five", "three", "one"]);
+    // The two was folded into the one, and the four dropped.
+    assert_eq!(git_text(&r, &["show", "--stat", "--format=", "HEAD~2"]).lines().filter(|l| l.contains("f")).count(), 3);
+    assert_eq!(value(&mut s, &format!("(vc-git-rebase-forget {})", quoted(&root))), "#true");
+}
+
+#[test]
+fn a_rebase_that_has_no_todo_or_no_commits_is_not_started() {
+    let (r, mut s) = five("vc-g8b-none");
+    let root = r.0.display().to_string();
+    assert!(built(&mut s, &root, "rebase-i", &[], "", "base").unwrap_err().contains("No rebase todo is waiting"));
+    let said = value(&mut s, &format!("(vc-git-rebase-todo {} \"HEAD\")", quoted(&root)));
+    assert!(said.contains("Nothing to rebase"), "{said}");
+    let said = value(&mut s, &format!("(vc-git-rebase-todo {} \"--orphan\")", quoted(&root)));
+    assert!(said.contains("not a revision"), "{said}");
+}
+
+#[test]
+fn stashes_are_listed_previewed_and_named_only_by_position() {
+    let r = repository("vc-g8b-stash", &[("a.txt", b"a\n")]);
+    identity(&r);
+    for (note, text) in [("first stash", "a1\n"), ("second stash", "a2\n")] {
+        std::fs::write(r.0.join("a.txt"), text).unwrap();
+        git(&r, &["stash", "push", "-m", note]);
+    }
+    let mut s = server_in(&r, "a.txt");
+    let root = r.0.display().to_string();
+    let rows = listed(&mut s, &format!("(vc-git-stashes {})", quoted(&root)));
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!((rows[0][1].as_str(), rows[1][1].as_str()), ("stash@{0}", "stash@{1}"));
+    assert!(rows[0][2].contains("second stash") && rows[0][5] == "main", "{rows:?}");
+    let preview = value(&mut s, &format!("(string-join (vc-git-stash-preview {} \"stash@{{1}}\") \"@@@\")", quoted(&root)));
+    let preview = preview.replace("\\n", "\n");
+    let parts: Vec<&str> = preview.split("@@@").collect();
+    assert_eq!(&parts[..6], ["stash@{1}", "main", "1", "1", "1", "0"], "{preview}");
+    assert_eq!(parts[7], "▾ a.txt\n@@ -1 +1 @@\n-a\n+a1", "{preview}");
+    // Nothing but a position of the list is a stash; no option or ref gets to Git.
+    for name in ["--help", "stash@{2}", "HEAD", "stash@{0} stash@{1}", "refs/stash", "stash@{-1}", ""] {
+        let said = value(&mut s, &format!("(vc-git-stash-preview {} {})", quoted(&root), quoted(name)));
+        assert!(said.contains("is not a stash of this repository"), "{name:?}: {said}");
+        let said = built(&mut s, &root, "stash-drop", &[], name, "").unwrap_err();
+        assert!(said.contains("is not a stash of this repository"), "{name:?}: {said}");
+    }
+    assert!(built(&mut s, &root, "stash-push", &["--all"], "", "").unwrap_err().contains("not an argument"));
+    assert!(built(&mut s, &root, "stash-push", &[], "", "two\nlines").unwrap_err().contains("one line"));
+    assert!(built(&mut s, &root, "stash-branch", &[], "stash@{0}", "-x").unwrap_err().contains("not a branch name"));
+    assert_eq!(built(&mut s, &root, "stash-apply", &[], "stash@{1}", "").unwrap()[0], "git stash apply stash@{1}");
+
+    // A pop that conflicts says so and keeps the stash.
+    commit_file(&r, "a.txt", "changed in the commit\n", "move a");
+    let pop = built(&mut s, &root, "stash-pop", &[], "stash@{0}", "").unwrap();
+    let (text, code) = ran(&root, &pop);
+    assert_ne!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "stash-pop", &text, code);
+    assert_eq!((said[0].as_str(), said[2].as_str()), ("failed", "stash-conflict"), "{said:?}");
+    assert!(said[1].contains("the stash is kept"), "{said:?}");
+    assert_eq!(git_text(&r, &["stash", "list"]).lines().count(), 2);
+    // Dropping says which commit it was, and stashing says it did.
+    git(&r, &["reset", "-q", "--hard"]);
+    let drop = built(&mut s, &root, "stash-drop", &[], "stash@{0}", "").unwrap();
+    let (text, code) = ran(&root, &drop);
+    assert_eq!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "stash-drop", &text, code);
+    assert!(said[1].starts_with("Dropped "), "{said:?}");
+    std::fs::write(r.0.join("a.txt"), "again\n").unwrap();
+    std::fs::write(r.0.join("new.txt"), "untracked\n").unwrap();
+    let push = built(&mut s, &root, "stash-push", &["--include-untracked"], "", "a message").unwrap();
+    let (text, code) = ran(&root, &push);
+    assert_eq!(code, 0, "{text}");
+    assert!(git_text(&r, &["stash", "list"]).contains("a message"));
+    assert!(!r.0.join("new.txt").exists());
+    let rows = listed(&mut s, &format!("(vc-git-stashes {})", quoted(&root)));
+    let preview = value(&mut s, &format!("(string-join (vc-git-stash-preview {} \"stash@{{0}}\") \"@@@\")", quoted(&root)));
+    assert!(preview.starts_with("stash@{0}@@@main@@@1@@@1@@@1@@@1@@@"), "{rows:?} {preview}");
+}
+
+#[test]
+fn a_repository_that_names_a_filter_is_not_stashed_into_or_rebased() {
+    let (r, mut s) = five("vc-g8b-filter");
+    let root = r.0.display().to_string();
+    git(&r, &["config", "filter.x.clean", "true"]);
+    for verb in ["stash-push", "stash-apply", "stash-pop", "stash-branch"] {
+        let said = built(&mut s, &root, verb, &[], "stash@{0}", "b").unwrap_err();
+        assert!(said.contains("filter or a merge driver"), "{verb}: {said}");
+    }
+    let todo = value(&mut s, &format!("(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")", quoted(&root)));
+    let text = todo.split("@@@").nth(4).unwrap().to_owned();
+    value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&text)));
+    assert!(built(&mut s, &root, "rebase-i", &[], "", "base").unwrap_err().contains("filter or a merge driver"));
+}

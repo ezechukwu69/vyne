@@ -398,6 +398,15 @@ fn run_example(command: &Command) {
             "Not in a repository",
             "That run is over",
             "Nothing is going on to continue",
+            // The interactive rebase's todo and the stashes, with nothing chosen.
+            "Not in a rebase todo",
+            "No rebase is waiting",
+            "No commit chosen",
+            "Not on a commit line",
+            "Not on a stash",
+            "No more stashes",
+            "No stash chosen",
+            "Nothing stashed",
             // The reload commands, in a buffer of a file with no changes.
             "Reloaded ",
             "Nothing to reload",

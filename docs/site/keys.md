@@ -472,7 +472,27 @@ list that `C-x r l` shows.
 | `vc-process-visit` | `RET` | Open the file in conflict at point; on a run, fold it. |
 | `vc-pull-menu` | `F` | Fetch, then merge or rebase what came into this branch. |
 | `vc-push-menu` | `P` | Send the commits of this branch to a remote. |
+| `vc-rebase-based` |  | Start an interactive rebase onto the branch or commit that was chosen. |
+| `vc-rebase-down` | `M-n` | Move the commit on this line below the one after it. |
+| `vc-rebase-drop` | `d` | Leave the commit on this line out of the rebase. |
+| `vc-rebase-edit` | `e` | Stop at the commit on this line, so that it is changed. |
+| `vc-rebase-fixup` | `f` | Fold the commit on this line into the one above it, keeping the upper message. |
+| `vc-rebase-go` | `C-c C-c` | Check the todo and start the rebase with it; a line that is wrong is told, and nothing is run. |
+| `vc-rebase-keys` | `C-c C-t` | Go back to the keys of the rebase todo, from typing in it. |
+| `vc-rebase-leave` | `C-c C-k` | Leave the rebase todo, with nothing run. |
+| `vc-rebase-left` |  | Nothing more to do once a todo is forgotten. |
 | `vc-rebase-menu` | `r` | Move this branch's commits onto another, or go on with a rebase that stopped. |
+| `vc-rebase-opened` |  | Show the todo of a rebase that a task has read. |
+| `vc-rebase-pick` | `p` | Keep the commit on this line as it is. |
+| `vc-rebase-reword` | `r` | Stop at the commit on this line, so that its message is changed (c w, then r c). |
+| `vc-rebase-saved` |  | Start the rebase once its todo is checked, or say which line is wrong. |
+| `vc-rebase-show` | `RET` | Show the commit on this line, beside the todo. |
+| `vc-rebase-squash` | `s` | Fold the commit on this line into the one above it, joining their messages. |
+| `vc-rebase-text-mode` |  | Type in the rebase todo as in any text. C-c C-t goes back to the keys, C-c C-c starts the rebase and C-c C-k leaves it. |
+| `vc-rebase-todo-mode` |  | Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it. |
+| `vc-rebase-type` | `t` | Let the todo be typed in as text, which is checked when the rebase starts. |
+| `vc-rebase-undo` | `u` | Undo the last change made to the todo. |
+| `vc-rebase-up` | `M-p` | Move the commit on this line above the one before it. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
 | `vc-review` | `R` | Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number. |
 | `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
@@ -526,6 +546,22 @@ list that `C-x r l` shows.
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
+| `vc-stash-apply` | `a` | Apply the stash at point, or one that is asked for, keeping it. |
+| `vc-stash-branch` | `b` | Make a branch from the stash at point, with the changes in it. |
+| `vc-stash-branched` |  | Make a branch from the stash, with the name that was typed. |
+| `vc-stash-chosen` |  | Go on with the stash that was chosen. |
+| `vc-stash-drop` | `k` | Drop the stash at point, after asking; it cannot be undone. |
+| `vc-stash-menu` | `z` | Put changes away for later, and bring them back. |
+| `vc-stash-pop` | `p` | Apply the stash at point and drop it; if it conflicts it is kept. |
+| `vc-stash-pushed` |  | Stash the changes, with the message that was typed. |
+| `vc-stashes` |  | Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch. |
+| `vc-stashes-listed` |  | Show the stashes a task has read, and read what the one shown holds. |
+| `vc-stashes-mode` |  | Read the stashes of a repository and what one holds. a applies it, p pops it, k drops it, b makes a branch from it, z stashes the changes now, RET shows what a stash holds and q leaves. |
+| `vc-stashes-next` | `<down>`, `C-n`, `M-n` | Go to the next stash and show what it holds. |
+| `vc-stashes-previewed` |  | Show what a stash holds, below the list, once a task has read it. |
+| `vc-stashes-previous` | `<up>`, `C-p`, `M-p` | Go to the previous stash and show what it holds. |
+| `vc-stashes-refresh` | `g` | Read the stashes again. |
+| `vc-stashes-show` | `RET` | Show what the stash on this line holds. |
 | `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
 | `vc-status-mode` |  | Read what has changed in a repository, and open its files. |
 | `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |

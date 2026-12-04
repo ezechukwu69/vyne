@@ -1305,6 +1305,8 @@
     [status (hash-ref status "root")]
     [log (hash-ref log "root")]
     [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
+    [(vc-stash-view name) (hash-ref (vc-stash-view name) "root")]
+    [(and (equal? name vc-rebase-name) (vc-rebase-get "root")) (vc-rebase-get "root")]
     [(and surface (hash-try-get surface 'root)) (hash-try-get surface 'root)]
     [else (message! cx "Branches and worktrees are of a repository: open its status first (C-x g)") #f]))
 
@@ -1498,7 +1500,8 @@
     (vc-log-begin! cx root (hash-ref log "kind") (hash-ref log "target") (hash-ref log "options")
                    (hash-ref log "label") #f #f))
   (when (ui-state (vc-branches-name root)) (vc-branches-load! cx root))
-  (when (ui-state (vc-worktrees-name root)) (vc-worktrees-load! cx root)))
+  (when (ui-state (vc-worktrees-name root)) (vc-worktrees-load! cx root))
+  (when (vc-stash-view (vc-stashes-name root)) (vc-stashes-load! cx root)))
 
 (define-command "vc-g7-acted" "vc"
   "Say what was done to a branch, or why Git would not, and read the lists again."
@@ -2115,6 +2118,10 @@
            "  r  Pull with rebase, then push   the usual fix"
            "  l  Show their commits first"
            "  f  Force with lease…   replaces their commits; asks again")]
+    [(equal? hint "edit")
+     (list "  c w  change this commit's message   c a  amend it   r c  continue   r s  skip   r a  abort")]
+    [(equal? hint "stash-conflict")
+     (list "  The files with conflicts are left in your working tree: fix them and stage them (s). A popped stash is kept: z k drops it once it is settled.")]
     [(equal? hint "credentials")
      (list "Vyne does not ask for a password or passphrase yet: add the key to ssh-agent (ssh-add) or set up a credential helper, then run it again.")]
     [(equal? hint "conflict")
@@ -2293,7 +2300,7 @@
                             (list (if (and (equal? (list-ref said 2) "rejected") (not (equal? remote "")))
                                       (with-handler (lambda (failure) "") (vc-git-behind root remote branch))
                                       ""))
-                            (if (equal? (car said) "stopped") (vc-git-conflicts root) (list))))))))
+                            (if (or (equal? (car said) "stopped") (equal? (list-ref said 2) "stash-conflict")) (vc-git-conflicts root) (list))))))))
 
 (define (vc-run-text cx bid)
   (define size (buffer-size-of cx bid))
@@ -2514,7 +2521,9 @@
                         (define upstream (and root (list-ref (vc-g8-head root) 2)))
                         (cond [(not root) #f]
                               [(equal? upstream "") (message! cx "This branch has no upstream")]
-                              [else (vc-run! cx root "rebase" arguments "" upstream "")]))))
+                              [else (vc-run! cx root "rebase" arguments "" upstream "")])))
+         (menu-action "i" "interactively, from the commit at point or one asked for..."
+                      (lambda (cx arguments) (vc-rebase-ask! cx arguments))))
    (list "When it stopped"
          (menu-action "c" "continue, once the conflicts are staged"
                       (lambda (cx arguments) (vc-g8-operation! cx "continue")))
@@ -2574,6 +2583,7 @@
       [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
       [(equal? (car data) "operation") (vc-run! cx (cadr data) (caddr data) (list) "" "" "")]
       [(equal? (car data) "stop") (vc-g8-stop! cx (cadr data) (caddr data))]
+      [(equal? (car data) "stash-drop") (vc-run! cx (cadr data) "stash-drop" (list) (caddr data) "" "")]
       [(equal? (car data) "force")
        (define behind (string->number (with-handler (lambda (failure) "0") (vc-git-behind (cadr data) (caddr data) (cadddr data)))))
        (if (and behind (> behind 0))
@@ -2729,8 +2739,581 @@
 (font-lock! "vc-process-bad" (list "mode" "vc-process-mode") "^[▾▸] (✗)" 'error 1)
 (font-lock! "vc-process-time" (list "mode" "vc-process-mode") "^[▾▸] . .*?(  · .*)$" 'muted 1)
 (font-lock! "vc-process-title" (list "mode" "vc-process-mode") "^Git in .*$" 'muted)
-(font-lock! "vc-process-keys" (list "mode" "vc-process-mode") "^  +(r|l|f|RET|S|A|C-c C-c)  " 'accent 1)
+(font-lock! "vc-process-keys" (list "mode" "vc-process-mode") "^  +(r|l|f|RET|S|A|C-c C-c|c w|c a|r c|r s|r a)  " 'accent 1)
 (font-lock! "vc-process-warn" (list "mode" "vc-process-mode") "^(Push rejected:.*)$" 'warning 1)
+
+;;; Interactive rebase (G8b)
+
+;; The commits of a rebase are the lines of a buffer, `pick <hash> <subject>`, that Rust
+;; makes and checks before Git is started (vctodo.rs): what is typed there is read as a
+;; verb and a commit of the range, and nothing else gets to Git. Git is given the checked
+;; text as its todo. It is a buffer of keys (read-only) until t lets you type in it.
+(define-major-mode "vc-rebase-todo-mode" "Rebase todo"
+  "Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it."
+  (list))
+(define-major-mode "vc-rebase-text-mode" "Rebase todo text"
+  "Type in the rebase todo as in any text. C-c C-t goes back to the keys, C-c C-c starts the rebase and C-c C-k leaves it."
+  (list))
+
+(define vc-rebase-name "git-rebase-todo")
+;; The rebase being written: its root, what it is onto, the status buffer and the arguments.
+(define vc-rebase-state (hash))
+(define (vc-rebase-get key) (hash-try-get vc-rebase-state key))
+(define (vc-rebase-set! key value) (set! vc-rebase-state (hash-insert vc-rebase-state key value)))
+
+(define vc-rebase-verbs
+  (list (list "pick" "p") (list "reword" "r") (list "edit" "e") (list "squash" "s") (list "fixup" "f") (list "drop" "d")))
+
+(define (vc-rebase-words line)
+  (filter (lambda (word) (not (equal? word ""))) (split-many (trim line) " ")))
+
+;; The verb a todo line starts with, in full, or #f for a line that is no commit's.
+(define (vc-rebase-verb line)
+  (define words (vc-rebase-words line))
+  (define found
+    (and (pair? words) (pair? (cdr words)) (not (starts-with? (car words) "#"))
+         (filter (lambda (verb) (or (equal? (car words) (car verb)) (equal? (car words) (cadr verb))))
+                 vc-rebase-verbs)))
+  (and found (pair? found) (car (car found))))
+
+(define (vc-rebase-line-text cx line) (buffer-substring cx (line-start cx line) (line-end cx line)))
+
+(define (vc-rebase-lead text)
+  (let loop ([at 0])
+    (if (and (< at (string-length text)) (equal? (substring text at (+ at 1)) " ")) (loop (+ at 1)) at)))
+
+;; Puts the verb `word` on the line at point, keeping the rest of it.
+(define (vc-rebase-choose! cx word)
+  (define line (vc-current-line cx))
+  (define text (vc-rebase-line-text cx line))
+  (define words (vc-rebase-words text))
+  (cond
+    [(not (vc-rebase-verb text)) (message! cx "Not on a commit line")]
+    [else
+     (define from (+ (line-start cx line) (vc-rebase-lead text)))
+     (inhibit-read-only! cx)
+     (replace! cx from (+ from (string-length (car words))) word)]))
+
+(define (vc-rebase-key! cx word)
+  (if (equal? (buffer-name cx) vc-rebase-name)
+      (vc-rebase-choose! cx word)
+      (message! cx "Not in a rebase todo")))
+
+(define-command "vc-rebase-pick" "vc" "Keep the commit on this line as it is." "M-x v c - r e b a s e - p i c k RET"
+  (lambda (cx) (vc-rebase-key! cx "pick")))
+(define-command "vc-rebase-reword" "vc" "Stop at the commit on this line, so that its message is changed (c w, then r c)." "M-x v c - r e b a s e - r e w o r d RET"
+  (lambda (cx) (vc-rebase-key! cx "reword")))
+(define-command "vc-rebase-edit" "vc" "Stop at the commit on this line, so that it is changed." "M-x v c - r e b a s e - e d i t RET"
+  (lambda (cx) (vc-rebase-key! cx "edit")))
+(define-command "vc-rebase-squash" "vc" "Fold the commit on this line into the one above it, joining their messages." "M-x v c - r e b a s e - s q u a s h RET"
+  (lambda (cx) (vc-rebase-key! cx "squash")))
+(define-command "vc-rebase-fixup" "vc" "Fold the commit on this line into the one above it, keeping the upper message." "M-x v c - r e b a s e - f i x u p RET"
+  (lambda (cx) (vc-rebase-key! cx "fixup")))
+(define-command "vc-rebase-drop" "vc" "Leave the commit on this line out of the rebase." "M-x v c - r e b a s e - d r o p RET"
+  (lambda (cx) (vc-rebase-key! cx "drop")))
+
+;; Swaps the commit line at point with the one above or below, and goes with it.
+(define (vc-rebase-move! cx step)
+  (define line (vc-current-line cx))
+  (define other (+ line step))
+  (cond
+    [(not (equal? (buffer-name cx) vc-rebase-name)) (message! cx "Not in a rebase todo")]
+    [(or (< other 0) (>= other (line-count cx))
+         (not (vc-rebase-verb (vc-rebase-line-text cx line)))
+         (not (vc-rebase-verb (vc-rebase-line-text cx other))))
+     (message! cx "A commit moves among the commits")]
+    [else
+     (define upper (min line other))
+     (define lower (max line other))
+     (define a (line-start cx upper))
+     (define b (line-end cx upper))
+     (define c (line-start cx lower))
+     (define d (line-end cx lower))
+     (inhibit-read-only! cx)
+     (replace! cx a d (string-append (buffer-substring cx c d) "\n" (buffer-substring cx a b)))
+     (define at (if (< step 0) a (+ a (- d c) 1)))
+     (select! cx (list (list at at)) 0)]))
+
+(define-command "vc-rebase-up" "vc" "Move the commit on this line above the one before it." "M-x v c - r e b a s e - u p RET"
+  (lambda (cx) (vc-rebase-move! cx -1)))
+(define-command "vc-rebase-down" "vc" "Move the commit on this line below the one after it." "M-x v c - r e b a s e - d o w n RET"
+  (lambda (cx) (vc-rebase-move! cx 1)))
+
+(define-command "vc-rebase-show" "vc" "Show the commit on this line, beside the todo." "RET"
+  (lambda (cx)
+    (define text (vc-rebase-line-text cx (vc-current-line cx)))
+    (define root (vc-rebase-get "root"))
+    (if (and root (vc-rebase-verb text))
+        (vc-diff-start! cx root "commit" (cadr (vc-rebase-words text)) (list) (cadr (vc-rebase-words text)))
+        (message! cx "Not on a commit line"))))
+
+(define-command "vc-rebase-undo" "vc" "Undo the last change made to the todo." "u"
+  (lambda (cx)
+    (inhibit-read-only! cx)
+    (undo! cx)))
+
+(define-command "vc-rebase-type" "vc" "Let the todo be typed in as text, which is checked when the rebase starts." "t"
+  (lambda (cx)
+    (cond
+      [(not (equal? (buffer-name cx) vc-rebase-name)) (message! cx "Not in a rebase todo")]
+      [else
+       (set-buffer-read-only! cx #f)
+       (set-major-mode! cx 'vc-rebase-text-mode)
+       (message! cx "Typing in the todo: C-c C-t gives the keys back")])))
+
+(define-command "vc-rebase-keys" "vc" "Go back to the keys of the rebase todo, from typing in it." "M-x v c - r e b a s e - k e y s RET"
+  (lambda (cx)
+    (cond
+      [(not (equal? (buffer-name cx) vc-rebase-name)) (message! cx "Not in a rebase todo")]
+      [else
+       (set-buffer-read-only! cx #t)
+       (set-major-mode! cx 'vc-rebase-todo-mode)])))
+
+;; Starts the todo of a rebase onto `base`, on a task as it asks Git.
+(define (vc-rebase-start! cx root base options)
+  (vc-rebase-set! "options" options)
+  (message! cx "Reading the commits...")
+  (start-task! cx "vc rebase todo" "vc-rebase-opened"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root base (vc-g7-plain failure)))
+                  (append (list "ok" root base) (vc-git-rebase-todo root base))))))
+
+(define-command "vc-rebase-opened" "vc"
+  "Show the todo of a rebase that a task has read."
+  "M-x v c - r e b a s e - o p e n e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (cadddr data))]
+      [else
+       (define existing (buffer-id cx vc-rebase-name))
+       (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+       (vc-rebase-set! "root" (cadr data))
+       (vc-rebase-set! "base" (caddr data))
+       (%declare-mode-files! vc-rebase-name "vc-rebase-todo-mode")
+       (refresh-buffer-text-faced-at! cx vc-rebase-name (list-ref data 7) 1 (list))
+       (display-buffer cx vc-rebase-name)
+       (message! cx (string-append "Rebase of " (list-ref data 6) " commits: choose with p r e s f d, C-c C-c starts it"))])))
+
+;; The base is asked for: the commit at point in a log, or a branch or commit.
+(define (vc-rebase-ask! cx arguments)
+  (define root (vc-g7-root cx))
+  (when root
+    (define at (vc-commit-at cx))
+    (if (and at (equal? (car at) root))
+        (vc-rebase-start! cx root (cadr at) arguments)
+        (prompt-with-data! cx "Rebase interactively onto (a branch or a commit): " "vc-rebase-based"
+                           (vc-g8-branch-source root) (list root (vc-g8-words arguments))))))
+
+(define-command "vc-rebase-based" "vc" "Start an interactive rebase onto the branch or commit that was chosen."
+  "M-x v c - r e b a s e - b a s e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (not (equal? answer "")) (pair? data))
+        (vc-rebase-start! cx (car data) answer (vc-g8-options (cadr data)))
+        (message! cx "No commit chosen"))))
+
+(define-command "vc-rebase-go" "vc"
+  "Check the todo and start the rebase with it; a line that is wrong is told, and nothing is run."
+  "M-x v c - r e b a s e - g o RET"
+  (lambda (cx)
+    (define root (vc-rebase-get "root"))
+    (define base (vc-rebase-get "base"))
+    (cond
+      [(not (equal? (buffer-name cx) vc-rebase-name)) (message! cx "Not in a rebase todo")]
+      [(not root) (message! cx "No rebase is waiting: r i in the status buffer starts one")]
+      [else
+       (define text (buffer-substring cx 0 (buffer-size cx)))
+       (message! cx "Checking the todo...")
+       (start-task! cx "vc rebase save" "vc-rebase-saved"
+                    (lambda ()
+                      (with-handler
+                       (lambda (failure) (list "failed" root base (vc-g7-plain failure)))
+                       (begin (vc-git-rebase-save root base text) (list "ok" root base)))))])))
+
+(define-command "vc-rebase-saved" "vc"
+  "Start the rebase once its todo is checked, or say which line is wrong."
+  "M-x v c - r e b a s e - s a v e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (cadddr data))]
+      [else
+       (define id (buffer-id cx vc-rebase-name))
+       (when id (discard-buffer! cx id (buffer-version cx id)))
+       (vc-run! cx (cadr data) "rebase-i" (or (vc-rebase-get "options") (list)) "" (caddr data) "")
+       (vc-process-show! cx (cadr data))])))
+
+(define-command "vc-rebase-leave" "vc" "Leave the rebase todo, with nothing run."
+  "C-c C-k"
+  (lambda (cx)
+    (define root (vc-rebase-get "root"))
+    (define id (buffer-id cx vc-rebase-name))
+    (cond
+      [(not (equal? (buffer-name cx) vc-rebase-name)) (message! cx "Not in a rebase todo")]
+      [else
+       (when id (discard-buffer! cx id (buffer-version cx id)))
+       (when root
+         (vc-rebase-set! "root" #f)
+         (start-task! cx "vc rebase forget" "vc-rebase-left" (lambda () (vc-git-rebase-forget root))))
+       (message! cx "Rebase left; nothing was run")])))
+
+(define-command "vc-rebase-left" "vc" "Nothing more to do once a todo is forgotten." "M-x v c - r e b a s e - l e f t RET"
+  (lambda (cx) #f))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-rebase-todo-mode" (car binding) (cadr binding)))
+ (list (list "p" "vc-rebase-pick") (list "r" "vc-rebase-reword") (list "e" "vc-rebase-edit")
+       (list "s" "vc-rebase-squash") (list "f" "vc-rebase-fixup") (list "d" "vc-rebase-drop")
+       (list "t" "vc-rebase-type") (list "?" "describe-mode")))
+(for-each
+ (lambda (mode)
+   (for-each
+    (lambda (binding) (bind-key-in mode (car binding) (cadr binding)))
+    (list (list "M-p" "vc-rebase-up") (list "M-n" "vc-rebase-down") (list "C-c C-c" "vc-rebase-go")
+          (list "C-c C-k" "vc-rebase-leave"))))
+ (list "vc-rebase-todo-mode" "vc-rebase-text-mode"))
+(bind-key-in "vc-rebase-todo-mode" "RET" "vc-rebase-show")
+(bind-key-in "vc-rebase-todo-mode" "u" "vc-rebase-undo")
+(bind-key-in "vc-rebase-text-mode" "C-c C-t" "vc-rebase-keys")
+(set-setting-for! (list 'mode 'vc-rebase-todo-mode) 'line-numbers 'off)
+(set-setting-for! (list 'mode 'vc-rebase-text-mode) 'line-numbers 'off)
+
+(define (vc-rebase-colour name pattern face . group)
+  (apply font-lock! name (list "buffer" vc-rebase-name) pattern face group))
+(vc-rebase-colour "vc-rebase-comment" "^#.*$" 'muted)
+(vc-rebase-colour "vc-rebase-keep" "^(pick|p|reword|r|edit|e) " 'success 1)
+(vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'warning 1)
+(vc-rebase-colour "vc-rebase-drop" "^(drop|d) .*$" 'error)
+
+;; The mode line: the commits, and how many are dropped.
+(define-status-segment! "vc-rebase" 'right 3
+  (lambda (cx)
+    (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
+         (let* ([verbs (filter (lambda (verb) verb)
+                               (map vc-rebase-verb (split-many (buffer-substring cx 0 (buffer-size cx)) "\n")))]
+                [dropped (length (filter (lambda (verb) (equal? verb "drop")) verbs))])
+           (string-join
+            (filter string?
+                    (list (vc-repo-name (vc-rebase-get "root"))
+                          (string-append (number->string (length verbs)) (if (= (length verbs) 1) " commit" " commits"))
+                          (and (> dropped 0) (string-append (number->string dropped) " dropped"))))
+            "  ")))))
+
+;;; Stashes (G8b)
+
+;; `*vc-stashes: <repo>*` lists the stashes, with the changes of the one shown below. Rust
+;; reads both and checks the name of a stash (vcstash.rs); a stash is only given to Git as
+;; stash@{N}. Apply, pop, drop, branch and stashing run as the other Git runs of G8a do.
+(define-major-mode "vc-stashes-mode" "Git stashes"
+  "Read the stashes of a repository and what one holds. a applies it, p pops it, k drops it, b makes a branch from it, z stashes the changes now, RET shows what a stash holds and q leaves."
+  (list))
+
+;; By buffer name: the root, the stashes (six strings each), the one shown, what was read
+;; of each (by name), and what each line stands for.
+(define vc-stash-views (hash))
+(define (vc-stash-view name) (hash-try-get vc-stash-views name))
+(define (vc-stash-put! name key value)
+  (set! vc-stash-views (hash-insert vc-stash-views name (hash-insert (hash-ref vc-stash-views name) key value))))
+(define (vc-stashes-name root) (string-append "*vc-stashes: " (vc-repo-name root) "*"))
+
+(define (vc-pad text width)
+  (cond [(> (string-length text) width) (string-append (substring text 0 (- width 1)) "…")]
+        [(= (string-length text) width) text]
+        [else (vc-pad (string-append text " ") width)]))
+
+(define (vc-stash-count-word count word)
+  (string-append count " " word (if (equal? count "1") "" "s")))
+
+(define (vc-stash-head pre)
+  (string-append (list-ref pre 0)
+                 (if (equal? (list-ref pre 1) "") "" (string-append " on " (list-ref pre 1)))
+                 " · " (vc-stash-count-word (list-ref pre 2) "file")
+                 " · +" (list-ref pre 3) " −" (list-ref pre 4)
+                 (if (equal? (list-ref pre 5) "0") "" (string-append " · " (list-ref pre 5) " untracked"))
+                 (if (equal? (list-ref pre 6) "1") " · keeps staged and unstaged apart" "")))
+
+;; The text of the buffer and what each of its lines stands for.
+(define (vc-stashes-layout view)
+  (define rows (hash-ref view "rows"))
+  (define at (hash-ref view "at"))
+  (define pre (and at (hash-try-get (hash-ref view "previews") at)))
+  (define lines (list))
+  (define meta (list))
+  (define (add! line row) (set! lines (cons line lines)) (set! meta (cons row meta)))
+  (add! (string-append (cond [(null? rows) "No stashes"]
+                             [(= (length rows) 1) "1 stash"]
+                             [else (string-append (number->string (length rows)) " stashes")])
+                       " in " (vc-repo-name (hash-ref view "root")))
+        (list "title"))
+  (add! "" (list "blank"))
+  (when (null? rows)
+    (add! "  Nothing is stashed: z stashes the changes now" (list "note")))
+  (for-each
+   (lambda (row)
+     (add! (string-append (if (equal? (list-ref row 1) at) "▸ " "  ")
+                          (vc-pad (list-ref row 1) 11) "  " (vc-pad (list-ref row 2) 60) "  " (list-ref row 4))
+           (list "stash" (list-ref row 1))))
+   rows)
+  (when at
+    (add! "" (list "blank"))
+    (cond
+      [(not pre) (add! "Reading what it holds..." (list "note"))]
+      [else
+       (add! (vc-stash-head pre) (list "head"))
+       (if (equal? (list-ref pre 7) "")
+           (add! "  (no changes to tracked files)" (list "note"))
+           (for-each (lambda (line) (add! line (list "diff"))) (split-many (list-ref pre 7) "\n")))]))
+  (list (string-join (reverse lines) "\n") (reverse meta)))
+
+(define (vc-stashes-draw! cx name)
+  (define view (vc-stash-view name))
+  (define laid (vc-stashes-layout view))
+  (define at (hash-ref view "at"))
+  (vc-stash-put! name "meta" (cadr laid))
+  (define found (and at (vc-index-of (cadr laid) (list "stash" at))))
+  (%declare-mode-files! name "vc-stashes-mode")
+  (refresh-buffer-text-faced-at! cx name (car laid) (or found 2) (list)))
+
+(define (vc-stash-at cx)
+  (define view (vc-stash-view (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length meta))
+       (let ([row (list-ref meta line)]) (and (equal? (car row) "stash") (cadr row)))))
+
+(define (vc-stashes-load! cx root)
+  (start-task! cx "vc stashes" "vc-stashes-listed"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list root "failed" (vc-g7-plain failure)))
+                  (cons root (cons "ok" (apply append (vc-git-stashes root))))))))
+
+(define (vc-stashes-preview! cx root ref)
+  (start-task! cx "vc stash preview" "vc-stashes-previewed"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (cons root (cons ref (cons "failed" (list ref "" "0" "0" "0" "0" "" (vc-g7-plain failure)))))) 
+                  (cons root (cons ref (cons "ok" (vc-git-stash-preview root ref))))))))
+
+(define-command "vc-stashes-listed" "vc"
+  "Show the stashes a task has read, and read what the one shown holds."
+  "M-x v c - s t a s h e s - l i s t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (car data) ""))
+    (define name (vc-stashes-name root))
+    (define view (and (pair? data) (vc-stash-view name)))
+    (cond
+      [(not view) #f]
+      [(equal? (cadr data) "failed")
+       (set-buffer-text! cx name (string-append "Cannot read the stashes: " (caddr data) "\n"))]
+      [else
+       (define rows (vc-log-chunks (cddr data) 6))
+       (define refs (map cadr rows))
+       (define keep (hash-ref view "at"))
+       (define at (cond [(and keep (member keep refs)) keep] [(pair? refs) (car refs)] [else #f]))
+       (vc-stash-put! name "rows" rows)
+       (vc-stash-put! name "at" at)
+       (vc-stash-put! name "previews" (hash))
+       (vc-stashes-draw! cx name)
+       (when at (vc-stashes-preview! cx root at))])))
+
+(define-command "vc-stashes-previewed" "vc"
+  "Show what a stash holds, below the list, once a task has read it."
+  "M-x v c - s t a s h e s - p r e v i e w e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (car data) ""))
+    (define name (vc-stashes-name root))
+    (define view (and (pair? data) (vc-stash-view name)))
+    (when view
+      (define ref (cadr data))
+      (vc-stash-put! name "previews" (hash-insert (hash-ref view "previews") ref (cdddr data)))
+      (when (equal? (hash-ref view "at") ref) (vc-stashes-draw! cx name)))))
+
+(define (vc-stashes-open! cx root)
+  (define name (vc-stashes-name root))
+  (define before (vc-stash-view name))
+  (set! vc-stash-views
+        (hash-insert vc-stash-views name
+                     (hash "root" root "rows" (list) "at" (and before (hash-ref before "at"))
+                           "previews" (hash) "meta" (list))))
+  (%declare-mode-files! name "vc-stashes-mode")
+  (set-buffer-text! cx name "Reading the stashes...\n")
+  (display-buffer cx name)
+  (vc-stashes-load! cx root))
+
+(define-command "vc-stashes" "vc"
+  "Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch."
+  "M-x v c - s t a s h e s RET"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-stashes-open! cx root))))
+
+(define-command "vc-stashes-refresh" "vc" "Read the stashes again." "g"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-stashes-load! cx root))))
+
+;; Shows what the stash at point holds.
+(define (vc-stashes-show! cx ref)
+  (define name (buffer-name cx))
+  (define view (vc-stash-view name))
+  (vc-stash-put! name "at" ref)
+  (vc-stashes-draw! cx name)
+  (unless (hash-try-get (hash-ref view "previews") ref)
+    (vc-stashes-preview! cx (hash-ref view "root") ref)))
+
+(define-command "vc-stashes-show" "vc" "Show what the stash on this line holds." "RET"
+  (lambda (cx)
+    (define ref (vc-stash-at cx))
+    (if ref (vc-stashes-show! cx ref) (message! cx "Not on a stash"))))
+
+(define (vc-stashes-move! cx step)
+  (define view (vc-stash-view (buffer-name cx)))
+  (define refs (if view (map cadr (hash-ref view "rows")) (list)))
+  (define current (or (vc-stash-at cx) (and view (hash-ref view "at"))))
+  (define index (and current (vc-index-of refs current)))
+  (define target (and index (+ index step)))
+  (if (and target (>= target 0) (< target (length refs)))
+      (vc-stashes-show! cx (list-ref refs target))
+      (message! cx "No more stashes")))
+
+(define-command "vc-stashes-next" "vc" "Go to the next stash and show what it holds." "M-x v c - s t a s h e s - n e x t RET"
+  (lambda (cx) (vc-stashes-move! cx 1)))
+(define-command "vc-stashes-previous" "vc" "Go to the previous stash and show what it holds." "M-x v c - s t a s h e s - p r e v i o u s RET"
+  (lambda (cx) (vc-stashes-move! cx -1)))
+
+;;; Doing things with a stash
+
+;; The candidates of a prompt for a stash, read beside typing.
+(define (vc-stash-source root)
+  (lambda (input)
+    (with-handler
+     (lambda (failure) (list))
+     (map (lambda (row) (list (list-ref row 1) (list-ref row 2)))
+          (filter (lambda (row) (or (equal? input "") (string-contains? (list-ref row 1) input) (string-contains? (list-ref row 2) input)))
+                  (vc-git-stashes root))))))
+
+(define vc-stash-pending (hash))
+
+(define (vc-stash-title verb)
+  (cond [(equal? verb "apply") "Apply stash"] [(equal? verb "pop") "Pop stash"]
+        [(equal? verb "drop") "Drop stash"] [else "Branch from stash"]))
+
+;; Does `verb` to the stash `ref`: drop asks first, with no as the answer given.
+(define (vc-stash-go! cx root verb ref)
+  (cond
+    [(equal? verb "drop")
+     (vc-g8-ask! cx (string-append "Drop " ref "? It is gone for good: this cannot be undone. ")
+                 (list "stash-drop" root ref))]
+    [(equal? verb "branch")
+     (set! vc-stash-pending (hash "root" root "ref" ref))
+     (prompt-text! cx (string-append "Make a branch from " ref ", named: ") "vc-stash-branched" "")]
+    [else (vc-run! cx root (string-append "stash-" verb) (list) ref "" "")]))
+
+;; The stash at point, or one asked for.
+(define (vc-stash-act! cx verb)
+  (define root (vc-g7-root cx))
+  (define at (and root (vc-stash-at cx)))
+  (cond
+    [(not root) #f]
+    [at (vc-stash-go! cx root verb at)]
+    [else
+     (set! vc-stash-pending (hash "root" root "verb" verb))
+     (prompt-with-data! cx (string-append (vc-stash-title verb) ": ") "vc-stash-chosen"
+                        (vc-stash-source root) (list verb root))]))
+
+(define-command "vc-stash-chosen" "vc" "Go on with the stash that was chosen."
+  "M-x v c - s t a s h - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (not (equal? answer "")) (pair? data))
+        (vc-stash-go! cx (cadr data) (car data) answer)
+        (message! cx "No stash chosen"))))
+
+(define-command "vc-stash-branched" "vc" "Make a branch from the stash, with the name that was typed."
+  "M-x v c - s t a s h - b r a n c h e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? (trim answer) "")) (hash-try-get vc-stash-pending "ref"))
+        (vc-run! cx (hash-ref vc-stash-pending "root") "stash-branch" (list) (hash-ref vc-stash-pending "ref") (trim answer) "")
+        (message! cx "No branch made"))))
+
+(define (vc-stash-now! cx options)
+  (define root (vc-g7-root cx))
+  (when root
+    (set! vc-stash-pending (hash "root" root "options" options))
+    (prompt-text! cx "Stash message (empty for Git's own): " "vc-stash-pushed" "")))
+
+(define-command "vc-stash-pushed" "vc" "Stash the changes, with the message that was typed."
+  "M-x v c - s t a s h - p u s h e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-stash-pending "root"))
+    (if (and root answer)
+        (vc-run! cx root "stash-push" (hash-ref vc-stash-pending "options") "" (trim answer) "")
+        (message! cx "Nothing stashed"))))
+
+(define-command "vc-stash-apply" "vc" "Apply the stash at point, or one that is asked for, keeping it." "a"
+  (lambda (cx) (vc-stash-act! cx "apply")))
+(define-command "vc-stash-pop" "vc" "Apply the stash at point and drop it; if it conflicts it is kept." "p"
+  (lambda (cx) (vc-stash-act! cx "pop")))
+(define-command "vc-stash-drop" "vc" "Drop the stash at point, after asking; it cannot be undone." "k"
+  (lambda (cx) (vc-stash-act! cx "drop")))
+(define-command "vc-stash-branch" "vc" "Make a branch from the stash at point, with the changes in it." "b"
+  (lambda (cx) (vc-stash-act! cx "branch")))
+
+(define-menu 'vc-stash-menu "Stash" "Put changes away for later, and bring them back."
+  (list
+   (list "Arguments"
+         (menu-switch "- u" "also stash untracked files" "--include-untracked")
+         (menu-switch "- k" "keep what is staged in place" "--keep-index"))
+   (list "Stash"
+         (menu-action "z" "the changes now..." (lambda (cx arguments) (vc-stash-now! cx arguments)))
+         (menu-action "l" "list the stashes"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-stashes-open! cx root)))))
+   (list "A stash"
+         (menu-action "a" "apply" (lambda (cx arguments) (vc-stash-act! cx "apply")))
+         (menu-action "p" "pop" (lambda (cx arguments) (vc-stash-act! cx "pop")))
+         (menu-action "k" "drop..." (lambda (cx arguments) (vc-stash-act! cx "drop")))
+         (menu-action "b" "branch from..." (lambda (cx arguments) (vc-stash-act! cx "branch"))))))
+
+(bind-key-in "vc-status-mode" "z" "vc-stash-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-stashes-mode" (car binding) (cadr binding)))
+ (list (list "a" "vc-stash-apply")
+       (list "p" "vc-stash-pop")
+       (list "k" "vc-stash-drop")
+       (list "b" "vc-stash-branch")
+       (list "z" "vc-stash-menu")
+       (list "RET" "vc-stashes-show")
+       (list "M-n" "vc-stashes-next")
+       (list "M-p" "vc-stashes-previous")
+       (list "C-n" "vc-stashes-next")
+       (list "C-p" "vc-stashes-previous")
+       (list "<down>" "vc-stashes-next")
+       (list "<up>" "vc-stashes-previous")
+       (list "g" "vc-stashes-refresh")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-stashes-mode) 'line-numbers 'off)
+(define-reload! "vc-stashes-mode" "vc-stashes-refresh")
+(define (vc-stashes-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-stashes-mode") pattern face group))
+(vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?) in .*|stash@\\{[0-9]+\\} on .*)$" 'muted)
+(vc-stashes-colour "vc-stashes-name" "^[▸ ] (stash@\\{[0-9]+\\})" 'info 1)
+(vc-stashes-colour "vc-stashes-file" "^(▾ .*|@@.*)$" 'link)
+(vc-stashes-colour "vc-stashes-added" "^\\+.*$" 'git-added)
+(vc-stashes-colour "vc-stashes-removed" "^-.*$" 'git-removed)
 
 (bind-key-in "vc-status-mode" "f" "vc-fetch-menu")
 (bind-key-in "vc-status-mode" "F" "vc-pull-menu")
@@ -5455,7 +6038,7 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-process-mode")
      (define run (vc-process-run cx))
      (define state (and run (hash-ref run "state")))
@@ -5477,6 +6060,17 @@
                  (list "u" "upstream…") (list "k" "delete…") (list "D" "delete, losing commits…") (list "l" "log") (list "/" "filter") (list "s" "sort")
                  (list "g" "refresh") (list "q" "leave"))
            (list (list "b" "branch menu") (list "?" "all actions")))]
+    [(equal? mode "vc-stashes-mode")
+     (list (list (list "a" "apply") (list "p" "pop") (list "k" "drop…") (list "b" "branch from it…")
+                 (list "RET" "show it") (list "M-n M-p" "stashes") (list "g" "refresh") (list "q" "leave"))
+           (list (list "z" "stash menu") (list "?" "all actions")))]
+    [(equal? mode "vc-rebase-todo-mode")
+     (list (list (list "p" "pick") (list "r" "reword") (list "e" "edit") (list "s" "squash") (list "f" "fixup")
+                 (list "d" "drop") (list "M-p M-n" "move") (list "RET" "show") (list "u" "undo") (list "t" "type"))
+           (list (list "C-c C-c" "start rebase") (list "C-c C-k" "abort") (list "?" "all actions")))]
+    [(equal? mode "vc-rebase-text-mode")
+     (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start rebase") (list "C-c C-k" "abort"))
+           (list))]
     [(equal? mode "vc-worktrees-mode")
      (list (list (list "RET" "open its status") (list "k" "remove…") (list "K" "remove with changes…") (list "P" "prune stale") (list "g" "refresh")
                  (list "q" "leave"))
@@ -5532,7 +6126,8 @@
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
   (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
-                                  "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode")))
+                                  "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
+                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode")))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))

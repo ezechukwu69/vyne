@@ -3283,7 +3283,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
       their own keys (`D`, `K`), after a plain question; a task's command cannot ask, so the second
       question cannot follow the refusal by itself. Left: one table, not Local and remote
       headings; no move, lock, detached or pull-request worktree; no spin-off, reset-to or force switch of the canvas menus; no remote branch deletion (G8))
-- [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
+- [x] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
       G8a done 2026-12-04: `f` fetch, `F` pull, `P` push (first push sets the upstream), `m` merge, `r` rebase
       onto a ref, and continue, skip and abort of what is going on, as transient menus of the status
@@ -3297,17 +3297,21 @@ wanted before G4). A bundled package, `vc`; one commit each:
       a passphrase prompt (ssh-agent and a credential helper only now), the merge editor (G9; a
       conflicted file is opened to edit), cherry-pick and revert have continue/abort in the `r` menu
       but no menu of their own, and the process buffer has no live clock between outputs
-- [ ] R5 Pull requests: create from the current branch, check out, update, request
-      reviewers, merge and close (from M21)
-- [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
-      on a worker, readable offline, with filters; issues created, edited, commented,
-      labelled, assigned, closed and reopened; notifications; topics shown from the status
-      buffer (from M21)
-- [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
-      pending review, which the user edits and sends; nothing reaches the forge from the
-      agent itself
-- [ ] D3 Design pass on the pull request, issue, notification, agent review, rebase and
-      stash screens, checked by capture against the canvas
+      G8b done 2026-12-04: `r i` (from the commit at point in a log, or a branch or commit asked for) opens
+      `git-rebase-todo`, a read-only buffer of `verb hash subject` lines with the keys p r e s f d, M-p and
+      M-n to move, RET to show the commit, u to undo, t to type in it as text, C-c C-c to start and C-c C-k
+      to leave with nothing run; the mode line counts commits and drops. Rust (`vctodo.rs`) checks the text
+      (verbs pick, reword, edit, squash, fixup, drop and a commit of the range; `exec`, `break`, `label`,
+      `reset`, `merge`, `update-ref` and anything else refused; what follows the hash is replaced by Git's own
+      subject), keeps it in a file of a directory only the user enters and checks it again as the command is
+      built; Git gets `GIT_SEQUENCE_EDITOR=/bin/cp -- <file>`. `z` is the stash menu (`- u`, `- k`; stash now with
+      a message, list, apply, pop, drop after a question, branch) and `*vc-stashes: …*` lists the stashes
+      with the changes of the one shown below (Rust: `vcstash.rs`, a stash only ever named `stash@{N}`
+      from the list); a stash that conflicts is said plainly and a pop keeps it. Left: a reword stops the
+      rebase at the commit as an edit (`c w`, then `r c`) because no editor can run inside the process, and a
+      squash keeps its joined message unedited; the status buffer has no Stashes section (the canvas has none:
+      its key bar says `z stash`); the stash preview follows M-n, M-p, the arrows and RET, not other cursor
+      motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
 - [ ] G9 Merge editor for text conflicts
 - [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
 - [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
@@ -3317,6 +3321,23 @@ wanted before G4). A bundled package, `vc`; one commit each:
 - [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
 - [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
       hunks, files or Tree-sitter syntax items
+- [ ] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
+      bisect and JJ), checked by capture against the canvas
+
+On hold until the owner brings them back (owner, 2026-12-04: code review waits until the
+core Git and JJ interface and its design pass are done):
+
+- [ ] R5 Pull requests: create from the current branch, check out, update, request
+      reviewers, merge and close (from M21)
+- [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
+      on a worker, readable offline, with filters; issues created, edited, commented,
+      labelled, assigned, closed and reopened; notifications; topics shown from the status
+      buffer (from M21)
+- [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
+      pending review, which the user edits and sends; nothing reaches the forge from the
+      agent itself
+- [ ] D4 Design pass on the pull request, issue, notification and agent review screens,
+      checked by capture against the canvas
 
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs

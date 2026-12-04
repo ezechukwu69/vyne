@@ -792,7 +792,27 @@ command vc-process-stop
 command vc-process-visit
 command vc-pull-menu
 command vc-push-menu
+command vc-rebase-based
+command vc-rebase-down
+command vc-rebase-drop
+command vc-rebase-edit
+command vc-rebase-fixup
+command vc-rebase-go
+command vc-rebase-keys
+command vc-rebase-leave
+command vc-rebase-left
 command vc-rebase-menu
+command vc-rebase-opened
+command vc-rebase-pick
+command vc-rebase-reword
+command vc-rebase-saved
+command vc-rebase-show
+command vc-rebase-squash
+command vc-rebase-text-mode
+command vc-rebase-todo-mode
+command vc-rebase-type
+command vc-rebase-undo
+command vc-rebase-up
 command vc-refresh
 command vc-review
 command vc-review-acted
@@ -846,6 +866,22 @@ command vc-signin-mode
 command vc-signin-retry
 command vc-stage
 command vc-stage-all
+command vc-stash-apply
+command vc-stash-branch
+command vc-stash-branched
+command vc-stash-chosen
+command vc-stash-drop
+command vc-stash-menu
+command vc-stash-pop
+command vc-stash-pushed
+command vc-stashes
+command vc-stashes-listed
+command vc-stashes-mode
+command vc-stashes-next
+command vc-stashes-previewed
+command vc-stashes-previous
+command vc-stashes-refresh
+command vc-stashes-show
 command vc-status
 command vc-status-mode
 command vc-toggle-fold
@@ -1436,10 +1472,15 @@ function (vc-git-hooks root)
 function (vc-git-log root kind target options skip count lanes)
 function (vc-git-numstat root)
 function (vc-git-operation root)
+function (vc-git-rebase-forget root)
+function (vc-git-rebase-save root base text)
+function (vc-git-rebase-todo root base)
 function (vc-git-recent root count)
 function (vc-git-remotes root)
 function (vc-git-stage-files root paths)
 function (vc-git-staged-diff root)
+function (vc-git-stash-preview root stash)
+function (vc-git-stashes root)
 function (vc-git-status root)
 function (vc-git-summary root verb output code)
 function (vc-git-unstage-files root paths)
@@ -1547,10 +1588,13 @@ mode vc-commit-mode major
 mode vc-diff-mode major
 mode vc-log-mode major
 mode vc-process-mode major
+mode vc-rebase-text-mode major
+mode vc-rebase-todo-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
 mode vc-review-submit-mode major
 mode vc-signin-mode major
+mode vc-stashes-mode major
 mode vc-status-mode major
 mode vc-worktrees-mode major
 mode vue-mode major
