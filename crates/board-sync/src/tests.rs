@@ -1306,3 +1306,42 @@ fn the_board_starts_an_agent_for_a_waiting_card_one_to_a_project_and_under_the_l
     assert_eq!(rig.ok("board.settings", json!({}))["spawn_agents"], "false");
     assert_eq!(starts(), json!([]));
 }
+
+#[test]
+fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings() {
+    let rig = Rig::new();
+    let starts = || rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    let card = |project: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": project, "stage": "build", "title": "work"}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (picked, plain, own) = (card("/a"), card("/b"), card("/c"));
+    let bad = json!({"card_id": picked, "agent": "claude-code", "model": "op us"});
+    assert!(rig.call("board.assign", bad).is_err());
+    rig.ok(
+        "board.assign",
+        json!({"card_id": picked, "agent": "claude-code", "model": "opus"}),
+    );
+    rig.ok("board.assign", json!({"card_id": own, "agent": "codex"}));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "model.claude-code", "value": "sonnet"}),
+    );
+    assert_eq!(
+        rig.ok("board.settings", json!({}))["model.claude-code"],
+        "sonnet"
+    );
+    let started = starts();
+    let model = |id: i64| {
+        let found = started.as_array().unwrap().iter().find(|s| s["card"] == id);
+        found.map(|s| s["model"].clone()).unwrap_or_default()
+    };
+    assert_eq!(model(picked), "opus", "{started}");
+    assert_eq!(model(plain), "sonnet", "{started}");
+    // Codex, with no model of its own in Settings, runs with its default.
+    assert_eq!(model(own), Value::Null, "{started}");
+}

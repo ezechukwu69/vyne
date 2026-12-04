@@ -78,6 +78,9 @@ pub const DEFAULT_HTTP_PORT: u16 = 7637;
 /// The setting of how many agent sessions may hold cards at once, across the board.
 pub const MAX_AGENTS: &str = "max_agents";
 pub const DEFAULT_MAX_AGENTS: u64 = 3;
+/// The settings of the model each agent Vyne starts runs with, unless its card names one;
+/// blank (the default) for the agent's own.
+const MODELS: &[&str] = &["model.claude-code", "model.codex"];
 /// The most `max_agents` may be.
 const MOST_AGENTS: u64 = 20;
 
@@ -269,7 +272,13 @@ pub enum Command {
     #[serde(rename = "board.detach")]
     Detach { attachment_id: AttachmentId },
     #[serde(rename = "board.assign")]
-    Assign { card_id: CardId, agent: String },
+    Assign {
+        card_id: CardId,
+        agent: String,
+        /// The model the agent runs with; none for the agent's default.
+        #[serde(default)]
+        model: Option<String>,
+    },
     #[serde(rename = "board.answer")]
     Answer { card_id: CardId, answer: String },
     #[serde(rename = "board.retry")]
@@ -1334,18 +1343,20 @@ impl Context<'_> {
             {
                 continue;
             }
+            let model = model_for(&read, &card, &agent)?;
             tx.log(
                 self.now,
                 SPAWNED,
                 None,
                 Some(card.id),
-                &json!({ "agent": agent }),
+                &json!({ "agent": agent, "model": model }),
             )?;
             working.push(card.project.clone());
             room -= 1;
             starts.push(json!({
                 "card": card.id.0,
                 "agent": agent,
+                "model": model,
                 "directory": card.project.0,
                 "prompt": format!(
                     "Work on Vyne Board card #{} \"{}\". First call the board's claim tool for \
@@ -1956,8 +1967,15 @@ impl Context<'_> {
                 url,
             } => self.attach(tx, card_id, title, path, text, url),
             Command::Detach { attachment_id } => self.detach(tx, attachment_id),
-            Command::Assign { card_id, agent } => {
+            Command::Assign {
+                card_id,
+                agent,
+                model,
+            } => {
                 text("agent", &agent, 100)?;
+                if let Some(model) = &model {
+                    orchestrator::name("model", model)?;
+                }
                 let mut card = self.card(tx, card_id)?;
                 if card.status == Status::NeedsYou {
                     card.pick(&agent, self.now)?;
@@ -1967,7 +1985,7 @@ impl Context<'_> {
                     card.assign(&agent, self.now)?;
                     self.settle(tx, &mut card)?;
                 }
-                self.record_override(tx, card.id, &agent)?;
+                self.record_override(tx, card.id, &agent, model)?;
                 self.save(tx, &card, "card.assigned", None)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
@@ -2071,6 +2089,10 @@ impl Context<'_> {
                 }
                 let most = max_agents(&read)?;
                 settings.insert(MAX_AGENTS.to_owned(), Value::String(most.to_string()));
+                for key in MODELS {
+                    let model = read.setting(key)?.unwrap_or_default();
+                    settings.insert((*key).to_owned(), Value::String(model));
+                }
                 let port = read.setting(HTTP_PORT)?;
                 settings.insert(
                     HTTP_PORT.to_owned(),
@@ -2089,8 +2111,13 @@ impl Context<'_> {
                         "agents at once is a number from 1 to {MOST_AGENTS}"
                     )));
                 }
+                let model = MODELS.contains(&key.as_str());
+                if model && !value.is_empty() {
+                    orchestrator::name("model", &value)?;
+                }
                 if !port
                     && !agents
+                    && !model
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {
@@ -2415,3 +2442,17 @@ mod orchestrator_tests;
 
 #[cfg(test)]
 mod rules_tests;
+
+/// The model an agent started on this card runs with: the one picked for the card (with this
+/// agent), else the agent's model in Settings, else none (the agent's own default).
+fn model_for(read: &Reader<'_>, card: &Card, agent: &str) -> Result<Option<String>> {
+    if let Some(data) = read.assignment(card.id)? {
+        let picked: board_core::Assignment = serde_json::from_str(&data)
+            .map_err(|e| Error::refused(format!("a card's assignment is damaged: {e}")))?;
+        if picked.agent == agent && picked.model.is_some() {
+            return Ok(picked.model);
+        }
+    }
+    let set = read.setting(&format!("model.{agent}"))?;
+    Ok(set.filter(|model| !model.is_empty()))
+}

@@ -161,7 +161,8 @@ fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
                     if !Path::new(directory).is_dir() {
                         continue;
                     }
-                    let args = vec![prompt.to_owned()];
+                    let model = start["model"].as_str();
+                    let args = agent_args(model, prompt);
                     if !connector.start_agent(title, program, args, directory) {
                         return;
                     }
@@ -423,6 +424,17 @@ pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, Str
     }
 }
 
+/// The arguments of an agent's command: its model, if one was chosen (Claude Code and Codex
+/// both take `--model`), then the first prompt.
+pub fn agent_args(model: Option<&str>, prompt: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        args.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    args.push(prompt.to_owned());
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +450,12 @@ mod tests {
         assert!(!write_starter(&path).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_agent_is_given_its_model_before_its_prompt() {
+        assert_eq!(agent_args(None, "go"), ["go"]);
+        assert_eq!(agent_args(Some(""), "go"), ["go"]);
+        assert_eq!(agent_args(Some("opus"), "go"), ["--model", "opus", "go"]);
     }
 }

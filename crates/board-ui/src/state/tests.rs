@@ -527,6 +527,7 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
     let [
         Job::Start {
             agent,
+            model,
             directory,
             prompt,
         },
@@ -535,6 +536,7 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
         panic!("{jobs:?}");
     };
     assert_eq!(agent, "claude-code");
+    assert_eq!(model, &None);
     assert_eq!(
         directory,
         &std::path::PathBuf::from(&s.snapshot.cards[0].project.0)

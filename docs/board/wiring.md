@@ -158,6 +158,12 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
   Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
   Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.
+- **Models** (`board.assign {card_id, agent, model}`, settings `model.claude-code` and
+  `model.codex`). `m` in the card panel picks the agent and model a card runs with (Claude
+  Code's `opus`, `sonnet`, `haiku`, an agent's model in Settings, or its own default); the pick
+  is the card's assignment, which the orchestrator never overrides. An agent Vyne starts for a
+  card (`s` or the starts) is given `--model` with the card's model, else its agent's model in
+  Settings, else none (`vyne_server::agent_args`).
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
   sessions may hold cards across the board. `claim` by a session beyond it is refused, and
   `s` starts no agent.

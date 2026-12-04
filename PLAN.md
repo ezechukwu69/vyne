@@ -2874,6 +2874,8 @@ server's host thread.
       same files; a plan's items say what they need (`after`, else the item before), `N` in
       the card panel edits it (`board.set_needs`). A session that finished a card takes no
       other: each card starts in a new agent with a clean context
+- [x] Choose the model (S): `m` in the card panel picks the agent and model a card runs with,
+      and Settings holds each agent's model; Vyne starts the agent with `--model`
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

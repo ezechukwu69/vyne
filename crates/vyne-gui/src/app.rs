@@ -252,7 +252,7 @@ fn board_options(
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
     let server = socket.to_owned();
-    let start = move |agent: &str, directory: &Path, prompt: &str| {
+    let start = move |agent: &str, model: Option<&str>, directory: &Path, prompt: &str| {
         // shortcut: only agents whose command takes a first prompt as its argument, checked
         // for these two; add others once their command lines are checked.
         let (title, program) = match agent {
@@ -264,7 +264,7 @@ fn board_options(
             let shown = directory.display();
             return Err(format!("{shown} is not a folder on this computer"));
         }
-        let args = vec![prompt.to_owned()];
+        let args = vyne_server::agent_args(model, prompt);
         vyne_server::request_agent_terminal(&server, title, program, args, directory)
     };
     let acp = || {

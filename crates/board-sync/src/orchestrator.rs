@@ -41,7 +41,7 @@ pub(crate) fn settings(read: &board_store::Reader<'_>) -> Result<OrchestratorSet
 }
 
 /// A name of an agent or a model: no spaces or control characters.
-fn name(what: &str, value: &str) -> Result<()> {
+pub(crate) fn name(what: &str, value: &str) -> Result<()> {
     text(what, value, 100)?;
     if value
         .chars()
@@ -554,11 +554,17 @@ impl Context<'_> {
     }
 
     /// Records the user's own pick, which the orchestrator then never overrides.
-    pub(crate) fn record_override(&self, tx: &Tx<'_>, card: CardId, agent: &str) -> Result<()> {
+    pub(crate) fn record_override(
+        &self,
+        tx: &Tx<'_>,
+        card: CardId,
+        agent: &str,
+        model: Option<String>,
+    ) -> Result<()> {
         let assignment = Assignment {
             source: AssignSource::Override,
             agent: agent.to_owned(),
-            model: None,
+            model,
             reason: "picked by the user".to_owned(),
             confidence: 100,
             alternatives: Vec::new(),

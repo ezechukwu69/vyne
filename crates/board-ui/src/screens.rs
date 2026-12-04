@@ -470,6 +470,7 @@ impl Board {
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
             .child(self.key_hint(p, "N", "needs"))
+            .child(self.key_hint(p, "m", "model"))
             .when(crate::state::startable(card.status), |d| {
                 d.child(self.key_hint(p, "s", "start agent"))
             })
@@ -1173,6 +1174,16 @@ impl Board {
                             "Agents at once: how many may hold cards; the rest wait, and s starts no more",
                         ))
                         .child(value(state.max_agents().to_string(), p.text)),
+                    SettingRow::Model(agent) => line
+                        .child(div().flex_1().child(format!(
+                            "Model of {agent} when Vyne starts it, unless the card names one (m)"
+                        )))
+                        .child(value(
+                            state
+                                .default_model(agent)
+                                .unwrap_or_else(|| "its default".to_owned()),
+                            p.text,
+                        )),
                     SettingRow::Rotate => line
                         .child(
                             div()
