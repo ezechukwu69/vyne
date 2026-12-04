@@ -278,6 +278,38 @@ fn a_click_on_a_row_above_a_line_runs_its_command() {
     assert_eq!(s.heard().last().map(String::as_str), Some("hit"));
 }
 
+#[test]
+fn decorations_follow_the_edits_of_the_text_they_are_on() {
+    let mut s = Server::new();
+    visit(&mut s, "/d.txt", "a\nb\nc\n");
+    s.command(
+        "mark",
+        "C-c 1",
+        r#"(decorate-line! cx (buffer-name cx) 'b 1 'above "B" 'ui-muted "hit")
+           (decorate-line! cx (buffer-name cx) 'c 2 'end "C" 'ui-muted)
+           (decorate-range! cx (buffer-name cx) 'r 2 3 'warning)"#,
+    );
+    s.run("C-c 1");
+    let buffer = s.editor.session(common::A).unwrap().window().buffer;
+    let lines = |s: &Server| -> Vec<usize> {
+        s.editor
+            .decorations(buffer)
+            .iter()
+            .map(|one| one.line)
+            .collect()
+    };
+    assert_eq!(lines(&s), [1, 2, 0]);
+    // A line typed at the top moves them down.
+    s.run("M-< x RET");
+    assert_eq!(lines(&s), [2, 3, 0]);
+    // Deleting the line "b" takes its range, and its row lands on the line after it.
+    s.run("C-n C-k C-k");
+    assert_eq!(s.text(), "x\na\nc\n");
+    let found = s.editor.decorations(buffer);
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|one| one.line == 2));
+}
+
 const FORM: &str = r#"
 (define-component "form"
   (lambda (state)

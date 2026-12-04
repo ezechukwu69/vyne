@@ -140,11 +140,18 @@ impl Editor {
                 Some(surface) => surface.set_rows(&model, rows, add),
                 None => Err(format!("there is no surface named {name}")),
             },
-            UiAction::Decorate { buffer, decoration } => {
+            UiAction::Decorate {
+                buffer,
+                mut decoration,
+            } => {
                 let found = self.buffers.iter().find(|(_, open)| open.name == buffer);
-                let Some((&id, _)) = found else {
+                let Some((&id, open)) = found else {
                     return Err(format!("there is no buffer named {buffer}"));
                 };
+                let text = open.buffer.text();
+                let start =
+                    text.line_range(decoration.line.min(text.line_count().saturating_sub(1)));
+                decoration.anchor = start.start;
                 self.decorations.add(id, decoration)
             }
             UiAction::Undecorate { buffer, owner, key } => {
@@ -295,6 +302,32 @@ impl Editor {
                 value: String::new(),
             };
             self.surface_happened(session, id, happened, effects);
+        }
+    }
+
+    /// Has decorations follow the edits of this round, those of the debugger apart,
+    /// which have their own.
+    pub(super) fn follow_decorations(&mut self, effects: &[Effect]) {
+        for effect in effects {
+            if let Effect::Changed { buffer, applied } = effect
+                && let Some(open) = self.buffers.get(buffer)
+            {
+                let text = open.buffer.text();
+                self.decorations
+                    .follow(*buffer, &applied.changes, text, "debug");
+            }
+        }
+        let changed: std::collections::BTreeSet<BufferId> = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Changed { buffer, .. } => Some(*buffer),
+                _ => None,
+            })
+            .collect();
+        for buffer in changed {
+            if let Some(open) = self.buffers.get(&buffer) {
+                self.decorations.fit(buffer, open.buffer.text().len());
+            }
         }
     }
 

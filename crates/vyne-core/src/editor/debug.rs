@@ -586,6 +586,7 @@ impl Editor {
                 text: text.to_owned(),
                 face: face.to_owned(),
                 command: String::new(),
+                anchor: 0,
             };
             let _ = self.decorations.add(buffer, decoration);
         }

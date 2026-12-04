@@ -6,6 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::BufferId;
+use crate::change::{Assoc, ChangeSet};
+use crate::text::Text;
 
 /// The most decorations one buffer holds, and the most clickable status items.
 pub const MAX_PER_BUFFER: usize = 5_000;
@@ -37,6 +39,9 @@ pub struct Decoration {
     pub text: String,
     pub face: String,
     pub command: String,
+    /// The byte where the line starts, which follows edits to give the line its new
+    /// number; set when it is added to a buffer.
+    pub anchor: usize,
 }
 
 /// What a status item says to a reader who cannot see it, and who owns it.
@@ -73,6 +78,58 @@ impl Decorations {
             None => all.push(one),
         }
         Ok(())
+    }
+
+    /// Has the decorations of a buffer follow a change, as a mark at a place in the
+    /// text does: a line goes with its text, a range grows and shrinks with the text in
+    /// it, and one whose text is deleted is gone (a range) or lands on the line where
+    /// the deletion ended, where one of the same key and place already there stays
+    /// (a line). `skip` are owners that follow by themselves. `text` is the text after.
+    pub fn follow(&mut self, buffer: BufferId, changes: &ChangeSet, text: &Text, skip: &str) {
+        let Some(all) = self.by_buffer.get_mut(&buffer) else {
+            return;
+        };
+        let last = text.len();
+        all.retain_mut(|one| {
+            if one.owner == skip {
+                return true;
+            }
+            if let Kind::Range { start, end } = &mut one.kind {
+                let (from, to) = (
+                    changes.map_offset(*start, Assoc::After),
+                    changes.map_offset(*end, Assoc::Before),
+                );
+                (*start, *end) = (from, to);
+                return from < to;
+            }
+            one.anchor = changes.map_offset(one.anchor, Assoc::After);
+            one.line = text.line_of(one.anchor.min(last));
+            true
+        });
+        let mut seen = std::collections::BTreeSet::new();
+        all.retain(|one| {
+            let place = (
+                one.owner.clone(),
+                one.key.clone(),
+                one.line,
+                format!("{:?}", one.kind),
+            );
+            matches!(one.kind, Kind::Range { .. }) || seen.insert(place)
+        });
+    }
+
+    /// Keeps the ranges of a buffer within its text, once the changes of a round are
+    /// followed; those that came to nothing there are gone.
+    pub fn fit(&mut self, buffer: BufferId, len: usize) {
+        if let Some(all) = self.by_buffer.get_mut(&buffer) {
+            all.retain_mut(|one| match &mut one.kind {
+                Kind::Range { start, end } => {
+                    *end = (*end).min(len);
+                    *start < *end
+                }
+                _ => true,
+            });
+        }
     }
 
     /// Takes back the decorations of an owner in a buffer, those of this key or all.
@@ -132,6 +189,7 @@ mod tests {
             text: "●".into(),
             face: "warning".into(),
             command: String::new(),
+            anchor: 0,
         }
     }
 
@@ -152,5 +210,43 @@ mod tests {
         assert_eq!(all.action("clock"), Some("Clock"));
         all.remove_owner("user");
         assert_eq!(all.action("clock"), None);
+    }
+
+    #[test]
+    fn decorations_follow_insertions_and_deletions() {
+        let mut all = Decorations::default();
+        let buffer = BufferId(1);
+        let at = |line, anchor| Decoration {
+            anchor,
+            ..gutter("user", "m", line)
+        };
+        // "a\nb\nc\n": marks on b and c, and a face over b.
+        all.add(buffer, at(1, 2)).unwrap();
+        let mut other = at(2, 4);
+        other.key = "n".into();
+        all.add(buffer, other).unwrap();
+        let range = Decoration {
+            kind: Kind::Range { start: 2, end: 3 },
+            ..gutter("user", "r", 0)
+        };
+        all.add(buffer, range).unwrap();
+        let lines = |all: &Decorations| -> Vec<usize> {
+            all.of(buffer).iter().map(|one| one.line).collect()
+        };
+        let insert = ChangeSet::insert(0, "x\n");
+        all.follow(buffer, &insert, &Text::from("x\na\nb\nc\n"), "debug");
+        assert_eq!(lines(&all), [2, 3, 0]);
+        assert_eq!(all.of(buffer)[2].kind, Kind::Range { start: 4, end: 5 });
+        // The line "b" goes: its marks land where the next line is, and its face is gone.
+        let delete = ChangeSet::replace(4..6, "").unwrap();
+        all.follow(buffer, &delete, &Text::from("x\na\nc\n"), "debug");
+        assert_eq!(lines(&all), [2, 2]);
+        assert_eq!(all.of(buffer).len(), 2);
+        // Another owner's own are left to it.
+        let mut mine = at(2, 4);
+        mine.owner = "debug".into();
+        all.add(buffer, mine).unwrap();
+        all.follow(buffer, &insert, &Text::from("x\nx\na\nc\n"), "debug");
+        assert_eq!(all.of(buffer).last().map(|one| one.line), Some(2));
     }
 }

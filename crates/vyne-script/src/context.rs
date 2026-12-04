@@ -1966,6 +1966,7 @@ impl Context {
             text,
             face,
             command,
+            anchor: 0,
         };
         self.act(Action::Ui(UiAction::Decorate { buffer, decoration }))
     }

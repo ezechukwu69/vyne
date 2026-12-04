@@ -167,7 +167,9 @@ that is loading, else you) and a key, and are replaced by the same key. `decorat
 gutter, at the end of a line or above it; `decorate-range!` puts a face over bytes;
 `undecorate!` takes them back. A row drawn above a line with a command (the last argument of
 `decorate-line!`) runs that command when clicked, in the window and in the terminal client, unless a
-language server offers a code lens on that line, which the click then chooses. A status item becomes clickable with `segment-action!`
+language server offers a code lens on that line, which the click then chooses. Decorations follow the edits of the text: a line mark goes with its line, a range grows and
+shrinks with the text in it, and a range whose text is deleted is gone (a line mark whose line is
+deleted stays on the line where the deletion ended). A status item becomes clickable with `segment-action!`
 (`status-items` chooses one from the keyboard), and `define-context-entry!` adds to the
 menu that `context-menu` (`C-c C-SPC`) shows.
 

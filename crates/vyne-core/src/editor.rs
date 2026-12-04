@@ -2159,6 +2159,7 @@ impl Editor {
         self.settle_git(&mut effects);
         self.settle_documents(&mut effects);
         self.hold_writes(&mut effects);
+        self.follow_decorations(&effects);
         self.follow_breakpoints(&effects);
         effects
     }
