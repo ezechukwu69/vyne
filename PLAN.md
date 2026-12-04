@@ -3149,8 +3149,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       whitespace, kept by `g`; Rust leaves lines that differ in spacing alone as they were), a file's
       history follows renames (`--follow`, each commit limited to the names the file had), `f` is the
       file history (D1 had moved it from `h`), `d d` on a hunk opens its file's diff with the cursor on
-      that hunk, and `RET` on a left-out heading reads that file and draws it there. Not yet: the
-      status buffer's inline hunks still lack these colours (D1))
+      that hunk, and `RET` on a left-out heading reads that file and draws it there; the status
+      buffer's inline hunks have these colours too (D1))
 - [x] D1 Design pass on the status and commit screens, checked by `--capture` against the
       canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
       `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff

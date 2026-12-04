@@ -1780,7 +1780,9 @@ fn a_checkout_over_changes_is_refused_by_git_and_never_forced() {
         &format!("(vc-git-branch-act \"{root}\" \"checkout\" \"other\" \"\" #f)"),
     );
     assert!(
-        said.contains("Git failed") && said.contains("commit your changes"),
+        // Newer Git leaves out the advice to commit or stash.
+        said.contains("Git failed")
+            && (said.contains("commit your changes") || said.contains("would be overwritten")),
         "{said}"
     );
     assert_eq!(
@@ -2721,12 +2723,20 @@ fn the_menus_run_git_into_the_process_buffer_and_the_status_reads_again() {
 
 /// Takes what tasks report until a buffer says something.
 fn wait_for(s: &mut Server, name: &str, wanted: &str) {
-    for _ in 0..200 {
+    // Polled: the text may come with no report after it, which a blocking wait for the
+    // next report would take for a hang.
+    let end = std::time::Instant::now() + common::LIMIT;
+    while std::time::Instant::now() < end {
         s.settle();
         if buffer_text(s, name).contains(wanted) {
             return;
         }
-        s.next_report();
+        if let Ok(report) = s
+            .reports
+            .recv_timeout(std::time::Duration::from_millis(250))
+        {
+            s.send(report);
+        }
     }
     panic!("{wanted} never came to {name}: {}", buffer_text(s, name));
 }

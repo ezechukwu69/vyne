@@ -108,10 +108,12 @@ together, so that the text stays readable.
 - A rule cannot match across lines.
 - Only the lines in sight are matched. In a line longer than 4 KB, only the part shown is,
   so `^` and `$` may match where that part begins and ends.
-- There can be 125 rules, 31 of them Vyne's own: those for
+- There can be 250 rules, 120 of them Vyne's own: those for
   [directory listings](dired.md), named `dired-…`, for Git's letters in the explorer,
-  named `explorer-git-…`, and for the places [compiling](processes.md) names, named
-  `compile-…`. Every rule looks through the lines in sight each time the
+  named `explorer-git-…`, for the places [compiling](processes.md) names, named
+  `compile-…`, for project search results, named `project-results-…`, and for the
+  buffers of [Git and JJ](vc.md), named `vc-…`. A rule for a mode looks only through
+  that mode's buffers. Every rule looks through the lines in sight each time the
   window is drawn again, so rules cost time as you type. In one test, 95 simple rules
   added about two thousandths of a second to a typical key and more to the slowest ones.
   Slow patterns, long lines and procedures were not timed.

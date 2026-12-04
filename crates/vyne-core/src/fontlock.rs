@@ -12,7 +12,7 @@ use crate::editor::{BufferMatch, RequestId};
 
 /// The most rules there may be, Vyne's own for directory listings and compiling
 /// among them.
-pub const LOCKS: usize = 125;
+pub const LOCKS: usize = 250;
 /// The longest pattern of a rule, in bytes.
 const PATTERN: usize = 1000;
 /// The most memory one pattern may be compiled into, in bytes.
