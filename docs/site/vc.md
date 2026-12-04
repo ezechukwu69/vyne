@@ -23,6 +23,8 @@ is folded.
 | `c` | Open the Commit menu |
 | `d` | Open the Diff menu |
 | `l` | Open the Log menu |
+| `b` | Open the Branch menu |
+| `Z` | Open the Worktree menu |
 | `q` | Close the window |
 
 ## What a file row shows
@@ -37,7 +39,7 @@ syntax colours of the file's language, the line's colour and the words that diff
 
 While a vc buffer is in front, a panel at the bottom shows the keys. The first row, "Here", is what the
 keys do at point (`s stage 2 lines` with a region in a hunk, `s stage`, `u unstage`, `k discard…`, `TAB fold`, `RET visit
-line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff`, `l log`, `R review` and `? all actions`. In the commit message it shows
+line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff`, `l log`, `b branches`, `Z worktrees`, `R review` and `? all actions`. In the commit message it shows
 `C-c C-c`, `C-c C-k` and `M-p`. It opens with the first vc buffer, closes when the buffer in front is not one, and is
 drawn again once a second (or at once with `.`) while it is shown. A terminal shows it as text, a key in the key's colour.
 The status line of a vc buffer also shows the repository, the branch, `↑N` when ahead, and `N lines chosen` while a region
@@ -106,6 +108,57 @@ cherry-pick, a checkout over changes, a merge commit that needs a mainline) its 
 conflict is resolved from the status buffer. Hooks are not run, nothing is signed, and no editor is started; a
 repository whose own settings name a filter or a merge driver is refused for checkout, hard reset, cherry-pick and revert, as Git would
 run that program: do it in a terminal. The status buffer and the log are read again afterwards.
+
+## Branches
+
+`b` opens the Branch menu. `- t` makes a new branch follow the branch it starts from. Then, under Check out: `b` a local
+branch (typed, with the local branches offered), `l` a local branch made from a remote one (it follows it), and `c` a new
+branch, checked out; under Create `n` a new branch that you stay off; under Do `m` rename, `u` set the upstream (the
+remote branches are offered, and `none` stops following one), `k` delete and `D` delete even if commits are lost; and `B`
+the branch list. A new branch asks its name and then what it starts from (empty is HEAD). The name is checked
+by Git (`git check-ref-format --branch`) in Rust, and one that starts with a dash, is `HEAD` or is a shorthand such as `@{-1}`
+is refused.
+
+The list is `*vc-branches: <repository>*`, a table read from one `git for-each-ref` on a task: the local branches and then
+the remote ones, each newest first, with the branch (`●` for the one checked out here, `◆` and the worktree's directory
+for one another worktree has), its upstream (`none` when it has none), how far ahead and behind it is
+(`↑2 0`, `0 ↓3`, `gone` for an upstream that is gone), its last commit and when. `s` sorts by the next column, `/` filters,
+and the cursor begins on the branch checked out. The canvas has a heading for each of Local and the remote with a count;
+the table is one list with the remote branches after the local ones, so that sorting and filtering see every row.
+
+| Key | Does |
+|---|---|
+| `RET`, `o` | Check out the branch; for a remote branch, make a local one of the same name that follows it, and check that out |
+| `c` | Make a branch and check it out |
+| `m` | Rename the branch |
+| `u` | Set the upstream of the branch |
+| `k` | Delete the branch, after asking; Git refuses one with commits no other branch has |
+| `D` | Delete the branch whatever its commits, after asking in plain words that they may be lost |
+| `l` | Show the log of the branch (G6) |
+| `/` | Filter the branches |
+| `g` | Read the branches again |
+| `b` | Open the Branch menu |
+| `q` | Close the window |
+
+Checking out never forces. A change of branch over files you have changed is refused by Git and its reason is the message;
+the repository is left as it is. `k` runs `git branch -d`: when Git says the branch is not fully merged, the message says so
+and that `D` deletes it anyway; `D` is the only way to `-D`, and asks first, saying the commits may be lost for good. A
+command of a task cannot ask, which is why the second question is a key of its own. A branch another worktree has checked
+out is refused by Git. A repository whose own settings name a filter or a merge driver is refused for checking out, as for
+the log. Hooks are not run, nothing is signed, and Git is told where options end before any name.
+
+## Worktrees
+
+`Z` opens the Worktree menu: under Create, `b` a worktree for a local branch and `c` one with a new branch (from HEAD),
+each asking the path, which begins as a sibling of the repository named for it and the branch; under This one, `g` visit
+(open its status buffer), `k` remove, `K` remove even with changes and `P` prune the stale; and `l` the list.
+A path is a full path or one from the directory the repository is in; it may not have `..` or `.git`, or lie in the
+repository's git directory. The list is `*vc-worktrees: <repository>*`, a table of the path, the branch (`detached` and
+the commit for none) and the state: how many files have changed or are untracked, `clean`, `main checkout`, `this window`,
+`locked: why` and `stale: why`. RET on a row opens that worktree's status; `k` asks, `K` asks again and says that the changes
+are lost. `k` runs `git worktree remove`: Git refuses a worktree with changes or files it does not know, a locked one and the
+main one, and its reason is the message (with `K` pointed to for changes). `P` asks and then forgets the worktrees whose
+directories are gone. The canvas also shows moving, locking and a worktree for a pull request; those are not here.
 
 ## Committing
 

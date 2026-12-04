@@ -3272,7 +3272,17 @@ wanted before G4). A bundled package, `vc`; one commit each:
       commit dated before its parent leaves a stray lane; one line of graph per commit (no extra
       connector rows); no search in the log; a merge needs a mainline for cherry-pick and revert, so
       Git refuses it; no mouse paging)
-- [ ] G7 Branches, checkout, worktrees
+- [x] G7 Branches, checkout, worktrees (done 2026-12-04: `b` menu (check out, a local from a remote
+      branch, new branch with or without checking out, rename, upstream, delete, delete anyway) and
+      `*vc-branches: …*`, a `ui-table` read from one `for-each-ref` on a task, with upstream,
+      ahead/behind, last commit, age and the worktree that has each branch; `Z` menu (add for a
+      branch or with a new branch, visit, remove, remove with changes, prune) and `*vc-worktrees: …*`,
+      with changes, lock and stale state. Rust (`vcbranch.rs`) validates names with `git
+      check-ref-format --branch` and paths, runs Git with `--end-of-options`, never forces a checkout
+      and refuses a repository that names a filter. `-D` and `worktree remove --force` are only
+      their own keys (`D`, `K`), after a plain question; a task's command cannot ask, so the second
+      question cannot follow the refusal by itself. Left: one table, not Local and remote
+      headings; no move, lock, detached or pull-request worktree; no spin-off, reset-to or force switch of the canvas menus; no remote branch deletion (G8))
 - [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
 - [ ] R5 Pull requests: create from the current branch, check out, update, request

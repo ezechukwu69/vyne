@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 119] = [
+const RETURNED: [(&str, &str); 123] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -107,6 +107,10 @@ const RETURNED: [(&str, &str); 119] = [
     ("vc-git-log", "list of lists of strings"),
     ("vc-log-lines", "list of two lists of strings"),
     ("vc-git-act", "string"),
+    ("vc-git-branches", "list of lists of strings"),
+    ("vc-git-worktrees", "list of lists of strings"),
+    ("vc-git-branch-act", "string"),
+    ("vc-git-worktree-act", "string"),
     ("vc-git-hooks", "list of strings"),
     ("vc-git-hook-text", "string"),
     ("vc-git-diff", "list of strings"),

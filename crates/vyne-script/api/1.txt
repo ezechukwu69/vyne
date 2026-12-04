@@ -697,6 +697,21 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-branch-activate
+command vc-branch-checkout
+command vc-branch-create
+command vc-branch-delete
+command vc-branch-force-delete
+command vc-branch-log
+command vc-branch-menu
+command vc-branch-rename
+command vc-branch-upstream
+command vc-branches
+command vc-branches-done
+command vc-branches-filter
+command vc-branches-filtered
+command vc-branches-mode
+command vc-branches-refresh
 command vc-checks-browse
 command vc-checks-done
 command vc-checks-mode
@@ -722,6 +737,18 @@ command vc-diff-range
 command vc-diff-refresh
 command vc-diff-visit
 command vc-discard
+command vc-g7-acted
+command vc-g7-confirm
+command vc-g7-named
+command vc-g7-picked
+command vc-g7-remote-picked
+command vc-g7-renamed
+command vc-g7-started
+command vc-g7-tree-acted
+command vc-g7-tree-branch
+command vc-g7-tree-path
+command vc-g7-tree-picked
+command vc-g7-upstream-chosen
 command vc-keys-refresh
 command vc-log-acted
 command vc-log-checkout
@@ -799,6 +826,15 @@ command vc-toggle-fold
 command vc-unstage
 command vc-unstage-all
 command vc-visit
+command vc-worktree-activate
+command vc-worktree-force-remove
+command vc-worktree-menu
+command vc-worktree-prune
+command vc-worktree-remove
+command vc-worktrees
+command vc-worktrees-done
+command vc-worktrees-mode
+command vc-worktrees-refresh
 command view-echo-area-messages
 command view-language-server-log
 command vue-mode
@@ -1360,6 +1396,8 @@ function (vc-apply-suggestions root head suggestions)
 function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
+function (vc-git-branch-act root action name other track)
+function (vc-git-branches root)
 function (vc-git-delete-untracked root paths)
 function (vc-git-diff root kind spec paths)
 function (vc-git-discard-files root paths staged)
@@ -1373,6 +1411,8 @@ function (vc-git-stage-files root paths)
 function (vc-git-staged-diff root)
 function (vc-git-status root)
 function (vc-git-unstage-files root paths)
+function (vc-git-worktree-act root action path branch start)
+function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
 function (vc-log-lines rows first)
@@ -1467,6 +1507,7 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-branches-mode major
 mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-diff-mode major
@@ -1476,6 +1517,7 @@ mode vc-review-mode major
 mode vc-review-submit-mode major
 mode vc-signin-mode major
 mode vc-status-mode major
+mode vc-worktrees-mode major
 mode vue-mode major
 mode wdired-mode major
 mode yaml-mode major

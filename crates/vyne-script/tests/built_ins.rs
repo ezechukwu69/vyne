@@ -379,6 +379,17 @@ fn run_example(command: &Command) {
             "Nothing is being written",
             "Nothing committed",
             "A pull request is given by its number",
+            // Branches and worktrees, run in no repository's buffer with nothing chosen.
+            "Branches and worktrees are of a repository",
+            "No branch is chosen",
+            "No worktree is chosen",
+            "No branch chosen",
+            "No branch made",
+            "No worktree made",
+            "No worktree chosen",
+            "No upstream chosen",
+            "Nothing renamed",
+            "Nothing done",
             // The reload commands, in a buffer of a file with no changes.
             "Reloaded ",
             "Nothing to reload",

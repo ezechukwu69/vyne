@@ -310,6 +310,34 @@ Example:
 (lambda () (vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6)))
 ```
 
+## `vc-git-branch-act`
+
+```scheme
+(vc-git-branch-act root action name other track)
+```
+
+Do one thing to the branch name of the Git repository at a full path: action is "create" (from the commit other names, or HEAD if it is empty), "create-checkout" (as it, and check it out), "checkout" (a local branch; one that is only on a remote is refused), "rename" (to other), "delete" (safe: Git refuses a branch that is not merged, saying so), "delete-force" (loses commits no other branch has: ask first, and only after "delete" was refused) or "upstream" (follow the branch other, local or remote; "" stops following). With track #t a new branch follows the branch other names. A name is checked with \`git check-ref-format --branch\` and refused if it starts with a dash, is HEAD or is a shorthand such as @{-1}; Git is told where options end before any name. Checking out never forces: Git refuses changes it would overwrite and its reason is the error, and it is refused, saying so, if the repository's own settings name a filter or a merge driver that would be run. No hook, signing program or editor is run. Return the branch's name afterwards.
+
+Example:
+
+```scheme
+(lambda () (vc-git-branch-act "/work/vyne" "create" "spike" "" #f))
+```
+
+## `vc-git-branches`
+
+```scheme
+(vc-git-branches root)
+```
+
+Return the branches of the Git repository at a full path, from one \`git for-each-ref\`, as a list of lists of strings, the local ones first and each kind newest first: the kind ("local" or "remote"), the name (origin/main for a remote one), the upstream it follows ("" for none), the commits it is ahead of it and behind it (0 when they are level or it has none), the short hash of its last commit, that commit's subject, its time in seconds, its age (such as 5m, 2d or 3mo), "1" for the branch checked out here, the full path of the worktree that has it checked out ("" for none) and "1" if its upstream is gone. A remote's HEAD is left out.
+
+Example:
+
+```scheme
+(lambda () (vc-git-branches "/work/vyne"))
+```
+
 ## `vc-git-delete-untracked`
 
 ```scheme
@@ -490,6 +518,34 @@ Example:
 
 ```scheme
 (lambda () (vc-git-unstage-files "/work/vyne" (list "README.md")))
+```
+
+## `vc-git-worktree-act`
+
+```scheme
+(vc-git-worktree-act root action path branch start)
+```
+
+Do one thing to the worktrees of the Git repository at a full path: action is "add" (a worktree at path for the local branch branch), "add-new" (with the new branch branch, starting from the commit start names, or HEAD if it is empty), "remove" (the worktree at path, which Git refuses while it has changes or is locked, saying so; the main worktree and the one at root are always refused), "remove-force" (also with changes, which are lost: ask first, and only after "remove" was refused) or "prune" (forget the worktrees whose directories are gone; path, branch and start are not read). A path is a full path, or one from the directory the repository is in, and may not have .. or .git in it or be in the repository's git directory. Branch names are checked as vc-git-branch-act does, and Git is told where options end. No hook runs, and it is refused, saying so, if the repository's own settings name a filter or a merge driver. Return the path, or "" for prune.
+
+Example:
+
+```scheme
+(lambda () (vc-git-worktree-act "/work/vyne" "add" "vyne-spike" "spike" ""))
+```
+
+## `vc-git-worktrees`
+
+```scheme
+(vc-git-worktrees root)
+```
+
+Return the worktrees of the Git repository at a full path, from \`git worktree list --porcelain -z\`, as a list of lists of strings, the main one first: its full path, short HEAD, branch ("" if detached), "1" for the main worktree, "1" if it is locked, why it is ("" for no reason), why it can be pruned ("" if it cannot; "prunable" when Git gives no reason), how many files have changed or are untracked in it ("" when that cannot be said) and "1" for the one at root. It asks Git in each worktree: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-worktrees "/work/vyne"))
 ```
 
 ## `vc-git-write-message`

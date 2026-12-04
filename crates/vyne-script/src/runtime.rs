@@ -744,6 +744,7 @@ fn engine(
     crate::directories::register(&mut engine);
     crate::vcs::register(&mut engine);
     crate::vclog::register(&mut engine);
+    crate::vcbranch::register(&mut engine);
     crate::http::register(&mut engine);
     crate::forge::register(&mut engine);
     crate::suggest::register(&mut engine);

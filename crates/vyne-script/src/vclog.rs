@@ -267,7 +267,7 @@ fn lanes_from(text: &[String]) -> (Vec<Option<Lane>>, usize) {
     (lanes, next)
 }
 
-fn ago(seconds: i64) -> String {
+pub(crate) fn ago(seconds: i64) -> String {
     let seconds = seconds.max(0);
     match seconds {
         0..60 => "now".to_owned(),
@@ -503,7 +503,7 @@ fn log_lines(rows: &[Vec<String>], first: usize) -> Result<(String, Vec<String>)
 
 /// Whether the repository's own settings name a program that checking files out or
 /// merging would run: a filter or a merge driver. Those are for the user to run.
-fn names_programs(root: &Path) -> Result<bool, String> {
+pub(crate) fn names_programs(root: &Path) -> Result<bool, String> {
     let said = repository::query(root, &["config", "--null", "--show-scope", "--list"])?;
     let said = String::from_utf8_lossy(&said).into_owned();
     let mut parts = said.split('\0');

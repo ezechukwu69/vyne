@@ -1232,7 +1232,8 @@ fn the_key_bar_says_what_point_can_do() {
         said.contains("commit") && said.contains("diff") && said.contains("all actions"),
         "{said}"
     );
-    assert!(!said.contains("branch") && !said.contains("push"), "{said}");
+    // G7 added the branch and worktree menus; pushing is G8's.
+    assert!(said.contains("branches") && said.contains("worktrees") && !said.contains("push"), "{said}");
     // On a file: stage, discard, fold, visit.
     s.run("n n");
     let said = keys(&mut s);
@@ -1510,4 +1511,322 @@ fn git_refusing_a_change_is_said_with_its_reason_and_a_repository_naming_a_filte
     );
     assert!(said.contains("filter or a merge driver"), "{said}");
     assert_eq!(git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "main");
+}
+
+// G7: branches, checkout and worktrees.
+
+/// What a call to Scheme comes to, shown; a failure is its reason.
+fn value(s: &mut Server, code: &str) -> String {
+    s.command(
+        "probe-value",
+        "C-c v",
+        &format!("(message! cx (to-string (with-handler (lambda (e) (to-string e)) {code})))"),
+    );
+    s.run("C-c v");
+    s.heard().pop().unwrap_or_default()
+}
+
+/// The rows of a helper that lists, a row a line with its cells between bars.
+fn listed(s: &mut Server, code: &str) -> Vec<Vec<String>> {
+    let said = value(
+        s,
+        &format!("(string-join (map (lambda (row) (string-join row \"|\")) {code}) \";;\")"),
+    );
+    said.split(";;").filter(|line| !line.is_empty()).map(|line| line.split('|').map(str::to_owned).collect()).collect()
+}
+
+/// A repository cloned from another, which has a branch of its own, and the helpers.
+fn branched(test: &str) -> (Directory, Directory, Server) {
+    let remote = repository(&format!("{test}-remote"), &[("a.txt", b"a\n")]);
+    identity(&remote);
+    git(&remote, &["branch", "feature"]);
+    let r = Directory::with(&format!("{test}-local"), &[]);
+    git(&r, &["clone", "-q", &remote.0.display().to_string(), "."]);
+    identity(&r);
+    commit_file(&r, "b.txt", "b\n", "local one");
+    commit_file(&remote, "c.txt", "c\n", "remote one");
+    git(&r, &["fetch", "-q"]);
+    git(&r, &["branch", "spike"]);
+    let s = server_in(&r, "a.txt");
+    (remote, r, s)
+}
+
+#[test]
+fn branches_are_listed_in_one_read_with_their_upstream_and_worktree() {
+    let (_remote, r, mut s) = branched("vc-br-list");
+    let root = r.0.display().to_string();
+    let rows = listed(&mut s, &format!("(vc-git-branches \"{root}\")"));
+    let name = |kind: &str, n: &str| rows.iter().find(|row| row[0] == kind && row[1] == n).cloned();
+    let main = name("local", "main").expect("main");
+    // Name, upstream, ahead, behind, subject, here, and the worktree that has it.
+    assert_eq!((&main[2][..], &main[3][..], &main[4][..]), ("origin/main", "1", "1"), "{main:?}");
+    assert_eq!((&main[6][..], &main[9][..], &main[10][..]), ("local one", "1", &root[..]), "{main:?}");
+    let spike = name("local", "spike").expect("spike");
+    assert_eq!((&spike[2][..], &spike[9][..], &spike[10][..]), ("", "", ""), "{spike:?}");
+    assert!(name("remote", "origin/feature").is_some() && name("remote", "origin/main").is_some());
+    assert!(name("remote", "origin/HEAD").is_none());
+    // The locals come first.
+    assert!(rows.iter().position(|row| row[0] == "remote") > rows.iter().rposition(|row| row[0] == "local"));
+}
+
+#[test]
+fn branches_are_made_renamed_deleted_and_followed_only_by_names_git_accepts() {
+    let (_remote, r, mut s) = branched("vc-br-act");
+    let root = r.0.display().to_string();
+    let act = |s: &mut Server, action: &str, name: &str, other: &str, track: bool| {
+        let track = if track { "#t" } else { "#f" };
+        value(s, &format!("(vc-git-branch-act \"{root}\" \"{action}\" \"{name}\" \"{other}\" {track})"))
+    };
+    let heads = || git_text(&r, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]);
+
+    assert_eq!(act(&mut s, "create", "topic", "spike", false), "topic");
+    assert!(act(&mut s, "create", "topic", "", false).contains("already a branch"));
+    // A name that is an option, a shorthand or not a name at all never reaches a command.
+    for bad in ["-x", "--detach", "a..b", "@{-1}", "HEAD", "bad name", "x~1", ""] {
+        let said = act(&mut s, "create", bad, "", false);
+        assert!(said.contains("is not a branch name"), "{bad}: {said}");
+    }
+    assert!(act(&mut s, "create", "ok", "--output=x", false).contains("not a revision"));
+    assert!(!r.0.join("x").exists());
+    assert_eq!(act(&mut s, "rename", "topic", "topic2", false), "topic2");
+    assert!(heads().contains("topic2") && !heads().lines().any(|line| line == "topic"));
+    assert_eq!(act(&mut s, "delete", "topic2", "", false), "topic2");
+    assert!(!heads().contains("topic2"));
+
+    // A branch with a commit of its own is not deleted by the safe delete; the forced one is.
+    git(&r, &["switch", "-q", "spike"]);
+    commit_file(&r, "u.txt", "u\n", "only on spike");
+    git(&r, &["switch", "-q", "main"]);
+    assert!(act(&mut s, "delete", "spike", "", false).contains("not fully merged"));
+    assert!(heads().contains("spike"));
+    assert_eq!(act(&mut s, "delete-force", "spike", "", false), "spike");
+    assert!(!heads().contains("spike"));
+    // The branch checked out is not deleted.
+    assert!(act(&mut s, "delete", "main", "", false).contains("Git failed"));
+
+    // A remote branch gets a local one that follows it; an upstream is set and unset.
+    assert_eq!(act(&mut s, "create-checkout", "feature", "origin/feature", true), "feature");
+    assert_eq!(git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "feature");
+    assert_eq!(git_text(&r, &["config", "branch.feature.remote"]).trim(), "origin");
+    assert_eq!(act(&mut s, "upstream", "feature", "", false), "feature");
+    assert!(Command::new("git").args(["config", "branch.feature.merge"]).current_dir(&r.0).output().unwrap().stdout.is_empty());
+    assert_eq!(act(&mut s, "upstream", "feature", "origin/feature", false), "feature");
+    assert_eq!(git_text(&r, &["config", "branch.feature.merge"]).trim(), "refs/heads/feature");
+    assert!(act(&mut s, "upstream", "feature", "nowhere", false).contains("is not a branch"));
+    assert!(act(&mut s, "checkout", "nope", "", false).contains("not a local branch"));
+    assert!(act(&mut s, "frobnicate", "main", "", false).contains("not something to do"));
+}
+
+#[test]
+fn a_checkout_over_changes_is_refused_by_git_and_never_forced() {
+    let (_remote, r, mut s) = branched("vc-br-dirty");
+    let root = r.0.display().to_string();
+    git(&r, &["switch", "-q", "-c", "other"]);
+    commit_file(&r, "a.txt", "other\n", "other edit");
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("a.txt"), "mine\n").unwrap();
+    let said = value(&mut s, &format!("(vc-git-branch-act \"{root}\" \"checkout\" \"other\" \"\" #f)"));
+    assert!(said.contains("Git failed") && said.contains("commit your changes"), "{said}");
+    assert_eq!(git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "main");
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "mine\n");
+    // A repository that names a filter has nothing checked out by Vyne.
+    git(&r, &["checkout", "--", "a.txt"]);
+    git(&r, &["config", "filter.x.smudge", "touch /tmp/vyne-ran-it"]);
+    let said = value(&mut s, &format!("(vc-git-branch-act \"{root}\" \"checkout\" \"other\" \"\" #f)"));
+    assert!(said.contains("filter or a merge driver"), "{said}");
+}
+
+#[test]
+fn worktrees_are_added_listed_removed_with_a_question_for_changes_and_pruned() {
+    let (_remote, r, mut s) = branched("vc-wt-act");
+    let root = r.0.display().to_string();
+    let place = Directory::with("vc-wt-place", &[]);
+    let at = |name: &str| place.0.join(name).display().to_string();
+    let act = |s: &mut Server, action: &str, path: &str, branch: &str| {
+        value(s, &format!("(vc-git-worktree-act \"{root}\" \"{action}\" \"{path}\" \"{branch}\" \"\")"))
+    };
+    let trees = |s: &mut Server| listed(s, &format!("(vc-git-worktrees \"{root}\")"));
+
+    assert_eq!(act(&mut s, "add", &at("one"), "spike"), at("one"));
+    assert_eq!(act(&mut s, "add-new", &at("two"), "fresh"), at("two"));
+    assert!(place.0.join("one/a.txt").exists());
+    let rows = trees(&mut s);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    // Path, HEAD, branch, main, locked, why, prunable, changed, here.
+    assert_eq!((&rows[0][2][..], &rows[0][3][..], &rows[0][8][..]), ("main", "1", "1"), "{rows:?}");
+    let one = rows.iter().find(|row| row[2] == "spike").unwrap();
+    assert!(one[0].ends_with("/one") && one[3].is_empty() && one[7] == "0" && one[8].is_empty(), "{one:?}");
+    assert_eq!(listed(&mut s, &format!("(vc-git-branches \"{root}\")")).iter().find(|row| row[1] == "spike").unwrap()[10], one[0]);
+
+    // Paths that climb or reach into .git are refused before Git is asked; so are bad branches.
+    for path in ["../x", "a/../b", "/x/.git/y", "", &format!("{root}/.git/w")] {
+        let said = act(&mut s, "add", path, "spike");
+        assert!(said.contains("not a place for a worktree"), "{path}: {said}");
+    }
+    assert!(act(&mut s, "add-new", &at("three"), "-x").contains("not a branch name"));
+    assert!(act(&mut s, "add", &at("three"), "nope").contains("not a local branch"));
+    assert!(act(&mut s, "add-new", &at("three"), "spike").contains("already a branch"));
+    assert!(!place.0.join("three").exists());
+
+    // Removing one with changes is refused, saying how; forcing is a separate action.
+    std::fs::write(place.0.join("one/new.txt"), "x").unwrap();
+    assert_eq!(trees(&mut s).iter().find(|row| row[2] == "spike").unwrap()[7], "1");
+    let said = act(&mut s, "remove", &at("one"), "");
+    assert!(said.contains("--force") && place.0.join("one").exists(), "{said}");
+    assert_eq!(act(&mut s, "remove-force", &at("one"), ""), at("one"));
+    assert!(!place.0.join("one").exists());
+    // A locked one is refused with Git's reason, even when forced once; the main one never goes.
+    git(&r, &["worktree", "lock", "--reason", "agent working", &at("two")]);
+    let rows = trees(&mut s);
+    let two = rows.iter().find(|row| row[2] == "fresh").unwrap();
+    assert_eq!((&two[4][..], &two[5][..]), ("1", "agent working"), "{two:?}");
+    assert!(act(&mut s, "remove-force", &at("two"), "").contains("Git failed"));
+    assert!(place.0.join("two").exists());
+    assert!(act(&mut s, "remove", &root, "").contains("main worktree"));
+    git(&r, &["worktree", "unlock", &at("two")]);
+
+    // A worktree whose directory is gone is stale until pruned.
+    std::fs::remove_dir_all(place.0.join("two")).unwrap();
+    let rows = trees(&mut s);
+    assert!(rows.iter().any(|row| !row[6].is_empty()), "{rows:?}");
+    assert_eq!(act(&mut s, "prune", "", ""), "");
+    assert_eq!(trees(&mut s).len(), 1);
+}
+
+#[test]
+fn the_b_menu_checks_out_and_deletes_after_asking_and_the_table_shows_the_branches() {
+    let (_remote, r, mut s) = branched("vc-br-ui");
+    s.run("C-x g");
+    s.heard();
+    let list = format!("*vc-branches: {}*", r.0.file_name().unwrap().to_str().unwrap());
+    let names = |s: &Server| -> Vec<String> {
+        s.editor
+            .surfaces()
+            .by_name(&list)
+            .map(|surface| surface.shown("table", "branches").iter().map(|one| one.row.text.clone()).collect())
+            .unwrap_or_default()
+    };
+    // b B: the list, one row for each branch, local ones first.
+    s.run("b B");
+    until(&mut s, |s| names(s).len() == 4);
+    let shown = names(&s);
+    assert!(shown[0].starts_with("● main") && shown.iter().any(|name| name.trim() == "spike"), "{shown:?}");
+    assert!(shown.iter().any(|name| name.trim() == "origin/feature"), "{shown:?}");
+    let cursor = |s: &Server| s.editor.surfaces().by_name(&list).unwrap().cursors["branches"].clone();
+    let to = |s: &mut Server, key: &str| {
+        for _ in 0..8 {
+            if cursor(s) == key {
+                return;
+            }
+            s.run("C-n");
+        }
+        panic!("no row {key}: at {}", cursor(s));
+    };
+    // The cursor begins on the branch that is checked out; down to spike, then k and no.
+    assert_eq!(cursor(&s), "local:main");
+    to(&mut s, "local:spike");
+    s.run("k");
+    s.run("n o RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    s.run("k");
+    s.run("y e s RET");
+    until(&mut s, |_| git_text(&r, &["branch", "--list", "spike"]).trim().is_empty());
+    until(&mut s, |s| names(s).len() == 3);
+    // RET on a remote branch makes a local one that follows it and checks it out.
+    to(&mut s, "remote:origin/feature");
+    s.run("RET");
+    until(&mut s, |_| git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim() == "feature");
+}
+
+#[test]
+fn the_z_menu_adds_visits_and_removes_worktrees_asking_twice_for_one_with_changes() {
+    let (_remote, r, mut s) = branched("vc-wt-ui");
+    // The default path is a sibling of the repository, named for it and the branch.
+    let sibling = Directory(r.0.with_file_name(format!("{}-spike", r.0.file_name().unwrap().to_str().unwrap())));
+    let one = sibling.0.clone();
+    s.run("C-x g");
+    s.heard();
+    // Z b: a branch, then the path; the path asked for starts as a sibling of the repository.
+    s.run("Z b");
+    let listed = found(&mut s);
+    assert!(listed.iter().any(|candidate| candidate.starts_with("spike ")), "{listed:?}");
+    s.run("s p i k e");
+    found(&mut s);
+    s.run("RET");
+    s.run("RET");
+    until(&mut s, |_| one.join("a.txt").exists());
+    let head = Command::new("git").args(["rev-parse", "--abbrev-ref", "HEAD"]).current_dir(&one).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&head.stdout).trim(), "spike");
+
+    // The list: two rows, the cursor on this window's.
+    s.run("Z l");
+    let list = format!("*vc-worktrees: {}*", r.0.file_name().unwrap().to_str().unwrap());
+    let rows = |s: &Server| -> Vec<String> {
+        s.editor
+            .surfaces()
+            .by_name(&list)
+            .map(|surface| surface.shown("table", "worktrees").iter().map(|one| one.row.text.clone()).collect())
+            .unwrap_or_default()
+    };
+    until(&mut s, |s| rows(s).len() == 2);
+
+    let cursor = |s: &Server| s.editor.surfaces().by_name(&list).unwrap().cursors["worktrees"].clone();
+    assert!(cursor(&s).trim_end_matches('/') == r.0.display().to_string().trim_end_matches('/') || cursor(&s).ends_with("local"), "{}", cursor(&s));
+    while !cursor(&s).ends_with("-spike") {
+        s.run("C-n");
+    }
+    // k asks; a change in the worktree makes Git refuse, and a second question says it is lost.
+    std::fs::write(one.join("new.txt"), "x").unwrap();
+    // k asks; a change in the worktree makes Git refuse and say K asks again, plainly.
+    std::fs::write(one.join("new.txt"), "x").unwrap();
+    s.run("k");
+    s.run("y e s RET");
+    s.next_report();
+    s.settle();
+    let said = s.heard().join(" ");
+    assert!(said.contains("K removes it anyway") && one.exists(), "{said}");
+    s.run("K");
+    s.run("n o RET");
+    assert!(one.exists());
+    s.run("K");
+    s.run("y e s RET");
+    until(&mut s, |_| !one.exists());
+}
+
+#[test]
+fn a_branch_with_commits_of_its_own_is_deleted_only_by_d_after_a_plain_question() {
+    let (_remote, r, mut s) = branched("vc-br-force");
+    git(&r, &["switch", "-q", "spike"]);
+    commit_file(&r, "u.txt", "u\n", "only on spike");
+    git(&r, &["switch", "-q", "main"]);
+    s.run("C-x g");
+    s.heard();
+    s.run("b B");
+    let list = format!("*vc-branches: {}*", r.0.file_name().unwrap().to_str().unwrap());
+    let cursor = |s: &Server| s.editor.surfaces().by_name(&list).and_then(|surface| surface.cursors.get("branches").cloned()).unwrap_or_default();
+    until(&mut s, |s| cursor(s) == "local:main");
+    for _ in 0..6 {
+        if cursor(&s) == "local:spike" {
+            break;
+        }
+        // The branch with the newest commit is listed first.
+        s.run("C-p");
+    }
+    assert_eq!(cursor(&s), "local:spike");
+    // k asks, Git refuses, and the message points to D.
+    s.run("k");
+    s.run("y e s RET");
+    s.next_report();
+    s.settle();
+    let said = s.heard().join(" ");
+    assert!(said.contains("not fully merged") && said.contains("D deletes it anyway"), "{said}");
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    // D asks that the commits may be lost for good, and no leaves them.
+    s.run("D");
+    s.run("n o RET");
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    s.run("D");
+    s.run("y e s RET");
+    until(&mut s, |_| git_text(&r, &["branch", "--list", "spike"]).trim().is_empty());
 }

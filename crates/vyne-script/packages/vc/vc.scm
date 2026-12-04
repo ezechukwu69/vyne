@@ -1270,6 +1270,755 @@
 (set-setting-for! (list 'mode 'vc-log-mode) 'line-numbers 'off)
 (define-reload! "vc-log-mode" "vc-log-refresh")
 
+;;; Branches and worktrees (G7)
+
+;; Two tables, each a ui-table surface, and the b and Z menus. Rust asks Git and does
+;; every change (vcbranch.rs), on a task; this draws the lists and asks before anything
+;; that loses something. Checking out never forces: Git's reason is said as it is given.
+(define-major-mode "vc-branches-mode" "Git branches"
+  "Read the branches of a repository. RET checks one out, and k, m, u and l delete it, rename it, set its upstream and show its log; b opens the branch menu."
+  (list))
+(define-major-mode "vc-worktrees-mode" "Git worktrees"
+  "Read the worktrees of a repository. RET opens the status of one, k removes it, and Z opens the worktree menu."
+  (list))
+
+(define (vc-branches-name root) (string-append "*vc-branches: " (vc-repo-name root) "*"))
+(define (vc-worktrees-name root) (string-append "*vc-worktrees: " (vc-repo-name root) "*"))
+
+;; What a prompt in flight is about (one at a time): its root, verb and the names so far.
+(define vc-g7-pending (hash))
+
+(define (vc-g7-state cx what)
+  (define state (ui-state (buffer-name cx)))
+  (and state (equal? (hash-try-get state 'what) what) state))
+
+;; The repository of the status, log, branch or worktree buffer the command was run in.
+(define (vc-g7-root cx)
+  (define name (buffer-name cx))
+  (define status (vc-view name))
+  (define log (vc-log-view name))
+  (define surface (ui-state name))
+  (cond
+    [status (hash-ref status "root")]
+    [log (hash-ref log "root")]
+    [(and surface (hash-try-get surface 'root)) (hash-try-get surface 'root)]
+    [else (message! cx "Branches and worktrees are of a repository: open its status first (C-x g)") #f]))
+
+(define (vc-g7-after-colon text) (substring text (+ 1 (string-length (car (split-many text ":")))) (string-length text)))
+
+;; The branch the cursor is on in the branch table, as (kind name), or #f.
+(define (vc-branches-at cx)
+  (define name (buffer-name cx))
+  (define key (and (vc-g7-state cx "branches")
+                   (with-handler (lambda (failure) "") (ui-model-cursor cx name "branches"))))
+  (and key (not (equal? key ""))
+       (list (car (split-many key ":")) (vc-g7-after-colon key))))
+
+(define (vc-g7-plain failure)
+  (define text (to-string failure))
+  (define parts (split-many text "Git failed: "))
+  (if (and (string-contains? text "Git failed: ") (pair? (cdr parts))) (list-ref parts 1) text))
+
+(define (vc-g7-ask! cx question data)
+  (prompt-with-data!
+   cx question "vc-g7-confirm"
+   (list (list "no" "leave everything as it is") (list "yes" "go on"))
+   data)
+  (set-history-order! cx #f))
+
+;; Candidates of a prompt, read beside typing: the branches of one kind.
+(define (vc-g7-source root kind extra)
+  (lambda (input)
+    (with-handler
+     (lambda (failure) (list))
+     (filter (lambda (candidate) (vc-g7-matches? (car candidate) input))
+             (append extra
+                     (map (lambda (cells) (list (list-ref cells 1) (list-ref cells 6)))
+                          (filter (lambda (cells) (equal? (car cells) kind)) (vc-git-branches root))))))))
+
+;; A source is asked for what matches, not for everything: what has the input in it.
+(define (vc-g7-matches? name input)
+  (or (equal? input "") (string-contains? name input)))
+
+;;; The branch list
+
+(define (vc-branch-label cells)
+  (define worktree (list-ref cells 10))
+  (define here (equal? (list-ref cells 9) "1"))
+  (string-append (cond [here "● "] [(not (equal? worktree "")) "◆ "] [else "  "])
+                 (list-ref cells 1)
+                 (if (and (not here) (not (equal? worktree "")))
+                     (string-append "  (" (vc-base-name worktree) ")")
+                     "")))
+
+(define (vc-branch-track cells)
+  (define ahead (list-ref cells 3))
+  (define behind (list-ref cells 4))
+  (cond
+    [(equal? (car cells) "remote") ""]
+    [(equal? (list-ref cells 11) "1") "gone"]
+    [(equal? (list-ref cells 2) "") ""]
+    [else (string-append (if (equal? ahead "0") "0" (string-append "↑" ahead)) " "
+                         (if (equal? behind "0") "0" (string-append "↓" behind)))]))
+
+(define (vc-branch-row cells)
+  (ui-table-row (string-append (car cells) ":" (list-ref cells 1))
+                (vc-branch-label cells)
+                (if (equal? (car cells) "local")
+                    (if (equal? (list-ref cells 2) "") "none" (list-ref cells 2))
+                    "")
+                (vc-branch-track cells)
+                (list-ref cells 6)
+                (list-ref cells 8)))
+
+(define (vc-branches-title root cells)
+  (define locals (filter (lambda (c) (equal? (car c) "local")) cells))
+  (define here (filter (lambda (c) (equal? (list-ref c 9) "1")) cells))
+  (string-append (number->string (length locals)) " local, "
+                 (number->string (- (length cells) (length locals))) " remote branches of " (vc-repo-name root)
+                 (if (null? here) " · HEAD is detached" (string-append " · on " (list-ref (car here) 1)))
+                 "   ● here  ◆ in another worktree"))
+
+(define-component "vc-branches"
+  (lambda (state)
+    (column
+     (list 'gap 1)
+     (text (hash-ref state 'title) 'face 'ui-heading)
+     (ui-table "branches" (list "Branch" "Upstream" "↑ ↓" "Last commit" "When")
+               'label "Branches" 'rows 22 'on-activate "vc-branch-activate")
+     (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
+  #f
+  (hash 'what "branches" 'root "" 'title "" 'note "" 'rows (list)))
+
+(define vc-branches-hint
+  "RET checks out (a remote branch gets a local one that follows it) · k deletes · m renames · u sets the upstream · l shows the log · b menu · / filters · s sorts")
+
+(define (vc-branches-load! cx root)
+  (start-task! cx "vc branches" "vc-branches-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list root "failed" (to-string failure)))
+                  (cons root (cons "ok" (apply append (vc-git-branches root))))))))
+
+(define-command "vc-branches-done" "vc"
+  "Show the branches a task has read, in the branch list that asked."
+  "M-x v c - b r a n c h e s - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (car data) ""))
+    (define name (vc-branches-name root))
+    (cond
+      [(not (and (pair? data) (ui-state name))) #f]
+      [(equal? (cadr data) "failed")
+       (ui-update! cx name (lambda (state) (hash-insert state 'title (string-append "Cannot read the branches: " (vc-g7-plain (caddr data))))))]
+      [else
+       (define cells (vc-log-chunks (cddr data) 12))
+       (define asked (with-handler (lambda (failure) "") (ui-model-cursor cx name "branches")))
+       (define (key-of c) (string-append (car c) ":" (list-ref c 1)))
+       (define here (filter (lambda (c) (equal? (list-ref c 9) "1")) cells))
+       ;; The cursor stays on its row, and begins on the branch that is checked out.
+       (define keep
+         (cond [(not (null? (filter (lambda (c) (equal? (key-of c) asked)) cells))) asked]
+               [(pair? here) (key-of (car here))]
+               [else ""]))
+       (ui-model-set! cx name "branches" (map vc-branch-row cells))
+       (unless (equal? keep "") (ui-model-view! cx name "branches" keep (list)))
+       (ui-set-state! cx name (hash 'what "branches" 'root root 'title (vc-branches-title root cells)
+                                    'note vc-branches-hint 'rows cells))])))
+
+(define (vc-branches-open! cx root)
+  (define name (vc-branches-name root))
+  (%declare-mode-files! name "vc-branches-mode")
+  (ui-open! cx "vc-branches" name)
+  (ui-set-state! cx name (hash 'what "branches" 'root root 'title "Reading the branches..." 'note "" 'rows (list)))
+  (vc-branches-load! cx root))
+
+(define-command "vc-branches" "vc"
+  "Show the branches of the repository as a table: the upstream of each, how far ahead and behind it is, its last commit and when. RET checks one out."
+  "M-x v c - b r a n c h e s RET"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-branches-open! cx root))))
+
+(define-command "vc-branches-refresh" "vc" "Read the branches again." "g"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-branches-load! cx root))))
+
+(define-command "vc-branches-filter" "vc" "Show only the branches with the text that is typed in a cell." "/"
+  (lambda (cx)
+    (prompt-text! cx "Filter branches: " "vc-branches-filtered" "")))
+
+(define-command "vc-branches-filtered" "vc" "Filter the branch list by the text typed."
+  "M-x v c - b r a n c h e s - f i l t e r e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define name (buffer-name cx))
+    (when (and answer (vc-g7-state cx "branches"))
+      (ui-model-filter! cx name "branches" answer))))
+
+;;; Doing things to a branch
+
+(define (vc-g7-doing verb)
+  (cond [(equal? verb "checkout") "Checking out"]
+        [(equal? verb "create") "Creating"]
+        [(equal? verb "create-checkout") "Creating and checking out"]
+        [(equal? verb "rename") "Renaming"]
+        [(member verb (list "delete" "delete-force")) "Deleting"]
+        [else "Changing"]))
+
+(define (vc-g7-done verb)
+  (cond [(equal? verb "checkout") "Checked out"]
+        [(equal? verb "create") "Created"]
+        [(equal? verb "create-checkout") "Created and checked out"]
+        [(equal? verb "rename") "Renamed to"]
+        [(member verb (list "delete" "delete-force")) "Deleted"]
+        [(equal? verb "upstream") "Upstream set for"]
+        [else "Done:"]))
+
+;; Runs one thing to a branch on a task.
+(define (vc-g7-run! cx root verb name other track)
+  (message! cx (string-append (vc-g7-doing verb) " " name "..."))
+  (start-task! cx "vc branch" "vc-g7-acted"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root verb name other (if track "1" "") (to-string failure)))
+                  (list "ok" root verb name other (if track "1" "") (vc-git-branch-act root verb name other track))))))
+
+;; Reads again whatever shows the repository: its status, log and both lists.
+(define (vc-g7-after! cx root)
+  (define status (string-append "*vc: " (vc-repo-name root) "*"))
+  (define log (vc-log-view (vc-log-name root)))
+  (when (vc-view status) (vc-reload! cx status))
+  (when log
+    (vc-log-begin! cx root (hash-ref log "kind") (hash-ref log "target") (hash-ref log "options")
+                   (hash-ref log "label") #f #f))
+  (when (ui-state (vc-branches-name root)) (vc-branches-load! cx root))
+  (when (ui-state (vc-worktrees-name root)) (vc-worktrees-load! cx root)))
+
+(define-command "vc-g7-acted" "vc"
+  "Say what was done to a branch, or why Git would not, and read the lists again."
+  "M-x v c - g 7 - a c t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) (message! cx "Nothing was done")]
+      [(equal? (car data) "ok")
+       (define verb (list-ref data 2))
+       (vc-g7-after! cx (list-ref data 1))
+       (message! cx (string-append (vc-g7-done verb) " " (list-ref data 6)))]
+      [else
+       (define root (list-ref data 1))
+       (define verb (list-ref data 2))
+       (define name (list-ref data 3))
+       (define why (vc-g7-plain (list-ref data 6)))
+       (cond
+         ;; The safe delete refused. A task's command cannot ask, so the second question is
+         ;; D's, which the message points to.
+         [(and (equal? verb "delete") (string-contains? why "not fully merged"))
+          (message! cx (string-append name " is not fully merged: its commits may be lost. D deletes it anyway, after asking again"))]
+         ;; A remote branch whose local one is there: that is the one to check out.
+         [(and (equal? verb "create-checkout") (string-contains? why "is already a branch"))
+          (message! cx (string-append name " is already a branch here: checking it out"))
+          (vc-g7-run! cx root "checkout" name "" #f)]
+         [else (message! cx (string-append "Not done: " why))])])))
+
+(define-command "vc-g7-confirm" "vc"
+  "Do what was asked of a branch or a worktree, once the answer is yes."
+  "M-x v c - g 7 - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
+      [(equal? (car data) "branch")
+       (vc-g7-run! cx (list-ref data 2) (list-ref data 1) (list-ref data 3) (list-ref data 4)
+                   (equal? (list-ref data 5) "1"))]
+      [else
+       (vc-g7-tree! cx (list-ref data 2) (list-ref data 1) (list-ref data 3) (list-ref data 4) (list-ref data 5))])))
+
+;; A name, from the branch at point if the table is here, else asked for.
+(define (vc-g7-with-branch! cx root verb)
+  (define at (vc-branches-at cx))
+  (cond
+    [(and at (equal? (car at) "remote") (not (equal? verb "checkout")))
+     (message! cx "That is a remote branch: it is changed on the remote, not here")]
+    [at (vc-g7-do! cx root verb (cadr at) (car at))]
+    [else
+     (prompt-with-data! cx (cond [(equal? verb "rename") "Rename branch: "]
+                                 [(equal? verb "delete") "Delete branch: "]
+                                 [(equal? verb "delete-force") "Delete, losing commits, branch: "]
+                                 [(equal? verb "upstream") "Set the upstream of branch: "]
+                                 [else "Check out branch: "])
+                        "vc-g7-picked" (vc-g7-source root "local" (list)) (list verb root))]))
+
+(define-command "vc-g7-picked" "vc" "Go on with the branch that was chosen."
+  "M-x v c - g 7 - p i c k e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (not (equal? answer "")) (pair? data))
+        (vc-g7-do! cx (cadr data) (car data) answer "local")
+        (message! cx "No branch chosen"))))
+
+(define (vc-g7-do! cx root verb name kind)
+  (cond
+    [(equal? verb "checkout")
+     (if (equal? kind "remote")
+         (vc-g7-remote-checkout! cx root name)
+         (vc-g7-run! cx root "checkout" name "" #f))]
+    [(equal? verb "delete")
+     (vc-g7-ask! cx (string-append "Delete branch " name "? Git refuses if it has commits no other branch has. ")
+                 (list "branch" "delete" root name "" ""))]
+    [(equal? verb "delete-force")
+     (vc-g7-ask! cx (string-append "Delete branch " name " even if it has commits that no other branch has? They may be lost for good. ")
+                 (list "branch" "delete-force" root name "" ""))]
+    [(equal? verb "rename")
+     (set! vc-g7-pending (hash "root" root "name" name))
+     (prompt-text! cx (string-append "Rename " name " to: ") "vc-g7-renamed" name)]
+    [(equal? verb "upstream")
+     (prompt-with-data! cx (string-append "Upstream of " name ": ") "vc-g7-upstream-chosen"
+                        (vc-g7-source root "remote" (list (list "none" "stop following a branch")))
+                        (list root name))]
+    [else (message! cx "Nothing to do")]))
+
+(define-command "vc-g7-renamed" "vc" "Rename the branch to the name typed."
+  "M-x v c - g 7 - r e n a m e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (define name (hash-try-get vc-g7-pending "name"))
+    (if (and answer root name (not (equal? answer "")) (not (equal? answer name)))
+        (vc-g7-run! cx root "rename" name answer #f)
+        (message! cx "Nothing renamed"))))
+
+(define-command "vc-g7-upstream-chosen" "vc" "Set the upstream of the branch to the branch chosen."
+  "M-x v c - g 7 - u p s t r e a m - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (vc-g7-run! cx (car data) "upstream" (cadr data) (if (equal? answer "none") "" answer) #f)
+        (message! cx "No upstream chosen"))))
+
+;; A branch of a remote has a local one made that follows it, named as it is after the
+;; remote's name.
+(define (vc-g7-remote-checkout! cx root remote)
+  (define parts (split-many remote "/"))
+  (if (null? (cdr parts))
+      (message! cx (string-append remote " is not a branch of a remote"))
+      (vc-g7-run! cx root "create-checkout" (string-join (cdr parts) "/") remote #t)))
+
+;; New branches: the name, then what it starts from.
+(define (vc-g7-new! cx root verb track)
+  (set! vc-g7-pending (hash "root" root "verb" verb "track" (if track "1" "")))
+  (prompt-text! cx (if (equal? verb "create") "New branch (stay here): " "New branch (check it out): ")
+                "vc-g7-named" ""))
+
+(define-command "vc-g7-named" "vc" "Ask what the new branch starts from."
+  "M-x v c - g 7 - n a m e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [(or (not answer) (equal? answer "")) (message! cx "No branch made")]
+      [else
+       (set! vc-g7-pending (hash-insert vc-g7-pending "name" answer))
+       (define at (vc-branches-at cx))
+       (prompt-text! cx (string-append "Start " answer " from (empty for HEAD): ") "vc-g7-started"
+                     (if at (cadr at) ""))])))
+
+(define-command "vc-g7-started" "vc" "Make the new branch from what was typed."
+  "M-x v c - g 7 - s t a r t e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (define name (hash-try-get vc-g7-pending "name"))
+    (if (and answer root name)
+        (vc-g7-run! cx root (hash-ref vc-g7-pending "verb") name answer
+                    (equal? (hash-ref vc-g7-pending "track") "1"))
+        (message! cx "No branch made"))))
+
+(define (vc-g7-act-on-branch! cx verb)
+  (define root (vc-g7-root cx))
+  (when root (vc-g7-with-branch! cx root verb)))
+
+(define-command "vc-branch-activate" "vc"
+  "Check out the branch of the row that was chosen; a remote branch gets a local one that follows it."
+  "M-x v c - b r a n c h - a c t i v a t e RET"
+  (lambda (cx)
+    (define at (vc-branches-at cx))
+    (define root (vc-g7-root cx))
+    (cond [(not (and at root)) (message! cx "No branch is chosen")]
+          [else (vc-g7-do! cx root "checkout" (cadr at) (car at))])))
+
+(define-command "vc-branch-checkout" "vc" "Check out a branch: the one at point, or one that is asked for." "o"
+  (lambda (cx) (vc-g7-act-on-branch! cx "checkout")))
+(define-command "vc-branch-delete" "vc" "Delete the branch at point, after asking; a second question comes if it has commits no other branch has." "k"
+  (lambda (cx) (vc-g7-act-on-branch! cx "delete")))
+(define-command "vc-branch-force-delete" "vc"
+  "Delete the branch at point even if it has commits no other branch has, after asking in plain words that they may be lost." "D"
+  (lambda (cx) (vc-g7-act-on-branch! cx "delete-force")))
+(define-command "vc-branch-rename" "vc" "Rename the branch at point." "m"
+  (lambda (cx) (vc-g7-act-on-branch! cx "rename")))
+(define-command "vc-branch-upstream" "vc" "Set the upstream of the branch at point." "u"
+  (lambda (cx) (vc-g7-act-on-branch! cx "upstream")))
+(define-command "vc-branch-create" "vc" "Make a branch and check it out." "c"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-new! cx root "create-checkout" #f))))
+
+(define-command "vc-branch-log" "vc" "Show the log of the branch at point." "l"
+  (lambda (cx)
+    (define at (vc-branches-at cx))
+    (define root (vc-g7-root cx))
+    (if (and at root)
+        (vc-log-begin! cx root "rev" (cadr at) (list) (cadr at) #f #t)
+        (message! cx "No branch is chosen"))))
+
+;;; The b menu
+
+(define-menu 'vc-branch-menu "Branch" "Check out, create, rename and delete branches."
+  (list
+   (list "Arguments"
+         (menu-switch "- t" "a new branch follows the branch it starts from" "--track"))
+   (list "Check out"
+         (menu-action "b" "branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root
+                          (prompt-with-data! cx "Check out branch: " "vc-g7-picked" (vc-g7-source root "local" (list)) (list "checkout" root)))))
+         (menu-action "l" "local branch from a remote one..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root
+                          (prompt-with-data! cx "Branch of a remote: " "vc-g7-remote-picked" (vc-g7-source root "remote" (list)) (list root)))))
+         (menu-action "c" "new branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-new! cx root "create-checkout" (member "--track" arguments))))))
+   (list "Create"
+         (menu-action "n" "new branch, staying here..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-new! cx root "create" (member "--track" arguments))))))
+   (list "Do"
+         (menu-action "m" "rename..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "rename")))
+         (menu-action "u" "set upstream..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "upstream")))
+         (menu-action "k" "delete..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete")))
+         (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force"))))
+   (list "Show"
+         (menu-action "B" "branch list"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-branches-open! cx root)))))))
+
+(define-command "vc-g7-remote-picked" "vc" "Check out the remote branch that was chosen, as a local one."
+  "M-x v c - g 7 - r e m o t e - p i c k e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (vc-g7-remote-checkout! cx (car data) answer)
+        (message! cx "No branch chosen"))))
+
+(bind-key-in "vc-status-mode" "b" "vc-branch-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-branches-mode" (car binding) (cadr binding)))
+ (list (list "o" "vc-branch-checkout")
+       (list "k" "vc-branch-delete")
+       (list "D" "vc-branch-force-delete")
+       (list "m" "vc-branch-rename")
+       (list "u" "vc-branch-upstream")
+       (list "c" "vc-branch-create")
+       (list "l" "vc-branch-log")
+       (list "b" "vc-branch-menu")
+       (list "/" "vc-branches-filter")
+       (list "g" "vc-branches-refresh")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(define-reload! "vc-branches-mode" "vc-branches-refresh")
+(set-setting-for! (list 'mode 'vc-branches-mode) 'line-numbers 'off)
+
+;;; The worktree list
+
+;; The cells of a worktree's row: path, short HEAD, branch, main, locked, why, prunable,
+;; changed and here, as vc-git-worktrees gives them.
+(define (vc-tree-branch cells)
+  (if (equal? (list-ref cells 2) "") (string-append "detached " (list-ref cells 1)) (list-ref cells 2)))
+
+(define (vc-tree-state cells)
+  (define changed (list-ref cells 7))
+  (string-join
+   (filter (lambda (part) (not (equal? part "")))
+           (list (cond [(not (equal? (list-ref cells 6) "")) ""]
+                       [(equal? changed "") ""]
+                       [(equal? changed "0") "clean"]
+                       [else (string-append changed " changed")])
+                 (if (equal? (list-ref cells 3) "1") "main checkout" "")
+                 (if (equal? (list-ref cells 8) "1") "this window" "")
+                 (if (equal? (list-ref cells 4) "1")
+                     (if (equal? (list-ref cells 5) "") "locked" (string-append "locked: " (list-ref cells 5)))
+                     "")
+                 (if (equal? (list-ref cells 6) "") "" (string-append "stale: " (list-ref cells 6)))))
+   " · "))
+
+(define-component "vc-worktrees"
+  (lambda (state)
+    (column
+     (list 'gap 1)
+     (text (hash-ref state 'title) 'face 'ui-heading)
+     (ui-table "worktrees" (list "Path" "Branch" "State")
+               'label "Worktrees" 'rows 14 'on-activate "vc-worktree-activate")
+     (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
+  #f
+  (hash 'what "worktrees" 'root "" 'title "" 'note "" 'rows (list)))
+
+(define (vc-worktrees-load! cx root)
+  (start-task! cx "vc worktrees" "vc-worktrees-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list root "failed" (to-string failure)))
+                  (cons root (cons "ok" (apply append (vc-git-worktrees root))))))))
+
+(define-command "vc-worktrees-done" "vc"
+  "Show the worktrees a task has read, in the worktree list that asked."
+  "M-x v c - w o r k t r e e s - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define root (if (pair? data) (car data) ""))
+    (define name (vc-worktrees-name root))
+    (cond
+      [(not (and (pair? data) (ui-state name))) #f]
+      [(equal? (cadr data) "failed")
+       (ui-update! cx name (lambda (state) (hash-insert state 'title (string-append "Cannot read the worktrees: " (vc-g7-plain (caddr data))))))]
+      [else
+       (define cells (vc-log-chunks (cddr data) 9))
+       (define asked (with-handler (lambda (failure) "") (ui-model-cursor cx name "worktrees")))
+       (define here (filter (lambda (c) (equal? (list-ref c 8) "1")) cells))
+       (define keep
+         (cond [(not (null? (filter (lambda (c) (equal? (car c) asked)) cells))) asked]
+               [(pair? here) (car (car here))]
+               [else ""]))
+       (ui-model-set! cx name "worktrees"
+                      (map (lambda (c) (ui-table-row (car c) (car c) (vc-tree-branch c) (vc-tree-state c))) cells))
+       (unless (equal? keep "") (ui-model-view! cx name "worktrees" keep (list)))
+       (ui-set-state! cx name
+                      (hash 'what "worktrees" 'root root
+                            'title (string-append (number->string (length cells)) " worktree" (if (= (length cells) 1) "" "s")
+                                                  " of " (vc-repo-name root))
+                            'note "RET opens the status of one · k removes it · Z menu · g reads again"
+                            'rows cells))])))
+
+(define (vc-worktrees-open! cx root)
+  (define name (vc-worktrees-name root))
+  (%declare-mode-files! name "vc-worktrees-mode")
+  (ui-open! cx "vc-worktrees" name)
+  (ui-set-state! cx name (hash 'what "worktrees" 'root root 'title "Reading the worktrees..." 'note "" 'rows (list)))
+  (vc-worktrees-load! cx root))
+
+(define-command "vc-worktrees" "vc"
+  "Show the worktrees of the repository as a table: where each is, its branch, and whether it has changes or is locked. RET opens its status."
+  "M-x v c - w o r k t r e e s RET"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-worktrees-open! cx root))))
+
+(define-command "vc-worktrees-refresh" "vc" "Read the worktrees again." "g"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-worktrees-load! cx root))))
+
+;; The path of the worktree the cursor is on.
+(define (vc-worktree-at cx)
+  (define name (buffer-name cx))
+  (define key (and (vc-g7-state cx "worktrees")
+                   (with-handler (lambda (failure) "") (ui-model-cursor cx name "worktrees"))))
+  (and key (not (equal? key "")) key))
+
+(define (vc-worktree-cells cx path)
+  (define state (vc-g7-state cx "worktrees"))
+  (define found (and state (filter (lambda (c) (equal? (car c) path)) (hash-ref state 'rows))))
+  (and found (pair? found) (car found)))
+
+(define (vc-g7-tree! cx root verb path branch start)
+  (message! cx (string-append (cond [(equal? verb "prune") "Forgetting stale worktrees"]
+                                    [(member verb (list "remove" "remove-force")) (string-append "Removing " path)]
+                                    [else (string-append "Adding " path)])
+                              "..."))
+  (start-task! cx "vc worktree" "vc-g7-tree-acted"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root verb path branch start (to-string failure)))
+                  (list "ok" root verb path branch start (vc-git-worktree-act root verb path branch start))))))
+
+(define-command "vc-g7-tree-acted" "vc"
+  "Say what was done to a worktree, or why Git would not, and read the lists again."
+  "M-x v c - g 7 - t r e e - a c t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) (message! cx "Nothing was done")]
+      [(equal? (car data) "ok")
+       (define verb (list-ref data 2))
+       (vc-g7-after! cx (list-ref data 1))
+       (message! cx (cond [(equal? verb "prune") "Forgot the stale worktrees"]
+                          [(member verb (list "remove" "remove-force")) (string-append "Removed " (list-ref data 3))]
+                          [else (string-append "Added " (list-ref data 6))]))]
+      [else
+       (define verb (list-ref data 2))
+       (define why (vc-g7-plain (list-ref data 6)))
+       (cond
+         [(and (equal? verb "remove") (string-contains? why "--force"))
+          (message! cx (string-append (list-ref data 3) " has changes or files Git does not know. K removes it anyway, after asking again"))]
+         [else (message! cx (string-append "Not done: " why))])])))
+
+(define (vc-g7-sibling root branch)
+  (define parts (filter (lambda (part) (not (equal? part ""))) (split-many root "/")))
+  (string-append "/" (string-join (reverse (cdr (reverse parts))) "/") "/" (vc-repo-name root) "-"
+                 (string-join (split-many branch "/") "-")))
+
+;; Add: a branch, then a path (a worktree of a new branch asks its name first).
+(define (vc-g7-tree-add! cx root verb)
+  (set! vc-g7-pending (hash "root" root "verb" verb))
+  (if (equal? verb "add")
+      (prompt-with-data! cx "Worktree for branch: " "vc-g7-tree-branch" (vc-g7-source root "local" (list)) (list root))
+      (prompt-text! cx "New branch for the worktree: " "vc-g7-tree-branch" "")))
+
+(define-command "vc-g7-tree-branch" "vc" "Ask where the worktree goes."
+  "M-x v c - g 7 - t r e e - b r a n c h RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (cond
+      [(or (not answer) (not root) (equal? answer "")) (message! cx "No worktree made")]
+      [else
+       (set! vc-g7-pending (hash-insert vc-g7-pending "branch" answer))
+       (prompt-text! cx "Path of the worktree (full, or from the repository's directory): " "vc-g7-tree-path"
+                     (vc-g7-sibling root answer))])))
+
+(define-command "vc-g7-tree-path" "vc" "Add the worktree at the path typed."
+  "M-x v c - g 7 - t r e e - p a t h RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (if (and answer root (not (equal? answer "")))
+        (vc-g7-tree! cx root (hash-ref vc-g7-pending "verb") answer (hash-ref vc-g7-pending "branch") "")
+        (message! cx "No worktree made"))))
+
+;; Remove or visit: the worktree at point, else one chosen from the list.
+(define (vc-g7-tree-source root)
+  (lambda (input)
+    (with-handler
+     (lambda (failure) (list))
+     (filter (lambda (candidate) (vc-g7-matches? (car candidate) input))
+             (map (lambda (cells) (list (car cells) (vc-tree-branch cells))) (vc-git-worktrees root))))))
+
+(define (vc-g7-with-tree! cx root verb)
+  (define at (vc-worktree-at cx))
+  (if at
+      (vc-g7-tree-do! cx root verb at)
+      (prompt-with-data! cx (cond [(equal? verb "visit") "Visit worktree: "]
+                                  [(equal? verb "remove-force") "Remove, losing changes, worktree: "]
+                                  [else "Remove worktree: "])
+                         "vc-g7-tree-picked" (vc-g7-tree-source root) (list verb root))))
+
+(define-command "vc-g7-tree-picked" "vc" "Go on with the worktree that was chosen."
+  "M-x v c - g 7 - t r e e - p i c k e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (vc-g7-tree-do! cx (cadr data) (car data) answer)
+        (message! cx "No worktree chosen"))))
+
+(define (vc-g7-tree-do! cx root verb path)
+  (cond
+    [(equal? verb "visit")
+     (define found (with-handler (lambda (failure) #f) (vc-root path)))
+     (if found
+         (vc-open! cx (car found) (cadr found))
+         (message! cx (string-append path " is not there or is not a repository")))]
+    [(equal? verb "remove-force")
+     (vc-g7-ask! cx (string-append path " has changes or files Git does not know: removing it LOSES them and cannot be undone. Remove it anyway? ")
+                 (list "tree" "remove-force" root path "" ""))]
+    [else
+     (vc-g7-ask! cx (string-append "Remove the worktree " path "? Its directory is deleted; Git refuses if it has changes. ")
+                 (list "tree" "remove" root path "" ""))]))
+
+(define-command "vc-worktree-activate" "vc" "Open the status of the worktree of the row that was chosen."
+  "M-x v c - w o r k t r e e - a c t i v a t e RET"
+  (lambda (cx)
+    (define at (vc-worktree-at cx))
+    (define root (vc-g7-root cx))
+    (if (and at root) (vc-g7-tree-do! cx root "visit" at) (message! cx "No worktree is chosen"))))
+
+(define-command "vc-worktree-remove" "vc" "Remove the worktree at point, after asking." "k"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-with-tree! cx root "remove"))))
+
+(define-command "vc-worktree-force-remove" "vc"
+  "Remove the worktree at point even though it has changes, after asking in plain words that they are lost." "K"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-with-tree! cx root "remove-force"))))
+
+(define (vc-g7-prune-ask! cx root)
+  (vc-g7-ask! cx "Forget the worktrees whose directories are gone? Nothing else is touched. "
+              (list "tree" "prune" root "" "" "")))
+
+(define-command "vc-worktree-prune" "vc" "Forget the worktrees whose directories are gone, after asking." "P"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-prune-ask! cx root))))
+
+(define-menu 'vc-worktree-menu "Worktree" "Add, visit and remove the worktrees of a repository."
+  (list
+   (list "Create"
+         (menu-action "b" "for a branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-tree-add! cx root "add"))))
+         (menu-action "c" "with a new branch..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-tree-add! cx root "add-new")))))
+   (list "This one"
+         (menu-action "g" "visit"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "visit"))))
+         (menu-action "k" "remove..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "remove"))))
+         (menu-action "K" "remove, even with changes..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "remove-force"))))
+         (menu-action "P" "prune stale"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-prune-ask! cx root)))))
+   (list "Show"
+         (menu-action "l" "worktree list"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-worktrees-open! cx root)))))))
+
+(bind-key-in "vc-status-mode" "Z" "vc-worktree-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-worktrees-mode" (car binding) (cadr binding)))
+ (list (list "k" "vc-worktree-remove")
+       (list "K" "vc-worktree-force-remove")
+       (list "P" "vc-worktree-prune")
+       (list "Z" "vc-worktree-menu")
+       (list "g" "vc-worktrees-refresh")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(define-reload! "vc-worktrees-mode" "vc-worktrees-refresh")
+(set-setting-for! (list 'mode 'vc-worktrees-mode) 'line-numbers 'off)
+
 ;;; Code review on the forge (R1a, the reading half)
 
 ;; Rust asks the forge (forge.rs), in a task, with a token that never comes here; this
@@ -3965,11 +4714,20 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-log-mode")
      (list (list (list "RET" "show commit") (list "o" "checkout") (list "A" "cherry-pick") (list "V" "revert")
                  (list "X" "reset") (list "n p" "commits") (list "g" "refresh") (list "q" "leave"))
            (list (list "l" "log menu") (list "?" "all actions")))]
+    [(equal? mode "vc-branches-mode")
+     (list (list (list "RET" "check out") (list "o" "check out…") (list "c" "new branch…") (list "m" "rename…")
+                 (list "u" "upstream…") (list "k" "delete…") (list "D" "delete, losing commits…") (list "l" "log") (list "/" "filter") (list "s" "sort")
+                 (list "g" "refresh") (list "q" "leave"))
+           (list (list "b" "branch menu") (list "?" "all actions")))]
+    [(equal? mode "vc-worktrees-mode")
+     (list (list (list "RET" "open its status") (list "k" "remove…") (list "K" "remove with changes…") (list "P" "prune stale") (list "g" "refresh")
+                 (list "q" "leave"))
+           (list (list "Z" "worktree menu") (list "?" "all actions")))]
     [(equal? mode "vc-review-mode")
      (define view (hash-try-get vc-reviews (buffer-name cx)))
      (define mode (if view (hash-ref view "mode") "whole"))
@@ -4020,7 +4778,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-commit-mode" "vc-review-mode"
+  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode")))
 
 (define (vc-keys-state cx)

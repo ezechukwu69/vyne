@@ -377,6 +377,21 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `vc-branch-activate` |  | Check out the branch of the row that was chosen; a remote branch gets a local one that follows it. |
+| `vc-branch-checkout` | `o` | Check out a branch: the one at point, or one that is asked for. |
+| `vc-branch-create` | `c` | Make a branch and check it out. |
+| `vc-branch-delete` | `k` | Delete the branch at point, after asking; a second question comes if it has commits no other branch has. |
+| `vc-branch-force-delete` | `D` | Delete the branch at point even if it has commits no other branch has, after asking in plain words that they may be lost. |
+| `vc-branch-log` | `l` | Show the log of the branch at point. |
+| `vc-branch-menu` | `b` | Check out, create, rename and delete branches. |
+| `vc-branch-rename` | `m` | Rename the branch at point. |
+| `vc-branch-upstream` | `u` | Set the upstream of the branch at point. |
+| `vc-branches` |  | Show the branches of the repository as a table: the upstream of each, how far ahead and behind it is, its last commit and when. RET checks one out. |
+| `vc-branches-done` |  | Show the branches a task has read, in the branch list that asked. |
+| `vc-branches-filter` | `/` | Show only the branches with the text that is typed in a cell. |
+| `vc-branches-filtered` |  | Filter the branch list by the text typed. |
+| `vc-branches-mode` |  | Read the branches of a repository. RET checks one out, and k, m, u and l delete it, rename it, set its upstream and show its log; b opens the branch menu. |
+| `vc-branches-refresh` | `g` | Read the branches again. |
 | `vc-checks-browse` | `o` | Open the page of the check at point on its forge. |
 | `vc-checks-done` |  | Show the log a task has read, under the checks that asked. |
 | `vc-checks-mode` |  | Read a pull request's checks, and the log of one of them, errors first. |
@@ -402,6 +417,18 @@ list that `C-x r l` shows.
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
+| `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
+| `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
+| `vc-g7-named` |  | Ask what the new branch starts from. |
+| `vc-g7-picked` |  | Go on with the branch that was chosen. |
+| `vc-g7-remote-picked` |  | Check out the remote branch that was chosen, as a local one. |
+| `vc-g7-renamed` |  | Rename the branch to the name typed. |
+| `vc-g7-started` |  | Make the new branch from what was typed. |
+| `vc-g7-tree-acted` |  | Say what was done to a worktree, or why Git would not, and read the lists again. |
+| `vc-g7-tree-branch` |  | Ask where the worktree goes. |
+| `vc-g7-tree-path` |  | Add the worktree at the path typed. |
+| `vc-g7-tree-picked` |  | Go on with the worktree that was chosen. |
+| `vc-g7-upstream-chosen` |  | Set the upstream of the branch to the branch chosen. |
 | `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
 | `vc-log-acted` |  | Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again. |
 | `vc-log-checkout` | `o` | Check out the commit at point, detached, after asking. |
@@ -479,6 +506,15 @@ list that `C-x r l` shows.
 | `vc-unstage` | `u` | Unstage the staged hunk, file or section at point, leaving the working files as they are. |
 | `vc-unstage-all` | `U` | Unstage everything that is staged, leaving the working files as they are. |
 | `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
+| `vc-worktree-activate` |  | Open the status of the worktree of the row that was chosen. |
+| `vc-worktree-force-remove` | `K` | Remove the worktree at point even though it has changes, after asking in plain words that they are lost. |
+| `vc-worktree-menu` | `Z` | Add, visit and remove the worktrees of a repository. |
+| `vc-worktree-prune` | `P` | Forget the worktrees whose directories are gone, after asking. |
+| `vc-worktree-remove` | `k` | Remove the worktree at point, after asking. |
+| `vc-worktrees` |  | Show the worktrees of the repository as a table: where each is, its branch, and whether it has changes or is locked. RET opens its status. |
+| `vc-worktrees-done` |  | Show the worktrees a task has read, in the worktree list that asked. |
+| `vc-worktrees-mode` |  | Read the worktrees of a repository. RET opens the status of one, k removes it, and Z opens the worktree menu. |
+| `vc-worktrees-refresh` | `g` | Read the worktrees again. |
 
 ## Buffers
 
