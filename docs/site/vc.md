@@ -183,7 +183,7 @@ The status buffer is read again when a run ends, and a run that failed or stoppe
 
 | Key | Does |
 |---|---|
-| `TAB`, `RET` | Fold or unfold the run at point; RET on a file in conflict opens it |
+| `TAB`, `RET` | Fold or unfold the run at point; RET on a file in conflict opens it in the merge editor |
 | `n`, `p` | The next and previous run |
 | `C-c C-c` | On a run going on, stop it, after asking; on one stopped at a conflict, continue it, once its files are staged |
 | `S`, `A` | Skip the commit a rebase stopped at, or abort the rebase or merge, each after asking |
@@ -205,8 +205,7 @@ saying why, when the repository's own settings name `core.sshCommand`, `core.git
 `receivepack` or `vcs`, or a `url.….insteadOf` that leads to `ext::`, whether set in the repository's config or in a file it includes; your own
 Git settings run as usual. Pull, merge, rebase, continue, skip and abort are refused when the repository's settings name a filter or a merge driver.
 Passwords and passphrases are not asked for: ssh and https use your ssh-agent or credential helper, and a run that needed one says so in
-plain words and fails. No URL's user or password is shown. Left for later: a prompt for a passphrase, and the merge editor for conflicts
-(until then a conflicted file is opened to edit).
+plain words and fails. No URL's user or password is shown. Left for later: a prompt for a passphrase. A file in conflict opens in the merge editor (see Merge conflicts).
 
 ## Interactive rebase
 
@@ -268,6 +267,32 @@ Each is a run of the process buffer. An apply or a pop that conflicts with the f
 under the entry, and a pop keeps the stash. A stash is only given to Git as `stash@{N}`, with N a position of the list as it is when the command is built;
 nothing typed reaches Git as a ref. Stashing, applying, popping and making a branch are refused when the repository's settings name a filter or a merge driver.
 The status buffer shows no section for stashes: its key bar says `z stash`.
+
+## Merge conflicts
+
+RET on a file under Unmerged in the status buffer, or on a conflicted file in `*vc-process*`, opens the merge editor. Vyne builds the conflicts from Git's stages 1, 2
+and 3 (the common ancestor, ours and theirs), not from the markers in the file, so the three sides are always the ones Git has. The file read is the work tree's:
+what you edited before opening is the Result you start from.
+
+The top window holds three read-only panes for the conflict at point: ours (`HEAD` and its commit), the common ancestor and theirs (its commit and branch), each with
+the conflict's lines in its colour, three lines of context either side in no colour, and the words that differ underlined (against the ancestor). The panes follow the
+cursor into any conflict. During a rebase ours is the side it is onto, named by its branch if Git says so, else by its hash. The header reads `Rebasing X onto Y · 2/5 commits ‹ conflict 2 of 3 ›`. Below it is
+the Result, which you can edit by hand: the lines a choice took are tagged `ours` or `theirs` in the margin (drawn over the text, never written), a conflict you have not chosen keeps its markers with a note beside them, and the mode line says `2 conflicts left · 2 files unmerged`.
+
+| Key | Does |
+|---|---|
+| `M-n`, `M-p` | The next and the previous conflict left in the Result |
+| `C-c m` | The conflict menu: `o` ours, `t` theirs, `b` both (ours first), `n` neither for the conflict at point; `O`, `T`, `B`, `N` for every conflict left; `C-c C-c` marks resolved |
+| `C-/` | Undo the last choice or edit (it is the buffer's own undo) |
+| `C-c C-c` | Mark resolved: write the Result and stage it with `git add`; when no file is left unmerged, offer to continue the rebase or merge |
+| `C-c C-k` | Leave: the file stays unmerged and as it is on disk; asks first if the Result has unsaved choices or edits |
+| `C-c C-r` | Draw the panes and the margin again |
+
+Nothing is written or staged until you mark resolved. If conflict markers are still in the Result, the question says how many conflicts are still between
+markers and on which lines, and the answer is no unless you type yes. The Result is written to a temporary file in the file's directory and renamed over it, keeping the file's
+mode and its line endings, and only for a path Git lists as unmerged and that lies inside the work tree; the repository's settings naming a filter or a merge
+driver refuse the write and the staging. A conflict that is not a text conflict (a file deleted on one side, a rename, a binary file, a file over 4 MiB) is said plainly
+and left unopened: edit it by hand, or use `git`. Reading the stages and staging run on a task, so a big file does not stop the editor.
 
 ## Committing
 

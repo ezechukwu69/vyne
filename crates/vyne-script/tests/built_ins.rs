@@ -406,6 +406,14 @@ fn run_example(command: &Command) {
             "Not on a stash",
             "No more stashes",
             "No stash chosen",
+            // The merge editor's commands, run outside a merge.
+            "Choose in the Result of a merge",
+            "Not in a merge",
+            "Nothing is selected",
+            "C-c C-c is undefined",
+            "M-n is undefined",
+            "M-p is undefined",
+            "No further undo information",
             "Nothing stashed",
             // The reload commands, in a buffer of a file with no changes.
             "Reloaded ",

@@ -407,6 +407,7 @@ list that `C-x r l` shows.
 | `vc-commit-menu` | `c` | Make a commit from the status buffer. |
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
 | `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
@@ -454,6 +455,26 @@ list that `C-x r l` shows.
 | `vc-log-show` | `RET` | Show the commit on this line in a diff buffer, or read more of the log on the last line. |
 | `vc-log-this-file` |  | Show the log of the file this buffer visits. |
 | `vc-merge-menu` | `m` | Bring another branch into this one, or go on with a merge that stopped. |
+| `vc-mg-all-both` |  | Take both for every conflict left. |
+| `vc-mg-all-neither` |  | Take neither for every conflict left. |
+| `vc-mg-all-ours` |  | Take ours for every conflict left. |
+| `vc-mg-all-theirs` |  | Take theirs for every conflict left. |
+| `vc-mg-both` |  | Take both for the conflict at point, ours first. |
+| `vc-mg-confirm` |  | Do what the merge editor asked about, once the answer is yes. |
+| `vc-mg-counted` |  | Nothing to do: a task ended, and the mode line is asked again. |
+| `vc-mg-finish` | `C-c C-c` | Mark the file resolved: write the result and stage it, asking first if conflict markers are left, then offer to continue the rebase or merge once no file is unmerged. |
+| `vc-mg-leave` | `C-c C-k` | Leave the merge editor with the file unmerged and unchanged on disk. |
+| `vc-mg-neither` |  | Take neither for the conflict at point. |
+| `vc-mg-next` | `M-n` | Go to the next conflict left in the result. |
+| `vc-mg-opened` |  | Open the merge editor once a task has read the conflict, or say why it is not one of text. |
+| `vc-mg-ours` |  | Take ours for the conflict at point. |
+| `vc-mg-panes-mode` |  | Ours, the common ancestor and theirs for one conflict of a merge. Work in the Result below: C-c C-c marks the file resolved and C-c C-k leaves it unmerged. |
+| `vc-mg-previous` | `M-p` | Go to the previous conflict left in the result. |
+| `vc-mg-redraw` | `C-c C-r` | Draw the panes for the conflict at point. |
+| `vc-mg-resolved` |  | Say that a file is staged, and offer to continue the rebase or merge once no file is unmerged. |
+| `vc-mg-result-mode` |  | Edit the result of a merge by hand, or choose a side for a conflict: M-n and M-p move between conflicts, C-c m chooses (o ours, t theirs, b both, n neither; capitals for the whole file), C-/ undoes a choice, C-c C-c marks the file resolved and C-c C-k leaves it unmerged. |
+| `vc-mg-theirs` |  | Take theirs for the conflict at point. |
+| `vc-mg-undo` | `C-/`, `C-_`, `C-x u` | Undo the last change to the result, a choice or an edit. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
 | `vc-process` | `$` | Show the Git runs of this repository: each with its command, how it went, how long it took and a line saying what came of it. TAB folds one. |
@@ -469,7 +490,7 @@ list that `C-x r l` shows.
 | `vc-process-skip` | `S` | Skip the commit a rebase stopped at. |
 | `vc-process-status` | `g` | Go to the status buffer of this repository. |
 | `vc-process-stop` | `C-c C-c` | End the run at point, if it is still going, after asking; on a run that stopped on a conflict, continue it. |
-| `vc-process-visit` | `RET` | Open the file in conflict at point; on a run, fold it. |
+| `vc-process-visit` | `RET` | Open the merge editor for the file in conflict at point; on a run, fold it. |
 | `vc-pull-menu` | `F` | Fetch, then merge or rebase what came into this branch. |
 | `vc-push-menu` | `P` | Send the commits of this branch to a remote. |
 | `vc-rebase-based` |  | Start an interactive rebase onto the branch or commit that was chosen. |
@@ -567,7 +588,7 @@ list that `C-x r l` shows.
 | `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
 | `vc-unstage` | `u` | Unstage the staged hunk, file or section at point, leaving the working files as they are. |
 | `vc-unstage-all` | `U` | Unstage everything that is staged, leaving the working files as they are. |
-| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
+| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one; a file in conflict opens in the merge editor. |
 | `vc-worktree-activate` |  | Open the status of the worktree of the row that was chosen. |
 | `vc-worktree-force-remove` | `K` | Remove the worktree at point even though it has changes, after asking in plain words that they are lost. |
 | `vc-worktree-menu` | `Z` | Add, visit and remove the worktrees of a repository. |

@@ -307,12 +307,14 @@
   (lambda (cx) (vc-move! cx -1)))
 
 (define-command "vc-visit" "vc"
-  "Open the file on this line, at the first changed line of the hunk if the cursor is in one."
+  "Open the file on this line, at the first changed line of the hunk if the cursor is in one; a file in conflict opens in the merge editor."
   "C-x g RET"
   (lambda (cx)
     (define view (vc-view (buffer-name cx)))
     (define row (vc-row cx))
     (cond
+      [(and row (equal? (car row) "file") (equal? (list-ref row 1) "unmerged"))
+       (vc-mg-open! cx (hash-ref view "root") (list-ref row 2))]
       [(and row (member (car row) (list "file" "hunk" "hunk-line" "note")))
        (open-file! cx (vc-join (hash-ref view "root") (list-ref row 2)))
        (when (member (car row) (list "hunk" "hunk-line"))
@@ -1306,6 +1308,7 @@
     [log (hash-ref log "root")]
     [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
     [(vc-stash-view name) (hash-ref (vc-stash-view name) "root")]
+    [(vc-mg-name cx) (hash-ref (vc-mg-view (vc-mg-name cx)) "root")]
     [(and (equal? name vc-rebase-name) (vc-rebase-get "root")) (vc-rebase-get "root")]
     [(and surface (hash-try-get surface 'root)) (hash-try-get surface 'root)]
     [else (message! cx "Branches and worktrees are of a repository: open its status first (C-x g)") #f]))
@@ -2639,12 +2642,12 @@
     (define root (vc-process-root cx))
     (when root (vc-open! cx root "git"))))
 
-(define-command "vc-process-visit" "vc" "Open the file in conflict at point; on a run, fold it." "RET"
+(define-command "vc-process-visit" "vc" "Open the merge editor for the file in conflict at point; on a run, fold it." "RET"
   (lambda (cx)
     (define row (vc-process-row cx))
     (define root (vc-process-root cx))
     (cond
-      [(and row root (equal? (car row) "file")) (open-file! cx (vc-join root (caddr row)))]
+      [(and row root (equal? (car row) "file")) (vc-mg-open! cx root (caddr row))]
       [else (vc-process-fold-run! cx)])))
 
 (define-command "vc-process-next" "vc" "Move to the next run." "n"
@@ -3341,6 +3344,484 @@
     [(equal? kind "cherry-pick") (list (string-append "Cherry-picking: " detail "    r c continue · r a abort"))]
     [(equal? kind "revert") (list (string-append "Reverting: " detail "    r c continue · r a abort"))]
     [else (list)]))
+
+;;; The merge editor (G9)
+
+;; A text conflict opens as the Result, a buffer to edit by hand that holds the file's
+;; lines with each conflict between markers, and above it the Panes: ours, the base and
+;; theirs for the conflict in question, side by side with the words that differ marked.
+;; Rust reads the three stages, builds the conflicts and applies a choice (vcmerge.rs);
+;; nothing is written, and nothing is staged, until C-c C-c is answered.
+(define-major-mode "vc-mg-result-mode" "Merge result"
+  "Edit the result of a merge by hand, or choose a side for a conflict: M-n and M-p move between conflicts, C-c m chooses (o ours, t theirs, b both, n neither; capitals for the whole file), C-/ undoes a choice, C-c C-c marks the file resolved and C-c C-k leaves it unmerged."
+  (list))
+(define-major-mode "vc-mg-panes-mode" "Merge panes"
+  "Ours, the common ancestor and theirs for one conflict of a merge. Work in the Result below: C-c C-c marks the file resolved and C-c C-k leaves it unmerged."
+  (list))
+
+;; By the name of the Result: its root, path, model (see vc-merge-open), the names of the
+;; sides, what is going on, the files unmerged, the panes' name, what each conflict was
+;; given and the text it started with. And the Result's name by the panes' name.
+(define vc-mg-views (hash))
+(define vc-mg-panes (hash))
+(define (vc-mg-view name) (hash-try-get vc-mg-views name))
+(define (vc-mg-put! name key value)
+  (set! vc-mg-views (hash-insert vc-mg-views name (hash-insert (hash-ref vc-mg-views name) key value))))
+(define (vc-mg-result-name path) (string-append "*vc-merge: " path "*"))
+(define (vc-mg-panes-name path) (string-append "*vc-merge-panes: " path "*"))
+
+;; The Result's name, from the buffer of the Result or of the Panes, or #f.
+(define (vc-mg-name cx)
+  (define name (buffer-name cx))
+  (define found (if (vc-mg-view name) name (hash-try-get vc-mg-panes name)))
+  (and found (vc-mg-view found) (hash-try-get (vc-mg-view found) "model") found))
+
+(define (vc-mg-text cx name)
+  (define id (buffer-id cx name))
+  (and id (with-handler (lambda (failure) #f) (buffer-substring-of cx id 0 (buffer-size-of cx id)))))
+
+(display-rule! "vc-merge-panes" (list "pattern" "^\\*vc-merge-panes: ") (list "panel-top") (list 'lines 12) #f)
+(display-rule! "vc-merge-result" (list "pattern" "^\\*vc-merge: ") (list "this-window") #f #t)
+
+;; Start reading the conflict of a file, on a task.
+(define (vc-mg-open! cx root path)
+  (define name (vc-mg-result-name path))
+  (define panes (vc-mg-panes-name path))
+  (define waiting (string-append "Reading the conflict in " path "..."))
+  (message! cx waiting)
+  ;; The windows are made here, where a command may show and move; the task fills them.
+  (for-each (lambda (each)
+              (define id (buffer-id cx each))
+              (when id (discard-buffer! cx id (buffer-version cx id))))
+            (list name panes))
+  (set! vc-mg-views (hash-insert vc-mg-views name (hash "waiting" #t)))
+  (set! vc-mg-panes (hash-insert vc-mg-panes panes name))
+  (%declare-mode-files! name "vc-mg-result-mode")
+  (%declare-mode-files! panes "vc-mg-panes-mode")
+  (refresh-buffer-text-at! cx name waiting 0)
+  (refresh-buffer-text-at! cx panes waiting 0)
+  (display-buffer cx panes)
+  (display-buffer cx name)
+  (start-task! cx "vc merge open" "vc-mg-opened"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" path (vc-g7-plain failure)))
+                  ;; A task reports a flat list of strings: the files unmerged, what is going on (6),
+                  ;; the names of the sides (3) and the model.
+                  (let ([model (vc-merge-open root path)])
+                    (append (list "ok" root path (number->string (length (vc-git-conflicts root))))
+                            (vc-operation root)
+                            (with-handler (lambda (failure) (list "HEAD" "common ancestor" "theirs")) (vc-merge-labels root))
+                            model))))))
+
+(define-command "vc-mg-counted" "vc" "Nothing to do: a task ended, and the mode line is asked again."
+  "M-x v c - m g - c o u n t e d RET"
+  (lambda (cx) #f))
+
+;; A text that Vyne wrote cannot be written in by the user until a command that is not a
+;; task's lets them: the key bar's tick or a switch of buffer does.
+(define vc-mg-pending (list))
+;; A question that a task's command could not ask: (question data), asked here instead.
+(define vc-mg-offer #f)
+(define (vc-mg-ready! cx)
+  (define names vc-mg-pending)
+  (set! vc-mg-pending (list))
+  (vc-mg-follow! cx)
+  (when vc-mg-offer
+    (define offer vc-mg-offer)
+    (set! vc-mg-offer #f)
+    (vc-g8-ask! cx (car offer) (cadr offer)))
+  (for-each
+   (lambda (name)
+     (define id (and (vc-mg-view name) (buffer-id cx name)))
+     (if id
+         (set-buffer-state-of! cx id #f "vc-mg-result-mode")
+         (when (vc-mg-view name) (set! vc-mg-pending (cons name vc-mg-pending)))))
+   names))
+
+(define-command "vc-mg-opened" "vc"
+  "Open the merge editor once a task has read the conflict, or say why it is not one of text."
+  "M-x v c - m g - o p e n e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed")
+       ;; The buffers made to wait for it go.
+       (for-each (lambda (each)
+                   (define id (buffer-id cx each))
+                   (when id (discard-buffer! cx id (buffer-version cx id))))
+                 (list (vc-mg-result-name (cadr data)) (vc-mg-panes-name (cadr data))))
+       (message! cx (caddr data))]
+      [else
+       (define root (cadr data))
+       (define path (caddr data))
+       (define model (drop data 13))
+       (define name (vc-mg-result-name path))
+       (define panes (vc-mg-panes-name path))
+       (define result (list-ref model 3))
+       (set! vc-mg-views
+             (hash-insert vc-mg-views name
+                          (hash "root" root "path" path "model" model "labels" (take (drop data 10) 3)
+                                "files" (string->number (cadddr data)) "op" (take (drop data 4) 6) "panes" panes
+                                "chosen" (hash) "start" result)))
+       (define left (vc-merge-standing model result))
+       (refresh-buffer-text-at! cx name result (if (pair? left) (string->number (cadr (car left))) 0))
+       (vc-mg-draw! cx name (if (pair? left) (string->number (car (car left))) 0) result)
+       (display-buffer cx (hash-ref (vc-mg-view name) "panes"))
+       ;; The Result is typed in once the key bar's next tick, or the next switch, lets it.
+       (set! vc-mg-pending (cons name vc-mg-pending))
+       (message! cx (string-append (vc-repo-name root) ": " path ", " (list-ref model 2) " conflicts. C-c m chooses, M-n and M-p move"))])))
+
+(define (vc-mg-op-text op)
+  (define kind (car op))
+  (cond
+    [(equal? kind "rebase")
+     (string-append "Rebasing " (if (equal? (list-ref op 3) "") "this branch" (list-ref op 3))
+                    (if (equal? (list-ref op 4) "") "" (string-append " onto " (list-ref op 4)))
+                    (if (equal? (cadr op) "") "" (string-append " · " (cadr op) "/" (caddr op) " commits")))]
+    [(equal? kind "merge") (string-append "Merging " (if (equal? (list-ref op 4) "") "a branch" (list-ref op 4)))]
+    [(equal? kind "cherry-pick") (string-append "Cherry-picking " (list-ref op 4))]
+    [(equal? kind "revert") (string-append "Reverting " (list-ref op 4))]
+    [else "Resolving a conflict"]))
+
+;; Draws the panes of conflict `index` (from zero), over the result `text`.
+(define (vc-mg-draw! cx name index text)
+  (define view (vc-mg-view name))
+  (define model (hash-ref view "model"))
+  (define labels (hash-ref view "labels"))
+  (define total (list-ref model 2))
+  (define open (filter (lambda (row) (equal? (car row) (number->string index))) (vc-merge-standing model text)))
+  (define how (hash-try-get (hash-ref view "chosen") (number->string index)))
+  (define heading
+    (string-append " " (vc-mg-op-text (hash-ref view "op")) "   ‹ conflict " (number->string (+ index 1)) " of " total " ›   "
+                   (cond [(pair? open) "not chosen yet"]
+                         [how (string-append "chose " how)]
+                         [else "settled in the result"])))
+  (define width (or (window-width cx (current-window cx)) 120))
+  (vc-mg-put! name "left" (length (vc-merge-standing model text)))
+  ;; The mode line is asked again when a task ends, so one that does nothing says it is time.
+  (start-task! cx "vc merge count" "vc-mg-counted" (lambda () "ok"))
+  (vc-mg-put! name "shown" index)
+  (define said (vc-merge-panes model index width heading
+                               (string-append "Ours " (car labels)) (string-append "Base " (cadr labels)) (string-append "Theirs " (caddr labels)) 10))
+  (refresh-buffer-text-faced-at! cx (hash-ref view "panes") (car said) 0 (cdr said))
+  (vc-mg-decorate! cx name text))
+
+;; In the margin of the Result, beside the lines a choice took, which side they came from,
+;; and beside a conflict not chosen yet, a note. Drawn over the text, never part of it.
+(define (vc-mg-decorate! cx name text)
+  (define view (vc-mg-view name))
+  (define model (hash-ref view "model"))
+  (define hows
+    (map (lambda (n) (or (hash-try-get (hash-ref view "chosen") (number->string n)) ""))
+         (range 0 (string->number (list-ref model 2)))))
+  (undecorate! cx name "mg")
+  (for-each
+   (lambda (run)
+     (define side (caddr run))
+     (let loop ([line (string->number (car run))])
+       (when (< line (string->number (cadr run)))
+         (decorate-line! cx name "mg" line 'end (string-append "  " side) (if (equal? side "ours") 'merge-ours 'merge-theirs))
+         (loop (+ line 1)))))
+   (vc-merge-taken model text hows))
+  (for-each
+   (lambda (row)
+     (decorate-line! cx name "mg" (string->number (cadr row)) 'end
+                     (string-append "  conflict " (number->string (+ 1 (string->number (car row))))
+                                    " not chosen yet: markers stay until you choose")
+                     'muted))
+   (vc-merge-standing model text)))
+
+;; The panes follow the cursor: when it has moved or the text has changed, they are drawn
+;; for the conflict it is in. Asked from the key bar's tick and a switch of buffer.
+(define (vc-mg-follow! cx)
+  (define name (buffer-name cx))
+  (define view (vc-mg-view name))
+  (when (and view (hash-try-get view "model") (hash-try-get view "shown"))
+    (define seen (string-append (number->string (vc-current-line cx)) ":" (number->string (buffer-size cx))))
+    (unless (equal? seen (hash-try-get view "seen"))
+      (vc-mg-put! name "seen" seen)
+      (define text (buffer-substring cx 0 (buffer-size cx)))
+      (define row (vc-mg-here (vc-merge-standing (hash-ref view "model") text) (vc-current-line cx)))
+      (vc-mg-draw! cx name (if row (string->number (car row)) (hash-ref view "shown")) text))))
+
+;; The conflict of the standing rows the cursor line is in, else the next, else the last.
+(define (vc-mg-here standing line)
+  (define inside (filter (lambda (row) (and (<= (string->number (cadr row)) line) (<= line (string->number (caddr row))))) standing))
+  (define after (filter (lambda (row) (> (string->number (cadr row)) line)) standing))
+  (cond [(pair? inside) (car inside)]
+        [(pair? after) (car after)]
+        [(pair? standing) (car (reverse standing))]
+        [else #f]))
+
+(define (vc-mg-position standing row)
+  (let loop ([rest standing] [at 0])
+    (cond [(null? rest) 0]
+          [(equal? (car rest) row) at]
+          [else (loop (cdr rest) (+ at 1))])))
+
+(define (vc-mg-count-text count)
+  (string-append (number->string count) (if (= count 1) " conflict left" " conflicts left")))
+
+(define (vc-mg-go! cx step)
+  (define name (vc-mg-name cx))
+  (cond
+    [(not (and name (equal? (buffer-name cx) name))) (message! cx "Move in the Result of a merge")]
+    [else
+     (define view (vc-mg-view name))
+     (define text (buffer-substring cx 0 (buffer-size cx)))
+     (define standing (vc-merge-standing (hash-ref view "model") text))
+     (cond
+       [(null? standing) (message! cx "No conflict is left in the result")]
+       [else
+        (define line (vc-current-line cx))
+        (define target
+          (if (> step 0)
+              (let ([after (filter (lambda (row) (> (string->number (cadr row)) line)) standing)])
+                (if (pair? after) (car after) (car standing)))
+              (let ([before (filter (lambda (row) (< (string->number (cadr row)) line)) standing)])
+                (if (pair? before) (car (reverse before)) (car (reverse standing))))))
+        (define at (string->number (cadddr target)))
+        (select! cx (list (list at at)) 0)
+        (vc-mg-draw! cx name (string->number (car target)) text)])]))
+
+(define-command "vc-mg-next" "vc" "Go to the next conflict left in the result." "M-n"
+  (lambda (cx) (vc-mg-go! cx 1)))
+(define-command "vc-mg-previous" "vc" "Go to the previous conflict left in the result." "M-p"
+  (lambda (cx) (vc-mg-go! cx -1)))
+
+;; Take a side for the conflict at point, or for every conflict left.
+(define (vc-mg-choose! cx how all)
+  (define name (vc-mg-name cx))
+  (cond
+    [(not (and name (equal? (buffer-name cx) name))) (message! cx "Choose in the Result of a merge")]
+    [else
+     (define view (vc-mg-view name))
+     (define model (hash-ref view "model"))
+     (define text (buffer-substring cx 0 (buffer-size cx)))
+     (define standing (vc-merge-standing model text))
+     (cond
+       [(null? standing) (message! cx "No conflict is left in the result")]
+       [else
+        (define row (vc-mg-here standing (vc-current-line cx)))
+        (define place (vc-mg-position standing row))
+        (define said (with-handler (lambda (failure) (message! cx (vc-g7-plain failure)) #f)
+                                   (vc-merge-choose text (if all -1 place) how)))
+        (when said
+          (define from (string->number (car said)))
+          (define made (cadddr said))
+          (replace! cx from (string->number (cadr said)) (caddr said))
+          (for-each (lambda (each)
+                      (vc-mg-put! name "chosen"
+                                  (hash-insert (hash-ref (vc-mg-view name) "chosen") (car each) how)))
+                    (if all standing (list row)))
+          (define left (vc-merge-standing model made))
+          (define next (and (not all) (pair? left)
+                            (if (< place (length left)) (list-ref left place) (car (reverse left)))))
+          (define at (if next (string->number (cadddr next)) from))
+          (select! cx (list (list at at)) 0)
+          (vc-mg-draw! cx name (string->number (car (or next row))) made)
+          (message! cx (string-append "Took " how (if all " everywhere" "") ": " (vc-mg-count-text (length left)))))])]))
+
+(define-command "vc-mg-ours" "vc" "Take ours for the conflict at point." "M-x v c - m g - o u r s RET"
+  (lambda (cx) (vc-mg-choose! cx "ours" #f)))
+(define-command "vc-mg-theirs" "vc" "Take theirs for the conflict at point." "M-x v c - m g - t h e i r s RET"
+  (lambda (cx) (vc-mg-choose! cx "theirs" #f)))
+(define-command "vc-mg-both" "vc" "Take both for the conflict at point, ours first." "M-x v c - m g - b o t h RET"
+  (lambda (cx) (vc-mg-choose! cx "both" #f)))
+(define-command "vc-mg-neither" "vc" "Take neither for the conflict at point." "M-x v c - m g - n e i t h e r RET"
+  (lambda (cx) (vc-mg-choose! cx "neither" #f)))
+(define-command "vc-mg-all-ours" "vc" "Take ours for every conflict left." "M-x v c - m g - a l l - o u r s RET"
+  (lambda (cx) (vc-mg-choose! cx "ours" #t)))
+(define-command "vc-mg-all-theirs" "vc" "Take theirs for every conflict left." "M-x v c - m g - a l l - t h e i r s RET"
+  (lambda (cx) (vc-mg-choose! cx "theirs" #t)))
+(define-command "vc-mg-all-both" "vc" "Take both for every conflict left." "M-x v c - m g - a l l - b o t h RET"
+  (lambda (cx) (vc-mg-choose! cx "both" #t)))
+(define-command "vc-mg-all-neither" "vc" "Take neither for every conflict left." "M-x v c - m g - a l l - n e i t h e r RET"
+  (lambda (cx) (vc-mg-choose! cx "neither" #t)))
+
+;; Undo, then draw the panes for what the result is after it.
+(define-command "vc-mg-undo" "vc" "Undo the last change to the result, a choice or an edit." "C-/"
+  (lambda (cx)
+    (undo! cx)
+    (feed-keys! cx "C-c C-r")))
+(define-command "vc-mg-redraw" "vc" "Draw the panes for the conflict at point." "C-c C-r"
+  (lambda (cx)
+    (define name (vc-mg-name cx))
+    (when (and name (equal? (buffer-name cx) name))
+      (define text (buffer-substring cx 0 (buffer-size cx)))
+      (define standing (vc-merge-standing (hash-ref (vc-mg-view name) "model") text))
+      (define row (vc-mg-here standing (vc-current-line cx)))
+      (vc-mg-draw! cx name (if row (string->number (car row)) 0) text))))
+
+(define-menu 'vc-conflict-menu "Conflict" "Choose what a conflict of the merge comes to, or go on with the rebase or merge."
+  (list
+   (list "This conflict"
+         (menu-action "o" "ours" (lambda (cx arguments) (vc-mg-choose! cx "ours" #f)))
+         (menu-action "t" "theirs" (lambda (cx arguments) (vc-mg-choose! cx "theirs" #f)))
+         (menu-action "b" "both" (lambda (cx arguments) (vc-mg-choose! cx "both" #f)))
+         (menu-action "n" "neither" (lambda (cx arguments) (vc-mg-choose! cx "neither" #f))))
+   (list "Every conflict left"
+         (menu-action "O" "ours" (lambda (cx arguments) (vc-mg-choose! cx "ours" #t)))
+         (menu-action "T" "theirs" (lambda (cx arguments) (vc-mg-choose! cx "theirs" #t)))
+         (menu-action "B" "both" (lambda (cx arguments) (vc-mg-choose! cx "both" #t)))
+         (menu-action "N" "neither" (lambda (cx arguments) (vc-mg-choose! cx "neither" #t))))
+   (list "Rebase"
+         (menu-action "c" "mark resolved, then continue" (lambda (cx arguments) (vc-mg-finish! cx)))
+         (menu-action "S" "skip commit..." (lambda (cx arguments) (vc-g8-operation! cx "skip")))
+         (menu-action "A" "abort..." (lambda (cx arguments) (vc-g8-operation! cx "abort")))
+         (menu-action "u" "undo choice" (lambda (cx arguments) (feed-keys! cx "C-/"))))))
+
+;; Marking resolved: the markers left are said first, and asked about.
+(define (vc-mg-ask! cx question data)
+  (prompt-with-data! cx question "vc-mg-confirm"
+                     (list (list "no" "stay in the merge editor") (list "yes" "go on"))
+                     data)
+  (set-history-order! cx #f))
+
+(define (vc-mg-lines-text lines)
+  (define shown (if (> (length lines) 4) (append (take lines 4) (list "…")) lines))
+  (string-join shown ", "))
+
+(define (vc-mg-finish! cx)
+  (define name (vc-mg-name cx))
+  (define text (and name (vc-mg-text cx name)))
+  (cond
+    [(not text) (message! cx "Not in a merge")]
+    [else
+     (define markers (vc-merge-markers text))
+     (define blocks (length (vc-merge-standing (hash-ref (vc-mg-view name) "model") text)))
+     (if (pair? markers)
+         (vc-mg-ask! cx (string-append (if (> blocks 0)
+                                           (string-append (number->string blocks) (if (= blocks 1) " conflict is" " conflicts are") " still between markers")
+                                           "Conflict markers are left")
+                                       " in the result (lines " (vc-mg-lines-text markers) "). Mark it resolved anyway? ")
+                     (list "resolve" name))
+         (vc-mg-resolve! cx name))]))
+
+(define-command "vc-mg-finish" "vc"
+  "Mark the file resolved: write the result and stage it, asking first if conflict markers are left, then offer to continue the rebase or merge once no file is unmerged."
+  "C-c C-c"
+  (lambda (cx) (vc-mg-finish! cx)))
+
+(define (vc-mg-resolve! cx name)
+  (define view (vc-mg-view name))
+  (define text (vc-mg-text cx name))
+  (cond
+    [(not (and view text)) (message! cx "The result is gone")]
+    [else
+     (define root (hash-ref view "root"))
+     (define path (hash-ref view "path"))
+     (message! cx (string-append "Writing " path "..."))
+     (start-task! cx "vc merge resolve" "vc-mg-resolved"
+                  (lambda ()
+                    (with-handler
+                     (lambda (failure) (list "failed" name (vc-g7-plain failure)))
+                     ;; Flat: the name, what was said, what is going on (6), then the files left.
+                     (let ([said (vc-merge-resolve root path text)])
+                       (append (list "ok" name said) (vc-operation root) (vc-git-conflicts root))))))]))
+
+;; Close the merge editor's two buffers and forget the file.
+(define (vc-mg-close! cx name)
+  (define view (vc-mg-view name))
+  (when view
+    (for-each (lambda (each)
+                (define id (buffer-id cx each))
+                (when id (discard-buffer! cx id (buffer-version cx id))))
+              (list (hash-ref view "panes") name))
+    (set! vc-mg-panes (hash-insert vc-mg-panes (hash-ref view "panes") #f))
+    (set! vc-mg-views (hash-insert vc-mg-views name #f))))
+
+(define-command "vc-mg-resolved" "vc"
+  "Say that a file is staged, and offer to continue the rebase or merge once no file is unmerged."
+  "M-x v c - m g - r e s o l v e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (caddr data))]
+      [else
+       (define name (cadr data))
+       (define view (vc-mg-view name))
+       (when view
+         (define root (hash-ref view "root"))
+         (define left (drop data 9))
+         (define now (take (drop data 3) 6))
+         (vc-mg-close! cx name)
+         (vc-open! cx root "git")
+         (cond
+           [(pair? left)
+            (message! cx (string-append (caddr data) ": " (number->string (length left))
+                                        (if (= (length left) 1) " file is still unmerged" " files are still unmerged")
+                                        ", RET opens it"))]
+           [(equal? (car now) "")
+            (message! cx (string-append (caddr data) ": no file is unmerged"))]
+           [else
+            (set! vc-mg-offer (list (string-append "No file is unmerged. Continue the " (car now) "? ") (list "operation" root "continue")))]))])))
+
+;; Leaving: the file stays unmerged and as it is on disk. Choices and edits are asked about.
+(define-command "vc-mg-leave" "vc" "Leave the merge editor with the file unmerged and unchanged on disk." "C-c C-k"
+  (lambda (cx)
+    (define name (vc-mg-name cx))
+    (define view (and name (vc-mg-view name)))
+    (define text (and view (vc-mg-text cx name)))
+    (cond
+      [(not view) (message! cx "Not in a merge")]
+      [(and text (not (equal? text (hash-ref view "start"))))
+       (vc-mg-ask! cx "Leave with the choices and edits of this result unsaved? The file stays unmerged. " (list "leave" name))]
+      [else (vc-mg-leave! cx name)])))
+
+(define (vc-mg-leave! cx name)
+  (define view (vc-mg-view name))
+  (when view
+    (define root (hash-ref view "root"))
+    (vc-mg-close! cx name)
+    (vc-open! cx root "git")
+    (message! cx "Left the merge: the file is unmerged and unchanged")))
+
+(define-command "vc-mg-confirm" "vc"
+  "Do what the merge editor asked about, once the answer is yes."
+  "M-x v c - m g - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
+      [(equal? (car data) "resolve") (vc-mg-resolve! cx (cadr data))]
+      [(equal? (car data) "leave") (vc-mg-leave! cx (cadr data))]
+      [else (message! cx "Nothing done")])))
+
+(for-each
+ (lambda (mode)
+   (for-each
+    (lambda (binding) (bind-key-in mode (car binding) (cadr binding)))
+    (list (list "C-c C-c" "vc-mg-finish") (list "C-c C-k" "vc-mg-leave") (list "C-c m" "vc-conflict-menu")
+          (list "M-n" "vc-mg-next") (list "M-p" "vc-mg-previous") (list "C-c C-r" "vc-mg-redraw"))))
+ (list "vc-mg-result-mode" "vc-mg-panes-mode"))
+(for-each
+ (lambda (key) (bind-key-in "vc-mg-result-mode" key "vc-mg-undo"))
+ (list "C-/" "C-_" "C-x u"))
+(set-setting-for! (list 'mode 'vc-mg-panes-mode) 'line-numbers 'off)
+
+;; The markers of the Result stand out in the colours of the sides.
+(define (vc-mg-colour name pattern face)
+  (font-lock! name (list "mode" "vc-mg-result-mode") pattern face))
+(vc-mg-colour "vc-mg-ours" "^<<<<<<<.*$" 'merge-ours)
+(vc-mg-colour "vc-mg-base" "^\\|\\|\\|\\|\\|\\|\\|.*$" 'merge-base)
+(vc-mg-colour "vc-mg-split" "^=======$" 'muted)
+(vc-mg-colour "vc-mg-theirs" "^>>>>>>>.*$" 'merge-theirs)
+
+;; The mode line: the conflicts left in the result and the files still unmerged.
+(define-status-segment! "vc-merge" 'right 3
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-mg-view name))
+    (and view (hash-try-get view "model")
+         (string-join
+          (list (vc-mg-count-text (or (hash-try-get view "left") 0))
+                (string-append (number->string (hash-ref view "files")) (if (= (hash-ref view "files") 1) " file unmerged" " files unmerged")))
+          " · "))))
 
 ;;; Code review on the forge (R1a, the reading half)
 
@@ -6001,6 +6482,7 @@
     (define cx (ui-event-context))
     (cond
       [(not (equal? (ui-event-name event) "tick")) state]
+      [(begin (vc-mg-ready! cx) #f) state]
       [(vc-buffer? cx) (vc-keys-state cx)]
       [else state]))
   (hash 'here (list) 'menus (list)))
@@ -6068,6 +6550,10 @@
      (list (list (list "p" "pick") (list "r" "reword") (list "e" "edit") (list "s" "squash") (list "f" "fixup")
                  (list "d" "drop") (list "M-p M-n" "move") (list "RET" "show") (list "u" "undo") (list "t" "type"))
            (list (list "C-c C-c" "start rebase") (list "C-c C-k" "abort") (list "?" "all actions")))]
+    [(member mode (list "vc-mg-result-mode" "vc-mg-panes-mode"))
+     (list (list (list "M-n M-p" "next / previous conflict") (list "C-c C-c" "mark resolved, then continue")
+                 (list "C-c C-k" "leave as unmerged") (list "C-/" "undo choice"))
+           (list (list "C-c m" "o t b n choose") (list "?" "all actions")))]
     [(equal? mode "vc-rebase-text-mode")
      (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start rebase") (list "C-c C-k" "abort"))
            (list))]
@@ -6127,13 +6613,14 @@
 (define (vc-buffer? cx)
   (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode")))
+                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode")))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
   (hash 'here (car keys) 'menus (cadr keys)))
 
 (define (vc-keys-update! cx)
+  (vc-mg-ready! cx)
   (cond
     [(equal? (buffer-name cx) vc-keys-name) (void)]
     [(vc-buffer? cx)

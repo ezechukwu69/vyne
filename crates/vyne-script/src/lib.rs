@@ -33,6 +33,7 @@ mod vcbranch;
 mod vclog;
 mod vcremote;
 mod vcstash;
+mod vcmerge;
 mod vctodo;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};

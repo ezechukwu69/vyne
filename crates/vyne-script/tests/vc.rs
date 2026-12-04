@@ -2347,3 +2347,195 @@ fn a_repository_that_names_a_filter_is_not_stashed_into_or_rebased() {
     value(&mut s, &format!("(vc-git-rebase-save {} \"base\" {})", quoted(&root), quoted(&text)));
     assert!(built(&mut s, &root, "rebase-i", &[], "", "base").unwrap_err().contains("filter or a merge driver"));
 }
+
+// G9: the merge editor.
+
+/// A repository whose merge of `side` stopped on a.txt, which has two conflicts, and b.txt.
+fn merging(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("a.txt", b"top\none\nmid\ntwo\nend\n"), ("b.txt", b"b\n")]);
+    identity(&r);
+    git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.0.join("a.txt"), "top\nONE\nmid\nTWO\nend\n").unwrap();
+    std::fs::write(r.0.join("b.txt"), "side\n").unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "side"]);
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("a.txt"), "top\nuno\nmid\ndos\nend\n").unwrap();
+    std::fs::write(r.0.join("b.txt"), "main\n").unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "main"]);
+    // The merge stops on its conflicts: Git says so by failing.
+    let stopped = Command::new("git").args(["merge", "side"]).current_dir(&r.0).output().unwrap();
+    assert!(!stopped.status.success());
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+fn named_text(s: &Server, name: &str) -> Option<String> {
+    s.editor.buffers().find(|(_, open)| open.name() == name).map(|(_, open)| open.buffer().text().to_string())
+}
+
+/// The label of A's prompt, if one is open.
+fn question(s: &Server) -> Option<String> {
+    s.editor.session(A).unwrap().prompt().map(|prompt| prompt.label().to_owned())
+}
+
+/// Opens the merge editor on the nth unmerged file of the status buffer (1 is the first),
+/// and waits until its result is drawn and editable.
+fn merge_open(s: &mut Server, name: &str, nth: usize) {
+    s.run("C-x g");
+    s.heard();
+    s.run(&"n ".repeat(nth + 1));
+    s.run("RET");
+    let buffer = format!("*vc-merge: {name}*");
+    until(s, |s| named_text(s, &buffer).is_some_and(|text| text.contains("<<<<<<<")));
+    s.settle();
+    s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+    s.run("C-c R");
+}
+
+fn staged_unmerged(r: &Directory) -> String {
+    String::from_utf8(out(r, &["ls-files", "-u"])).unwrap()
+}
+
+#[test]
+fn the_merge_editor_chooses_undoes_and_marks_resolved_in_a_temporary_repository() {
+    let (r, mut s) = merging("vc-g9-flow");
+    merge_open(&mut s, "a.txt", 1);
+    let result = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert!(result.starts_with("top\n<<<<<<< ours\nuno\n"), "{result}");
+    let panes = named_text(&s, "*vc-merge-panes: a.txt*").unwrap();
+    assert!(panes.contains("conflict 1 of 2") && panes.contains("uno") && panes.contains("ONE"), "{panes}");
+
+    // Ours for the first conflict, then undone, then theirs.
+    s.run("C-c m o");
+    let text = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert!(text.starts_with("top\nuno\nmid\n<<<<<<<"), "{text}");
+    s.run("C-/");
+    assert_eq!(named_text(&s, "*vc-merge: a.txt*").unwrap(), result);
+    s.run("C-c m t");
+    assert!(named_text(&s, "*vc-merge: a.txt*").unwrap().starts_with("top\nONE\nmid\n<<<<<<<"));
+    // Both, ours first, for the conflict left.
+    s.run("C-c m b");
+    let text = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert_eq!(text, "top\nONE\nmid\ndos\nTWO\nend\n");
+    // Nothing is written or staged until asked.
+    assert!(std::fs::read_to_string(r.0.join("a.txt")).unwrap().contains("<<<<<<<"));
+    assert!(staged_unmerged(&r).contains("a.txt"));
+
+    // Mark resolved: no marker is left, so no question; the file is written and staged.
+    s.run("C-c C-c");
+    until(&mut s, |_| !std::fs::read_to_string(r.0.join("a.txt")).unwrap().contains("<<<<<<<"));
+    s.settle();
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "top\nONE\nmid\ndos\nTWO\nend\n");
+    assert!(!staged_unmerged(&r).contains("a.txt"), "{}", staged_unmerged(&r));
+    assert!(staged_unmerged(&r).contains("b.txt"));
+    assert!(s.heard().iter().any(|said| said.contains("1 file is still unmerged")), "still one file");
+}
+
+#[test]
+fn markers_left_are_asked_about_and_the_default_is_no() {
+    let (r, mut s) = merging("vc-g9-markers");
+    let before = std::fs::read(r.0.join("b.txt")).unwrap();
+    merge_open(&mut s, "b.txt", 2);
+    s.run("C-c C-c");
+    let label = question(&s).expect("a question");
+    assert!(label.contains("still between markers"), "{label}");
+    s.run("RET");
+    assert_eq!(std::fs::read(r.0.join("b.txt")).unwrap(), before, "nothing was written");
+    assert!(staged_unmerged(&r).contains("b.txt"));
+}
+
+#[test]
+fn leaving_keeps_the_file_unmerged_and_asks_when_choices_are_unsaved() {
+    let (r, mut s) = merging("vc-g9-leave");
+    let before = std::fs::read(r.0.join("b.txt")).unwrap();
+    merge_open(&mut s, "b.txt", 2);
+    s.run("C-c m t");
+    s.run("C-c C-k");
+    assert!(question(&s).is_some_and(|label| label.contains("unsaved")));
+    s.run("RET");
+    assert!(named_text(&s, "*vc-merge: b.txt*").is_some(), "the default stays in the editor");
+    s.run("C-c C-k");
+    s.run("y e s RET");
+    assert!(named_text(&s, "*vc-merge: b.txt*").is_none());
+    assert_eq!(std::fs::read(r.0.join("b.txt")).unwrap(), before);
+    assert!(staged_unmerged(&r).contains("b.txt"));
+}
+
+#[test]
+fn when_no_file_is_left_unmerged_the_merge_is_offered_to_continue() {
+    let (r, mut s) = merging("vc-g9-continue");
+    for (name, nth) in [("b.txt", 2), ("a.txt", 1)] {
+        merge_open(&mut s, name, nth);
+        s.run("C-c m O");
+        s.run("C-c C-c");
+        let target = r.0.join(name);
+        until(&mut s, |_| !std::fs::read_to_string(&target).unwrap().contains("<<<<<<<"));
+        s.settle();
+    }
+    assert!(staged_unmerged(&r).is_empty());
+    let label = question(&s).expect("the offer to continue");
+    assert!(label.contains("No file is unmerged. Continue the merge?"), "{label}");
+    s.run("RET");
+    assert!(r.0.join(".git/MERGE_HEAD").exists(), "no is the default");
+}
+
+#[test]
+fn a_conflict_that_is_not_text_is_shown_plainly_and_left_unopened() {
+    let r = repository("vc-g9-binary", &[("a.txt", b"x\n"), ("bin.dat", b"a\0b\n")]);
+    identity(&r);
+    git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.0.join("bin.dat"), b"s\0side\n").unwrap();
+    std::fs::remove_file(r.0.join("a.txt")).unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "side"]);
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("bin.dat"), b"m\0main\n").unwrap();
+    std::fs::write(r.0.join("a.txt"), "changed\n").unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "main"]);
+    assert!(!Command::new("git").args(["merge", "side"]).current_dir(&r.0).output().unwrap().status.success());
+    let mut s = server_in(&r, "a.txt");
+    for (name, nth) in [("a.txt", 1), ("bin.dat", 2)] {
+        s.run("C-x g");
+        s.heard();
+        s.run(&"n ".repeat(nth + 1));
+        s.run("RET");
+        until(&mut s, |s| s.said.iter().any(|(_, text)| !text.starts_with("Reading")));
+        let said = s.heard();
+        assert!(named_text(&s, &format!("*vc-merge: {name}*")).is_none(), "{name} stays unopened: {said:?}");
+        assert!(said.iter().any(|text| text.contains("not a conflict of text") || text.contains("not a text conflict")), "{name}: {said:?}");
+    }
+}
+
+#[test]
+fn a_repository_that_names_a_filter_is_not_written_or_staged_by_the_merge_editor() {
+    let (r, mut s) = merging("vc-g9-filter");
+    git(&r, &["config", "filter.x.clean", "true"]);
+    let root = r.0.display().to_string();
+    let said = value(&mut s, &format!("(with-handler (lambda (e) (to-string e)) (vc-merge-resolve {} \"a.txt\" \"x\\n\"))", quoted(&root)));
+    assert!(said.contains("filter or a merge driver"), "{said}");
+    assert!(std::fs::read_to_string(r.0.join("a.txt")).unwrap().contains("<<<<<<<"), "nothing written");
+}
+
+#[test]
+fn the_margin_tags_what_a_choice_took_and_the_panes_follow_the_cursor() {
+    let (_r, mut s) = merging("vc-g9-margin");
+    merge_open(&mut s, "a.txt", 1);
+    let id = s.editor.buffers().find(|(_, open)| open.name() == "*vc-merge: a.txt*").map(|(id, _)| id).unwrap();
+    let notes = |s: &Server| s.editor.decorations(id).iter().map(|d| (d.line, d.text.clone())).collect::<Vec<_>>();
+    // Both unchosen: each has its note, beside its opening marker, and none is in the text.
+    let before = notes(&s);
+    assert!(before.iter().any(|(line, text)| *line == 1 && text.contains("conflict 1 not chosen yet: markers stay until you choose")), "{before:?}");
+    assert!(before.iter().any(|(_, text)| text.contains("conflict 2 not chosen yet")), "{before:?}");
+    s.run("C-c m b");
+    let after = notes(&s);
+    assert!(after.contains(&(1, "  ours".to_owned())) && after.contains(&(2, "  theirs".to_owned())), "{after:?}");
+    assert!(!after.iter().any(|(_, text)| text.contains("conflict 1 not chosen")), "{after:?}");
+    assert!(!named_text(&s, "*vc-merge: a.txt*").unwrap().contains("ours  "), "tags are never in the text");
+    // Moving the cursor into the other conflict by any key draws its panes after the next tick.
+    s.run("C-c R");
+    let panes = named_text(&s, "*vc-merge-panes: a.txt*").unwrap();
+    assert!(panes.contains("conflict 2 of 2") && panes.contains("dos"), "{panes}");
+    s.run("M-<");
+    s.run("C-c R");
+    // With nothing at point, the one drawn stays.
+    assert!(named_text(&s, "*vc-merge-panes: a.txt*").unwrap().contains("conflict"));
+}

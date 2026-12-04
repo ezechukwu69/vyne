@@ -3312,7 +3312,21 @@ wanted before G4). A bundled package, `vc`; one commit each:
       squash keeps its joined message unedited; the status buffer has no Stashes section (the canvas has none:
       its key bar says `z stash`); the stash preview follows M-n, M-p, the arrows and RET, not other cursor
       motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
-- [ ] G9 Merge editor for text conflicts
+- [x] G9 Merge editor for text conflicts
+      G9 done 2026-12-04: RET on an unmerged file (status buffer and `*vc-process*`) opens the merge editor:
+      three read-only panes (ours, the common ancestor, theirs; `merge-*` faces; changed words underlined) over the
+      editable Result, header `Rebasing X onto Y · 2/5 commits ‹ conflict N of M ›`, mode line `N conflicts left ·
+      M files unmerged`. Rust (`vcmerge.rs`, `vc-merge-*`) builds the conflicts from stages 1 to 3 with a pure diff3
+      (no markers parsed, no `merge-file`), chooses ours, theirs, both or neither per conflict or for the file
+      (`C-c m`, M-n and M-p move, C-/ undoes through the buffer's own undo), finds markers left, and writes the Result
+      atomically (same directory, rename, same mode) before `git add`; C-c C-c asks first when markers are left
+      (default no), then offers to continue through G8's helper; C-c C-k leaves the file unmerged and unchanged
+      (asks if choices are unsaved). Renamed, deleted, binary and over-4-MiB conflicts are said plainly and left
+      unopened (G10). The Result is tagged in the margin (ours, theirs) beside the lines a choice took
+      and a conflict not chosen yet has its note, drawn as decorations and never in the written text; the panes
+      show three lines of context either side of the conflict and follow the cursor into any conflict (from the key
+      bar's tick, from the cached model, no git call). Decisions: the word differences compare each side with
+      the ancestor, not ours with theirs; a repository with a filter or a merge driver is refused at the write
 - [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
 - [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
       blame before a commit

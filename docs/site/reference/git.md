@@ -744,6 +744,132 @@ Example:
 (vc-log-lines (list (list "0123456789abcdef" "0123456" "●" "0 3 success" "Hmain" "fix: a bug" "Ann" "2d" "0" "")) 2)
 ```
 
+## `vc-merge-choose`
+
+```scheme
+(vc-merge-choose result which how)
+```
+
+Say how to take a side of a conflict in a merge result: result is its text and which counts its blocks of conflict from zero, or is -1 for all of them; how is "ours", "theirs", "both" (ours, then theirs) or "neither". Return four strings: the byte where the text to replace starts, where it ends, what to put there (for -1, from the start of the first block to the end of the last, with the text between them kept) and the whole text that makes. Replace that span of the buffer, and undo undoes the choice. It is an error if the result has no such block.
+
+Example:
+
+```scheme
+(vc-merge-choose "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\nb\n" 0 "both")
+```
+
+## `vc-merge-files`
+
+```scheme
+(vc-merge-files root)
+```
+
+Return the files of the Git repository at a full path that have a conflict (from \`git ls-files -u\`), each as a list of two strings: its path and "text" if the merge editor can open it, or why it cannot (deleted by us or them, renamed, binary, a link or a submodule). Those that are not conflicts of text are for Git, or for a terminal.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-files "/work/vyne"))
+```
+
+## `vc-merge-labels`
+
+```scheme
+(vc-merge-labels root)
+```
+
+Return what to call the sides of a conflict in the repository at a full path, as a list of three strings: ours ("HEAD · main" or what a rebase is onto), the common ancestor ("common ancestor 1cce0fc") and theirs (the commit being replayed or merged, with its branch or its subject), from the rebase, merge, cherry-pick or revert that is going on. It asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-labels "/work/vyne"))
+```
+
+## `vc-merge-markers`
+
+```scheme
+(vc-merge-markers result)
+```
+
+Return the lines of a merge result that are conflict markers (\<\<\<\<\<\<\<, |||||||, ======= and >>>>>>> with nothing after the equals signs), counted from one, as a list of strings: none if the result is free of them. Marking a file resolved asks first when there are some.
+
+Example:
+
+```scheme
+(vc-merge-markers "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n")
+```
+
+## `vc-merge-open`
+
+```scheme
+(vc-merge-open root path)
+```
+
+Read the conflict of a file of the Git repository at a full path, as the merge editor opens it, from the three versions Git keeps (the common ancestor, ours and theirs, not the markers in the file), asking Git, in a task. path is as vc-merge-files lists it and is checked to be a file inside the work tree. Return a list of strings: the path, the line ending ("\\n" or "\\r\\n"), the number of conflicts, the result the editor starts with (the lines both sides agree on, and each conflict between \<\<\<\<\<\<\< ours, ||||||| base, ======= and >>>>>>> theirs markers; the file as Git left it if it holds the same conflicts), a note ("" for none), then twelve strings for each conflict: the line that base, ours and theirs start on (from one), the text of base, of ours and of theirs, then the lines before and after the conflict (up to three each) in ours, in base and in theirs. A file that is not a conflict of text (deleted, renamed, binary, a link, a submodule or over 4 MiB) is an error that says so. Nothing is written.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-open "/work/vyne" "src/lib.rs"))
+```
+
+## `vc-merge-panes`
+
+```scheme
+(vc-merge-panes model index width heading ours base theirs rows)
+```
+
+Lay out conflict index of a model (what vc-merge-open returns), counted from zero, as the panes of the merge editor, width characters wide: a heading line, a line with the names of the three sides (ours, base, theirs), then their lines side by side with their line numbers, with up to three lines of context before and after the conflict (in no face, the conflict's own in its side's), at most rows of them and a note of the rest. Each side has the face of its colour (merge-ours, merge-base, merge-theirs), and the words that differ from the base, found word by word, the faces of a diff's changed words. Return a list: the text, then each line's number (counted from zero) and its faces written as "start end face", joined by spaces, as refresh-buffer-text-faced-at! takes them.
+
+Example:
+
+```scheme
+(vc-merge-panes (list "f" "\n" "1" "" "" "2" "2" "2" "let a = 1;\n" "let a = 2;\n" "let b = 1;\n" "" "" "" "" "" "") 0 90 "conflict 1 of 1" "Ours" "Base" "Theirs" 8)
+```
+
+## `vc-merge-resolve`
+
+```scheme
+(vc-merge-resolve root path text)
+```
+
+Write text as the file of the Git repository at a full path, whole (a temporary file in its directory, renamed over it, keeping its mode), then stage it with \`git add\`, and return "Staged path". It is refused if the file has no conflict left, if its path is not a plain one inside the work tree, if the file is a link, or if the repository's own settings name a filter or a merge driver; if the staging fails, the result stays written and the error says so. It writes the work tree and the index: call it in a task, after asking.
+
+Example:
+
+```scheme
+(lambda () (vc-merge-resolve "/work/vyne" "src/lib.rs" "fn main() {}\n"))
+```
+
+## `vc-merge-standing`
+
+```scheme
+(vc-merge-standing model result)
+```
+
+Say where the conflicts of a model (what vc-merge-open returns) stand in a result that may have been edited: a list with a list of four strings for each block of conflict left in it, in order: the number of the conflict it is, counted from zero (found by its ours and theirs, else the one after the last), the line its first marker is on and the line of its last, counted from zero, and the byte its first marker starts at.
+
+Example:
+
+```scheme
+(vc-merge-standing (list "f" "\n" "1" "" "" "2" "2" "2" "b\n" "x\n" "y\n") "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n")
+```
+
+## `vc-merge-taken`
+
+```scheme
+(vc-merge-taken model result hows)
+```
+
+Say which lines of a result a choice put there, for tags in the margin: a list with a list of three strings for each run, in order: its first line (counted from zero), the line after its last and "ours" or "theirs" (a choice of both is two runs). hows is a list with what each conflict was given ("ours", "theirs", "both" or "neither"), or an empty string where it is not known, then the text is read to find out. The result is read against the text the model began with, so a conflict still between markers, or one chosen and then edited, has no run.
+
+Example:
+
+```scheme
+(vc-merge-taken (list "f" "\n" "1" "a\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n" "" "2" "2" "2" "b\n" "x\n" "y\n") "a\nx\n" (list "ours"))
+```
+
 ## `vc-now-ms`
 
 ```scheme

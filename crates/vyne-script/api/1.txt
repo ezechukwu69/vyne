@@ -727,6 +727,7 @@ command vc-commit-hooks
 command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
+command vc-conflict-menu
 command vc-diff-commit
 command vc-diff-done
 command vc-diff-menu
@@ -774,6 +775,26 @@ command vc-log-revert
 command vc-log-show
 command vc-log-this-file
 command vc-merge-menu
+command vc-mg-all-both
+command vc-mg-all-neither
+command vc-mg-all-ours
+command vc-mg-all-theirs
+command vc-mg-both
+command vc-mg-confirm
+command vc-mg-counted
+command vc-mg-finish
+command vc-mg-leave
+command vc-mg-neither
+command vc-mg-next
+command vc-mg-opened
+command vc-mg-ours
+command vc-mg-panes-mode
+command vc-mg-previous
+command vc-mg-redraw
+command vc-mg-resolved
+command vc-mg-result-mode
+command vc-mg-theirs
+command vc-mg-undo
 command vc-next
 command vc-previous
 command vc-process
@@ -1489,6 +1510,15 @@ function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
 function (vc-log-lines rows first)
+function (vc-merge-choose result which how)
+function (vc-merge-files root)
+function (vc-merge-labels root)
+function (vc-merge-markers result)
+function (vc-merge-open root path)
+function (vc-merge-panes model index width heading ours base theirs rows)
+function (vc-merge-resolve root path text)
+function (vc-merge-standing model result)
+function (vc-merge-taken model result hows)
 function (vc-now-ms)
 function (vc-root path)
 function (vc-strip-userinfo text)
@@ -1587,6 +1617,8 @@ mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-diff-mode major
 mode vc-log-mode major
+mode vc-mg-panes-mode major
+mode vc-mg-result-mode major
 mode vc-process-mode major
 mode vc-rebase-text-mode major
 mode vc-rebase-todo-mode major
