@@ -216,6 +216,27 @@
       (run-compilation-then! cx build root start)
       (start cx)))
 
+;; Builds what a Debug lens of the language server names, as a compilation, and only if
+;; that succeeds starts the program it made under lldb, with the launch the lens gave.
+;; debug-restart starts the program again, without building it.
+(define (%debug-lens cx directory shown launch program)
+  (define file (buffer-path cx))
+  (define name (or (%dap-get (%dap-parse launch) "name") "Debug"))
+  (%compile-program-then!
+   cx program shown directory
+   (lambda (cx buffer)
+     (define id (buffer-id cx buffer))
+     (define started (%cargo-launch (buffer-substring-of cx id 0 (buffer-size-of cx id)) launch))
+     (cond
+       [(equal? started "") (message! cx "The build made no program to debug")]
+       [else
+        (set! %debug-last (hash-insert %debug-last directory
+                                       (list directory name "lldb" "launch" started)))
+        (%debug-start-in! cx name "lldb" "launch" started directory file)
+        (message! cx (string-append "Starting " name))]))))
+
+(set! %lens-debug %debug-lens)
+
 ;; The session a command acts on: the one in focus in its project, or #f.
 (define (%debug-current cx)
   (debug-focused cx (project-directory cx)))

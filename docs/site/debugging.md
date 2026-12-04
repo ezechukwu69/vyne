@@ -47,6 +47,15 @@ project's own code, so nothing starts until you choose one.
 The adapter's output, and the program's, goes to the buffer `*debug name*`; `C-c d o`
 shows the one in focus.
 
+### From a code lens
+
+`rust-analyzer` puts a `Debug` lens beside each test and `main`, as it does `Run`;
+`C-c c l` on its line (or a click) builds that test or binary with cargo, as a
+[compilation](processes.md), and if the build succeeds starts it under the `lldb`
+adapter, with the test's name and the arguments, directory and environment the lens
+names. Nothing starts if the build fails. The session is called by the lens's label, and
+`C-c d R` starts the program again without building it.
+
 ## Several at once
 
 Each session belongs to the project it was started in, and each project has one in

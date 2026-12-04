@@ -28,6 +28,9 @@ const SHOWING: [&str; 2] = [
 ];
 /// The command of the lenses that run a program, which is the client's to start.
 const RUN: &str = "rust-analyzer.runSingle";
+/// The command of those that debug one, which the client is to build the program of
+/// and start under a debugger.
+const DEBUG: &str = "rust-analyzer.debugSingle";
 
 /// What came of running a lens.
 pub(super) enum Ran {
@@ -35,6 +38,9 @@ pub(super) enum Ran {
     Done(Option<Out>),
     /// A program is to be run: this is what the command that runs it is given.
     Run(Vec<String>),
+    /// A program is to be built and debugged: this is what the command that does is
+    /// given.
+    Debug(Vec<String>),
     /// These places are to be shown, their positions in UTF-8 if so said.
     Show(Vec<ask::Found>, bool),
 }
@@ -42,8 +48,19 @@ pub(super) enum Ran {
 /// What a client announces to `rust-analyzer` of the commands it carries out: it
 /// offers a lens only to one that names its command.
 pub(super) fn announce() -> Value {
-    let carried: Vec<_> = SHOWING.into_iter().chain([RUN]).collect();
+    let carried: Vec<_> = SHOWING.into_iter().chain([RUN, DEBUG]).collect();
     json!({ "commands": { "commands": carried } })
+}
+
+/// The words a runnable's arguments name, none if it names none.
+fn words(args: &Value, name: &str) -> Option<Vec<String>> {
+    match &args[name] {
+        Value::Null => Some(Vec::new()),
+        all => {
+            let all = all.as_array()?.iter();
+            all.map(|one| one.as_str().map(str::to_owned)).collect()
+        }
+    }
 }
 
 /// What running what `rust-analyzer` says takes: that it is a run, the directory,
@@ -51,13 +68,7 @@ pub(super) fn announce() -> Value {
 /// first. None if it cannot be read.
 fn runnable(said: &Value, root: &Path) -> Option<Vec<String>> {
     let args = &said["args"];
-    let words = |name: &str| match &args[name] {
-        Value::Null => Some(Vec::new()),
-        all => {
-            let all = all.as_array()?.iter();
-            all.map(|one| one.as_str().map(str::to_owned)).collect()
-        }
-    };
+    let words = |name: &str| words(args, name);
     let program: Vec<String> = match said["kind"].as_str()? {
         "cargo" => {
             let cargo = args["overrideCargo"].as_str().unwrap_or("cargo");
@@ -82,6 +93,22 @@ fn runnable(said: &Value, root: &Path) -> Option<Vec<String>> {
     if program[0].contains('=') {
         return None;
     }
+    let (mut run, mut shown) = environment(args)?;
+    shown.extend(program.iter().map(|word| quoted(word)));
+    run.extend(program);
+    let mut told = vec!["run".to_owned(), directory(args, root), shown.join(" ")];
+    told.extend(run);
+    Some(told)
+}
+
+/// The directory a runnable is run in.
+fn directory(args: &Value, root: &Path) -> String {
+    let directory = args["cwd"].as_str().or(args["workspaceRoot"].as_str());
+    directory.map_or_else(|| root.display().to_string(), str::to_owned)
+}
+
+/// The words that set what a runnable's environment names, and as they are shown.
+fn environment(args: &Value) -> Option<(Vec<String>, Vec<String>)> {
     let (mut run, mut shown) = (Vec::new(), Vec::new());
     for (name, value) in args["environment"].as_object().into_iter().flatten() {
         let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
@@ -92,11 +119,47 @@ fn runnable(said: &Value, root: &Path) -> Option<Vec<String>> {
         run.push(format!("{name}={value}"));
         shown.push(format!("{name}={}", quoted(value)));
     }
+    Some((run, shown))
+}
+
+/// What debugging what `rust-analyzer` says takes: that it is a debug, the
+/// directory, the build's line to show, the launch of the program the build is to
+/// make (a JSON object that lacks only its `program`), and the words that build it,
+/// those that set its environment first. None if it is not a cargo test or binary.
+fn debuggable(said: &Value, root: &Path) -> Option<Vec<String>> {
+    let args = &said["args"];
+    if said["kind"].as_str()? != "cargo" {
+        return None;
+    }
+    let words = |name: &str| words(args, name);
+    let cargo = args["overrideCargo"].as_str().unwrap_or("cargo");
+    let cargo_args = words("cargoArgs")?;
+    // A test is built and not run, and a binary built, with what is made told of.
+    let (command, rest) = cargo_args.split_first()?;
+    let mut program = vec![cargo.to_owned()];
+    match command.as_str() {
+        "test" | "bench" => program.extend([command.clone(), "--no-run".to_owned()]),
+        "run" => program.push("build".to_owned()),
+        _ => return None,
+    }
+    program.push("--message-format=json".to_owned());
+    program.extend(rest.iter().cloned());
+    program.extend(words("cargoExtraArgs")?);
+    if program[0].contains('=') {
+        return None;
+    }
+    let (mut run, mut shown) = environment(args)?;
+    let directory = directory(args, root);
+    let launch = json!({
+        "name": said["label"].as_str().unwrap_or("rust-analyzer"),
+        "args": words("executableArgs")?,
+        "cwd": directory,
+        "env": run,
+    });
     shown.extend(program.iter().map(|word| quoted(word)));
     run.extend(program);
-    let directory = args["cwd"].as_str().or(args["workspaceRoot"].as_str());
-    let directory = directory.map_or_else(|| root.display().to_string(), str::to_owned);
-    let mut told = vec!["run".to_owned(), directory, shown.join(" ")];
+    let mut told = vec!["debug".to_owned(), directory, shown.join(" ")];
+    told.push(launch.to_string());
     told.extend(run);
     Some(told)
 }
@@ -324,6 +387,17 @@ impl Client {
             {
                 return Some(Ran::Run(told));
             }
+            if named == DEBUG {
+                let told = debuggable(&command["arguments"][0], &self.root);
+                return Some(told.map_or_else(
+                    || {
+                        let why =
+                            format!("{title} is not a cargo test or binary: Vyne debugs those");
+                        Ran::Done(Some(Out::Say(why)))
+                    },
+                    Ran::Debug,
+                ));
+            }
             let name = &self.server.name;
             return Some(Ran::Done(Some(Out::Say(format!(
                 "{title} is for the editor to carry out, which Vyne cannot yet: {name} does not run it"
@@ -340,4 +414,65 @@ impl Client {
 
 fn placed(said: &Value, read: &Text, utf8: bool) -> Option<usize> {
     text::offset(read, &said["range"]["start"], utf8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(cargo_args: &Value) -> Value {
+        json!({ "kind": "cargo", "label": "test it", "args": {
+            "cwd": "/p", "overrideCargo": "cargo", "cargoArgs": cargo_args,
+            "cargoExtraArgs": ["--release"], "executableArgs": ["it", "--exact", "--nocapture"],
+            "environment": { "RUST_LOG": "a b" },
+        } })
+    }
+
+    #[test]
+    fn the_debug_lens_is_announced_beside_the_run_lens() {
+        let announced = announce();
+        let commands = announced["commands"]["commands"].as_array().unwrap();
+        assert!(commands.contains(&json!("rust-analyzer.runSingle")));
+        assert!(commands.contains(&json!("rust-analyzer.debugSingle")));
+    }
+
+    #[test]
+    fn a_test_is_built_not_run_and_a_binary_built_with_what_to_start_it_with() {
+        let told = debuggable(
+            &said(&json!(["test", "--package", "t", "--lib"])),
+            Path::new("/r"),
+        )
+        .unwrap();
+        assert_eq!(&told[..2], ["debug", "/p"]);
+        assert_eq!(
+            told[2],
+            "RUST_LOG='a b' cargo test --no-run --message-format=json --package t --lib --release"
+        );
+        let launch: Value = serde_json::from_str(&told[3]).unwrap();
+        assert_eq!(launch["name"], "test it");
+        assert_eq!(launch["args"], json!(["it", "--exact", "--nocapture"]));
+        assert_eq!(launch["cwd"], "/p");
+        assert_eq!(launch["env"], json!(["RUST_LOG=a b"]));
+        let words = [
+            "RUST_LOG=a b",
+            "cargo",
+            "test",
+            "--no-run",
+            "--message-format=json",
+            "--package",
+            "t",
+            "--lib",
+            "--release",
+        ];
+        assert_eq!(told[4..], words);
+
+        let told = debuggable(&said(&json!(["run", "--bin", "t"])), Path::new("/r")).unwrap();
+        assert_eq!(told[4..7], ["RUST_LOG=a b", "cargo", "build"]);
+        assert_eq!(told[7], "--message-format=json");
+        // Nothing else is built for debugging, and a shell's program is not.
+        assert!(debuggable(&said(&json!(["check"])), Path::new("/r")).is_none());
+        assert!(debuggable(&said(&json!([])), Path::new("/r")).is_none());
+        let shell = json!({ "kind": "shell", "args": { "program": "ls" } });
+        assert!(debuggable(&shell, Path::new("/r")).is_none());
+    }
 }

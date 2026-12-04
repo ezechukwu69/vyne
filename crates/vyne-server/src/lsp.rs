@@ -1367,6 +1367,12 @@ impl Servers {
                         name: "code lens".to_owned(),
                         result: Ok(told),
                     })],
+                    Some(lens::Ran::Debug(told)) => vec![Out::Event(Event::TaskFinished {
+                        session,
+                        command: "run-code-lens".to_owned(),
+                        name: "code lens".to_owned(),
+                        result: Ok(told),
+                    })],
                     Some(lens::Ran::Show(found, utf8)) => {
                         self.place(found, utf8, move |places| Heard::Shown { session, places });
                         Vec::new()

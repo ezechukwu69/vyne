@@ -4,6 +4,7 @@
 //! listed by [`Runtime::documentation`]. See `docs/features/scheme-runtime.md`.
 
 mod acp;
+mod cargo;
 mod context;
 mod directories;
 mod documentation;

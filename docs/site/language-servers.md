@@ -204,8 +204,12 @@ one, or has you choose, and `M-,` brings you back. For any other it says that it
 A `Run` lens of `rust-analyzer`, above a test or `main`, runs it as
 [a compilation](processes.md): the output is in `*compilation*`, the places it names can
 be gone to, and `M-x recompile` runs it again. The program is started with the words the
-server gives, with no shell in between. Debug lenses are not there yet: `rust-analyzer`
-does not offer them to Vyne. `clangd` offers no code lenses.
+server gives, with no shell in between. A `Debug` lens builds the test or binary the
+same way, as a compilation (`cargo test --no-run` or `cargo build`, told to report what
+it made as JSON), and only if that succeeds starts it under [`lldb`](debugging.md) with
+the test's name and the other arguments the server gave. It needs `lldb-dap`; the build
+stays in `*compilation*`, and `C-c d R` runs the program again without building it.
+`clangd` offers no code lenses.
 
 ## Inlay hints
 

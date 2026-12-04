@@ -101,6 +101,13 @@
 (define (%compile-program! cx program shown directory)
   (%compile! cx (%compile-free cx) (list shown directory program #f)))
 
+;; The same, and once it exits with 0, calls proceed with a context and the buffer's name.
+(define (%compile-program-then! cx program shown directory proceed)
+  (define name (%compile-free cx))
+  (%compile! cx name (list shown directory program #f))
+  (set! %compile-then
+        (hash-insert %compile-then name (lambda (cx) (proceed cx name)))))
+
 (set! %lens-program %compile-program!)
 
 ;; What the projects' commands use.

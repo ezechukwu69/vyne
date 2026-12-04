@@ -109,8 +109,14 @@ pub fn adapter(stream: Box<dyn Duplex>) {
             "initialize" => send(respond(json!({"supportsConfigurationDoneRequest": true}))),
             "launch" | "attach" => {
                 let name = message["arguments"]["name"].clone();
-                send(said("stdout", format!("{command}ed {name}\n")))
-                    && send(json!({"type": "event", "event": "initialized"}))
+                let program = message["arguments"]["program"].clone();
+                send(said(
+                    "stdout",
+                    format!(
+                        "{command}ed {name} of {program} {}\n",
+                        message["arguments"]["args"]
+                    ),
+                )) && send(json!({"type": "event", "event": "initialized"}))
                     && send(respond(json!({})))
             }
             "setBreakpoints" => {
@@ -514,4 +520,118 @@ fn a_configuration_builds_first_and_starts_only_if_that_succeeds() {
     a.run("C-c d o");
     a.run("C-x o");
     a.until(|client| client.text().contains("launched"));
+}
+
+#[test]
+fn a_debug_lens_builds_a_program_and_starts_it_only_if_that_succeeds() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Directory::new();
+    d.file("Cargo.toml", "[package]\nname = \"app\"\n");
+    let file = d.file("main.rs", "fn main() {}\n");
+    // A build that says what it made, as cargo does, or fails.
+    let build = d.file(
+        "build.sh",
+        "if [ \"$1\" = fail ]; then exit 3; fi\n\
+         echo '{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"bin\"]},\"executable\":\"/made/app\"}'\n",
+    );
+    std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let launch = r#"{\"name\": \"lens\", \"args\": [\"x\", \"--exact\"], \"cwd\": \"/p\"}"#;
+    let scheme = format!(
+        r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))
+(define-command "t-lens" "user" "Debug a lens." "C-c z l"
+  (lambda (cx)
+    (%lens-debug cx "{root}" "build" "{launch}" (list "/bin/sh" "{build}" "ok"))))
+(define-command "t-lens-fails" "user" "Debug a lens that fails." "C-c z f"
+  (lambda (cx)
+    (%lens-debug cx "{root}" "build" "{launch}" (list "/bin/sh" "{build}" "fail"))))
+(bind-key "C-c z l" "t-lens")
+(bind-key "C-c z f" "t-lens-fails")"#,
+        root = d.0.display(),
+    );
+    let server = server(scheme);
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-c z f");
+    a.hear("Compilation exited with code 3");
+    assert!(
+        !a.said.iter().any(|said| said.contains("Starting")),
+        "{:?}",
+        a.said
+    );
+    a.run("C-x b m a i n . r s RET");
+    a.run("C-c z l");
+    a.hear("Starting lens");
+    a.run("C-c d o");
+    a.run("C-x o");
+    a.until(|client| {
+        client
+            .text()
+            .contains(r#"launched "lens" of "/made/app" ["x","--exact"]"#)
+    });
+}
+
+/// The Debug lens of rust-analyzer, run as the owner's lldb-dap would: a test in a small
+/// crate is built by cargo, and started under the real adapter, which prints its output.
+#[test]
+#[ignore = "builds a crate with cargo and runs lldb-dap, which it finds with xcrun or on the path"]
+fn a_debug_lens_runs_a_test_under_lldb() {
+    let found = std::process::Command::new("xcrun")
+        .args(["-f", "lldb-dap"])
+        .output()
+        .ok()
+        .filter(|found| found.status.success())
+        .map(|found| String::from_utf8_lossy(&found.stdout).trim().to_owned())
+        .or_else(|| {
+            let path = std::env::var_os("PATH")?;
+            let mut places = std::env::split_paths(&path).map(|place| place.join("lldb-dap"));
+            places
+                .find(|one| one.is_file())
+                .map(|one| one.display().to_string())
+        });
+    let Some(adapter) = found else {
+        println!("lldb-dap: not installed");
+        return;
+    };
+    let d = Directory::new();
+    d.file(
+        "Cargo.toml",
+        "[package]\nname = \"lensed\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+    );
+    std::fs::create_dir(d.0.join("src")).unwrap();
+    let file = d.file(
+        "src/lib.rs",
+        "#[test]\nfn t() {\n    println!(\"hello from the test\");\n}\n",
+    );
+    let launch = r#"{\"name\": \"lens\", \"args\": [\"t\", \"--exact\", \"--nocapture\"], \"cwd\": \"{root}\"}"#;
+    let scheme = format!(
+        r#"(define-debug-adapter! "lldb" (list "{adapter}") (list "rust-mode"))
+(define-command "t-lens" "user" "Debug a lens." "C-c z l"
+  (lambda (cx)
+    (%lens-debug cx "{root}" "cargo" "{launch}"
+                 (list "cargo" "test" "--no-run" "--message-format=json"))))
+(bind-key "C-c z l" "t-lens")"#,
+        root = d.0.display(),
+        launch = launch.replace("{root}", &d.0.display().to_string()),
+    );
+    let server = common::isolated(Options {
+        scheme: Some(scheme),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-c z l");
+    a.until_within(std::time::Duration::from_secs(300), |client| {
+        client
+            .said
+            .iter()
+            .any(|said| said.contains("Starting lens"))
+    });
+    a.hear("Starting lens");
+    a.run("C-c d o");
+    a.run("C-x o");
+    a.until_within(std::time::Duration::from_secs(60), |client| {
+        client.text().contains("hello from the test")
+    });
+    println!("{}", a.text());
 }

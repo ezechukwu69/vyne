@@ -759,6 +759,46 @@ fn a_lens_that_runs_a_program_runs_it_without_a_shell() {
 }
 
 #[test]
+fn a_debug_lens_builds_the_test_as_a_compilation_before_anything_is_debugged() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "fn t() {}\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "codeLensProvider": {},
+    }));
+    let lenses = fake.expect_request("textDocument/codeLens");
+    let start = json!({ "line": 0, "character": 0 });
+    let args = json!({ "cwd": path.strip_suffix("a.rs"), "overrideCargo": "echo",
+        "cargoArgs": ["test", "--lib"], "executableArgs": ["t", "--exact"] });
+    let command = json!({ "title": "Debug", "command": "rust-analyzer.debugSingle",
+        "arguments": [{ "kind": "cargo", "label": "t", "args": args }] });
+    let lens = json!({ "range": { "start": start, "end": start }, "command": command });
+    fake.say(json!({ "id": lenses["id"], "result": [lens] }));
+    a.until(|client| {
+        client
+            .window()
+            .notes
+            .iter()
+            .any(|note| note.text == "Debug")
+    });
+
+    a.run("C-c c l");
+    a.run("C-x b * c o m p i l a t i o n * RET");
+    a.until(|client| {
+        client
+            .text()
+            .contains("$ echo test --no-run --message-format=json --lib")
+    });
+    // The build named no program, so nothing is started.
+    a.hear("The build made no program to debug");
+}
+
+#[test]
 fn a_signature_is_shown_while_arguments_are_typed() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

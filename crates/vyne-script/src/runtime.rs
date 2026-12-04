@@ -742,6 +742,7 @@ fn engine(
     register_languages(&mut engine, declared);
     tasks::register(&mut engine, tasks);
     crate::directories::register(&mut engine);
+    crate::cargo::register(&mut engine);
     crate::vcs::register(&mut engine);
     crate::vcjj::register(&mut engine);
     crate::vclog::register(&mut engine);

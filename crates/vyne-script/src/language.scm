@@ -219,6 +219,8 @@
 
 ;; Runs a program a lens names. Given by compile.scm, which is loaded after this.
 (define %lens-program #f)
+;; Builds and debugs a program a lens names. Given by debug.scm.
+(define %lens-debug #f)
 
 (define-command "run-code-lens" "languages"
   "Run what the language server offers on the cursor's line, such as listing where something is used, choosing if there are several."
@@ -232,6 +234,10 @@
       ;; A lens that runs a program: the directory, the line shown, and its words.
       [(and (pair? data) (equal? (car data) "run"))
        (%lens-program cx (cdr (cddr data)) (caddr data) (cadr data))]
+      ;; A lens that debugs a program: the directory, the build's line shown, the
+      ;; launch of what it makes, and the words of the build.
+      [(and (pair? data) (equal? (car data) "debug"))
+       (%lens-debug cx (cadr data) (caddr data) (cadddr data) (list-tail data 4))]
       ;; A click on a diff's heading comes as one on what is offered beside a line.
       [(%clicked-heading cx data) => (lambda (line) (%toggle-diff-section cx line))]
       [(hash-try-get %line-clicks (buffer-name cx)) => (lambda (click) (click cx data))]

@@ -3604,7 +3604,10 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [x] Asking each server in turn, and for each kind of change, before files are made,
       renamed or deleted, and telling a server only of the files its registered filters
       match (2026-12-03; tested with fake servers in `vyne-server/tests/language.rs`)
-- [ ] Debug lenses (wait for the debugger, M16)
+- [x] Debug lenses (done 2026-12-04, see [From a code lens](docs/site/debugging.md#from-a-code-lens):
+      `rust-analyzer.debugSingle` is announced, the build runs as a compilation and only its
+      success starts `lldb`; tested with a scripted build and adapter in
+      `vyne-server/tests/debug.rs`, and once for real with `lldb-dap`)
 - [x] Running the default configs of Python, shell, HTML and CSS (done 2026-12-04, see
       [What you need](docs/site/language-servers.md#what-you-need): all four ran for real
       from their defaults. Pyright gave nothing until what it registers while running
