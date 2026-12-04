@@ -31,6 +31,8 @@ mod ui;
 mod vcs;
 mod vcbranch;
 mod vclog;
+mod vcbisect;
+mod vcblame;
 mod vcremote;
 mod vcstash;
 mod vcmerge;

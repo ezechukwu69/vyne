@@ -377,6 +377,35 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `vc-bisect` | `C-x v b` | Show the bisect going on in this repository: what is left to try, and the commits of the range with what is known of each. |
+| `vc-bisect-bad` | `b` | Mark the commit checked out bad: it has the fault. In the log, the commit at point. |
+| `vc-bisect-confirm` |  | Reset the bisect once the answer is yes. |
+| `vc-bisect-done` |  | Draw the bisect a task has read, in its buffer. |
+| `vc-bisect-good` | `g` | Mark the commit checked out good: it does not have the fault. In the log, the commit at point. |
+| `vc-bisect-log` | `l` | Show the log of the repository. |
+| `vc-bisect-menu` | `?`, `B` | Find the commit that broke something: mark commits good and bad and Git narrows the range. |
+| `vc-bisect-mode` |  | Read the bisect going on and mark the commit checked out: g good, b bad, s skip, r runs a command at each step, x resets, l shows the log and RET shows the commit at point. |
+| `vc-bisect-next` | `<down>`, `C-n`, `n` | Move to the next commit of the range. |
+| `vc-bisect-previous` | `<up>`, `C-p`, `p` | Move to the previous commit of the range. |
+| `vc-bisect-ref` |  | Mark the commit that was typed. |
+| `vc-bisect-refresh` | `G` | Read the bisect again. |
+| `vc-bisect-reset` | `x` | End the bisect and go back to where it was started, asking first if that moves off the commit checked out. |
+| `vc-bisect-run` | `r` | Ask for a command and have Git run it at each step (git bisect run): it ends 0 for a good commit, 125 to skip one and 1 to 127 for a bad one. The command is yours: Vyne runs it as typed, in the repository, by the shell. |
+| `vc-bisect-run-go` |  | Run the command that was typed at each step of the bisect. |
+| `vc-bisect-show` | `RET` | Show the commit on this line, as the log does. |
+| `vc-bisect-skip` | `s` | Skip the commit checked out: it cannot be tried. |
+| `vc-bisect-start` | `C-x v B` | Open the bisect menu from any buffer of a repository: mark a commit bad or good to start finding the commit that broke something. |
+| `vc-blame` | `C-x v g` | Show who last changed each line of this file: the commit, author and age in the margin, and under the cursor's line what the commit was. Lines changed in the buffer and not committed say so. RET shows the commit, b blames the line before it, and q leaves blame. |
+| `vc-blame-before` | `b` | Blame the file as it was before the commit of the line at point, in a buffer of its own: another b goes further back, and B comes back. |
+| `vc-blame-copy` | `c` | Copy the full hash of the commit of the line at point. |
+| `vc-blame-done` |  | Draw the blame a task has read, in the buffer that asked. |
+| `vc-blame-leave` | `q` | Leave blame: the margins go, and the older versions b opened with them. |
+| `vc-blame-mode` |  | Each line of the file has the commit, author and age of its last change in the margin. RET shows the commit, p opens its pull request, b blames the line before it and B goes back to the newest, n and N move between authors, c copies the hash and q leaves blame. |
+| `vc-blame-newest` | `B` | Go back to the file blamed as it is, closing the older versions that b opened. |
+| `vc-blame-next-author` | `n` | Move to the next run of lines by an author other than this line's. |
+| `vc-blame-previous-author` | `N` | Move to the previous run of lines by an author other than this line's. |
+| `vc-blame-pull` | `p` | Open the pull request the commit of the line at point names in its subject, as a review. Nothing is asked of the forge until it opens. |
+| `vc-blame-show` | `RET` | Show the commit of the line at point, as the log does. |
 | `vc-branch-activate` |  | Check out the branch of the row that was chosen; a remote branch gets a local one that follows it. |
 | `vc-branch-checkout` | `o` | Check out a branch: the one at point, or one that is asked for. |
 | `vc-branch-create` | `c` | Make a branch and check it out. |

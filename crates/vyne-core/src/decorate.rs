@@ -19,6 +19,10 @@ pub enum Kind {
     End,
     /// A row above the line that names a command to run.
     Above,
+    /// Text before the line's own, kept in a column of its own (a blame margin).
+    Margin,
+    /// A row of its own after the line's rows.
+    Below,
     /// A face over bytes `start..end` of the buffer.
     Range { start: usize, end: usize },
 }

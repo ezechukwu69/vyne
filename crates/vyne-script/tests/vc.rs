@@ -2715,3 +2715,231 @@ fn the_margin_tags_what_a_choice_took_and_the_panes_follow_the_cursor() {
     // With nothing at point, the one drawn stays.
     assert!(named_text(&s, "*vc-merge-panes: a.txt*").unwrap().contains("conflict"));
 }
+
+// G11: blame.
+
+fn by(r: &Directory, who: &str, message: &str) {
+    git(r, &["commit", "-q", "--author", &format!("{who} <{who}@x>"), "-m", message]);
+}
+
+/// The margin decorations of a buffer, by line, and its notes under a line.
+fn margins(s: &Server, name: &str) -> Vec<(usize, String)> {
+    let id = s.editor.buffers().find(|(_, open)| open.name() == name).map(|(id, _)| id).unwrap();
+    let mut found: Vec<_> = s
+        .editor
+        .decorations(id)
+        .iter()
+        .filter(|d| d.kind == vyne_core::decorate::Kind::Margin)
+        .map(|d| (d.line, d.text.clone()))
+        .collect();
+    found.sort();
+    found
+}
+
+fn details(s: &Server, name: &str) -> Vec<(usize, String)> {
+    let id = s.editor.buffers().find(|(_, open)| open.name() == name).map(|(id, _)| id).unwrap();
+    s.editor
+        .decorations(id)
+        .iter()
+        .filter(|d| d.kind == vyne_core::decorate::Kind::Below)
+        .map(|d| (d.line, d.text.clone()))
+        .collect()
+}
+
+#[test]
+fn blame_writes_each_commit_in_the_margin_and_b_goes_to_the_file_before_it() {
+    let r = repository("vc-g11-blame", &[("f.txt", b"one\ntwo\n")]);
+    identity(&r);
+    std::fs::write(r.0.join("f.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    by(&r, "ada", "second (#7)");
+    std::fs::write(r.0.join("f.txt"), "ONE\ntwo\nthree\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    by(&r, "ben", "third");
+    let before = git_text(&r, &["rev-parse", "--short=7", "HEAD~2"]).trim().to_owned();
+    let path = format!("{}/f.txt", r.0.display());
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    // The buffer has a line that is not saved.
+    visit(&mut s, &path, "ONE\ntwo\nthree\nfour\n");
+    s.settle();
+    s.command("tick", "C-c T", "(vc-blame-follow! cx)");
+    s.run("C-x v g");
+    until(&mut s, |s| margins(s, "f.txt").len() == 4);
+    let all = margins(&s, "f.txt");
+    assert!(all[0].1.contains("ben") && all[1].1.contains(" t ") || all[1].1.contains("t "), "{all:?}");
+    assert!(all[2].1.contains("ada") && all[2].1.contains("#7"), "{all:?}");
+    assert!(all[3].1.contains("not committed"), "{all:?}");
+    // All as wide as each other, the text of the buffer unchanged and read-only.
+    assert!(all.iter().all(|(_, text)| text.chars().count() == all[0].1.chars().count()), "{all:?}");
+    assert_eq!(named_text(&s, "f.txt").unwrap(), "ONE\ntwo\nthree\nfour\n");
+    // Under the cursor's line, what its commit was; it follows the cursor.
+    s.run("C-c T");
+    let detail = details(&s, "f.txt");
+    assert!(detail.len() == 1 && detail[0].0 == 0 && detail[0].1.contains("third"), "{detail:?}");
+    s.run("C-n");
+    s.run("C-n");
+    s.run("C-c T");
+    let detail = details(&s, "f.txt");
+    assert!(detail.len() == 1 && detail[0].0 == 2 && detail[0].1.contains("second (#7)"), "{detail:?}");
+    // b: the file as it was before the commit of this line, in a buffer of its own.
+    s.run("b");
+    let older = format!("{before}:f.txt");
+    until(&mut s, |s| named_text(s, &older).is_some_and(|text| text == "one\ntwo\n") && margins(s, &older).len() == 2);
+    assert!(margins(&s, &older)[0].1.contains("one") || !margins(&s, &older)[0].1.is_empty());
+    // Typing is refused where blame is on: the text stays.
+    s.run("x");
+    assert_eq!(named_text(&s, &older).unwrap(), "one\ntwo\n");
+    // B comes back to the newest and closes it; q leaves blame.
+    s.run("B");
+    s.settle();
+    assert!(named_text(&s, &older).is_none());
+    s.run("q");
+    s.settle();
+    assert!(margins(&s, "f.txt").is_empty() && details(&s, "f.txt").is_empty());
+    s.run("x");
+    assert!(named_text(&s, "f.txt").unwrap().contains('x'), "typing works again");
+}
+
+#[test]
+fn blame_says_when_there_is_nothing_to_blame() {
+    let r = repository("vc-g11-none", &[("a.txt", b"a\n")]);
+    std::fs::write(r.0.join("new.txt"), "n\n").unwrap();
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    visit(&mut s, &format!("{}/new.txt", r.0.display()), "n\n");
+    s.settle();
+    s.run("C-x v g");
+    let mut heard = Vec::new();
+    for _ in 0..200 {
+        s.settle();
+        heard.extend(s.heard());
+        if heard.iter().any(|line| line.contains("no history")) {
+            break;
+        }
+        s.next_report();
+    }
+    assert!(heard.iter().any(|line| line.contains("no history")), "{heard:?}");
+    assert!(margins(&s, "new.txt").is_empty());
+    // The failed blame left the buffer as it was.
+    s.run("x");
+    assert!(named_text(&s, "new.txt").unwrap().contains('x'));
+}
+
+// G12: bisect.
+
+fn marked(s: &mut Server, root: &str, verb: &str, branch: &str, expect: i64) -> String {
+    let line = built(s, root, verb, &[], "", branch).unwrap();
+    let (text, code) = ran(root, &line);
+    assert_eq!(code, expect, "{verb}: {text}");
+    text
+}
+
+#[test]
+fn bisect_is_run_by_git_as_a_process_and_its_range_and_first_bad_commit_are_read() {
+    let r = repository("vc-g12-line", &[("n.txt", b"1\n")]);
+    identity(&r);
+    for n in 2..=8 {
+        commit_file(&r, "n.txt", &format!("{n}\n"), &format!("commit {n}"));
+    }
+    let root = r.0.display().to_string();
+    let mut s = server_in(&r, "n.txt");
+    let hashes: Vec<String> = (1..=8).map(|n| git_text(&r, &["rev-parse", &format!("HEAD~{}", 8 - n)]).trim().to_owned()).collect();
+    let hash = |n: usize| hashes[n - 1].clone();
+    let (bad, good) = (hash(8), hash(1));
+    // Nothing is going on: nothing can be marked, and what is not allowed is refused.
+    assert!(built(&mut s, &root, "bisect-bad", &[], "", "").unwrap_err().contains("No bisect is going on"));
+    assert!(built(&mut s, &root, "bisect-start", &["--term-old"], "", "").unwrap_err().contains("not an argument"));
+    assert!(built(&mut s, &root, "bisect-run", &[], "", "true").unwrap_err().contains("No bisect is going on"));
+    let text = marked(&mut s, &root, "bisect-start", "", 0);
+    assert_eq!(summary(&mut s, &root, "bisect-start", &text, 0)[1], "started: mark a bad commit and a good one");
+    let operation = value(&mut s, &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)));
+    assert!(operation.starts_with("bisect|0|0|main|"), "{operation}");
+    assert!(built(&mut s, &root, "bisect-start", &[], "", "").unwrap_err().contains("going on already"));
+    // A name Git would take for an option is not a commit.
+    assert!(built(&mut s, &root, "bisect-bad", &[], "", "--help").is_err());
+    marked(&mut s, &root, "bisect-bad", &bad, 0);
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!((rows[0][0].as_str(), rows[0][7].as_str()), ("waiting", "good"), "{rows:?}");
+    let text = marked(&mut s, &root, "bisect-good", &good, 0);
+    let said = summary(&mut s, &root, "bisect-good", &text, 0);
+    assert!(said[1].contains("left to test"), "{said:?}");
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!((rows[0][0].as_str(), rows[0][5].as_str(), rows[0][3].as_str()), ("testing", "7", "main"), "{rows:?}");
+    assert!(rows.iter().any(|row| row[0] == "testing") && rows[1][0] == "bad" && rows.last().unwrap()[0] == "good", "{rows:?}");
+    let operation = value(&mut s, &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)));
+    assert!(operation.starts_with("bisect|7|"), "{operation}");
+    // Skip the commit checked out.
+    marked(&mut s, &root, "bisect-skip", "", 0);
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert!(rows.iter().any(|row| row[0] == "skip"), "{rows:?}");
+    // Start again: a command run at each step finds the first bad commit, which is the
+    // first of those with a 5 or more in them.
+    marked(&mut s, &root, "bisect-reset", "", 0);
+    marked(&mut s, &root, "bisect-start", "", 0);
+    marked(&mut s, &root, "bisect-bad", &bad, 0);
+    marked(&mut s, &root, "bisect-good", &good, 0);
+    let text = marked(&mut s, &root, "bisect-run", "test $(cat n.txt) -lt 5", 0);
+    let said = summary(&mut s, &root, "bisect-run", &text, 0);
+    assert!(said[1].contains(&hash(5)[..7]) && said[1].contains("first bad commit"), "{said:?} {text}");
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!((rows[0][0].as_str(), rows[0][6].as_str()), ("done", hash(5).as_str()), "{rows:?}");
+    let operation = value(&mut s, &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)));
+    assert!(operation.contains(&hash(5)[..7]), "{operation}");
+    // An empty command is refused; a continue or an abort is not what ends a bisect.
+    assert!(built(&mut s, &root, "bisect-run", &[], "", "  ").unwrap_err().contains("command"));
+    assert!(built(&mut s, &root, "abort", &[], "", "").unwrap_err().contains("bisect is going on"));
+    // Reset goes back to the branch.
+    marked(&mut s, &root, "bisect-reset", "", 0);
+    assert_eq!(git_text(&r, &["symbolic-ref", "--short", "HEAD"]).trim(), "main");
+    assert!(listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)))[0][0] == "none");
+    // A repository whose settings name a filter is not given a checkout to make.
+    git(&r, &["config", "filter.x.clean", "true"]);
+    assert!(built(&mut s, &root, "bisect-start", &[], "", "").unwrap_err().contains("filter or a merge driver"));
+}
+
+#[test]
+fn the_bisect_buffer_lists_the_range_and_marks_run_as_processes() {
+    let r = repository("vc-g12-ui", &[("n.txt", b"1\n")]);
+    identity(&r);
+    for n in 2..=8 {
+        commit_file(&r, "n.txt", &format!("{n}\n"), &format!("commit {n}"));
+    }
+    let short = r.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let (bisect, status, process) = (format!("*vc-bisect: {short}*"), format!("*vc: {short}*"), format!("*vc-process: {short}*"));
+    git(&r, &["bisect", "start"]);
+    git(&r, &["bisect", "bad", "HEAD"]);
+    git(&r, &["bisect", "good", "HEAD~7"]);
+    let mut s = server_in(&r, "n.txt");
+    s.run("C-x v b");
+    wait_for(&mut s, &bisect, "▾ Range");
+    let text = buffer_text(&mut s, &bisect);
+    assert!(text.starts_with("Bisecting: from ") && text.contains("Left: 7 commits, about "), "{text}");
+    assert!(text.contains("  bad     ") && text.contains("  testing ") && text.contains("← checked out") && text.contains("  good    "), "{text}");
+    assert!(text.contains("Run: none · r runs a test at each step"), "{text}");
+    // The status says so too, as it does of a rebase.
+    s.run("C-x g");
+    s.heard();
+    let text = buffer_text(&mut s, &status);
+    assert!(text.contains("Bisecting: 7 left, about "), "{text}");
+    // s skips the commit checked out, through Git, as a process whose output is kept.
+    s.run("C-x v b");
+    s.run("s");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(command.iter().any(|part| part == "bisect") && command.iter().any(|part| part == "skip"), "{command:?}");
+    wait_for(&mut s, &process, "git bisect skip");
+    wait_for(&mut s, &bisect, "  skip    ");
+    // r asks for the command, and x asks before it goes back.
+    s.run("r");
+    assert_eq!(question(&s).as_deref(), Some("Run at each step: "));
+    s.run("C-g");
+    s.run("x");
+    assert!(question(&s).is_some_and(|label| label.starts_with("Reset the bisect, going back to main")), "{:?}", question(&s));
+    s.run("RET");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(command.iter().any(|part| part == "reset"), "{command:?}");
+    wait_for(&mut s, &bisect, "No bisect is going on");
+    assert_eq!(git_text(&r, &["symbolic-ref", "--short", "HEAD"]).trim(), "main");
+}

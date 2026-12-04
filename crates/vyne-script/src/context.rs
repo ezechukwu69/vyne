@@ -1952,6 +1952,8 @@ impl Context {
             "gutter" => Kind::Gutter,
             "end" => Kind::End,
             "above" => Kind::Above,
+            "margin" => Kind::Margin,
+            "below" => Kind::Below,
             "range" if start <= end => Kind::Range { start, end },
             "range" => return Err("a range ends after it starts".to_owned()),
             other => return Err(format!("there is no kind of decoration {other}")),

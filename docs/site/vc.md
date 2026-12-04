@@ -25,6 +25,7 @@ is folded.
 | `l` | Open the Log menu |
 | `b` | Open the Branch menu |
 | `Z` | Open the Worktree menu |
+| `B` | Open the Bisect menu |
 | `q` | Close the window |
 
 ## What a file row shows
@@ -336,6 +337,52 @@ git config mergetool.vyne.trustExitCode true
 the files Git made, and Result starts from MERGED as Git left it. `C-c C-c` writes MERGED (whole or not at all, no `git add`: Git stages it when `vyne mergetool` exits 0) and `C-c C-k` leaves it,
 so the command exits 1 and Git says the file is unresolved. The editor says `git mergetool` in its mode line. The four paths must be plain files, not links, and MERGED must lie inside a work tree outside `.git`;
 the answer goes through a private directory made for the one call. If no window is open, one is asked for; if none can be, the command says so and exits 1.
+
+## Blame
+
+`C-x v g` (or `M-x vc-blame`) blames the file in the buffer you are in. Each line gets, in a margin before its text, the commit, author and age of the change that last
+touched it: `7be0d11 ada 40 min ago #219`. Only the first line of a run of lines from one commit says it; the lines after it have a blank margin of the same width. The age is
+`just now`, `40 min ago`, `3 h ago`, `yesterday`, or the date (`2 Dec`, with the year if it is not this one); days are those of UTC. The pull request shows when the commit's subject names
+one: `(#219)` at its end or `Merge pull request #219`. Vyne never asks a forge for it per line. Under the line the cursor is on, a row says what the commit was: its hash, author, age,
+pull request and subject, and the keys that apply.
+
+`git blame --porcelain` is read on a task (no `-M` or `-C`; Git follows the file through renames as it does), and the text of the buffer is what is blamed, so the lines you changed and
+have not committed, saved or not, say `not committed`. A file that is not in a commit yet has no blame, which the message line says. While blame is on the buffer is read-only; `q` gives
+it back as it was. The margin is drawn for the 4,000 lines about the cursor and follows it. A window that wraps its lines does not show the margin.
+
+| Key | Does |
+|---|---|
+| `RET` | Show the commit of the line, as the log does |
+| `p` | Open the pull request its subject names, as a review; if the subject names none, it says so |
+| `b` | Blame the file as it was before that commit (the commit Git says the line came from), in a buffer named `<hash>:<path>`; `b` there goes further back |
+| `B` | Back to the file as it is, closing the older versions |
+| `n`, `N` | Move to the next or previous run of lines by another author |
+| `c` | Copy the full hash of the commit |
+| `q` | Leave blame |
+
+The mode line says `blame`, and, in an older version, `as of <hash>`. A line that is not committed has no commit to show or to go before.
+
+## Bisect
+
+`B` in the status buffer or the log (and `C-x v B` in any file of a repository) is the bisect menu, and `C-x v b` shows the bisect going on. Git does all of it, as a process whose output is
+in the process buffer (`$`): `git bisect start`, `bad`, `good`, `skip`, `run` and `reset`. In the log, `B b` and `B g` mark the commit at point bad or good; the first mark starts the
+bisect, and the second, of the other kind, makes Git check out a commit in the middle. From the status buffer the menu asks which commit. Marks are told in the terms the bisect was
+started with if it was started in a terminal with `--term-old` and `--term-new`. Only one operation goes on at a time: a bisect is refused while a rebase or merge is going on, and
+it is refused when the repository's settings name a filter or a merge driver.
+
+`*vc-bisect: <repository>*` shows it: `Bisecting:` the good and bad commits and the branch it started on, `Left:` how many commits are in the range and about how many steps, `Run:` the command run
+at each step, and the range, newest first, with each commit tagged `bad`, `skip`, `testing` (the one checked out) or `good`, or untagged. The status buffer says `Bisecting: N left, about S steps` as it says
+`Rebasing:`, and the mode line `bisecting ~S steps`. When Git has found it, the buffer says `Bisected: <hash> is the first bad commit` and its subject, and `RET` shows it.
+
+| Key | Does |
+|---|---|
+| `g`, `b`, `s` | Mark the commit that is checked out good, bad or skipped (before a good and a bad commit are marked, asks which commit) |
+| `r` | Ask for a command and run it at each step with `git bisect run`; its exit status is 0 for good, 125 to skip and 1 to 127 for bad. The command is yours, run by the shell as typed |
+| `x` | Reset: end the bisect and go back to the branch it started on, after a question (yes is the first answer) when that moves off the commit checked out |
+| `l` | Show the log |
+| `RET`, `n`, `p` | Show the commit at point; move between commits |
+| `G`, `q` | Read it again, leave |
+| `?` | The bisect menu |
 
 ## Committing
 

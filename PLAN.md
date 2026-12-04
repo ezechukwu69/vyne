@@ -3340,9 +3340,32 @@ wanted before G4). A bundled package, `vc`; one commit each:
       Decisions: the answer goes through a private 0700 directory made per call; the buffers of a mergetool
       are shown by the key bar's tick, which the call opens; the rows are coloured by faced lines because
       font-lock has a cap of 125 rules. Tested end to end with `git -c merge.tool=vyne` in a temp repository.
-- [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
+- [x] G11 Blame: each line's commit, author and age beside the text, and moving to the
       blame before a commit
-- [ ] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
+      G11 done 2026-12-04: `C-x v g` (`vc-blame`) turns on the `vc-blame-mode` minor mode in a file's buffer:
+      Rust (`vcblame.rs`, `vc-git-blame`) runs `git blame --porcelain` on a task, with the buffer's text as
+      `--contents` so unsaved or uncommitted lines say `not committed`, and parses it into runs of lines with
+      commit, author, age ("40 min ago", "yesterday", "2 Dec", UTC days), the pull request from a subject's
+      `(#N)` or `Merge pull request #N` (never a forge call per line) and the commit before it (porcelain's
+      `previous`). The margin is a new decoration kind, `'margin`, drawn within the line before its text
+      (first line of a run only; blank margins keep the width), for the 4,000 lines about the cursor; `'below`
+      gives the detail row under the cursor's line. Keys: RET shows the commit, `p` opens the pull request as a
+      review (R1's path), `b` blames the file before the commit in `<hash>:<path>` (again for further back), `B`
+      back to the newest, `n`/`N` next or previous author (the canvas's `p` is the pull request), `c` copies the
+      hash, `q` leaves; the buffer is read-only meanwhile. Decisions: the margin is written inside the line, so a
+      window that wraps lines shows none; line numbers stay left of it (the canvas has them right of it).
+- [x] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
+      G12 done 2026-12-04: `B` in the status buffer or log (or `C-x v B`) is the bisect menu; `C-x v b` shows
+      `*vc-bisect: <repo>*`: the commits of the range tagged bad, skip, testing, good, how many are left and
+      about how many steps, the run command, and the first bad commit once found. Git runs as a process
+      (`vc-git-command` verbs bisect-start, -good, -bad, -skip, -run, -reset; marks in the bisect's terms,
+      Git given full hashes; `run` gives the user's command to `sh -c` as one argument; refused beside another
+      operation or with filters or merge drivers in the repository's settings), shown in `*vc-process*`; Rust
+      (`vcbisect.rs`, `vc-git-bisect`) reads the refs and `rev-list --bisect-vars` on a task. A mark that starts
+      a bisect starts it first; `vc-git-operation` reports `bisect` so the status header says `Bisecting: N
+      left, about S steps`; `x` asks (yes first) when reset moves HEAD. Decisions: the header says which
+      commits it runs between, not a description, as Git keeps none; marks in the buffer are of the commit
+      checked out, in the log of the one at point.
 - [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
 - [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
 - [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,

@@ -268,6 +268,34 @@ Example:
 (lambda () (vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n"))))
 ```
 
+## `vc-blame-age`
+
+```scheme
+(vc-blame-age now then)
+```
+
+Say how long before now a time was, both in seconds since 1970, in a few words as blame shows it: "just now", "40 min ago", "3 h ago" on the same day (UTC), "yesterday", and otherwise the date, "2 Dec", with the year if it is not the one of now.
+
+Example:
+
+```scheme
+(vc-blame-age 1796385600 1796383200)
+```
+
+## `vc-blame-pull`
+
+```scheme
+(vc-blame-pull subject)
+```
+
+Return the pull request a commit's subject names, as "#214", from "(#214)" at its end or "Merge pull request #214 from ..."; "" if it names none.
+
+Example:
+
+```scheme
+(vc-blame-pull "fix: a thing (#219)")
+```
+
 ## `vc-git-act`
 
 ```scheme
@@ -324,6 +352,34 @@ Example:
 (lambda () (vc-git-behind "/work/vyne" "origin" "main"))
 ```
 
+## `vc-git-bisect`
+
+```scheme
+(vc-git-bisect root)
+```
+
+Read the bisect going on in the Git repository at a full path, from the refs Git keeps and \`git rev-list --bisect-vars\`, as rows of strings. The first row is: "none" (no bisect is going on; the row has nothing else), "waiting" (a bad or a good commit is still to be marked), "testing" (a commit is to be tried), "done" (the first bad commit is found) or "skipped" (only skipped commits are left); the term for a bad commit and for a good one ("bad" and "good" unless the bisect was started with others); where it was started; about how many steps are left; how many commits are in the range; the bad commit's full hash ("" if none); which of "bad", "good" or "both" is still to be marked ("" if none); and the full hash of the commit checked out. Each row after it is a commit: "bad", "skip", "testing" (the one checked out), "good" or "", its full hash and its subject, the range from the newest and then the good commits; at most 400 of the range, and then a row "more" with how many were left out. It waits for Git, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-bisect "/work/vyne"))
+```
+
+## `vc-git-blame`
+
+```scheme
+(vc-git-blame root path rev contents)
+```
+
+Blame a file of the Git repository at a full path, with \`git blame --porcelain\` (no -M or -C), and return rows of strings: first the lines of the file (without their line breaks), then a row of one string that is the margin of a line that does not begin a run (blank, and as wide as the others), then a row for each run of lines one commit is blamed for: its first line (from zero), how many lines, the commit's full hash and its short one, the author, the age ("40 min ago", "yesterday", "2 Dec", with the year if it is not this one; days are those of UTC), the pull request its subject names ("#214", from "(#214)" at its end or "Merge pull request #214"; "" if none; nothing is asked of a forge), the subject, the commit the lines were in before and the path they had there (both "" when the commit is where they began), "boundary", "uncommitted" or "", and the margin of its first line. path is as the repository holds it (not full, and not out of it); rev is a commit, or "" for HEAD; if contents is not empty it is taken as the file's text, and the lines it changed are blamed as not committed. It waits for Git, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-blame "/work/vyne" "src/lib.rs" "" ""))
+```
+
 ## `vc-git-branch-act`
 
 ```scheme
@@ -358,7 +414,7 @@ Example:
 (vc-git-command root verb options remote branch)
 ```
 
-Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), or the verbs of the interactive rebase and the stash: "rebase-i" (branch is what to rebase onto; the todo kept by vc-git-rebase-save is checked once more and Git is given a copy of it by /bin/cp, as its todo), "stash-push" (branch is the message, "" for none; options --include-untracked and --keep-index), "stash-apply", "stash-pop" and "stash-drop" (remote is the stash, as stash@{N} with N a position of vc-git-stashes) and "stash-branch" (as they, and branch the new branch's name; refused as vc-git-branch-act refuses names), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip, abort and every stash verb but drop are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
+Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), or the verbs of a bisect: "bisect-start" (nothing marked yet), "bisect-good", "bisect-bad" and "bisect-skip" (branch is the commit to mark, "" for the one checked out; the mark is told in the terms the bisect was started with, and Git is given its full hash), "bisect-run" (branch is the command to run at each step, which is the user's own and is given to the shell as one argument, "sh -c"; refused until a bad and a good commit are marked) and "bisect-reset" (back to where it was started); each is refused if no bisect is going on, or one is and it is start, or another operation is going on, or the repository's own settings name a filter or a merge driver; or the verbs of the interactive rebase and the stash: "rebase-i" (branch is what to rebase onto; the todo kept by vc-git-rebase-save is checked once more and Git is given a copy of it by /bin/cp, as its todo), "stash-push" (branch is the message, "" for none; options --include-untracked and --keep-index), "stash-apply", "stash-pop" and "stash-drop" (remote is the stash, as stash@{N} with N a position of vc-git-stashes) and "stash-branch" (as they, and branch the new branch's name; refused as vc-git-branch-act refuses names), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip, abort and every stash verb but drop are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
 
 Example:
 
@@ -498,7 +554,7 @@ Example:
 (vc-git-operation root)
 ```
 
-Return what is going on in the Git repository at a full path, as a list of six strings: "rebase", "merge", "cherry-pick" or "revert" ("" if nothing is), the step and the count of steps of a rebase ("2" and "5"; "" for the others), the branch it is for, what it is onto (a short hash) or, for a merge, the first line of its message ("" if not known), and a sixth that is "1" for an interactive rebase.
+Return what is going on in the Git repository at a full path, as a list of six strings: "rebase", "merge", "cherry-pick", "revert" or "bisect" ("" if nothing is), the step and the count of steps of a rebase ("2" and "5"; "" for the others; for a bisect the commits left in its range and about how many steps, "0" and "0" while it waits for a bad and a good commit), the branch it is for (for a bisect the branch or commit it was started on), what it is onto (a short hash) or, for a merge, the first line of its message ("" if not known; for a bisect the short hash of the first bad commit once it is found), and a sixth that is "1" for an interactive rebase.
 
 Example:
 

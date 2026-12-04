@@ -392,6 +392,8 @@ fn run_example(command: &Command) {
             "Nothing done",
             // Fetch, pull, push, merge, rebase and the process buffer, with nothing chosen.
             "No remote chosen",
+            // Bisect and blame, with nothing typed or in front of them.
+            "No command to run",
             "Not on a run",
             "Not a process buffer",
             "Not on a rejected push",

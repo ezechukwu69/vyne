@@ -250,7 +250,9 @@
   "C-x g"
   (lambda (cx)
     (define view (vc-view (buffer-name cx)))
-    (define start (if view (hash-ref view "root") (default-directory cx)))
+    (define start (cond [view (hash-ref view "root")]
+                        [(or (vc-blame-view (buffer-name cx)) (vc-bisect-view (buffer-name cx))) (vc-root-of cx)]
+                        [else (default-directory cx)]))
     (define found (with-handler (lambda (failure) #f) (vc-root start)))
     (if found
         (vc-open! cx (car found) (cadr found))
@@ -1308,6 +1310,8 @@
     [log (hash-ref log "root")]
     [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
     [(vc-stash-view name) (hash-ref (vc-stash-view name) "root")]
+    [(vc-bisect-view name) (hash-ref (vc-bisect-view name) "root")]
+    [(vc-blame-view name) (hash-ref (vc-blame-view name) "root")]
     [(vc-mg-name cx) (hash-ref (vc-mg-view (vc-mg-name cx)) "root")]
     [(vc-cf-view name) (hash-ref (vc-cf-view name) "root")]
     [(and (equal? name vc-rebase-name) (vc-rebase-get "root")) (vc-rebase-get "root")]
@@ -1505,7 +1509,8 @@
                    (hash-ref log "label") #f #f))
   (when (ui-state (vc-branches-name root)) (vc-branches-load! cx root))
   (when (ui-state (vc-worktrees-name root)) (vc-worktrees-load! cx root))
-  (when (vc-stash-view (vc-stashes-name root)) (vc-stashes-load! cx root)))
+  (when (vc-stash-view (vc-stashes-name root)) (vc-stashes-load! cx root))
+  (when (vc-bisect-view (vc-bisect-name root)) (vc-bisect-load! cx root #f)))
 
 (define-command "vc-g7-acted" "vc"
   "Say what was done to a branch, or why Git would not, and read the lists again."
@@ -2342,8 +2347,10 @@
       (unless (equal? state "ok") (display-buffer cx (vc-process-name root)))
       (message! cx (string-append (hash-ref run "shown") ": " summary))
       (when (and ok (equal? hint "reword")) (set! vc-reword-want (list root (list-ref data 8))))
+      (when (equal? after "bisect") (vc-bisect-load! cx root #t))
       (when (equal? state "ok")
         (cond
+          [(starts-with? after "bisect-then:") (vc-bisect-then! cx root after)]
           [(equal? after "push")
            (vc-run! cx root "push" (list) (hash-ref run "remote") (hash-ref run "branch") "")]
           [(equal? after "log")
@@ -2570,6 +2577,7 @@
     (define kind (car now))
     (cond
       [(equal? kind "") (message! cx "Nothing is going on to continue, skip or abort")]
+      [(equal? kind "bisect") (message! cx "A bisect is marked and reset from its buffer: B shows the menu")]
       [(and (equal? verb "skip") (equal? kind "merge")) (message! cx "A merge cannot be skipped: continue it, or abort it")]
       [(equal? verb "abort")
        (vc-g8-ask! cx (string-append "Abort the " kind "? What it did so far is undone. ") (list "operation" root "abort"))]
@@ -3353,6 +3361,13 @@
      (list (string-append "Merging:  " (if (equal? detail "") "a branch" detail) "    m c continue · m a abort"))]
     [(equal? kind "cherry-pick") (list (string-append "Cherry-picking: " detail "    r c continue · r a abort"))]
     [(equal? kind "revert") (list (string-append "Reverting: " detail "    r c continue · r a abort"))]
+    [(equal? kind "bisect")
+     (list (string-append "Bisecting: "
+                          (cond [(not (equal? detail "")) (string-append "the first bad commit is " detail)]
+                                [(equal? (cadr now) "0") "waiting for a bad and a good commit"]
+                                [else (string-append (cadr now) " left, about " (caddr now) " steps")])
+                          (if (equal? branch "") "" (string-append " · from " branch))
+                          "    B opens it"))]
     [else (list)]))
 
 ;;; The merge editor (G9)
@@ -3461,6 +3476,7 @@
       (set! vc-cf-want #f)
       (vc-conflicts-open! cx (car want) (cadr want))))
   (vc-mg-follow! cx)
+  (vc-blame-follow! cx)
   (when vc-mg-offer
     (define offer vc-mg-offer)
     (set! vc-mg-offer #f)
@@ -6954,7 +6970,7 @@
 (vc-colour "vc-head" "^(Head:|Upstream:)" 'muted 1)
 (vc-colour "vc-branch" "^Head:\\s+(\\S+)" 'success 1)
 (vc-colour "vc-upstream" "^Upstream:\\s+(\\S+)" 'info 1)
-(vc-colour "vc-operation" "^(Rebasing:|Merging:|Cherry-picking:|Reverting:).*$" 'warning)
+(vc-colour "vc-operation" "^(Rebasing:|Merging:|Cherry-picking:|Reverting:|Bisecting:).*$" 'warning)
 (vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
 (vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
@@ -6989,6 +7005,8 @@
     [(vc-view name) (hash-ref (vc-view name) "root")]
     [(vc-log-view name) (hash-ref (vc-log-view name) "root")]
     [diff (hash-ref diff "root")]
+    [(vc-blame-view name) (hash-ref (vc-blame-view name) "root")]
+    [(vc-bisect-view name) (hash-ref (vc-bisect-view name) "root")]
     [(member name (list "COMMIT_EDITMSG" "*vc-diff: staged*")) (vc-commit-get "root")]
     [else #f]))
 
@@ -7015,6 +7033,681 @@
                               (number->string (string-length (buffer-substring cx (line-start cx 0) (line-end cx 0))))
                               " / 72"))))
           "  "))))
+
+;;; Blame (G11)
+
+;; Blame turns a file's buffer into one to read: each line has in its margin the commit,
+;; author and age it last changed in, written as the first line of each run of lines from
+;; one commit, and under the line the cursor is on, what that commit was. Rust asks Git
+;; (`git blame --porcelain`, on a task) and parses it (vcblame.rs); the unsaved text of the
+;; buffer is blamed too, and the lines it changed are marked not committed. `b` goes to
+;; the file as it was before the commit of the line, in a buffer of its own.
+(define-minor-mode 'vc-blame-mode "blame"
+  "Each line of the file has the commit, author and age of its last change in the margin. RET shows the commit, p opens its pull request, b blames the line before it and B goes back to the newest, n and N move between authors, c copies the hash and q leaves blame.")
+
+;; By buffer name: the root, the path in the repository, the revision blamed ("" for what is
+;; in the buffer), the buffer blame began in, the history buffers b made (in that buffer's),
+;; the major mode and whether it was read-only before, and what was read: the groups (see
+;; vc-git-blame), the blank margin, the number of lines, and the span of lines with a margin.
+(define vc-blame-views (hash))
+(define vc-blame-count 0)
+;; The most lines that have a margin at once: those about the cursor, which follows it.
+(define vc-blame-reach 4000)
+
+(define (vc-blame-view name) (hash-try-get vc-blame-views name))
+(define (vc-blame-put! name key value)
+  (when (vc-blame-view name)
+    (set! vc-blame-views (hash-insert vc-blame-views name (hash-insert (vc-blame-view name) key value)))))
+
+;; The group of lines that line is in, or #f.
+(define (vc-blame-group-at view line)
+  (let loop ([left (hash-ref view "groups")])
+    (cond
+      [(null? left) #f]
+      [(and (>= line (string->number (car (car left))))
+            (< line (+ (string->number (car (car left))) (string->number (cadr (car left))))))
+       (car left)]
+      [else (loop (cdr left))])))
+
+(define (vc-blame-uncommitted? group) (equal? (list-ref group 10) "uncommitted"))
+
+;; The margin of every line within reach of `center`, written once, and taken back first.
+(define (vc-blame-margins! cx name center)
+  (define view (vc-blame-view name))
+  (define total (hash-ref view "lines"))
+  (define from (max 0 (min (- center (quotient vc-blame-reach 2)) (- total vc-blame-reach))))
+  (define to (min total (+ from vc-blame-reach)))
+  (undecorate! cx name "blame")
+  (for-each
+   (lambda (group)
+     (define start (string->number (car group)))
+     (define end (+ start (string->number (cadr group))))
+     (let loop ([line (max start from)])
+       (when (and (< line end) (< line to))
+         (decorate-line! cx name "blame" line 'margin
+                         (if (= line start) (list-ref group 11) (hash-ref view "blank"))
+                         (if (vc-blame-uncommitted? group) 'warning 'muted))
+         (loop (+ line 1)))))
+   (hash-ref view "groups"))
+  (vc-blame-put! name "from" from)
+  (vc-blame-put! name "to" to))
+
+(define (vc-blame-detail-text group)
+  (cond
+    [(vc-blame-uncommitted? group) "  Not committed yet: this line is new or changed in the buffer"]
+    [else
+     (string-append "  " (list-ref group 3) "  " (list-ref group 4) " · " (list-ref group 5)
+                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6)))
+                    "  " (list-ref group 7))]))
+
+;; Under the cursor's line, what its commit was.
+(define (vc-blame-detail! cx name line)
+  (define view (vc-blame-view name))
+  (define group (vc-blame-group-at view line))
+  (undecorate! cx name "blame-detail")
+  (when group (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)))
+
+;; From the key bar's tick: the detail follows the cursor, and the margins go with it when
+;; it nears the end of those drawn.
+(define (vc-blame-follow! cx)
+  (define name (buffer-name cx))
+  (define view (vc-blame-view name))
+  (when (and view (hash-ref view "ready"))
+    (define line (vc-current-line cx))
+    (unless (equal? line (hash-ref view "line"))
+      (vc-blame-put! name "line" line)
+      (when (or (and (> (hash-ref view "from") 0) (< line (+ (hash-ref view "from") 300)))
+                (and (< (hash-ref view "to") (hash-ref view "lines")) (> line (- (hash-ref view "to") 300))))
+        (vc-blame-margins! cx name line))
+      (vc-blame-detail! cx name line))))
+
+(define (vc-blame-text lines) (if (null? lines) "" (string-append (string-join lines "\n") "\n")))
+
+;; Reads the blame of a revision on a task; `contents` is the text of the buffer, or "".
+(define (vc-blame-read! cx name contents)
+  (define view (vc-blame-view name))
+  (define root (hash-ref view "root"))
+  (define path (hash-ref view "path"))
+  (define rev (hash-ref view "rev"))
+  (define generation (number->string (hash-ref view "gen")))
+  (start-task! cx "vc blame" "vc-blame-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name generation "failed" (vc-g7-plain failure)))
+                  (let ([rows (vc-git-blame root path rev contents)])
+                    (append (list name generation "ok" (number->string (length (car rows))) (car (cadr rows)))
+                            (car rows)
+                            (apply append (cddr rows))))))))
+
+(define (vc-blame-begin! cx name root path rev origin contents)
+  (set! vc-blame-count (+ vc-blame-count 1))
+  (set! vc-blame-views
+        (hash-insert vc-blame-views name
+                     (hash "root" root "path" path "rev" rev "origin" origin "chain" (list)
+                           "major" (major-mode cx) "was" (buffer-read-only? cx (buffer-id cx name))
+                           "groups" (list) "blank" "" "lines" 0 "from" 0 "to" 0 "line" -1
+                           "center" (if (buffer-id cx name) (vc-current-line cx) 0)
+                           "ready" #f "gen" vc-blame-count)))
+  (vc-blame-read! cx name contents))
+
+(define-command "vc-blame" "vc"
+  "Show who last changed each line of this file: the commit, author and age in the margin, and under the cursor's line what the commit was. Lines changed in the buffer and not committed say so. RET shows the commit, b blames the line before it, and q leaves blame."
+  "C-x v g"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define id (buffer-id cx name))
+    (define file (and id (buffer-file cx id)))
+    (define found (and file (with-handler (lambda (failure) #f) (vc-root (default-directory cx)))))
+    (define root (and found (car found)))
+    (define prefix (and root (if (ends-with? root "/") root (string-append root "/"))))
+    (cond
+      [(vc-blame-view name) (message! cx "Blame is on: q leaves it")]
+      [(not file) (message! cx "Blame is of a file: this buffer is not one")]
+      [(not root) (message! cx "Not in a repository")]
+      [(not (starts-with? file prefix)) (message! cx "This file is not in the working tree of its repository")]
+      [(= (buffer-size cx) 0) (message! cx "Nothing to blame: the buffer is empty")]
+      [else
+       (define major (major-mode cx))
+       (vc-blame-begin! cx name root (substring file (string-length prefix) (string-length file)) "" name
+                        (buffer-substring cx 0 (buffer-size cx)))
+       (set-minor-mode! cx 'vc-blame-mode #t)
+       (set-buffer-state-of! cx id #t major)
+       (vc-keys-update! cx)
+       (message! cx "Reading the blame...")])))
+
+(define-command "vc-blame-done" "vc"
+  "Draw the blame a task has read, in the buffer that asked."
+  "M-x v c - b l a m e - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-blame-view name))
+    (cond
+      [(or (not view) (not (equal? (cadr data) (number->string (hash-ref view "gen"))))) #f]
+      [(equal? (caddr data) "failed")
+       (message! cx (string-append "Blame: " (cadddr data)))
+       (vc-blame-forget! cx name)]
+      [else
+       (define count (string->number (cadddr data)))
+       (define rest (list-tail data 4))
+       (define lines (take (cdr rest) count))
+       (define history (not (equal? name (hash-ref view "origin"))))
+       (vc-blame-put! name "blank" (car rest))
+       (vc-blame-put! name "lines" count)
+       (vc-blame-put! name "groups" (vc-log-chunks (list-tail (cdr rest) count) 12))
+       (vc-blame-put! name "ready" #t)
+       (vc-blame-put! name "line" -1)
+       (when history
+         (set-buffer-text! cx name (vc-blame-text lines))
+         (define id (buffer-id cx name))
+         (when id
+           (set-buffer-state-of! cx id #t (hash-ref view "major"))
+           (set-minor-mode-of! cx id "vc-blame-mode" #t)))
+       (vc-blame-margins! cx name (hash-ref (vc-blame-view name) "center"))
+       (message! cx (string-append (hash-ref view "path")
+                                   (if (equal? (hash-ref view "rev") "") "" (string-append " at " (substring (hash-ref view "rev") 0 7)))
+                                   ": blame read, "
+                                   (number->string (length (hash-ref (vc-blame-view name) "groups"))) " runs of lines"))])))
+
+;; Takes blame off a buffer: its margins, its detail and its mode, and a history buffer goes.
+(define (vc-blame-forget! cx name)
+  (define view (vc-blame-view name))
+  (when view
+    (define id (buffer-id cx name))
+    (undecorate! cx name "blame")
+    (undecorate! cx name "blame-detail")
+    (set! vc-blame-views (hash-insert vc-blame-views name #f))
+    (when id
+      (if (equal? name (hash-ref view "origin"))
+          (begin (set-minor-mode-of! cx id "vc-blame-mode" #f)
+                 (set-buffer-state-of! cx id (hash-ref view "was") (hash-ref view "major")))
+          (kill-buffer! cx id)))))
+
+;; The history buffers of an origin go, and the origin is shown.
+(define (vc-blame-newest! cx name)
+  (define view (vc-blame-view name))
+  (define origin (hash-ref view "origin"))
+  (define top (vc-blame-view origin))
+  (when top
+    (for-each (lambda (other) (vc-blame-forget! cx other)) (hash-ref top "chain"))
+    (vc-blame-put! origin "chain" (list))
+    (vc-blame-put! origin "line" -1)
+    (display-buffer cx origin)))
+
+(define-command "vc-blame-newest" "vc" "Go back to the file blamed as it is, closing the older versions that b opened." "B"
+  (lambda (cx)
+    (define view (vc-blame-view (buffer-name cx)))
+    (cond [(not view) (message! cx "Blame is not on")]
+          [(null? (hash-ref (vc-blame-view (hash-ref view "origin")) "chain")) (message! cx "This is the newest")]
+          [else (vc-blame-newest! cx (buffer-name cx))])))
+
+(define-command "vc-blame-leave" "vc" "Leave blame: the margins go, and the older versions b opened with them." "q"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-blame-view name))
+    (cond
+      [(not view) (message! cx "Blame is not on")]
+      [else
+       (define origin (hash-ref view "origin"))
+       (vc-blame-newest! cx name)
+       (vc-blame-forget! cx origin)
+       (vc-keys-update! cx)
+       (message! cx "Blame is off")])))
+
+(define (vc-blame-here cx)
+  (define view (vc-blame-view (buffer-name cx)))
+  (cond [(not view) (message! cx "Blame is not on: C-x g b turns it on") #f]
+        [(not (hash-ref view "ready")) (message! cx "Blame is still being read") #f]
+        [else (let ([group (vc-blame-group-at view (vc-current-line cx))])
+                (or group (begin (message! cx "No blame for this line") #f)))]))
+
+(define-command "vc-blame-show" "vc" "Show the commit of the line at point, as the log does." "RET"
+  (lambda (cx)
+    (define group (vc-blame-here cx))
+    (cond
+      [(not group) #f]
+      [(vc-blame-uncommitted? group) (message! cx "Not committed yet: there is no commit to show")]
+      [else (vc-diff-start! cx (hash-ref (vc-blame-view (buffer-name cx)) "root") "commit" (list-ref group 2) (list) (list-ref group 3))])))
+
+(define-command "vc-blame-copy" "vc" "Copy the full hash of the commit of the line at point." "c"
+  (lambda (cx)
+    (define group (vc-blame-here cx))
+    (cond
+      [(not group) #f]
+      [(vc-blame-uncommitted? group) (message! cx "Not committed yet: there is no hash")]
+      [else (copy! cx (map (lambda (one) (list-ref group 2)) (selections cx)))
+            (message! cx (string-append "Copied " (list-ref group 2)))])))
+
+(define-command "vc-blame-pull" "vc"
+  "Open the pull request the commit of the line at point names in its subject, as a review. Nothing is asked of the forge until it opens."
+  "p"
+  (lambda (cx)
+    (define group (vc-blame-here cx))
+    (define view (vc-blame-view (buffer-name cx)))
+    (cond
+      [(not group) #f]
+      [(equal? (list-ref group 6) "")
+       (message! cx (string-append "No pull request is known for " (list-ref group 3) ": its subject names none"))]
+      [else
+       (define root (hash-ref view "root"))
+       (define forge (with-handler (lambda (failure) (to-string failure)) (forge-of root (setting 'forge-hosts))))
+       (cond
+         [(string? forge) (message! cx forge)]
+         [else
+          (define name (vc-review-begin! cx root forge (string->number (substring (list-ref group 6) 1 (string-length (list-ref group 6))))
+                                         "Reading the pull request...\n"))
+          (vc-review-read! cx name)])])))
+
+(define-command "vc-blame-before" "vc"
+  "Blame the file as it was before the commit of the line at point, in a buffer of its own: another b goes further back, and B comes back."
+  "b"
+  (lambda (cx)
+    (define group (vc-blame-here cx))
+    (define name (buffer-name cx))
+    (define view (vc-blame-view name))
+    (cond
+      [(not group) #f]
+      [(vc-blame-uncommitted? group) (message! cx "This line is not committed yet: there is nothing before it")]
+      [(equal? (list-ref group 8) "")
+       (message! cx (string-append "Nothing before it: " (list-ref group 3) " is where this line began"))]
+      [else
+       (define before (list-ref group 8))
+       (define fresh (string-append (substring before 0 7) ":" (list-ref group 9)))
+       (define origin (hash-ref view "origin"))
+       (cond
+         [(vc-blame-view fresh) (display-buffer cx fresh)]
+         [else
+          (set! vc-blame-count (+ vc-blame-count 1))
+          (set! vc-blame-views
+                (hash-insert vc-blame-views fresh
+                             (hash "root" (hash-ref view "root") "path" (list-ref group 9) "rev" before "origin" origin "chain" (list)
+                                   "major" (hash-ref view "major") "was" #f "groups" (list) "blank" "" "lines" 0 "from" 0 "to" 0
+                                   "line" -1 "center" 0 "ready" #f "gen" vc-blame-count)))
+          (vc-blame-put! origin "chain" (append (hash-ref (vc-blame-view origin) "chain") (list fresh)))
+          (set-buffer-text! cx fresh "Reading the blame...\n")
+          (display-buffer cx fresh)
+          (vc-blame-read! cx fresh "")
+          (message! cx (string-append "Blaming " (list-ref group 9) " as it was before " (list-ref group 3) "..."))])])))
+
+;; A different author's run of lines, after this line (step 1) or before it (step -1).
+(define (vc-blame-move-author! cx step)
+  (define view (vc-blame-view (buffer-name cx)))
+  (define here (and view (hash-ref view "ready") (vc-blame-group-at view (vc-current-line cx))))
+  (cond
+    [(not here) (message! cx "Blame is not on, or still being read")]
+    [else
+     (define groups (hash-ref view "groups"))
+     (define at (vc-index-of groups here))
+     (define found
+       (let loop ([i (+ at step)])
+         (cond [(or (< i 0) (>= i (length groups))) #f]
+               [(equal? (list-ref (list-ref groups i) 4) (list-ref here 4)) (loop (+ i step))]
+               [else (list-ref groups i)])))
+     (cond
+       [found (define at (line-start cx (string->number (car found))))
+              (select! cx (list (list at at)) 0)]
+       [else (message! cx (if (> step 0) "No later run of lines by another author" "No earlier run of lines by another author"))])]))
+
+(define-command "vc-blame-next-author" "vc" "Move to the next run of lines by an author other than this line's." "n"
+  (lambda (cx) (vc-blame-move-author! cx 1)))
+(define-command "vc-blame-previous-author" "vc" "Move to the previous run of lines by an author other than this line's." "N"
+  (lambda (cx) (vc-blame-move-author! cx -1)))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-blame-mode" (car binding) (cadr binding)))
+ (list (list "RET" "vc-blame-show") (list "p" "vc-blame-pull") (list "b" "vc-blame-before") (list "B" "vc-blame-newest")
+       (list "n" "vc-blame-next-author") (list "N" "vc-blame-previous-author") (list "c" "vc-blame-copy")
+       (list "q" "vc-blame-leave") (list "?" "describe-mode")))
+(bind-key "C-x v g" "vc-blame")
+
+;; The mode line says what was blamed when it is not what is in the buffer.
+(define-status-segment! "vc-blame" 'right 3
+  (lambda (cx)
+    (define view (vc-blame-view (buffer-name cx)))
+    (and view (not (equal? (hash-ref view "rev") ""))
+         (string-append "as of " (substring (hash-ref view "rev") 0 7)))))
+
+;;; Bisect (G12)
+
+;; `*vc-bisect: <repo>*` shows the bisect going on: what is left to try, and each commit of
+;; the range with what is known of it (bad, skipped, the one checked out, good). Git does
+;; it all, as a process whose output is in `*vc-process*` (vcremote.rs: bisect-start,
+;; bisect-good, bisect-bad, bisect-skip, bisect-run and bisect-reset); Rust reads what Git
+;; keeps and counts what is left (vcbisect.rs), on a task.
+(define-major-mode "vc-bisect-mode" "Bisect"
+  "Read the bisect going on and mark the commit checked out: g good, b bad, s skip, r runs a command at each step, x resets, l shows the log and RET shows the commit at point."
+  (list))
+
+;; By buffer name: the root, what was read last (see vc-git-bisect), what each line stands
+;; for, the command run at each step, and which read is the latest.
+(define vc-bisect-views (hash))
+(define vc-bisect-count 0)
+(define (vc-bisect-view name) (hash-try-get vc-bisect-views name))
+(define (vc-bisect-put! name key value)
+  (when (vc-bisect-view name)
+    (set! vc-bisect-views (hash-insert vc-bisect-views name (hash-insert (vc-bisect-view name) key value)))))
+(define (vc-bisect-name root) (string-append "*vc-bisect: " (vc-repo-name root) "*"))
+
+(define (vc-bisect-row cx)
+  (define view (vc-bisect-view (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length meta)) (list-ref meta line)))
+
+;; The repository of a buffer for the bisect menu: the bisect buffer's, a vc buffer's, or
+;; that of the file.
+(define (vc-bisect-root cx)
+  (define view (vc-bisect-view (buffer-name cx)))
+  (define known (or (and view (hash-ref view "root")) (vc-root-of cx)))
+  (or known
+      (let ([found (with-handler (lambda (failure) #f) (vc-root (default-directory cx)))])
+        (if found (car found) (begin (message! cx "Not in a repository") #f)))))
+
+(define (vc-bisect-plural n word) (string-append (number->string n) " " word (if (= n 1) "" "s")))
+
+;; The text, the rows and the faces of what was read.
+(define (vc-bisect-layout view)
+  (define rows (hash-ref view "state"))
+  (if (equal? (car (car rows)) "none")
+      (list (string-join (list "No bisect is going on here."
+                               "Mark a commit bad or good in the log (B), or B in the status buffer, to start one.")
+                         "\n")
+            (list (list "text") (list "text")) (list) 0)
+      (vc-bisect-layout-rows view rows)))
+
+(define (vc-bisect-layout-rows view rows)
+  (define head (car rows))
+  (define status (car head))
+  (define commits (cdr rows))
+  (define bad-short (if (equal? (list-ref head 6) "") "" (substring (list-ref head 6) 0 7)))
+  (define goods (filter (lambda (row) (equal? (car row) "good")) commits))
+  (define all (string->number (list-ref head 5)))
+  (define run (hash-ref view "run"))
+  (define head-lines
+    (cond
+      [(equal? status "none")
+       (list "No bisect is going on here." "Mark a commit bad or good in the log (B), or B in the status buffer, to start one." "")]
+      [(equal? status "waiting")
+       (list (string-append "Bisecting: waiting for a " (list-ref head 7) " commit to be marked"
+                            (if (equal? (list-ref head 7) "both") " (bad and good)" ""))
+             "Left: not known until a bad and a good commit are marked"
+             (if (equal? run "") "Run: none · r runs a test at each step" (string-append "Run: " run)))]
+      [(equal? status "done")
+       (list (string-append "Bisected: " bad-short " is the first bad commit")
+             (string-append "Left: none" (if (null? commits) "" (string-append " · " (caddr (car commits)))))
+             (if (equal? run "") "Run: none · r runs a test at each step" (string-append "Run: " run)))]
+      [else
+       (list (string-append "Bisecting: " (if (equal? status "skipped") "only skipped commits are left, so the first bad one is the bad commit or one of them, from "
+                                              "from ")
+                            (if (null? goods) "the good commit" (substring (cadr (car goods)) 0 7)) " (" (list-ref head 2) ") to " bad-short " (" (list-ref head 1) ")"
+                            (if (equal? (list-ref head 3) "") "" (string-append ", on " (list-ref head 3))))
+             (string-append "Left: " (vc-bisect-plural all "commit") ", about " (vc-bisect-plural (string->number (list-ref head 4)) "more step"))
+             (if (equal? run "") "Run: none · r runs a test at each step" (string-append "Run: " run)))]))
+  (define first-lines (if (equal? status "none") head-lines (append head-lines (list ""))))
+  (define body
+    (map (lambda (row)
+           (define kind (car row))
+           (define tag (cond [(equal? kind "") ""] [else kind]))
+           (cond
+             [(equal? kind "more") (string-append "  … " (caddr row))]
+             [else
+              (string-append "  " (vc-pad tag 8) (substring (cadr row) 0 7) " " (caddr row)
+                             (if (equal? kind "testing") "   ← checked out" ""))]))
+         commits))
+  (define lines (append first-lines (if (null? commits) (list) (append (list "▾ Range") body))))
+  (define meta
+    (append (map (lambda (line) (list "text")) first-lines)
+            (if (null? commits) (list) (list (list "text")))
+            (map (lambda (row) (if (equal? (car row) "more") (list "text") (list "commit" (cadr row) (substring (cadr row) 0 7)))) commits)))
+  (define offset (+ (length first-lines) 1))
+  (define pairs
+    (append
+     (cond [(member status (list "testing" "skipped" "waiting")) (list (list "0" "0 10 accent"))]
+           [(equal? status "done") (list (list "0" "0 9 accent"))]
+           [else (list)])
+     (if (equal? status "none") (list) (list (list "1" "0 5 muted") (list "2" "0 4 muted")))
+     (if (null? commits) (list) (list (list (number->string (- offset 1)) "0 7 link")))
+     (let loop ([left commits] [i 0] [found (list)])
+       (if (null? left)
+           (reverse found)
+           (let* ([kind (car (car left))]
+                  [face (cond [(equal? kind "bad") "error"] [(equal? kind "good") "success"] [(equal? kind "skip") "warning"]
+                              [(equal? kind "testing") "accent"] [else #f])])
+             (loop (cdr left) (+ i 1)
+                   (if face
+                       (cons (list (number->string (+ offset i)) (string-append "2 " (number->string (+ 2 (string-length kind))) " " face)) found)
+                       found)))))))
+  (define faces (apply append pairs))
+  (list (string-join lines "\n") meta faces
+        (let ([found (vc-index-of (map car commits) "testing")]) (if found (+ offset found) 0))))
+
+;; Reads the bisect on a task and draws it in its buffer; show? opens it.
+(define (vc-bisect-load! cx root show?)
+  (define name (vc-bisect-name root))
+  (define before (vc-bisect-view name))
+  (set! vc-bisect-count (+ vc-bisect-count 1))
+  (set! vc-bisect-views
+        (hash-insert vc-bisect-views name
+                     (hash "root" root "gen" vc-bisect-count "state" (if before (hash-ref before "state") (list (list "none")))
+                           "meta" (if before (hash-ref before "meta") (list)) "run" (if before (hash-ref before "run") ""))))
+  (when show?
+    (%declare-mode-files! name "vc-bisect-mode")
+    (unless (buffer-id cx name) (set-buffer-text! cx name "Reading the bisect...\n"))
+    (display-buffer cx name))
+  (define generation (number->string vc-bisect-count))
+  (start-task! cx "vc bisect" "vc-bisect-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name generation "failed" (vc-g7-plain failure)))
+                  (append (list name generation "ok")
+                          (apply append (map (lambda (row) (cons (number->string (length row)) row)) (vc-git-bisect root))))))))
+
+(define (vc-bisect-rows flat)
+  (let loop ([left flat] [found (list)])
+    (if (null? left)
+        (reverse found)
+        (let ([n (string->number (car left))])
+          (loop (list-tail (cdr left) n) (cons (take (cdr left) n) found))))))
+
+(define-command "vc-bisect-done" "vc"
+  "Draw the bisect a task has read, in its buffer."
+  "M-x v c - b i s e c t - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-bisect-view name))
+    (cond
+      [(or (not view) (not (equal? (cadr data) (number->string (hash-ref view "gen"))))) #f]
+      [(equal? (caddr data) "failed") (set-buffer-text! cx name (string-append "Cannot read the bisect: " (cadddr data) "\n"))]
+      [else
+       (vc-bisect-put! name "state" (vc-bisect-rows (cdddr data)))
+       (define laid (vc-bisect-layout (vc-bisect-view name)))
+       (vc-bisect-put! name "meta" (cadr laid))
+       (vc-bisect-put! name "steps" (let ([head (car (vc-bisect-rows (cdddr data)))]) (if (equal? (car head) "none") #f (list-ref head 4))))
+       (refresh-buffer-text-faced-at! cx name (string-append (car laid) "\n") (cadddr laid) (caddr laid))])))
+
+(define-command "vc-bisect" "vc"
+  "Show the bisect going on in this repository: what is left to try, and the commits of the range with what is known of each."
+  "C-x v b"
+  (lambda (cx)
+    (define root (vc-bisect-root cx))
+    (when root (vc-bisect-load! cx root #t))))
+
+(define-command "vc-bisect-refresh" "vc" "Read the bisect again." "G"
+  (lambda (cx)
+    (define view (vc-bisect-view (buffer-name cx)))
+    (if view (vc-bisect-load! cx (hash-ref view "root") #f) (message! cx "Not a bisect buffer"))))
+
+(define-command "vc-bisect-show" "vc" "Show the commit on this line, as the log does." "RET"
+  (lambda (cx)
+    (define view (vc-bisect-view (buffer-name cx)))
+    (define row (and view (vc-bisect-row cx)))
+    (if (and row (equal? (car row) "commit"))
+        (vc-diff-start! cx (hash-ref view "root") "commit" (cadr row) (list) (caddr row))
+        (message! cx "Not on a commit"))))
+
+(define (vc-bisect-move! cx step)
+  (define view (vc-bisect-view (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define found
+    (let loop ([at (+ (vc-current-line cx) step)])
+      (cond [(or (< at 0) (>= at (length meta))) #f]
+            [(equal? (car (list-ref meta at)) "commit") at]
+            [else (loop (+ at step))])))
+  (if found
+      (let ([at (line-start cx found)]) (select! cx (list (list at at)) 0))
+      (message! cx "No more commits here")))
+(define-command "vc-bisect-next" "vc" "Move to the next commit of the range." "n" (lambda (cx) (vc-bisect-move! cx 1)))
+(define-command "vc-bisect-previous" "vc" "Move to the previous commit of the range." "p" (lambda (cx) (vc-bisect-move! cx -1)))
+
+;; Marks a commit: the one named, or the one checked out when none is. A mark that starts a
+;; bisect (none is going on) starts it first, then marks.
+(define (vc-bisect-mark! cx root word rev)
+  (define now (vc-operation root))
+  (cond
+    [(equal? (car now) "bisect") (vc-run! cx root (string-append "bisect-" word) (list) "" rev "bisect")]
+    [(not (equal? (car now) ""))
+     (message! cx (string-append "A " (car now) " is going on: go on with it or abort it first"))]
+    [(equal? word "skip") (message! cx "No bisect is going on: mark a bad and a good commit to start one")]
+    [else (vc-run! cx root "bisect-start" (list) "" "" (string-append "bisect-then:" word ":" rev))]))
+
+;; The commit a mark is for, where the menu was opened: the checked out commit in the bisect
+;; buffer once it has a bad and a good one, the commit at point in a log or a commit's
+;; diff, and otherwise one that is asked for.
+(define vc-bisect-pending (hash))
+(define (vc-bisect-mark-here! cx word)
+  (define root (vc-bisect-root cx))
+  (define view (vc-bisect-view (buffer-name cx)))
+  (define at (vc-commit-at cx))
+  (define waiting (and view (equal? (car (car (hash-ref view "state"))) "waiting")))
+  (cond
+    [(not root) #f]
+    [(and view (equal? (car (car (hash-ref view "state"))) "done")) (message! cx "The first bad commit is found: x resets the bisect")]
+    [(and view (not waiting)) (vc-bisect-mark! cx root word "")]
+    [at (vc-bisect-mark! cx root word (cadr at))]
+    [else
+     (set! vc-bisect-pending (hash "root" root "word" word))
+     (prompt-text! cx (string-append "Mark which commit " word ": ") "vc-bisect-ref" (if (equal? word "bad") "HEAD" ""))]))
+
+(define-command "vc-bisect-ref" "vc" "Mark the commit that was typed."
+  "M-x v c - b i s e c t - r e f RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? answer "")) (hash-try-get vc-bisect-pending "root"))
+        (vc-bisect-mark! cx (hash-ref vc-bisect-pending "root") (hash-ref vc-bisect-pending "word") answer)
+        (message! cx "No commit chosen"))))
+
+(define-command "vc-bisect-good" "vc" "Mark the commit checked out good: it does not have the fault. In the log, the commit at point." "g"
+  (lambda (cx) (vc-bisect-mark-here! cx "good")))
+(define-command "vc-bisect-bad" "vc" "Mark the commit checked out bad: it has the fault. In the log, the commit at point." "b"
+  (lambda (cx) (vc-bisect-mark-here! cx "bad")))
+(define-command "vc-bisect-skip" "vc" "Skip the commit checked out: it cannot be tried." "s"
+  (lambda (cx) (vc-bisect-mark-here! cx "skip")))
+
+(define-command "vc-bisect-run" "vc"
+  "Ask for a command and have Git run it at each step (git bisect run): it ends 0 for a good commit, 125 to skip one and 1 to 127 for a bad one. The command is yours: Vyne runs it as typed, in the repository, by the shell."
+  "r"
+  (lambda (cx)
+    (define root (vc-bisect-root cx))
+    (define view (vc-bisect-view (buffer-name cx)))
+    (define now (and root (vc-operation root)))
+    (cond
+      [(not root) #f]
+      [(not (equal? (car now) "bisect")) (message! cx "No bisect is going on: mark a bad and a good commit first")]
+      [else
+       (set! vc-bisect-pending (hash "root" root))
+       (prompt-text! cx "Run at each step: " "vc-bisect-run-go" (or (and view (hash-ref view "run")) ""))])))
+
+(define-command "vc-bisect-run-go" "vc" "Run the command that was typed at each step of the bisect."
+  "M-x v c - b i s e c t - r u n - g o RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-bisect-pending "root"))
+    (cond
+      [(and answer root (not (equal? (trim answer) "")))
+       (vc-bisect-put! (vc-bisect-name root) "run" (trim answer))
+       (vc-run! cx root "bisect-run" (list) "" (trim answer) "bisect")
+       (vc-process-show! cx root)]
+      [else (message! cx "No command to run")])))
+
+(define-command "vc-bisect-reset" "vc"
+  "End the bisect and go back to where it was started, asking first if that moves off the commit checked out."
+  "x"
+  (lambda (cx)
+    (define root (vc-bisect-root cx))
+    (define now (and root (vc-operation root)))
+    (cond
+      [(not root) #f]
+      [(not (equal? (car now) "bisect")) (message! cx "No bisect is going on")]
+      [(equal? (list-ref (vc-g8-head root) 0) (list-ref now 3)) (vc-run! cx root "bisect-reset" (list) "" "" "bisect")]
+      [else
+       (prompt-with-data! cx (string-append "Reset the bisect, going back to " (if (equal? (list-ref now 3) "") "where it started" (list-ref now 3)) "? ")
+                          "vc-bisect-confirm"
+                          (list (list "yes" "end the bisect and check out where it started") (list "no" "keep bisecting"))
+                          (list root))
+       (set-history-order! cx #f)])))
+
+(define-command "vc-bisect-confirm" "vc" "Reset the bisect once the answer is yes."
+  "M-x v c - b i s e c t - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (equal? answer "yes") (pair? data))
+        (vc-run! cx (car data) "bisect-reset" (list) "" "" "bisect")
+        (message! cx "Nothing done"))))
+
+(define-command "vc-bisect-log" "vc" "Show the log of the repository." "l"
+  (lambda (cx)
+    (define root (vc-bisect-root cx))
+    (when root (vc-log-begin! cx root "current" "" (list) (vc-log-branch root) #f #t))))
+
+;; A mark that started the bisect goes on to mark once Git has started it.
+(define (vc-bisect-then! cx root after)
+  (define parts (split-many after ":"))
+  (vc-run! cx root (string-append "bisect-" (cadr parts)) (list) "" (if (> (length parts) 2) (caddr parts) "") "bisect"))
+
+(define-menu 'vc-bisect-menu "Bisect" "Find the commit that broke something: mark commits good and bad and Git narrows the range."
+  (list
+   (list "Mark the commit at point, or the one checked out"
+         (menu-action "b" "bad: it has the fault" (lambda (cx arguments) (vc-bisect-mark-here! cx "bad")))
+         (menu-action "g" "good: it does not" (lambda (cx arguments) (vc-bisect-mark-here! cx "good")))
+         (menu-action "s" "skip: it cannot be tried" (lambda (cx arguments) (vc-bisect-mark-here! cx "skip"))))
+   (list "Bisect"
+         (menu-action "r" "run a command at each step..." (lambda (cx arguments) (run-command! cx "vc-bisect-run")))
+         (menu-action "o" "show the bisect" (lambda (cx arguments) (run-command! cx "vc-bisect")))
+         (menu-action "l" "show the log" (lambda (cx arguments) (run-command! cx "vc-bisect-log")))
+         (menu-action "x" "reset, back to where it started..." (lambda (cx arguments) (run-command! cx "vc-bisect-reset"))))))
+
+(define-command "vc-bisect-start" "vc"
+  "Open the bisect menu from any buffer of a repository: mark a commit bad or good to start finding the commit that broke something."
+  "C-x v B"
+  (lambda (cx) (run-command! cx "vc-bisect-menu")))
+(bind-key-in "vc-status-mode" "B" "vc-bisect-menu")
+(bind-key-in "vc-log-mode" "B" "vc-bisect-menu")
+(bind-key-in "vc-diff-mode" "B" "vc-bisect-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-bisect-mode" (car binding) (cadr binding)))
+ (list (list "g" "vc-bisect-good") (list "b" "vc-bisect-bad") (list "s" "vc-bisect-skip") (list "r" "vc-bisect-run")
+       (list "x" "vc-bisect-reset") (list "l" "vc-bisect-log") (list "G" "vc-bisect-refresh") (list "RET" "vc-bisect-show")
+       (list "n" "vc-bisect-next") (list "p" "vc-bisect-previous")
+       (list "?" "vc-bisect-menu") (list "q" "quit-window") (list "C-n" "vc-bisect-next") (list "C-p" "vc-bisect-previous")
+       (list "<down>" "vc-bisect-next") (list "<up>" "vc-bisect-previous")))
+(bind-key "C-x v B" "vc-bisect-start")
+(bind-key "C-x v b" "vc-bisect")
+(set-setting-for! (list 'mode 'vc-bisect-mode) 'line-numbers 'off)
+(define-reload! "vc-bisect-mode" "vc-bisect-refresh")
+
+(font-lock! "vc-bisect-range" (list "mode" "vc-bisect-mode") "^▾ Range$" 'link)
+
+;; The mode line while it is going on: about how many steps are left.
+(define-status-segment! "vc-bisect" 'right 3
+  (lambda (cx)
+    (define view (vc-bisect-view (buffer-name cx)))
+    (and view (hash-try-get view "steps")
+         (let ([head (car (hash-ref view "state"))])
+           (cond [(equal? (car head) "done") "bisected: first bad commit found"]
+                 [(equal? (car head) "waiting") "bisecting: waiting for marks"]
+                 [else (string-append "bisecting ~" (list-ref head 4) " steps")])))))
 
 ;;; The key bar: one bottom panel for every vc buffer
 
@@ -7077,8 +7770,16 @@
 (define (vc-keys cx)
   (define mode (major-mode cx))
   (cond
+    [(vc-blame-view (buffer-name cx))
+     (list (list (list "RET" "show commit") (list "p" "open its PR") (list "b" "blame before it") (list "n N" "next author")
+                 (list "c" "copy hash") (list "q" "leave blame"))
+           (list (list "B" "back to the newest") (list "?" "all actions")))]
+    [(equal? mode "vc-bisect-mode")
+     (list (list (list "g" "good") (list "b" "bad") (list "s" "skip") (list "r" "run a command…") (list "x" "reset")
+                 (list "RET" "show commit") (list "n p" "commits") (list "G" "refresh") (list "q" "leave"))
+           (list (list "l" "log") (list "?" "menu")))]
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "C" "conflicts") (list "$" "processes") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "C" "conflicts") (list "$" "processes") (list "R" "review") (list "B" "bisect") (list "?" "all actions")))]
     [(equal? mode "vc-process-mode")
      (define run (vc-process-run cx))
      (define state (and run (hash-ref run "state")))
@@ -7094,7 +7795,7 @@
     [(equal? mode "vc-log-mode")
      (list (list (list "RET" "show commit") (list "o" "checkout") (list "A" "cherry-pick") (list "V" "revert")
                  (list "X" "reset") (list "n p" "commits") (list "g" "refresh") (list "q" "leave"))
-           (list (list "l" "log menu") (list "?" "all actions")))]
+           (list (list "l" "log menu") (list "B" "bisect") (list "?" "all actions")))]
     [(equal? mode "vc-branches-mode")
      (list (list (list "RET" "check out") (list "o" "check out…") (list "c" "new branch…") (list "m" "rename…")
                  (list "u" "upstream…") (list "k" "delete…") (list "D" "delete, losing commits…") (list "l" "log") (list "/" "filter") (list "s" "sort")
@@ -7172,9 +7873,9 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
+  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode")))
+                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode"))))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))

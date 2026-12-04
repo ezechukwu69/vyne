@@ -150,10 +150,12 @@ fn limits() -> Vec<String> {
     each
 }
 
-/// Which operation is going on in the repository: "rebase", "merge", "cherry-pick" or
-/// "revert", the step and the count of steps ("" for those without), the branch it is
-/// for and what it is onto or merging ("" if not known), and a last one kept empty for
-/// "1" for a rebase that is interactive. (All empty if there is none.)
+/// Which operation is going on in the repository: "rebase", "merge", "cherry-pick",
+/// "revert" or "bisect", the step and the count of steps ("" for those without; for a
+/// bisect the commits left and the steps), the branch it is for and what it is onto or
+/// merging ("" if not known; for a bisect the branch it was started on and the first bad
+/// commit once found), and a last one kept empty for "1" for a rebase that is interactive.
+/// (All empty if there is none.)
 pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
     let names = [
         "rebase-merge",
@@ -162,6 +164,7 @@ pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
         "MERGE_MSG",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
+        "BISECT_START",
     ];
     let mut arguments = vec!["rev-parse", "--path-format=absolute"];
     for name in names {
@@ -210,6 +213,13 @@ pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
             return Ok(vec![kind.to_owned(), String::new(), String::new(), String::new(), short(hash.trim().to_owned()), String::new()]);
         }
     }
+    if paths[6].exists() {
+        // How many commits are left, about how many steps, the branch it was started on and,
+        // when it is found, the first bad commit.
+        let [left, steps, start, found] = <[String; 4]>::try_from(crate::vcbisect::summary(root).unwrap_or_default())
+            .unwrap_or_else(|_| [String::new(), String::new(), String::new(), String::new()]);
+        return Ok(vec!["bisect".to_owned(), left, steps, start, found, String::new()]);
+    }
     Ok(vec![String::new(); 6])
 }
 
@@ -255,7 +265,7 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
                 return Err(format!("{option} is not an argument of {verb}"));
             }
         }
-    } else if !matches!(verb, "continue" | "skip" | "abort") {
+    } else if !matches!(verb, "continue" | "skip" | "abort") && !verb.starts_with("bisect-") {
         return Err(format!("{verb} is not something to run"));
     }
     if reaches {
@@ -264,7 +274,7 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     let filtered = matches!(
         verb,
         "pull" | "merge" | "rebase" | "rebase-i" | "continue" | "skip" | "abort" | "stash-push" | "stash-apply" | "stash-pop" | "stash-branch"
-    );
+    ) || verb.starts_with("bisect-");
     if filtered && names_programs(root)? {
         return Err(
             "This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned(),
@@ -395,9 +405,15 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             rest.push(stash.clone());
             shown.push(stash);
         }
+        "bisect-start" | "bisect-good" | "bisect-bad" | "bisect-skip" | "bisect-reset" | "bisect-run" => {
+            bisect_line(root, verb, options, branch, &mut rest, &mut shown)?;
+        }
         _ => {
             let now = operation(root)?;
             let kind = now[0].as_str();
+            if kind == "bisect" {
+                return Err("A bisect is going on: reset it (x in its buffer), or go on with it there".to_owned());
+            }
             if kind.is_empty() {
                 return Err("Nothing is going on to continue, skip or abort".to_owned());
             }
@@ -450,6 +466,69 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             .filter(|argument| !(verb == "stash-push" && argument == "--literal-pathspecs")),
     );
     Ok(line)
+}
+
+/// The arguments of a bisect verb, and the words that show it: "bisect-start" starts one
+/// with nothing marked; "bisect-good", "bisect-bad" and "bisect-skip" mark the commit named
+/// in `target` (the one checked out if it is empty) in the terms the bisect was started
+/// with; "bisect-run" runs the command in `target`, by the shell, at each step, which is
+/// the user's own; "bisect-reset" ends the bisect and goes back to where it was started.
+fn bisect_line(
+    root: &Path,
+    verb: &str,
+    options: &[String],
+    target: &str,
+    rest: &mut Vec<String>,
+    shown: &mut Vec<String>,
+) -> Result<(), String> {
+    if let Some(option) = options.first() {
+        return Err(format!("{option} is not an argument of {verb}"));
+    }
+    let other = operation(root)?;
+    if !matches!(other[0].as_str(), "" | "bisect") {
+        return Err(format!("A {} is going on: go on with it or abort it first", other[0]));
+    }
+    let now = crate::vcbisect::refs(root)?;
+    let word = verb.trim_start_matches("bisect-");
+    if word == "start" && now.active {
+        return Err("A bisect is going on already".to_owned());
+    }
+    if word != "start" && !now.active {
+        return Err("No bisect is going on: mark a bad and a good commit to start one".to_owned());
+    }
+    rest.push("bisect".to_owned());
+    shown.push("bisect".to_owned());
+    match word {
+        "start" | "reset" => {
+            rest.push(word.to_owned());
+            shown.push(word.to_owned());
+        }
+        "good" | "bad" | "skip" => {
+            let term = match word {
+                "good" => now.good_term.as_str(),
+                "bad" => now.bad_term.as_str(),
+                _ => "skip",
+            };
+            rest.push(term.to_owned());
+            shown.push(term.to_owned());
+            let name = if target.is_empty() { "HEAD" } else { target };
+            let hash = crate::vcs::resolve(root, name)?;
+            shown.push(hash.chars().take(7).collect());
+            rest.push(hash);
+        }
+        _ => {
+            if target.trim().is_empty() || target.contains(['\0', '\r']) {
+                return Err("A command to run is needed".to_owned());
+            }
+            if now.bad.is_none() || now.good.is_empty() {
+                return Err("Mark a bad and a good commit before running a command at each step".to_owned());
+            }
+            // The command is the user's own, and the shell reads it from one argument.
+            rest.extend(["run".to_owned(), "sh".to_owned(), "-c".to_owned(), target.to_owned()]);
+            shown.extend(["run".to_owned(), target.to_owned()]);
+        }
+    }
+    Ok(())
 }
 
 /// The commits that the ref lines of an output (`a1b2c3d..e4f5a6b  main -> origin/main`)
@@ -506,6 +585,9 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
     if verb.starts_with("stash-") {
         return summarize_stash(verb, &lines, code, done);
     }
+    if verb.starts_with("bisect-") {
+        return summarize_bisect(verb, &lines, code, done);
+    }
     if code != 0 {
         if find("[rejected]") || find("[remote rejected]") {
             let why = if find("(fetch first)") || find("(non-fast-forward)") {
@@ -522,7 +604,7 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
             return done("failed", why, hint);
         }
         let conflicted = find("CONFLICT") || find("Automatic merge failed") || find("could not apply");
-        if conflicted && let Ok(now) = operation(root) && !now[0].is_empty() {
+        if conflicted && let Ok(now) = operation(root) && !matches!(now[0].as_str(), "" | "bisect") {
             let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
             return done("stopped", format!("stopped{step} on a conflict"), "conflict");
         }
@@ -592,6 +674,37 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
         _ => bits.join(" · "),
     };
     done("ok", summary, "")
+}
+
+/// What a bisect command came to: Git's own words for where it is, or why it did not go on.
+fn summarize_bisect(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, String, &str) -> Vec<String>) -> Vec<String> {
+    let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
+    let last = |predicate: &dyn Fn(&str) -> bool| lines.iter().rev().find(|line| predicate(line)).map(|line| line.trim().to_owned());
+    if let Some(line) = lines.iter().find(|line| line.trim_end().ends_with("is the first bad commit")) {
+        let hash: String = line.trim().chars().take(7).collect();
+        return done("ok", format!("found: {hash} is the first bad commit"), "");
+    }
+    if code != 0 {
+        let said = last(&|line| line.starts_with("fatal:") || line.starts_with("error:") || line.contains("bisect run"))
+            .or_else(|| last(&|line| !line.trim().is_empty()))
+            .map_or(format!("exit code {code}"), |line| line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned());
+        return done("failed", said, "");
+    }
+    if let Some(line) = lines.iter().find(|line| line.starts_with("Bisecting:")) {
+        let left = line.trim_start_matches("Bisecting:").split('[').next().unwrap_or("").trim();
+        return done("ok", left.to_owned(), "");
+    }
+    if find("only 'skip'ped commits left") {
+        return done("ok", "only skipped commits are left: the first bad one is among them".to_owned(), "");
+    }
+    let said = match verb {
+        "bisect-start" => "started: mark a bad commit and a good one",
+        "bisect-reset" => "reset: back where it was started",
+        "bisect-run" => "ran at each step",
+        _ if find("waiting for") => "marked: waiting for a bad and a good commit",
+        _ => "marked",
+    };
+    done("ok", said.to_owned(), "")
 }
 
 /// What a stash command came to: "ok" with a line, or "failed" and, if apply, pop or

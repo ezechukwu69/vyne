@@ -697,6 +697,35 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-bisect
+command vc-bisect-bad
+command vc-bisect-confirm
+command vc-bisect-done
+command vc-bisect-good
+command vc-bisect-log
+command vc-bisect-menu
+command vc-bisect-mode
+command vc-bisect-next
+command vc-bisect-previous
+command vc-bisect-ref
+command vc-bisect-refresh
+command vc-bisect-reset
+command vc-bisect-run
+command vc-bisect-run-go
+command vc-bisect-show
+command vc-bisect-skip
+command vc-bisect-start
+command vc-blame
+command vc-blame-before
+command vc-blame-copy
+command vc-blame-done
+command vc-blame-leave
+command vc-blame-mode
+command vc-blame-newest
+command vc-blame-next-author
+command vc-blame-previous-author
+command vc-blame-pull
+command vc-blame-show
 command vc-branch-activate
 command vc-branch-checkout
 command vc-branch-create
@@ -1495,10 +1524,14 @@ function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
+function (vc-blame-age now then)
+function (vc-blame-pull subject)
 function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
 function (vc-git-behind root remote branch)
+function (vc-git-bisect root)
+function (vc-git-blame root path rev contents)
 function (vc-git-branch-act root action name other track)
 function (vc-git-branches root)
 function (vc-git-command root verb options remote branch)
@@ -1638,6 +1671,8 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-bisect-mode major
+mode vc-blame-mode minor
 mode vc-branches-mode major
 mode vc-checks-mode major
 mode vc-commit-mode major
