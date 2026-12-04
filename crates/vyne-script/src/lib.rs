@@ -28,7 +28,17 @@ mod syntax;
 mod tasks;
 mod terminals;
 mod ui;
+mod vcbisect;
+mod vcblame;
+mod vcbranch;
+mod vcjj;
+mod vclog;
+mod vcmerge;
+mod vcremote;
 mod vcs;
+mod vcsplit;
+mod vcstash;
+mod vctodo;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};
 pub use documentation::{Documentation, reference, returns};
@@ -40,3 +50,6 @@ pub use steel;
 pub use terminals::{
     VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
 };
+pub use vcjj::note_socket;
+pub use vcmerge::request_mergetool;
+pub use vcsplit::{check_tree, request_diffedit};

@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::forge::{
     At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS, MOST_FILES,
-    MOST_THREADS, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, paged, percent, text,
-    wait_words,
+    MOST_THREADS, Merge, NewComment, Pull, REQUEST, Reply, Repo, Reviewer, Thread, clean, paged,
+    percent, text, wait_words,
 };
 use crate::http::{self, Response};
 
@@ -150,6 +150,10 @@ impl GitLab {
             .map(|job| Check {
                 name: text(&job["name"]),
                 state: job_state(&text(&job["status"])),
+                id: job["id"]
+                    .as_u64()
+                    .map_or_else(String::new, |id| id.to_string()),
+                url: text(&job["web_url"]),
             })
             .collect())
     }
@@ -560,7 +564,109 @@ pub(crate) fn position(at: &At, file: Option<&ChangedFile>, comment: &NewComment
     position
 }
 
-fn count(patch: &str) -> (u64, u64) {
+/// One file of a diff as GitLab lists it (a merge request's, a commit's or a comparison's).
+fn changed_file(file: &Value) -> ChangedFile {
+    let diff = text(&file["diff"]);
+    let diff = diff.trim_end_matches('\n');
+    let (additions, deletions) = count(diff);
+    let (new, old) = (text(&file["new_path"]), text(&file["old_path"]));
+    let renamed = file["renamed_file"].as_bool() == Some(true);
+    ChangedFile {
+        status: if file["new_file"].as_bool() == Some(true) {
+            "added"
+        } else if file["deleted_file"].as_bool() == Some(true) {
+            "removed"
+        } else if renamed {
+            "renamed"
+        } else {
+            "modified"
+        }
+        .to_owned(),
+        previous: if renamed && old != new {
+            old
+        } else {
+            String::new()
+        },
+        path: new,
+        additions,
+        deletions,
+        // A binary file, one too large and one collapsed have no text.
+        patch: (!diff.is_empty()).then(|| diff.to_owned()),
+    }
+}
+
+/// The reviewers GitLab says: who is asked, and who has approved.
+fn reviewers(got: &Value, approved: &[String]) -> Vec<Reviewer> {
+    let mut found: Vec<Reviewer> = approved
+        .iter()
+        .map(|login| Reviewer {
+            login: login.clone(),
+            state: "approved".to_owned(),
+        })
+        .collect();
+    for user in got["reviewers"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let login = text(&user["username"]);
+        if !login.is_empty() && !approved.contains(&login) {
+            found.push(Reviewer {
+                login,
+                state: "requested".to_owned(),
+            });
+        }
+    }
+    found
+}
+
+/// What GitLab says of whether a merge request can be merged, in a few words.
+fn merge_of(got: &Value) -> Merge {
+    let status = match text(&got["detailed_merge_status"]).as_str() {
+        "" if got["has_conflicts"].as_bool() == Some(true) => "conflict".to_owned(),
+        "" => match text(&got["merge_status"]).as_str() {
+            "can_be_merged" => "mergeable".to_owned(),
+            "cannot_be_merged" => "conflict".to_owned(),
+            _ => "checking".to_owned(),
+        },
+        other => other.to_owned(),
+    };
+    let (state, words) = match status.as_str() {
+        "mergeable" => ("ready", "Can be merged".to_owned()),
+        "checking" | "unchecked" | "preparing" | "approvals_syncing" => (
+            "unknown",
+            "GitLab is still working out whether it can be merged".to_owned(),
+        ),
+        "conflict" => ("blocked", "Cannot be merged: it has conflicts".to_owned()),
+        "need_rebase" => (
+            "blocked",
+            "Cannot be merged yet: the branch must be rebased".to_owned(),
+        ),
+        "ci_must_pass" => (
+            "blocked",
+            "Cannot be merged yet: the pipeline must pass".to_owned(),
+        ),
+        "not_approved" => (
+            "blocked",
+            "Cannot be merged yet: it needs approval".to_owned(),
+        ),
+        "discussions_not_resolved" => (
+            "blocked",
+            "Cannot be merged yet: threads are not resolved".to_owned(),
+        ),
+        "draft_status" => ("blocked", "Cannot be merged yet: it is a draft".to_owned()),
+        other => (
+            "blocked",
+            format!("Cannot be merged yet: {}", other.replace('_', " ")),
+        ),
+    };
+    Merge {
+        state: state.to_owned(),
+        words,
+    }
+}
+
+pub(crate) fn count(patch: &str) -> (u64, u64) {
     let rows = walk(patch);
     let of = |kind| rows.iter().filter(|row| row.kind == kind).count() as u64;
     (of('+'), of('-'))
@@ -612,8 +718,31 @@ impl Forge for GitLab {
             head_ref: text(&got["source_branch"]),
             head_sha: head,
             url: text(&got["web_url"]),
+            labels: got["labels"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .map(text)
+                .collect(),
+            merge: merge_of(&got),
             ..Pull::default()
         };
+        // Who approved is a call of its own; where it is refused, only who is asked shows.
+        let approved: Vec<String> = self
+            .get(&format!("{}/approvals", self.mr(number)))
+            .ok()
+            .map(|got| {
+                got["approved_by"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|one| text(&one["user"]["username"]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        pull.reviewers = reviewers(&got, &approved);
         match self.checks(number, &got) {
             Ok(checks) => pull.checks = checks,
             Err(error) => pull
@@ -647,38 +776,7 @@ impl Forge for GitLab {
 
     fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String> {
         let (diffs, cut) = self.pages(&format!("{}/diffs", self.mr(number)), 100, MOST_FILES)?;
-        let items = diffs
-            .iter()
-            .map(|file| {
-                let diff = text(&file["diff"]);
-                let diff = diff.trim_end_matches('\n');
-                let (additions, deletions) = count(diff);
-                let (new, old) = (text(&file["new_path"]), text(&file["old_path"]));
-                let renamed = file["renamed_file"].as_bool() == Some(true);
-                ChangedFile {
-                    status: if file["new_file"].as_bool() == Some(true) {
-                        "added"
-                    } else if file["deleted_file"].as_bool() == Some(true) {
-                        "removed"
-                    } else if renamed {
-                        "renamed"
-                    } else {
-                        "modified"
-                    }
-                    .to_owned(),
-                    previous: if renamed && old != new {
-                        old
-                    } else {
-                        String::new()
-                    },
-                    path: new,
-                    additions,
-                    deletions,
-                    // A binary file, one too large and one collapsed have no text.
-                    patch: (!diff.is_empty()).then(|| diff.to_owned()),
-                }
-            })
-            .collect();
+        let items = diffs.iter().map(changed_file).collect();
         Ok(Listed { items, cut })
     }
 
@@ -794,6 +892,60 @@ impl Forge for GitLab {
 
     fn mark_viewed(&self, _number: u64, _path: &str, _viewed: bool) -> Result<(), String> {
         Err("GitLab keeps no viewed files: Vyne keeps them with your pending review".to_owned())
+    }
+
+    fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String> {
+        let (diffs, cut) = self.pages(
+            &format!(
+                "/projects/{}/repository/commits/{}/diff",
+                self.project(),
+                percent(sha)
+            ),
+            100,
+            MOST_FILES,
+        )?;
+        Ok(Listed {
+            items: diffs.iter().map(changed_file).collect(),
+            cut,
+        })
+    }
+
+    /// `straight` compares the two commits themselves, not from their merge base.
+    fn compare_files(&self, from: &str, to: &str) -> Result<Listed<ChangedFile>, String> {
+        let got = self.get(&format!(
+            "/projects/{}/repository/compare?from={}&to={}&straight=true",
+            self.project(),
+            percent(from),
+            percent(to)
+        ))?;
+        let diffs = got["diffs"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        Ok(Listed {
+            items: diffs.iter().map(changed_file).collect(),
+            cut: got["compare_timeout"].as_bool() == Some(true),
+        })
+    }
+
+    /// A job's trace, which is plain text.
+    fn check_log(&self, check: &Check) -> Result<String, String> {
+        if check.id.is_empty() || !check.id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("this check has no log to read".to_owned());
+        }
+        let response = self.raw(
+            "GET",
+            &format!("/projects/{}/jobs/{}/trace", self.project(), check.id),
+            "",
+        )?;
+        if (200..300).contains(&response.status) {
+            Ok(String::from_utf8_lossy(&response.body).into_owned())
+        } else {
+            Err(answer(&self.repo.host, response)
+                .err()
+                .unwrap_or_else(|| "GitLab answered no log".to_owned())
+                .replace(&self.token, "[redacted]"))
+        }
     }
 }
 

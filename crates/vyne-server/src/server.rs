@@ -955,6 +955,20 @@ impl Core {
                 args,
                 directory,
             } => self.agent_terminal(id, seq, title, program, args, directory),
+            Request::MergeTool {
+                base,
+                local,
+                remote,
+                merged,
+                done,
+                context,
+            } => self.merge_tool(id, seq, [base, local, remote, merged, done], context),
+            Request::DiffEdit {
+                left,
+                right,
+                done,
+                context,
+            } => self.diff_edit(id, seq, [left, right, done], context),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1213,6 +1227,69 @@ impl Core {
                     command: "agent-terminal-jump".to_owned(),
                 });
                 let text = "terminal requested".to_owned();
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Has the editor open its merge editor on the files of Git's merge tool, in the window
+    /// of the lowest session that has one, as `jump_terminal` chooses.
+    fn merge_tool(&mut self, id: ConnectionId, seq: u64, paths: [String; 5], context: Vec<String>) {
+        if paths
+            .iter()
+            .any(|path| !std::path::Path::new(path).is_absolute())
+        {
+            return self.refuse(id, Some(seq), "the paths must be absolute".to_owned());
+        }
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        match target {
+            Some(session) => {
+                vyne_script::request_mergetool(paths, context);
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "vc-mergetool-start".to_owned(),
+                });
+                let text = "merge editor requested".to_owned();
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Has the editor open its diff editor on the two trees of Jujutsu's `split -i` or
+    /// `squash -i`, in the window of the lowest session that has one.
+    fn diff_edit(&mut self, id: ConnectionId, seq: u64, trees: [String; 3], context: Vec<String>) {
+        if trees
+            .iter()
+            .any(|path| !std::path::Path::new(path).is_absolute())
+        {
+            return self.refuse(id, Some(seq), "the paths must be absolute".to_owned());
+        }
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        match target {
+            Some(session) => {
+                let [left, right, done] = trees;
+                vyne_script::request_diffedit(left, right, done, context);
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "vc-diffedit-start".to_owned(),
+                });
+                let text = "diff editor requested".to_owned();
                 self.connections[&id]
                     .outbox
                     .push(ServerMessage::Message { text });

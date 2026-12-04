@@ -4,6 +4,7 @@
 mod attach;
 mod engine;
 mod launchers;
+mod mergetool;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
+       vyne mergetool [--socket PATH] BASE LOCAL REMOTE MERGED
+       vyne diffedit [--socket PATH] LEFT RIGHT
        vyne api [--json] [WORD...]
        vyne --version | --help";
 
@@ -61,6 +64,20 @@ relay   `--remote`: the agents' MCP server on a remote host, relaying to the des
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
+mergetool
+        Git's merge tool: opens the merge editor of the running editor on the files BASE
+        (which may be missing), LOCAL, REMOTE and MERGED, starting a server if none runs, and
+        waits until the file is marked resolved (exit 0) or left (exit 1). Set it up with
+        `git config merge.tool vyne` and `git config mergetool.vyne.cmd 'vyne mergetool
+        \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'`; Vyne never changes your Git config.
+        Jujutsu's `jj resolve --tool` runs it too: Vyne's own runs of jj give it on the
+        command line.
+diffedit
+        Jujutsu's diff editor, for `jj split -i` and `jj squash -i`: opens the diff editor
+        of the running editor on the two directories LEFT and RIGHT (absolute, with no link
+        that points out of them), where lines, hunks, files and whole syntax items are
+        chosen, and waits until the choice is written into RIGHT (exit 0) or given up
+        (exit 1). Vyne's own runs of jj give it on the command line, never in your jj config.
 api     List everything Scheme can use and configure, for AI agents and other programs:
         with words, all about the names that contain one.
 
@@ -128,6 +145,14 @@ enum Asked {
     Stop {
         force: bool,
     },
+    /// Git's merge tool, with the files it is given: base, local, remote, merged.
+    Mergetool {
+        files: [PathBuf; 4],
+    },
+    /// Jujutsu's diff editor, with the two trees it is given: left and right.
+    Diffedit {
+        files: [PathBuf; 2],
+    },
     Api {
         words: Vec<String>,
         json: bool,
@@ -160,6 +185,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
     let (mut scope, mut dry_run) = (None, false);
     let (mut agent, mut http, mut rotate) = (None, None::<u16>, false);
+    let mut files: Vec<PathBuf> = Vec::new();
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
         match argument.as_str() {
@@ -197,6 +223,8 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             other if verb == "attach" && file.is_none() && !other.starts_with('-') => {
                 file = Some(PathBuf::from(other));
             }
+            other if verb == "mergetool" && files.len() < 4 => files.push(PathBuf::from(other)),
+            other if verb == "diffedit" && files.len() < 2 => files.push(PathBuf::from(other)),
             _ => return None,
         }
     }
@@ -227,6 +255,12 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         },
         "attach" => Asked::Attach { session, file },
         "stop" => Asked::Stop { force },
+        "mergetool" => Asked::Mergetool {
+            files: <[PathBuf; 4]>::try_from(files).ok()?,
+        },
+        "diffedit" => Asked::Diffedit {
+            files: <[PathBuf; 2]>::try_from(files).ok()?,
+        },
         _ => return None,
     };
     Some((asked, socket))
@@ -241,6 +275,8 @@ fn is_subcommand(first: Option<&str>) -> bool {
                 "server"
                     | "attach"
                     | "stop"
+                    | "mergetool"
+                    | "diffedit"
                     | "api"
                     | "board"
                     | "launchers"
@@ -363,6 +399,8 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Relay => engine::relay_remote(socket_arg)?,
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
+        Asked::Mergetool { files } => mergetool::mergetool(&socket()?, files)?,
+        Asked::Diffedit { files } => mergetool::diffedit(&socket()?, files)?,
         Asked::Api { words, json } => {
             let listed = vyne_server::describe(&words, json).map_err(|error| error.to_string())?;
             // Whoever reads it may have read enough.
@@ -545,6 +583,20 @@ mod tests {
                 socket.clone(),
             ),
             ("launchers", Asked::Launchers, None),
+            (
+                "mergetool ./b ./l ./r ./m",
+                Asked::Mergetool {
+                    files: ["./b", "./l", "./r", "./m"].map(PathBuf::from),
+                },
+                None,
+            ),
+            (
+                "mergetool --socket s b l r m",
+                Asked::Mergetool {
+                    files: ["b", "l", "r", "m"].map(PathBuf::from),
+                },
+                socket.clone(),
+            ),
             ("stop", Asked::Stop { force: false }, None),
             (
                 "api",
@@ -606,6 +658,10 @@ mod tests {
             "attach -f",
             "stop f",
             "stop --session 1",
+            "mergetool",
+            "mergetool b l r",
+            "mergetool b l r m x",
+            "mergetool --force b l r m",
             "frob",
         ] {
             assert_eq!(read(line), None, "{line}");

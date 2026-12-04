@@ -1232,7 +1232,14 @@ fn the_key_bar_says_what_point_can_do() {
         said.contains("commit") && said.contains("diff") && said.contains("all actions"),
         "{said}"
     );
-    assert!(!said.contains("branch") && !said.contains("push"), "{said}");
+    // G7 added the branch and worktree menus, G8 fetch, pull, push, merge and rebase.
+    assert!(
+        said.contains("branches") && said.contains("worktrees"),
+        "{said}"
+    );
+    for wanted in ["fetch", "pull", "push", "merge", "rebase"] {
+        assert!(said.contains(wanted), "{wanted} in {said}");
+    }
     // On a file: stage, discard, fold, visit.
     s.run("n n");
     let said = keys(&mut s);
@@ -1270,4 +1277,2674 @@ fn the_menus_are_labelled_as_the_canvas_has_them() {
     assert!(source.contains("(menu-switch \"- n\" \"skip hooks\" \"--no-verify\")"));
     assert!(source.contains("(menu-action \"f\" \"the history of the file at point\""));
     assert!(!source.contains("(menu-action \"h\""));
+}
+
+// G6: the log with its commit graph, and what is done from a commit.
+
+fn identity(r: &Directory) {
+    git(r, &["config", "user.name", "t"]);
+    git(r, &["config", "user.email", "t@t"]);
+    git(r, &["config", "commit.gpgsign", "false"]);
+}
+
+fn commit_file(r: &Directory, name: &str, contents: &str, message: &str) {
+    std::fs::write(r.0.join(name), contents).unwrap();
+    git(r, &["add", name]);
+    git(r, &["commit", "-q", "-m", message]);
+}
+
+/// The text of the log buffer once its task has filled it.
+fn log_text(s: &mut Server, wanted: &str) -> String {
+    until(s, |s| {
+        diff_buffer(s, "*vc-log: ")
+            .or_else(|| {
+                s.editor
+                    .buffers()
+                    .find(|(_, open)| open.name().starts_with("*vc-log: "))
+                    .map(|(_, open)| (open.buffer().text().to_string(), Vec::new()))
+            })
+            .is_some_and(|(text, _)| text.contains(wanted))
+    });
+    s.editor
+        .buffers()
+        .find(|(_, open)| open.name().starts_with("*vc-log: "))
+        .map(|(_, open)| open.buffer().text().to_string())
+        .unwrap()
+}
+
+#[test]
+fn l_opens_the_log_with_its_graph_and_filters_it() {
+    let r = repository("vc-log-graph", &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["checkout", "-q", "-b", "feature"]);
+    commit_file(&r, "f.txt", "f\n", "feature work");
+    git(&r, &["checkout", "-q", "main"]);
+    commit_file(&r, "m.txt", "m\n", "main work");
+    git(
+        &r,
+        &["merge", "-q", "--no-ff", "-m", "merge feature", "feature"],
+    );
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+
+    s.run("l l");
+    let text = log_text(&mut s, "merge feature");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("Log of main · 4 commits"), "{text}");
+    assert!(
+        lines[2].contains("○─╮")
+            && lines[2].contains("[main]")
+            && lines[2].contains("merge feature"),
+        "{text}"
+    );
+    assert!(
+        text.contains('╯') && text.contains("feature work") && text.contains("first"),
+        "{text}"
+    );
+    // The branch HEAD is on carries the name, and the author and the age follow.
+    assert!(lines[2].contains("  t  "), "{text}");
+
+    // The menu's switch and filter: only first parents, then by message.
+    s.run("l - f l");
+    let text = log_text(&mut s, "--first-parent");
+    assert!(
+        !text.contains("feature work") && text.contains("main work"),
+        "{text}"
+    );
+    s.run("l - g f e a t u r e RET l");
+    let text = log_text(&mut s, "--grep=feature");
+    assert!(
+        text.contains("merge feature") && !text.contains("main work"),
+        "{text}"
+    );
+
+    // A file's log, and a range; a name that is an option is refused.
+    s.run("l f f . t x t RET");
+    let text = log_text(&mut s, "· f.txt");
+    assert!(
+        text.contains("feature work") && !text.contains("main work"),
+        "{text}"
+    );
+    s.run("l r f e a t u r e . . m a i n RET");
+    let text = log_text(&mut s, "feature..main");
+    assert!(
+        text.contains("main work") && !text.contains("feature work"),
+        "{text}"
+    );
+    s.run("l o - - o u t p u t = x RET");
+    let text = log_text(&mut s, "is not");
+    assert!(!r.0.join("x").exists(), "{text}");
+}
+
+#[test]
+fn a_long_history_is_read_a_page_at_a_time() {
+    let r = repository("vc-log-pages", &[("a.txt", b"0\n")]);
+    identity(&r);
+    // 230 commits in one go, without 230 Git runs of this test's.
+    let mut stream = String::new();
+    for n in 1..=230 {
+        let from = if n == 1 {
+            "from refs/heads/main^0\n"
+        } else {
+            ""
+        };
+        stream.push_str(&format!(
+            "commit refs/heads/main\ncommitter t <t@t> {} +0000\ndata 3\nc{}\n{from}\n",
+            1_700_000_000 + n,
+            n % 10
+        ));
+    }
+    let mut importer = Command::new("git")
+        .args(["fast-import", "--quiet", "--force"])
+        .current_dir(&r.0)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        importer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stream.as_bytes())
+            .unwrap();
+    }
+    assert!(importer.wait().unwrap().success());
+    git(&r, &["reset", "-q", "--hard", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    let text = log_text(&mut s, "more commits");
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .contains("200 commits, more below"),
+        "{text}"
+    );
+    // Going down to near the end reads the next page; the cursor stays on its commit.
+    for _ in 0..195 {
+        s.run("n");
+    }
+    let text = log_text(&mut s, "231 commits");
+    assert!(!text.contains("more commits"), "{text}");
+}
+
+#[test]
+fn a_commit_is_shown_and_checked_out_cherry_picked_reverted_and_reset_after_asking() {
+    let r = repository("vc-log-acts", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    commit_file(&r, "b.txt", "b\n", "third");
+    git(&r, &["checkout", "-q", "-b", "side", "HEAD~2"]);
+    commit_file(&r, "c.txt", "c\n", "side work");
+    git(&r, &["checkout", "-q", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "third");
+
+    // RET shows the commit in the diff buffer.
+    s.run("RET");
+    let short = git_text(&r, &["rev-parse", "--short=7", "HEAD"])
+        .trim()
+        .to_owned();
+    let (text, _) = shown(&mut s, &format!("*vc-diff: {short}*"));
+    assert!(
+        text.starts_with("commit ") && text.contains("third") && text.contains("▾ b.txt"),
+        "{text}"
+    );
+    // From the commit's buffer: no stops everything.
+    s.run("V");
+    s.run("RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]).trim(), "3");
+    s.run("q");
+
+    // Revert, from the log: asks, then makes a new commit.
+    s.run("V");
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "4"
+    });
+    assert!(git_text(&r, &["log", "-1", "--format=%s"]).starts_with("Revert \"third\""));
+    assert!(!r.0.join("b.txt").exists());
+    log_text(&mut s, "Revert \"third\"");
+
+    // Checkout of the commit before the revert leaves a detached HEAD.
+    s.run("n");
+    s.run("o y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim() == "HEAD"
+    });
+    assert!(r.0.join("b.txt").exists());
+    git(&r, &["checkout", "-q", "main"]);
+
+    // A cherry-pick of the side branch's one commit, from the log of that range.
+    s.run("l r m a i n . . s i d e RET");
+    log_text(&mut s, "main..side");
+    until(&mut s, |s| {
+        s.editor
+            .buffers()
+            .any(|(_, o)| o.buffer().text().to_string().contains("side work"))
+    });
+    s.run("A y e s RET");
+    until(&mut s, |_| r.0.join("c.txt").exists());
+    assert_eq!(
+        git_text(&r, &["log", "-1", "--format=%s"]).trim(),
+        "side work"
+    );
+}
+
+#[test]
+fn a_hard_reset_says_it_discards_and_asks_twice_before_it_does() {
+    let r = repository("vc-log-reset", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    commit_file(&r, "a.txt", "three\n", "third");
+    std::fs::write(r.0.join("a.txt"), "dirty\n").unwrap();
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "third");
+    s.run("n");
+    // The kinds of reset are offered, with what each loses; hard asks plainly.
+    s.run("X");
+    s.run("h a r d RET");
+    s.run("RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert_eq!(
+        std::fs::read_to_string(r.0.join("a.txt")).unwrap(),
+        "dirty\n"
+    );
+    s.run("X h a r d RET");
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "2"
+    });
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "two\n");
+
+    // Soft keeps the change staged: reset back to the first commit.
+    s.run("l l");
+    log_text(&mut s, "first");
+    s.run("n X s o f t RET y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "1"
+    });
+    assert_eq!(
+        git_text(&r, &["diff", "--cached", "--name-only"]).trim(),
+        "a.txt"
+    );
+}
+
+#[test]
+fn git_refusing_a_change_is_said_with_its_reason_and_a_repository_naming_a_filter_is_refused() {
+    let r = repository("vc-log-refuse", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    git(&r, &["checkout", "-q", "-b", "side", "HEAD~1"]);
+    commit_file(&r, "a.txt", "side\n", "side change");
+    git(&r, &["checkout", "-q", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    // Cherry-picking the side change onto main conflicts: Git's reason is the message.
+    let said = call(
+        &mut s,
+        &format!(
+            "(vc-git-act \"{}\" \"cherry-pick\" \"side\" \"\")",
+            r.0.display()
+        ),
+    );
+    assert!(said.contains("Git failed"), "{said}");
+    git(&r, &["cherry-pick", "--abort"]);
+    // Options are not names.
+    let said = call(
+        &mut s,
+        &format!(
+            "(vc-git-act \"{}\" \"checkout\" \"--orphan=x\" \"\")",
+            r.0.display()
+        ),
+    );
+    assert!(said.contains("not a revision"), "{said}");
+    let said = call(
+        &mut s,
+        &format!(
+            "(vc-git-act \"{}\" \"reset\" \"HEAD\" \"--hard\")",
+            r.0.display()
+        ),
+    );
+    assert!(said.contains("not soft, mixed or hard"), "{said}");
+    // A filter named by the repository would run on a checkout.
+    git(&r, &["config", "filter.x.smudge", "touch /tmp/vyne-ran-it"]);
+    let said = call(
+        &mut s,
+        &format!(
+            "(vc-git-act \"{}\" \"checkout\" \"HEAD~1\" \"\")",
+            r.0.display()
+        ),
+    );
+    assert!(said.contains("filter or a merge driver"), "{said}");
+    assert_eq!(
+        git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        "main"
+    );
+}
+
+// G7: branches, checkout and worktrees.
+
+/// What a call to Scheme comes to, shown; a failure is its reason.
+fn value(s: &mut Server, code: &str) -> String {
+    s.command(
+        "probe-value",
+        "C-c v",
+        &format!("(message! cx (to-string (with-handler (lambda (e) (to-string e)) {code})))"),
+    );
+    s.run("C-c v");
+    s.heard().pop().unwrap_or_default()
+}
+
+/// The rows of a helper that lists, a row a line with its cells between bars.
+fn listed(s: &mut Server, code: &str) -> Vec<Vec<String>> {
+    let said = value(
+        s,
+        &format!("(string-join (map (lambda (row) (string-join row \"|\")) {code}) \";;\")"),
+    );
+    said.split(";;")
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split('|').map(str::to_owned).collect())
+        .collect()
+}
+
+/// A repository cloned from another, which has a branch of its own, and the helpers.
+fn branched(test: &str) -> (Directory, Directory, Server) {
+    let remote = repository(&format!("{test}-remote"), &[("a.txt", b"a\n")]);
+    identity(&remote);
+    git(&remote, &["branch", "feature"]);
+    let r = Directory::with(&format!("{test}-local"), &[]);
+    git(&r, &["clone", "-q", &remote.0.display().to_string(), "."]);
+    identity(&r);
+    commit_file(&r, "b.txt", "b\n", "local one");
+    commit_file(&remote, "c.txt", "c\n", "remote one");
+    git(&r, &["fetch", "-q"]);
+    git(&r, &["branch", "spike"]);
+    let s = server_in(&r, "a.txt");
+    (remote, r, s)
+}
+
+#[test]
+fn branches_are_listed_in_one_read_with_their_upstream_and_worktree() {
+    let (_remote, r, mut s) = branched("vc-br-list");
+    let root = r.0.display().to_string();
+    let rows = listed(&mut s, &format!("(vc-git-branches \"{root}\")"));
+    let name = |kind: &str, n: &str| {
+        rows.iter()
+            .find(|row| row[0] == kind && row[1] == n)
+            .cloned()
+    };
+    let main = name("local", "main").expect("main");
+    // Name, upstream, ahead, behind, subject, here, and the worktree that has it.
+    assert_eq!(
+        (&main[2][..], &main[3][..], &main[4][..]),
+        ("origin/main", "1", "1"),
+        "{main:?}"
+    );
+    assert_eq!(
+        (&main[6][..], &main[9][..], &main[10][..]),
+        ("local one", "1", &root[..]),
+        "{main:?}"
+    );
+    let spike = name("local", "spike").expect("spike");
+    assert_eq!(
+        (&spike[2][..], &spike[9][..], &spike[10][..]),
+        ("", "", ""),
+        "{spike:?}"
+    );
+    assert!(name("remote", "origin/feature").is_some() && name("remote", "origin/main").is_some());
+    assert!(name("remote", "origin/HEAD").is_none());
+    // The locals come first.
+    assert!(
+        rows.iter().position(|row| row[0] == "remote")
+            > rows.iter().rposition(|row| row[0] == "local")
+    );
+}
+
+#[test]
+fn branches_are_made_renamed_deleted_and_followed_only_by_names_git_accepts() {
+    let (_remote, r, mut s) = branched("vc-br-act");
+    let root = r.0.display().to_string();
+    let act = |s: &mut Server, action: &str, name: &str, other: &str, track: bool| {
+        let track = if track { "#t" } else { "#f" };
+        value(
+            s,
+            &format!("(vc-git-branch-act \"{root}\" \"{action}\" \"{name}\" \"{other}\" {track})"),
+        )
+    };
+    let heads = || {
+        git_text(
+            &r,
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        )
+    };
+
+    assert_eq!(act(&mut s, "create", "topic", "spike", false), "topic");
+    assert!(act(&mut s, "create", "topic", "", false).contains("already a branch"));
+    // A name that is an option, a shorthand or not a name at all never reaches a command.
+    for bad in [
+        "-x", "--detach", "a..b", "@{-1}", "HEAD", "bad name", "x~1", "",
+    ] {
+        let said = act(&mut s, "create", bad, "", false);
+        assert!(said.contains("is not a branch name"), "{bad}: {said}");
+    }
+    assert!(act(&mut s, "create", "ok", "--output=x", false).contains("not a revision"));
+    assert!(!r.0.join("x").exists());
+    assert_eq!(act(&mut s, "rename", "topic", "topic2", false), "topic2");
+    assert!(heads().contains("topic2") && !heads().lines().any(|line| line == "topic"));
+    assert_eq!(act(&mut s, "delete", "topic2", "", false), "topic2");
+    assert!(!heads().contains("topic2"));
+
+    // A branch with a commit of its own is not deleted by the safe delete; the forced one is.
+    git(&r, &["switch", "-q", "spike"]);
+    commit_file(&r, "u.txt", "u\n", "only on spike");
+    git(&r, &["switch", "-q", "main"]);
+    assert!(act(&mut s, "delete", "spike", "", false).contains("not fully merged"));
+    assert!(heads().contains("spike"));
+    assert_eq!(act(&mut s, "delete-force", "spike", "", false), "spike");
+    assert!(!heads().contains("spike"));
+    // The branch checked out is not deleted.
+    assert!(act(&mut s, "delete", "main", "", false).contains("Git failed"));
+
+    // A remote branch gets a local one that follows it; an upstream is set and unset.
+    assert_eq!(
+        act(&mut s, "create-checkout", "feature", "origin/feature", true),
+        "feature"
+    );
+    assert_eq!(
+        git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        "feature"
+    );
+    assert_eq!(
+        git_text(&r, &["config", "branch.feature.remote"]).trim(),
+        "origin"
+    );
+    assert_eq!(act(&mut s, "upstream", "feature", "", false), "feature");
+    assert!(
+        Command::new("git")
+            .args(["config", "branch.feature.merge"])
+            .current_dir(&r.0)
+            .output()
+            .unwrap()
+            .stdout
+            .is_empty()
+    );
+    assert_eq!(
+        act(&mut s, "upstream", "feature", "origin/feature", false),
+        "feature"
+    );
+    assert_eq!(
+        git_text(&r, &["config", "branch.feature.merge"]).trim(),
+        "refs/heads/feature"
+    );
+    assert!(act(&mut s, "upstream", "feature", "nowhere", false).contains("is not a branch"));
+    assert!(act(&mut s, "checkout", "nope", "", false).contains("not a local branch"));
+    assert!(act(&mut s, "frobnicate", "main", "", false).contains("not something to do"));
+}
+
+#[test]
+fn a_checkout_over_changes_is_refused_by_git_and_never_forced() {
+    let (_remote, r, mut s) = branched("vc-br-dirty");
+    let root = r.0.display().to_string();
+    git(&r, &["switch", "-q", "-c", "other"]);
+    commit_file(&r, "a.txt", "other\n", "other edit");
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("a.txt"), "mine\n").unwrap();
+    let said = value(
+        &mut s,
+        &format!("(vc-git-branch-act \"{root}\" \"checkout\" \"other\" \"\" #f)"),
+    );
+    assert!(
+        said.contains("Git failed") && said.contains("commit your changes"),
+        "{said}"
+    );
+    assert_eq!(
+        git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        "main"
+    );
+    assert_eq!(
+        std::fs::read_to_string(r.0.join("a.txt")).unwrap(),
+        "mine\n"
+    );
+    // A repository that names a filter has nothing checked out by Vyne.
+    git(&r, &["checkout", "--", "a.txt"]);
+    git(&r, &["config", "filter.x.smudge", "touch /tmp/vyne-ran-it"]);
+    let said = value(
+        &mut s,
+        &format!("(vc-git-branch-act \"{root}\" \"checkout\" \"other\" \"\" #f)"),
+    );
+    assert!(said.contains("filter or a merge driver"), "{said}");
+}
+
+#[test]
+fn worktrees_are_added_listed_removed_with_a_question_for_changes_and_pruned() {
+    let (_remote, r, mut s) = branched("vc-wt-act");
+    let root = r.0.display().to_string();
+    let place = Directory::with("vc-wt-place", &[]);
+    let at = |name: &str| place.0.join(name).display().to_string();
+    let act = |s: &mut Server, action: &str, path: &str, branch: &str| {
+        value(
+            s,
+            &format!("(vc-git-worktree-act \"{root}\" \"{action}\" \"{path}\" \"{branch}\" \"\")"),
+        )
+    };
+    let trees = |s: &mut Server| listed(s, &format!("(vc-git-worktrees \"{root}\")"));
+
+    assert_eq!(act(&mut s, "add", &at("one"), "spike"), at("one"));
+    assert_eq!(act(&mut s, "add-new", &at("two"), "fresh"), at("two"));
+    assert!(place.0.join("one/a.txt").exists());
+    let rows = trees(&mut s);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    // Path, HEAD, branch, main, locked, why, prunable, changed, here.
+    assert_eq!(
+        (&rows[0][2][..], &rows[0][3][..], &rows[0][8][..]),
+        ("main", "1", "1"),
+        "{rows:?}"
+    );
+    let one = rows.iter().find(|row| row[2] == "spike").unwrap();
+    assert!(
+        one[0].ends_with("/one") && one[3].is_empty() && one[7] == "0" && one[8].is_empty(),
+        "{one:?}"
+    );
+    assert_eq!(
+        listed(&mut s, &format!("(vc-git-branches \"{root}\")"))
+            .iter()
+            .find(|row| row[1] == "spike")
+            .unwrap()[10],
+        one[0]
+    );
+
+    // Paths that climb or reach into .git are refused before Git is asked; so are bad branches.
+    for path in ["../x", "a/../b", "/x/.git/y", "", &format!("{root}/.git/w")] {
+        let said = act(&mut s, "add", path, "spike");
+        assert!(
+            said.contains("not a place for a worktree"),
+            "{path}: {said}"
+        );
+    }
+    assert!(act(&mut s, "add-new", &at("three"), "-x").contains("not a branch name"));
+    assert!(act(&mut s, "add", &at("three"), "nope").contains("not a local branch"));
+    assert!(act(&mut s, "add-new", &at("three"), "spike").contains("already a branch"));
+    assert!(!place.0.join("three").exists());
+
+    // Removing one with changes is refused, saying how; forcing is a separate action.
+    std::fs::write(place.0.join("one/new.txt"), "x").unwrap();
+    assert_eq!(
+        trees(&mut s).iter().find(|row| row[2] == "spike").unwrap()[7],
+        "1"
+    );
+    let said = act(&mut s, "remove", &at("one"), "");
+    assert!(
+        said.contains("--force") && place.0.join("one").exists(),
+        "{said}"
+    );
+    assert_eq!(act(&mut s, "remove-force", &at("one"), ""), at("one"));
+    assert!(!place.0.join("one").exists());
+    // A locked one is refused with Git's reason, even when forced once; the main one never goes.
+    git(
+        &r,
+        &["worktree", "lock", "--reason", "agent working", &at("two")],
+    );
+    let rows = trees(&mut s);
+    let two = rows.iter().find(|row| row[2] == "fresh").unwrap();
+    assert_eq!(
+        (&two[4][..], &two[5][..]),
+        ("1", "agent working"),
+        "{two:?}"
+    );
+    assert!(act(&mut s, "remove-force", &at("two"), "").contains("Git failed"));
+    assert!(place.0.join("two").exists());
+    assert!(act(&mut s, "remove", &root, "").contains("main worktree"));
+    git(&r, &["worktree", "unlock", &at("two")]);
+
+    // A worktree whose directory is gone is stale until pruned.
+    std::fs::remove_dir_all(place.0.join("two")).unwrap();
+    let rows = trees(&mut s);
+    assert!(rows.iter().any(|row| !row[6].is_empty()), "{rows:?}");
+    assert_eq!(act(&mut s, "prune", "", ""), "");
+    assert_eq!(trees(&mut s).len(), 1);
+}
+
+#[test]
+fn the_b_menu_checks_out_and_deletes_after_asking_and_the_table_shows_the_branches() {
+    let (_remote, r, mut s) = branched("vc-br-ui");
+    s.run("C-x g");
+    s.heard();
+    let list = format!(
+        "*vc-branches: {}*",
+        r.0.file_name().unwrap().to_str().unwrap()
+    );
+    let names = |s: &Server| -> Vec<String> {
+        s.editor
+            .surfaces()
+            .by_name(&list)
+            .map(|surface| {
+                surface
+                    .shown("table", "branches")
+                    .iter()
+                    .map(|one| one.row.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // b B: the list, one row for each branch, local ones first.
+    s.run("b B");
+    until(&mut s, |s| names(s).len() == 4);
+    let shown = names(&s);
+    assert!(
+        shown[0].starts_with("● main") && shown.iter().any(|name| name.trim() == "spike"),
+        "{shown:?}"
+    );
+    assert!(
+        shown.iter().any(|name| name.trim() == "origin/feature"),
+        "{shown:?}"
+    );
+    let cursor =
+        |s: &Server| s.editor.surfaces().by_name(&list).unwrap().cursors["branches"].clone();
+    let to = |s: &mut Server, key: &str| {
+        for _ in 0..8 {
+            if cursor(s) == key {
+                return;
+            }
+            s.run("C-n");
+        }
+        panic!("no row {key}: at {}", cursor(s));
+    };
+    // The cursor begins on the branch that is checked out; down to spike, then k and no.
+    assert_eq!(cursor(&s), "local:main");
+    to(&mut s, "local:spike");
+    s.run("k");
+    s.run("n o RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    s.run("k");
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["branch", "--list", "spike"])
+            .trim()
+            .is_empty()
+    });
+    until(&mut s, |s| names(s).len() == 3);
+    // RET on a remote branch makes a local one that follows it and checks it out.
+    to(&mut s, "remote:origin/feature");
+    s.run("RET");
+    until(&mut s, |_| {
+        git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim() == "feature"
+    });
+}
+
+#[test]
+fn the_z_menu_adds_visits_and_removes_worktrees_asking_twice_for_one_with_changes() {
+    let (_remote, r, mut s) = branched("vc-wt-ui");
+    // The default path is a sibling of the repository, named for it and the branch.
+    let sibling = Directory(r.0.with_file_name(format!(
+        "{}-spike",
+        r.0.file_name().unwrap().to_str().unwrap()
+    )));
+    let one = sibling.0.clone();
+    s.run("C-x g");
+    s.heard();
+    // Z b: a branch, then the path; the path asked for starts as a sibling of the repository.
+    s.run("Z b");
+    let listed = found(&mut s);
+    assert!(
+        listed
+            .iter()
+            .any(|candidate| candidate.starts_with("spike ")),
+        "{listed:?}"
+    );
+    s.run("s p i k e");
+    found(&mut s);
+    s.run("RET");
+    s.run("RET");
+    until(&mut s, |_| one.join("a.txt").exists());
+    let head = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&one)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&head.stdout).trim(), "spike");
+
+    // The list: two rows, the cursor on this window's.
+    s.run("Z l");
+    let list = format!(
+        "*vc-worktrees: {}*",
+        r.0.file_name().unwrap().to_str().unwrap()
+    );
+    let rows = |s: &Server| -> Vec<String> {
+        s.editor
+            .surfaces()
+            .by_name(&list)
+            .map(|surface| {
+                surface
+                    .shown("table", "worktrees")
+                    .iter()
+                    .map(|one| one.row.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    until(&mut s, |s| rows(s).len() == 2);
+
+    let cursor =
+        |s: &Server| s.editor.surfaces().by_name(&list).unwrap().cursors["worktrees"].clone();
+    assert!(
+        cursor(&s).trim_end_matches('/') == r.0.display().to_string().trim_end_matches('/')
+            || cursor(&s).ends_with("local"),
+        "{}",
+        cursor(&s)
+    );
+    while !cursor(&s).ends_with("-spike") {
+        s.run("C-n");
+    }
+    // k asks; a change in the worktree makes Git refuse, and a second question says it is lost.
+    std::fs::write(one.join("new.txt"), "x").unwrap();
+    // k asks; a change in the worktree makes Git refuse and say K asks again, plainly.
+    std::fs::write(one.join("new.txt"), "x").unwrap();
+    s.run("k");
+    s.run("y e s RET");
+    s.next_report();
+    s.settle();
+    let said = s.heard().join(" ");
+    assert!(
+        said.contains("K removes it anyway") && one.exists(),
+        "{said}"
+    );
+    s.run("K");
+    s.run("n o RET");
+    assert!(one.exists());
+    s.run("K");
+    s.run("y e s RET");
+    until(&mut s, |_| !one.exists());
+}
+
+#[test]
+fn a_branch_with_commits_of_its_own_is_deleted_only_by_d_after_a_plain_question() {
+    let (_remote, r, mut s) = branched("vc-br-force");
+    git(&r, &["switch", "-q", "spike"]);
+    commit_file(&r, "u.txt", "u\n", "only on spike");
+    git(&r, &["switch", "-q", "main"]);
+    s.run("C-x g");
+    s.heard();
+    s.run("b B");
+    let list = format!(
+        "*vc-branches: {}*",
+        r.0.file_name().unwrap().to_str().unwrap()
+    );
+    let cursor = |s: &Server| {
+        s.editor
+            .surfaces()
+            .by_name(&list)
+            .and_then(|surface| surface.cursors.get("branches").cloned())
+            .unwrap_or_default()
+    };
+    until(&mut s, |s| cursor(s) == "local:main");
+    for _ in 0..6 {
+        if cursor(&s) == "local:spike" {
+            break;
+        }
+        // The branch with the newest commit is listed first.
+        s.run("C-p");
+    }
+    assert_eq!(cursor(&s), "local:spike");
+    // k asks, Git refuses, and the message points to D.
+    s.run("k");
+    s.run("y e s RET");
+    s.next_report();
+    s.settle();
+    let said = s.heard().join(" ");
+    assert!(
+        said.contains("not fully merged") && said.contains("D deletes it anyway"),
+        "{said}"
+    );
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    // D asks that the commits may be lost for good, and no leaves them.
+    s.run("D");
+    s.run("n o RET");
+    assert!(git_text(&r, &["branch", "--list", "spike"]).contains("spike"));
+    s.run("D");
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        git_text(&r, &["branch", "--list", "spike"])
+            .trim()
+            .is_empty()
+    });
+}
+
+// G8a: fetch, pull, push, merge and rebase, and the process buffer.
+
+/// A bare remote, a clone of it that has one commit of its own and a second clone that
+/// pushed two commits to the same file: fetching brings them, pushing is rejected and
+/// pulling conflicts. Returns the remote, the clone and a server in it.
+fn diverged(test: &str) -> (Directory, Directory, Directory, Server) {
+    let remote = Directory::with(&format!("{test}-remote"), &[]);
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    let url = remote.0.display().to_string();
+    let me = Directory::with(&format!("{test}-me"), &[]);
+    git(&me, &["clone", "-q", &url, "."]);
+    identity(&me);
+    git(&me, &["config", "commit.gpgsign", "false"]);
+    commit_file(&me, "f", "one\n", "one");
+    commit_file(&me, "g", "base\n", "base");
+    git(&me, &["push", "-q", "origin", "main"]);
+    let other = Directory::with(&format!("{test}-other"), &[]);
+    git(&other, &["clone", "-q", &url, "."]);
+    identity(&other);
+    git(&other, &["config", "commit.gpgsign", "false"]);
+    commit_file(&other, "f", "two-other\n", "other: change f");
+    commit_file(&other, "g", "base\nmore\n", "other: change g");
+    git(&other, &["push", "-q", "origin", "main"]);
+    commit_file(&me, "f", "two-me\n", "me: change f");
+    let s = server_in(&me, "f");
+    (remote, me, other, s)
+}
+
+/// The line `vc-git-command` builds, or the reason it was refused.
+fn built(
+    s: &mut Server,
+    root: &str,
+    verb: &str,
+    options: &[&str],
+    remote: &str,
+    branch: &str,
+) -> Result<Vec<String>, String> {
+    let options: Vec<String> = options.iter().map(|o| format!("\"{o}\"")).collect();
+    let said = value(
+        s,
+        &format!(
+            "(string-join (vc-git-command \"{root}\" \"{verb}\" (list {}) \"{remote}\" \"{branch}\") \"@@@\")",
+            options.join(" ")
+        ),
+    );
+    let lines: Vec<String> = said.split("@@@").map(str::to_owned).collect();
+    // A line that is built starts with the command as it is read.
+    if lines.len() > 3 && lines.iter().any(|line| line == "/usr/bin/env") {
+        Ok(lines)
+    } else {
+        Err(said)
+    }
+}
+
+/// Runs a built line as Vyne's process runner would, in the repository, with both
+/// outputs in one text. Returns the text and the exit code.
+fn ran(root: &str, line: &[String]) -> (String, i64) {
+    let done = Command::new(&line[1])
+        .args(&line[2..])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let mut text = String::from_utf8_lossy(&done.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&done.stderr));
+    (text, i64::from(done.status.code().unwrap_or(-1)))
+}
+
+/// What `vc-git-summary` says: state, line, hint and the output.
+fn summary(s: &mut Server, root: &str, verb: &str, text: &str, code: i64) -> Vec<String> {
+    let text = text
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
+    let said = value(
+        s,
+        &format!("(string-join (vc-git-summary \"{root}\" \"{verb}\" \"{text}\" {code}) \"@@@\")"),
+    );
+    said.split("@@@").map(str::to_owned).collect()
+}
+
+#[test]
+fn remote_commands_run_with_the_protocols_limited_and_names_checked() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-line");
+    let root = me.0.display().to_string();
+    let line = built(&mut s, &root, "fetch", &["--prune"], "origin", "").unwrap();
+    let all = line.join(" ");
+    for wanted in [
+        "-c protocol.allow=never",
+        "-c protocol.https.allow=always",
+        "-c protocol.ssh.allow=always",
+        "-c protocol.git.allow=always",
+        "-c protocol.file.allow=always",
+        "-c protocol.ext.allow=never",
+        "-c commit.gpgsign=false",
+        "-c core.hooksPath=/dev/null",
+        "GIT_TERMINAL_PROMPT=0",
+        "GIT_EDITOR=true",
+        "GIT_ASKPASS=",
+        "--progress",
+        "--prune",
+        "--end-of-options origin",
+    ] {
+        assert!(all.contains(wanted), "{wanted} in {all}");
+    }
+    assert_eq!(line[0], "git fetch --prune origin");
+    // A push sends HEAD to the branch named, which never takes a leading +.
+    let push = built(
+        &mut s,
+        &root,
+        "push",
+        &["--set-upstream"],
+        "origin",
+        "topic",
+    )
+    .unwrap()
+    .join(" ");
+    assert!(
+        push.contains("--end-of-options origin HEAD:refs/heads/topic"),
+        "{push}"
+    );
+    // Names and arguments that Git would take for something else are refused.
+    for (verb, options, remote, branch, why) in [
+        ("fetch", vec![], "-x", "", "not a remote"),
+        (
+            "fetch",
+            vec![],
+            "ext::sh -c touch /tmp/x",
+            "",
+            "not a remote",
+        ),
+        ("fetch", vec![], "nowhere", "", "not a remote"),
+        ("push", vec![], "origin", "+main", "not a branch name"),
+        ("push", vec![], "origin", "a..b", "not a branch name"),
+        ("push", vec![], "origin", "-f", "not a branch name"),
+        ("push", vec![], "origin", "", "A branch is needed"),
+        (
+            "push",
+            vec!["--force"],
+            "origin",
+            "main",
+            "not an argument of push",
+        ),
+        (
+            "fetch",
+            vec!["--upload-pack=x"],
+            "origin",
+            "",
+            "not an argument of fetch",
+        ),
+        (
+            "pull",
+            vec!["--no-verify"],
+            "origin",
+            "main",
+            "not an argument of pull",
+        ),
+        ("merge", vec![], "", "--orphan", "not a revision"),
+        ("merge", vec![], "", "a..b", "not a commit"),
+        ("rebase", vec![], "", "no-such-thing", "not a commit"),
+        ("frobnicate", vec![], "", "", "not something to run"),
+        ("skip", vec![], "", "", "Nothing is going on"),
+    ] {
+        let said = built(&mut s, &root, verb, &options, remote, branch).unwrap_err();
+        assert!(said.contains(why), "{verb} {remote} {branch}: {said}");
+    }
+    // Force with lease is an argument of its own; plain force never is.
+    assert!(
+        built(
+            &mut s,
+            &root,
+            "push",
+            &["--force-with-lease"],
+            "origin",
+            "main"
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_repository_that_names_a_program_for_the_remote_is_refused_with_why() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-refuse");
+    let root = me.0.display().to_string();
+    for (name, value_) in [
+        ("core.sshCommand", "touch /tmp/vyne-ran-it"),
+        ("core.gitProxy", "touch /tmp/vyne-ran-it"),
+        ("credential.helper", "!touch /tmp/vyne-ran-it"),
+        ("credential.https://x.org.helper", "!touch /tmp/vyne-ran-it"),
+        ("remote.origin.uploadpack", "touch /tmp/vyne-ran-it"),
+        ("remote.origin.receivepack", "touch /tmp/vyne-ran-it"),
+        ("remote.origin.vcs", "x"),
+        (
+            "url.ext::sh -c touch /tmp/vyne-ran-it %S.insteadOf",
+            "https://x.org/",
+        ),
+    ] {
+        git(&me, &["config", "--local", name, value_]);
+        for verb in ["fetch", "pull", "push"] {
+            let (remote, branch) = if verb == "fetch" {
+                ("origin", "")
+            } else {
+                ("origin", "main")
+            };
+            let said = built(&mut s, &root, verb, &[], remote, branch).unwrap_err();
+            assert!(
+                said.contains("name a program") && said.contains("do it in a terminal"),
+                "{name}: {said}"
+            );
+        }
+        git(&me, &["config", "--local", "--unset-all", name]);
+        assert!(
+            built(&mut s, &root, "fetch", &[], "origin", "").is_ok(),
+            "{name} was unset"
+        );
+    }
+    // A setting that an included file of the repository's own config makes counts too.
+    let extra = me.0.join(".git").join("extra.cfg");
+    std::fs::write(&extra, "[core]\n\tsshCommand = touch /tmp/vyne-ran-it\n").unwrap();
+    git(&me, &["config", "--local", "include.path", "extra.cfg"]);
+    let said = built(&mut s, &root, "fetch", &[], "origin", "").unwrap_err();
+    assert!(said.to_lowercase().contains("sshcommand"), "{said}");
+    git(&me, &["config", "--local", "--unset", "include.path"]);
+    // The user's own settings are theirs: a global one is not looked at.
+    // A filter or a merge driver stops what checks files out, not a fetch or a push.
+    git(&me, &["config", "merge.x.driver", "touch /tmp/vyne-ran-it"]);
+    assert!(built(&mut s, &root, "fetch", &[], "origin", "").is_ok());
+    assert!(built(&mut s, &root, "push", &[], "origin", "main").is_ok());
+    for verb in ["pull", "merge", "rebase"] {
+        let said = built(&mut s, &root, verb, &[], "origin", "main")
+            .map(|_| String::new())
+            .unwrap_or_else(|why| why);
+        let target = if verb == "pull" { "origin" } else { "" };
+        let said2 = built(
+            &mut s,
+            &root,
+            verb,
+            &[],
+            target,
+            if verb == "pull" {
+                "main"
+            } else {
+                "origin/main"
+            },
+        )
+        .unwrap_err();
+        assert!(
+            said2.contains("filter or a merge driver"),
+            "{verb}: {said} {said2}"
+        );
+    }
+}
+
+#[test]
+fn a_fetch_a_rejected_push_and_a_conflicting_pull_say_what_came_of_them() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-runs");
+    let root = me.0.display().to_string();
+    // Fetch: the two commits of the other clone are new.
+    let line = built(&mut s, &root, "fetch", &[], "origin", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "fetch", &text, code);
+    assert_eq!(said[0], "ok", "{said:?} {text}");
+    assert!(said[1].contains("2 new commits on main"), "{said:?}");
+    let again = ran(&root, &line);
+    let said = summary(&mut s, &root, "fetch", &again.0, again.1);
+    assert_eq!(
+        (said[0].as_str(), said[1].as_str()),
+        ("ok", "nothing new"),
+        "{said:?}"
+    );
+    // Push: refused, because the remote has commits that are not here.
+    let line = built(&mut s, &root, "push", &[], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_ne!(code, 0);
+    let said = summary(&mut s, &root, "push", &text, code);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("failed", "rejected"),
+        "{said:?} {text}"
+    );
+    assert!(said[1].contains("rejected"), "{said:?}");
+    assert_eq!(
+        value(
+            &mut s,
+            &format!("(vc-git-behind \"{root}\" \"origin\" \"main\")")
+        ),
+        "2"
+    );
+    // Pull with a merge stops at the conflict, which is a merge going on.
+    let line = built(&mut s, &root, "pull", &[], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "pull", &text, code);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("stopped", "conflict"),
+        "{said:?} {text}"
+    );
+    let now = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation \"{root}\") \"|\")"),
+    );
+    assert!(now.starts_with("merge|"), "{now}");
+    assert_eq!(
+        value(
+            &mut s,
+            &format!("(string-join (vc-git-conflicts \"{root}\") \"|\")")
+        ),
+        "f"
+    );
+    // Skipping a merge is refused; aborting it ends it.
+    assert!(
+        built(&mut s, &root, "skip", &[], "", "")
+            .unwrap_err()
+            .contains("cannot be skipped")
+    );
+    let line = built(&mut s, &root, "abort", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(summary(&mut s, &root, "abort", &text, code)[1], "aborted");
+    assert!(
+        value(
+            &mut s,
+            &format!("(string-join (vc-git-operation \"{root}\") \"|\")")
+        )
+        .starts_with('|')
+    );
+    // Pull with a rebase stops at the commit that conflicts: step 1 of 1.
+    let line = built(&mut s, &root, "pull", &["--rebase"], "origin", "main").unwrap();
+    let (text, code) = ran(&root, &line);
+    let said = summary(&mut s, &root, "pull", &text, code);
+    assert_eq!(said[0], "stopped", "{said:?} {text}");
+    assert!(said[1].contains("at 1/1"), "{said:?}");
+    let now = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation \"{root}\") \"|\")"),
+    );
+    assert!(now.starts_with("rebase|1|1|main|"), "{now}");
+    // Resolved and staged, it continues, and then a push goes through and sets the upstream.
+    std::fs::write(me.0.join("f"), "settled\n").unwrap();
+    git(&me, &["add", "f"]);
+    let line = built(&mut s, &root, "continue", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(summary(&mut s, &root, "continue", &text, code)[0], "ok");
+    let line = built(
+        &mut s,
+        &root,
+        "push",
+        &["--set-upstream"],
+        "origin",
+        "topic",
+    )
+    .unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "push", &text, code);
+    assert_eq!(said[0], "ok", "{said:?}");
+    assert!(said[1].contains("new branch"), "{said:?}");
+    assert!(git_text(&me, &["ls-remote", "--heads", "origin"]).contains("refs/heads/topic"));
+    // The rebase can be skipped, too: make it stop again, then skip.
+    commit_file(&_other, "f", "three-other\n", "other: again");
+    git(&_other, &["push", "-q", "origin", "main"]);
+    commit_file(&me, "f", "again-me\n", "me: again");
+    git(&me, &["fetch", "-q"]);
+    let line = built(&mut s, &root, "rebase", &[], "", "origin/main").unwrap();
+    let (text, code) = ran(&root, &line);
+    assert_eq!(
+        summary(&mut s, &root, "rebase", &text, code)[0],
+        "stopped",
+        "{text}"
+    );
+    let line = built(&mut s, &root, "skip", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &line);
+    // The next commit conflicts as well, so it stops again, a step on.
+    let said = summary(&mut s, &root, "skip", &text, code);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("stopped", "conflict"),
+        "{said:?} {text}"
+    );
+    let line = built(&mut s, &root, "abort", &[], "", "").unwrap();
+    assert_eq!(ran(&root, &line).1, 0);
+}
+
+#[test]
+fn what_git_prints_has_no_password_in_it_and_a_missing_credential_is_said_plainly() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-secret");
+    let root = me.0.display().to_string();
+    let text = "From https://me:s3cret-token@host.example/a/b.git\n * branch main -> FETCH_HEAD\nfatal: could not read Username for 'https://host.example': terminal prompts disabled\n";
+    let said = summary(&mut s, &root, "fetch", text, 128);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("failed", "credentials"),
+        "{said:?}"
+    );
+    assert!(
+        said[1].contains("ssh-agent") && said[1].contains("credential helper"),
+        "{said:?}"
+    );
+    assert!(!said.join("\n").contains("s3cret-token"), "{said:?}");
+    assert!(said[3].contains("https://host.example/a/b.git"));
+    assert_eq!(
+        value(
+            &mut s,
+            "(vc-strip-userinfo \"to ssh://git:pw@h.org/x and https://a:b@c/d\")"
+        ),
+        "to ssh://h.org/x and https://c/d"
+    );
+    // Ended by the user.
+    assert_eq!(
+        summary(&mut s, &root, "push", "", -1)[1],
+        "stopped before it ended"
+    );
+}
+
+/// Runs the Git process the editor asked for, with its output given as the server would
+/// give it, and tells how it ended.
+fn run_git_process(s: &mut Server) -> Vec<String> {
+    let (buffer, process, command, directory) = s
+        .asked
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Process(ProcessJob::Start {
+                buffer,
+                process,
+                command,
+                directory,
+                ..
+            }) => Some((*buffer, *process, command.clone(), directory.clone())),
+            _ => None,
+        })
+        .expect("a process is asked for");
+    s.asked.clear();
+    let done = Command::new(&command[0])
+        .args(&command[1..])
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    let mut text = String::from_utf8_lossy(&done.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&done.stderr));
+    s.send(Event::ProcessOutput {
+        buffer,
+        process,
+        printed: vyne_core::Printed {
+            text,
+            faces: Vec::new(),
+            rewind: false,
+        },
+    });
+    s.settle();
+    s.send(Event::ProcessEnded {
+        buffer,
+        process,
+        end: ProcessEnd::Exited(done.status.code().unwrap_or(-1)),
+    });
+    s.settle();
+    command
+}
+
+fn buffer_text(s: &mut Server, name: &str) -> String {
+    s.command("probe-buffer", "C-c q", &format!("(message! cx (to-string (buffer-substring-of cx (buffer-id cx \"{name}\") 0 (buffer-size-of cx (buffer-id cx \"{name}\")))))"));
+    s.run("C-c q");
+    s.heard().pop().unwrap_or_default()
+}
+
+#[test]
+fn the_menus_run_git_into_the_process_buffer_and_the_status_reads_again() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-ui");
+    let name = format!(
+        "*vc-process: {}*",
+        me.0.file_name().unwrap().to_str().unwrap()
+    );
+    s.run("C-x g");
+    s.heard();
+    // f u: fetch from the upstream's remote, on a task, into a run of its own.
+    s.run("f u");
+    s.heard();
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(
+        command.iter().any(|part| part == "fetch") && command.iter().any(|part| part == "origin"),
+        "{command:?}"
+    );
+    wait_for(&mut s, &name, "✓ git fetch origin");
+    let text = buffer_text(&mut s, &name);
+    assert!(
+        text.contains("✓ git fetch origin") && text.contains("2 new commits on main"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("▾ ✓"),
+        "a run that went well is folded: {text}"
+    );
+    // The status shows the commits that arrived: behind by two, ahead by one.
+    let status = buffer_text(
+        &mut s,
+        &format!("*vc: {}*", me.0.file_name().unwrap().to_str().unwrap()),
+    );
+    assert!(status.contains("↑1 ↓2"), "{status}");
+    // P u: the push is rejected, which the buffer explains, with the fixes.
+    s.run("P u");
+    until(&mut s, started);
+    run_git_process(&mut s);
+    wait_for(&mut s, &name, "✗ git push origin main");
+    let text = buffer_text(&mut s, &name);
+    assert!(
+        text.contains("rejected")
+            && text.contains("Push rejected: origin/main has 2 commits you don't have"),
+        "{text}"
+    );
+    assert!(
+        text.contains("r  Pull with rebase, then push") && text.contains("Force with lease"),
+        "{text}"
+    );
+    assert_eq!(
+        git_text(&me, &["rev-parse", "HEAD"]),
+        git_text(&me, &["rev-parse", "main"])
+    );
+    // Nothing was pushed.
+    assert!(
+        !git_text(&me, &["ls-remote", "origin", "main"])
+            .contains(git_text(&me, &["rev-parse", "HEAD"]).trim())
+    );
+}
+
+/// Takes what tasks report until a buffer says something.
+fn wait_for(s: &mut Server, name: &str, wanted: &str) {
+    for _ in 0..200 {
+        s.settle();
+        if buffer_text(s, name).contains(wanted) {
+            return;
+        }
+        s.next_report();
+    }
+    panic!("{wanted} never came to {name}: {}", buffer_text(s, name));
+}
+
+#[test]
+fn a_pull_that_conflicts_stops_and_the_status_says_which_rebase_and_offers_its_keys() {
+    let (_remote, me, _other, mut s) = diverged("vc-g8-stop");
+    let short = me.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let (process, status) = (format!("*vc-process: {short}*"), format!("*vc: {short}*"));
+    s.run("C-x g");
+    s.heard();
+    // F - r u: pull from the upstream with a rebase, which stops at the conflict.
+    s.run("F - r u");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(
+        command.iter().any(|part| part == "--rebase")
+            && !command.iter().any(|part| part == "--force"),
+        "{command:?}"
+    );
+    wait_for(&mut s, &process, "stopped at 1/1 on a conflict");
+    let text = buffer_text(&mut s, &process);
+    assert!(
+        text.contains("✗ git pull --rebase origin main")
+            && text.contains("Conflicted files:")
+            && text.contains("S  skip this commit"),
+        "{text}"
+    );
+    // The status has the rebase, its step and its keys, and the file under Unmerged.
+    let text = buffer_text(&mut s, &status);
+    assert!(
+        text.contains("Rebasing: main onto")
+            && text.contains("step 1/1")
+            && text.contains("r c continue · r s skip · r a abort"),
+        "{text}"
+    );
+    assert!(text.contains("Unmerged (1)"), "{text}");
+    // Continuing with the file still in conflict is refused before Git is asked.
+    s.run("r c");
+    assert!(s.heard().join(" ").contains("still have conflicts"));
+}
+
+// G8b: the interactive rebase's todo, and stashes.
+
+/// A string as Scheme text, for code that is built here.
+fn quoted(text: &str) -> String {
+    format!(
+        "\"{}\"",
+        text.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+    )
+}
+
+/// A repository with a branch `base` at its first commit and five commits above it.
+fn five(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["branch", "base"]);
+    for (n, word) in ["one", "two", "three", "four", "five"].iter().enumerate() {
+        commit_file(&r, &format!("f{n}.txt"), &format!("{word}\n"), word);
+    }
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+#[test]
+fn an_interactive_rebase_is_given_the_checked_todo_and_stops_at_a_reword() {
+    let (r, mut s) = five("vc-g8b-rebase");
+    let root = r.0.display().to_string();
+    let todo = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    let todo = todo.replace("\\n", "\n");
+    let parts: Vec<&str> = todo.split("@@@").collect();
+    assert_eq!((parts[1], parts[3]), ("main", "5"), "{todo}");
+    assert!(
+        parts[4].starts_with("# Rebase 5 commits of main onto "),
+        "{todo}"
+    );
+    // A fixup, a reword and a drop; the rest are picked.
+    let mut chosen = String::new();
+    for line in parts[4].lines() {
+        let verb = [(" two", "fixup"), (" three", "reword"), (" four", "drop")]
+            .iter()
+            .find(|(subject, _)| line.ends_with(subject))
+            .map(|(_, verb)| *verb);
+        match verb {
+            Some(verb) => chosen.push_str(&line.replacen("pick", verb, 1)),
+            None => chosen.push_str(line),
+        }
+        chosen.push('\n');
+    }
+    let saved = value(
+        &mut s,
+        &format!(
+            "(vc-git-rebase-save {} \"base\" {})",
+            quoted(&root),
+            quoted(&chosen)
+        ),
+    );
+    let saved = saved.replace("\\n", "\n");
+    assert!(
+        saved.contains("\nfixup ")
+            && saved.contains("\nedit ")
+            && saved.contains("\ndrop ")
+            && !saved.contains("\nreword "),
+        "{saved}"
+    );
+    // What is not a verb Vyne allows, or not a commit of the range, is refused.
+    for (text, why) in [
+        ("pick 0000000 x\n", "not one of the commits"),
+        ("exec touch /tmp/vyne-ran-it\n", "not allowed"),
+        ("break\n", "break"),
+        ("# nothing\n", "Nothing to rebase"),
+    ] {
+        let said = value(
+            &mut s,
+            &format!(
+                "(vc-git-rebase-save {} \"base\" {})",
+                quoted(&root),
+                quoted(text)
+            ),
+        );
+        assert!(said.contains(why), "{text:?}: {said}");
+    }
+    // The file is checked once more as Git is started: a line put in it by hand is refused.
+    let file = parts[0];
+    std::fs::write(file, "exec true\n").unwrap();
+    assert!(
+        built(&mut s, &root, "rebase-i", &[], "", "base")
+            .unwrap_err()
+            .contains("not allowed")
+    );
+    let again = value(
+        &mut s,
+        &format!(
+            "(vc-git-rebase-save {} \"base\" {})",
+            quoted(&root),
+            quoted(&chosen)
+        ),
+    );
+    assert_eq!(again.replace("\\n", "\n"), saved);
+
+    let line = built(&mut s, &root, "rebase-i", &[], "", "base").unwrap();
+    let all = line.join(" ");
+    assert!(
+        all.contains("GIT_SEQUENCE_EDITOR=/bin/cp -- '") && all.contains("--end-of-options"),
+        "{all}"
+    );
+    assert!(
+        all.contains("GIT_EDITOR=true") && all.contains("-c commit.gpgsign=false"),
+        "{all}"
+    );
+    let (text, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{text}");
+    // The rebase stopped at the commit that was to be reworded.
+    let said = summary(&mut s, &root, "rebase-i", &text, code);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("stopped", "reword"),
+        "{said:?}"
+    );
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["three", "one"]
+    );
+    let operation = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)),
+    );
+    assert!(
+        operation.starts_with("rebase|") && operation.ends_with("|1"),
+        "{operation}"
+    );
+    let go = built(&mut s, &root, "continue", &[], "", "").unwrap();
+    let (text, code) = ran(&root, &go);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["five", "three", "one"]
+    );
+    // The two was folded into the one, and the four dropped.
+    assert_eq!(
+        git_text(&r, &["show", "--stat", "--format=", "HEAD~2"])
+            .lines()
+            .filter(|l| l.contains("f"))
+            .count(),
+        3
+    );
+    assert_eq!(
+        value(&mut s, &format!("(vc-git-rebase-forget {})", quoted(&root))),
+        "#true"
+    );
+}
+
+#[test]
+fn a_rebase_that_has_no_todo_or_no_commits_is_not_started() {
+    let (r, mut s) = five("vc-g8b-none");
+    let root = r.0.display().to_string();
+    assert!(
+        built(&mut s, &root, "rebase-i", &[], "", "base")
+            .unwrap_err()
+            .contains("No rebase todo is waiting")
+    );
+    let said = value(
+        &mut s,
+        &format!("(vc-git-rebase-todo {} \"HEAD\")", quoted(&root)),
+    );
+    assert!(said.contains("Nothing to rebase"), "{said}");
+    let said = value(
+        &mut s,
+        &format!("(vc-git-rebase-todo {} \"--orphan\")", quoted(&root)),
+    );
+    assert!(said.contains("not a revision"), "{said}");
+}
+
+#[test]
+fn stashes_are_listed_previewed_and_named_only_by_position() {
+    let r = repository("vc-g8b-stash", &[("a.txt", b"a\n")]);
+    identity(&r);
+    for (note, text) in [("first stash", "a1\n"), ("second stash", "a2\n")] {
+        std::fs::write(r.0.join("a.txt"), text).unwrap();
+        git(&r, &["stash", "push", "-m", note]);
+    }
+    let mut s = server_in(&r, "a.txt");
+    let root = r.0.display().to_string();
+    let rows = listed(&mut s, &format!("(vc-git-stashes {})", quoted(&root)));
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(
+        (rows[0][1].as_str(), rows[1][1].as_str()),
+        ("stash@{0}", "stash@{1}")
+    );
+    assert!(
+        rows[0][2].contains("second stash") && rows[0][5] == "main",
+        "{rows:?}"
+    );
+    let preview = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-stash-preview {} \"stash@{{1}}\") \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    let preview = preview.replace("\\n", "\n");
+    let parts: Vec<&str> = preview.split("@@@").collect();
+    assert_eq!(
+        &parts[..6],
+        ["stash@{1}", "main", "1", "1", "1", "0"],
+        "{preview}"
+    );
+    assert_eq!(parts[7], "▾ a.txt\n@@ -1 +1 @@\n-a\n+a1", "{preview}");
+    // Nothing but a position of the list is a stash; no option or ref gets to Git.
+    for name in [
+        "--help",
+        "stash@{2}",
+        "HEAD",
+        "stash@{0} stash@{1}",
+        "refs/stash",
+        "stash@{-1}",
+        "",
+    ] {
+        let said = value(
+            &mut s,
+            &format!("(vc-git-stash-preview {} {})", quoted(&root), quoted(name)),
+        );
+        assert!(
+            said.contains("is not a stash of this repository"),
+            "{name:?}: {said}"
+        );
+        let said = built(&mut s, &root, "stash-drop", &[], name, "").unwrap_err();
+        assert!(
+            said.contains("is not a stash of this repository"),
+            "{name:?}: {said}"
+        );
+    }
+    assert!(
+        built(&mut s, &root, "stash-push", &["--all"], "", "")
+            .unwrap_err()
+            .contains("not an argument")
+    );
+    assert!(
+        built(&mut s, &root, "stash-push", &[], "", "two\nlines")
+            .unwrap_err()
+            .contains("one line")
+    );
+    assert!(
+        built(&mut s, &root, "stash-branch", &[], "stash@{0}", "-x")
+            .unwrap_err()
+            .contains("not a branch name")
+    );
+    assert_eq!(
+        built(&mut s, &root, "stash-apply", &[], "stash@{1}", "").unwrap()[0],
+        "git stash apply stash@{1}"
+    );
+
+    // A pop that conflicts says so and keeps the stash.
+    commit_file(&r, "a.txt", "changed in the commit\n", "move a");
+    let pop = built(&mut s, &root, "stash-pop", &[], "stash@{0}", "").unwrap();
+    let (text, code) = ran(&root, &pop);
+    assert_ne!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "stash-pop", &text, code);
+    assert_eq!(
+        (said[0].as_str(), said[2].as_str()),
+        ("failed", "stash-conflict"),
+        "{said:?}"
+    );
+    assert!(said[1].contains("the stash is kept"), "{said:?}");
+    assert_eq!(git_text(&r, &["stash", "list"]).lines().count(), 2);
+    // Dropping says which commit it was, and stashing says it did.
+    git(&r, &["reset", "-q", "--hard"]);
+    let drop = built(&mut s, &root, "stash-drop", &[], "stash@{0}", "").unwrap();
+    let (text, code) = ran(&root, &drop);
+    assert_eq!(code, 0, "{text}");
+    let said = summary(&mut s, &root, "stash-drop", &text, code);
+    assert!(said[1].starts_with("Dropped "), "{said:?}");
+    std::fs::write(r.0.join("a.txt"), "again\n").unwrap();
+    std::fs::write(r.0.join("new.txt"), "untracked\n").unwrap();
+    let push = built(
+        &mut s,
+        &root,
+        "stash-push",
+        &["--include-untracked"],
+        "",
+        "a message",
+    )
+    .unwrap();
+    let (text, code) = ran(&root, &push);
+    assert_eq!(code, 0, "{text}");
+    assert!(git_text(&r, &["stash", "list"]).contains("a message"));
+    assert!(!r.0.join("new.txt").exists());
+    let rows = listed(&mut s, &format!("(vc-git-stashes {})", quoted(&root)));
+    let preview = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-stash-preview {} \"stash@{{0}}\") \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    assert!(
+        preview.starts_with("stash@{0}@@@main@@@1@@@1@@@1@@@1@@@"),
+        "{rows:?} {preview}"
+    );
+}
+
+/// Stops an interactive rebase of `five`'s commits at the reword of "three", through the UI.
+fn rebased_to_reword(test: &str) -> (Directory, Server) {
+    let (r, mut s) = five(test);
+    let root = r.0.display().to_string();
+    let todo = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    let todo = todo.replace("\\n", "\n");
+    let mut chosen = String::new();
+    for line in todo.split("@@@").nth(4).unwrap().lines() {
+        chosen.push_str(&if line.ends_with(" three") {
+            line.replacen("pick", "reword", 1)
+        } else {
+            line.to_owned()
+        });
+        chosen.push('\n');
+    }
+    value(
+        &mut s,
+        &format!(
+            "(vc-git-rebase-save {} \"base\" {})",
+            quoted(&root),
+            quoted(&chosen)
+        ),
+    );
+    s.command(
+        "go-rebase",
+        "C-c R",
+        &format!(
+            "(vc-run! cx {} \"rebase-i\" (list) \"\" \"base\" \"\")",
+            quoted(&root)
+        ),
+    );
+    s.run("C-c R");
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.contains("to reword the commit"))
+    });
+    s.command("probe-ready", "C-c Q", "(vc-mg-ready! cx)");
+    s.run("C-c Q");
+    until(&mut s, |s| {
+        s.asked.iter().any(|effect| matches!(effect, Effect::ReadFile { path, .. } if path.ends_with("COMMIT_EDITMSG")))
+    });
+    open_asked(&mut s);
+    (r, s)
+}
+
+#[test]
+fn a_rebase_that_stops_at_a_reword_opens_the_message_and_c_c_c_amends_it_and_goes_on() {
+    let (r, mut s) = rebased_to_reword("vc-g10-reword-amend");
+    assert!(s.text().starts_with("three\n"), "{}", s.text());
+    s.enter(A, "better ");
+    s.run("C-c C-c");
+    run_process(&mut s);
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |_| !r.0.join(".git/rebase-merge").exists());
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["five", "four", "better three", "two", "one"]
+    );
+}
+
+#[test]
+fn c_c_k_in_a_reword_goes_on_with_the_message_as_it_is() {
+    let (r, mut s) = rebased_to_reword("vc-g10-reword-leave");
+    s.enter(A, "never used ");
+    s.run("C-c C-k");
+    until(&mut s, started);
+    run_process(&mut s);
+    until(&mut s, |_| !r.0.join(".git/rebase-merge").exists());
+    assert_eq!(
+        git_text(&r, &["log", "--format=%s", "base..HEAD"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["five", "four", "three", "two", "one"]
+    );
+}
+
+#[test]
+fn a_repository_that_names_a_filter_is_not_stashed_into_or_rebased() {
+    let (r, mut s) = five("vc-g8b-filter");
+    let root = r.0.display().to_string();
+    git(&r, &["config", "filter.x.clean", "true"]);
+    for verb in ["stash-push", "stash-apply", "stash-pop", "stash-branch"] {
+        let said = built(&mut s, &root, verb, &[], "stash@{0}", "b").unwrap_err();
+        assert!(said.contains("filter or a merge driver"), "{verb}: {said}");
+    }
+    let todo = value(
+        &mut s,
+        &format!(
+            "(string-join (vc-git-rebase-todo {} \"base\") \"@@@\")",
+            quoted(&root)
+        ),
+    );
+    let text = todo.split("@@@").nth(4).unwrap().to_owned();
+    value(
+        &mut s,
+        &format!(
+            "(vc-git-rebase-save {} \"base\" {})",
+            quoted(&root),
+            quoted(&text)
+        ),
+    );
+    assert!(
+        built(&mut s, &root, "rebase-i", &[], "", "base")
+            .unwrap_err()
+            .contains("filter or a merge driver")
+    );
+}
+
+// G9: the merge editor.
+
+/// A repository whose merge of `side` stopped on a.txt, which has two conflicts, and b.txt.
+fn merging(test: &str) -> (Directory, Server) {
+    let r = repository(
+        test,
+        &[("a.txt", b"top\none\nmid\ntwo\nend\n"), ("b.txt", b"b\n")],
+    );
+    identity(&r);
+    git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.0.join("a.txt"), "top\nONE\nmid\nTWO\nend\n").unwrap();
+    std::fs::write(r.0.join("b.txt"), "side\n").unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "side"]);
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("a.txt"), "top\nuno\nmid\ndos\nend\n").unwrap();
+    std::fs::write(r.0.join("b.txt"), "main\n").unwrap();
+    git(&r, &["commit", "-q", "-a", "-m", "main"]);
+    // The merge stops on its conflicts: Git says so by failing.
+    let stopped = Command::new("git")
+        .args(["merge", "side"])
+        .current_dir(&r.0)
+        .output()
+        .unwrap();
+    assert!(!stopped.status.success());
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+fn named_text(s: &Server, name: &str) -> Option<String> {
+    s.editor
+        .buffers()
+        .find(|(_, open)| open.name() == name)
+        .map(|(_, open)| open.buffer().text().to_string())
+}
+
+/// The label of A's prompt, if one is open.
+fn question(s: &Server) -> Option<String> {
+    s.editor
+        .session(A)
+        .unwrap()
+        .prompt()
+        .map(|prompt| prompt.label().to_owned())
+}
+
+/// Opens the merge editor on the nth unmerged file of the status buffer (1 is the first),
+/// and waits until its result is drawn and editable.
+fn merge_open(s: &mut Server, name: &str, nth: usize) {
+    s.run("C-x g");
+    s.heard();
+    s.run(&"n ".repeat(nth + 1));
+    s.run("RET");
+    let buffer = format!("*vc-merge: {name}*");
+    until(s, |s| {
+        named_text(s, &buffer).is_some_and(|text| text.contains("<<<<<<<"))
+    });
+    s.settle();
+    s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+    s.run("C-c R");
+}
+
+fn staged_unmerged(r: &Directory) -> String {
+    String::from_utf8(out(r, &["ls-files", "-u"])).unwrap()
+}
+
+#[test]
+fn the_merge_editor_chooses_undoes_and_marks_resolved_in_a_temporary_repository() {
+    let (r, mut s) = merging("vc-g9-flow");
+    merge_open(&mut s, "a.txt", 1);
+    let result = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert!(result.starts_with("top\n<<<<<<< ours\nuno\n"), "{result}");
+    let panes = named_text(&s, "*vc-merge-panes: a.txt*").unwrap();
+    assert!(
+        panes.contains("conflict 1 of 2") && panes.contains("uno") && panes.contains("ONE"),
+        "{panes}"
+    );
+
+    // Ours for the first conflict, then undone, then theirs.
+    s.run("C-c m o");
+    let text = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert!(text.starts_with("top\nuno\nmid\n<<<<<<<"), "{text}");
+    s.run("C-/");
+    assert_eq!(named_text(&s, "*vc-merge: a.txt*").unwrap(), result);
+    s.run("C-c m t");
+    assert!(
+        named_text(&s, "*vc-merge: a.txt*")
+            .unwrap()
+            .starts_with("top\nONE\nmid\n<<<<<<<")
+    );
+    // Both, ours first, for the conflict left.
+    s.run("C-c m b");
+    let text = named_text(&s, "*vc-merge: a.txt*").unwrap();
+    assert_eq!(text, "top\nONE\nmid\ndos\nTWO\nend\n");
+    // Nothing is written or staged until asked.
+    assert!(
+        std::fs::read_to_string(r.0.join("a.txt"))
+            .unwrap()
+            .contains("<<<<<<<")
+    );
+    assert!(staged_unmerged(&r).contains("a.txt"));
+
+    // Mark resolved: no marker is left, so no question; the file is written and staged.
+    s.run("C-c C-c");
+    until(&mut s, |_| {
+        !std::fs::read_to_string(r.0.join("a.txt"))
+            .unwrap()
+            .contains("<<<<<<<")
+    });
+    s.settle();
+    assert_eq!(
+        std::fs::read_to_string(r.0.join("a.txt")).unwrap(),
+        "top\nONE\nmid\ndos\nTWO\nend\n"
+    );
+    assert!(
+        !staged_unmerged(&r).contains("a.txt"),
+        "{}",
+        staged_unmerged(&r)
+    );
+    assert!(staged_unmerged(&r).contains("b.txt"));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("1 file is still unmerged")),
+        "still one file"
+    );
+}
+
+#[test]
+fn markers_left_are_asked_about_and_the_default_is_no() {
+    let (r, mut s) = merging("vc-g9-markers");
+    let before = std::fs::read(r.0.join("b.txt")).unwrap();
+    merge_open(&mut s, "b.txt", 2);
+    s.run("C-c C-c");
+    let label = question(&s).expect("a question");
+    assert!(label.contains("still between markers"), "{label}");
+    s.run("RET");
+    assert_eq!(
+        std::fs::read(r.0.join("b.txt")).unwrap(),
+        before,
+        "nothing was written"
+    );
+    assert!(staged_unmerged(&r).contains("b.txt"));
+}
+
+#[test]
+fn leaving_keeps_the_file_unmerged_and_asks_when_choices_are_unsaved() {
+    let (r, mut s) = merging("vc-g9-leave");
+    let before = std::fs::read(r.0.join("b.txt")).unwrap();
+    merge_open(&mut s, "b.txt", 2);
+    s.run("C-c m t");
+    s.run("C-c C-k");
+    assert!(question(&s).is_some_and(|label| label.contains("unsaved")));
+    s.run("RET");
+    assert!(
+        named_text(&s, "*vc-merge: b.txt*").is_some(),
+        "the default stays in the editor"
+    );
+    s.run("C-c C-k");
+    s.run("y e s RET");
+    assert!(named_text(&s, "*vc-merge: b.txt*").is_none());
+    assert_eq!(std::fs::read(r.0.join("b.txt")).unwrap(), before);
+    assert!(staged_unmerged(&r).contains("b.txt"));
+}
+
+#[test]
+fn when_no_file_is_left_unmerged_the_merge_is_offered_to_continue() {
+    let (r, mut s) = merging("vc-g9-continue");
+    for (name, nth) in [("b.txt", 2), ("a.txt", 1)] {
+        merge_open(&mut s, name, nth);
+        s.run("C-c m O");
+        s.run("C-c C-c");
+        let target = r.0.join(name);
+        until(&mut s, |_| {
+            !std::fs::read_to_string(&target)
+                .unwrap()
+                .contains("<<<<<<<")
+        });
+        s.settle();
+    }
+    assert!(staged_unmerged(&r).is_empty());
+    let label = question(&s).expect("the offer to continue");
+    assert!(
+        label.contains("No file is unmerged. Continue the merge?"),
+        "{label}"
+    );
+    s.run("RET");
+    assert!(r.0.join(".git/MERGE_HEAD").exists(), "no is the default");
+}
+
+/// A merge that stops on a file deleted by them (a.txt), a binary file (bin.dat) and a file
+/// that one side renamed while the other deleted it (old.txt, which is new.txt).
+fn merging_other(test: &str) -> (Directory, Server) {
+    let lines: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+    let r = repository(
+        test,
+        &[
+            ("a.txt", b"x\n"),
+            ("bin.dat", b"a\0b\n"),
+            ("old.txt", lines.as_bytes()),
+        ],
+    );
+    identity(&r);
+    git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.0.join("bin.dat"), b"s\0side\n").unwrap();
+    std::fs::remove_file(r.0.join("a.txt")).unwrap();
+    git(&r, &["mv", "old.txt", "new.txt"]);
+    git(&r, &["commit", "-q", "-a", "-m", "side"]);
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("bin.dat"), b"m\0main\n").unwrap();
+    std::fs::write(r.0.join("a.txt"), "changed\nmore\n").unwrap();
+    git(&r, &["rm", "-q", "old.txt"]);
+    git(&r, &["commit", "-q", "-a", "-m", "main"]);
+    assert!(
+        !Command::new("git")
+            .args(["merge", "side"])
+            .current_dir(&r.0)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let s = server_in(&r, "a.txt");
+    (r, s)
+}
+
+fn conflicts_name(r: &Directory) -> String {
+    format!(
+        "*vc-conflicts: {}*",
+        r.0.file_name().unwrap().to_string_lossy()
+    )
+}
+
+/// Opens the conflicts buffer from the status buffer with C, and waits for it to be drawn.
+fn conflicts_open(r: &Directory, s: &mut Server) -> String {
+    s.run("C-x g");
+    s.heard();
+    s.run("C");
+    let name = conflicts_name(r);
+    until(s, |s| {
+        named_text(s, &name).is_some_and(|text| text.contains("merge tool"))
+    });
+    s.settle();
+    named_text(s, &name).unwrap()
+}
+
+#[test]
+fn a_conflict_that_is_not_text_opens_the_conflicts_buffer_and_not_the_merge_editor() {
+    let (r, mut s) = merging_other("vc-g10-open");
+    for (name, nth) in [("a.txt", 1), ("bin.dat", 2)] {
+        s.run("C-x g");
+        s.heard();
+        s.run(&"n ".repeat(nth + 1));
+        s.run("RET");
+        let buffer = conflicts_name(&r);
+        let editor = format!("*vc-merge: {name}*");
+        s.settle();
+        // The key bar's tick (here, asked for by hand) shows the conflicts buffer.
+        s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+        s.run("C-c R");
+        until(&mut s, |s| {
+            named_text(s, &buffer).is_some_and(|text| text.contains(name))
+        });
+        s.settle();
+        assert!(
+            named_text(&s, &editor).is_none(),
+            "{name} stays out of the merge editor"
+        );
+    }
+    let text = named_text(&s, &conflicts_name(&r)).unwrap();
+    for wanted in [
+        "Merging Merge branch 'side' · 3 conflicts",
+        "deleted by them  ",
+        "a.txt: deleted by them, changed by us",
+        "changed, 2 lines",
+        "d shows our change",
+        "o keep ours    t delete it    e keep and edit",
+        "binary",
+        "no merging inside a binary file",
+        "o take ours    t take theirs",
+        "old.txt → new.txt",
+        "git config merge.tool vyne",
+        "git config mergetool.vyne.cmd",
+        "'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'",
+        "git config mergetool.vyne.trustExitCode true",
+    ] {
+        assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
+    }
+}
+
+#[test]
+fn the_conflicts_buffer_settles_each_kind_and_asks_before_losing_our_changes() {
+    let (r, mut s) = merging_other("vc-g10-settle");
+    let text = conflicts_open(&r, &mut s);
+    assert!(text.contains("3 conflicts"), "{text}");
+    // a.txt: deleted by them. t deletes it, which loses our change, so it asks, and no is the default.
+    s.run("n");
+    s.run("t");
+    let label = question(&s).expect("a question before a delete");
+    assert!(
+        label.contains("Delete a.txt?")
+            && label.contains("changed, 2 lines")
+            && label.contains("is lost"),
+        "{label}"
+    );
+    s.run("RET");
+    assert!(
+        r.0.join("a.txt").exists() && staged_unmerged(&r).contains("a.txt"),
+        "no is the default"
+    );
+    // e keeps ours, stages it and opens the file.
+    s.run("e");
+    until(&mut s, |_| !staged_unmerged(&r).contains("a.txt"));
+    assert_eq!(
+        std::fs::read_to_string(r.0.join("a.txt")).unwrap(),
+        "changed\nmore\n"
+    );
+    s.settle();
+    let text = named_text(&s, &conflicts_name(&r)).unwrap();
+    assert!(
+        !text.contains("a.txt: deleted by them") && text.contains("2 conflicts"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_take_of_theirs_or_a_delete_that_is_confirmed_is_done_and_the_offer_to_continue_follows() {
+    let (r, mut s) = merging_other("vc-g10-confirm");
+    conflicts_open(&r, &mut s);
+    s.run("n");
+    s.run("t");
+    s.run("y e s RET");
+    until(&mut s, |_| !staged_unmerged(&r).contains("a.txt"));
+    assert!(!r.0.join("a.txt").exists(), "deleted from the work tree");
+    s.settle();
+    // bin.dat is the first row now: t takes theirs, asking first, as it replaces ours.
+    s.settle();
+    s.run("g");
+    s.settle();
+    s.run("M-< n");
+    s.run("t");
+    let label = question(&s).expect("a question before taking theirs");
+    assert!(
+        label.contains("Take theirs for bin.dat?") && label.contains("is lost"),
+        "{label}"
+    );
+    s.run("y e s RET");
+    until(&mut s, |_| !staged_unmerged(&r).contains("bin.dat"));
+    assert_eq!(std::fs::read(r.0.join("bin.dat")).unwrap(), b"s\0side\n");
+    // The renamed file: theirs has new.txt, ours deleted old.txt; o would delete it.
+    s.settle();
+    s.run("g");
+    s.settle();
+    s.run("M-< n");
+    s.run("t");
+    until(&mut s, |_| !staged_unmerged(&r).contains("new.txt"));
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.starts_with("Kept theirs for new.txt"))
+    });
+    s.settle();
+    assert!(staged_unmerged(&r).is_empty(), "{}", staged_unmerged(&r));
+    let label = match question(&s) {
+        Some(label) => label,
+        None => {
+            s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
+            s.run("C-c R");
+            question(&s).expect("the offer to continue")
+        }
+    };
+    assert!(
+        label.contains("No file is unmerged. Continue the merge?"),
+        "{label}"
+    );
+}
+
+#[test]
+fn acting_on_a_conflict_is_refused_for_a_path_not_in_conflict_a_filter_and_an_unknown_verb() {
+    let (r, mut s) = merging_other("vc-g10-guards");
+    let root = quoted(&r.0.display().to_string());
+    let act = |s: &mut Server, path: &str, how: &str| {
+        value(
+            s,
+            &format!(
+                "(with-handler (lambda (e) (to-string e)) (vc-merge-act {root} {} {}))",
+                quoted(path),
+                quoted(how)
+            ),
+        )
+    };
+    assert!(act(&mut s, "../outside", "ours").contains("has no conflict left"));
+    assert!(act(&mut s, "zzz.txt", "ours").contains("has no conflict left"));
+    assert!(act(&mut s, "a.txt", "force").contains("is not what to do"));
+    git(&r, &["config", "filter.x.clean", "true"]);
+    assert!(act(&mut s, "a.txt", "theirs").contains("filter or a merge driver"));
+    assert!(staged_unmerged(&r).contains("a.txt"), "nothing was changed");
+    // A merge tool's files are checked before the editor is asked, and nothing is waiting for a refusal.
+    let said = value(
+        &mut s,
+        "(with-handler (lambda (e) (to-string e)) (vc-mergetool-open \"rel\" \"rel\" \"rel\" \"rel\" \"/nowhere/done\"))",
+    );
+    assert!(said.contains("not one only you can enter"), "{said}");
+}
+
+#[test]
+fn a_repository_that_names_a_filter_is_not_written_or_staged_by_the_merge_editor() {
+    let (r, mut s) = merging("vc-g9-filter");
+    git(&r, &["config", "filter.x.clean", "true"]);
+    let root = r.0.display().to_string();
+    let said = value(
+        &mut s,
+        &format!(
+            "(with-handler (lambda (e) (to-string e)) (vc-merge-resolve {} \"a.txt\" \"x\\n\"))",
+            quoted(&root)
+        ),
+    );
+    assert!(said.contains("filter or a merge driver"), "{said}");
+    assert!(
+        std::fs::read_to_string(r.0.join("a.txt"))
+            .unwrap()
+            .contains("<<<<<<<"),
+        "nothing written"
+    );
+}
+
+#[test]
+fn the_margin_tags_what_a_choice_took_and_the_panes_follow_the_cursor() {
+    let (_r, mut s) = merging("vc-g9-margin");
+    merge_open(&mut s, "a.txt", 1);
+    let id = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*vc-merge: a.txt*")
+        .map(|(id, _)| id)
+        .unwrap();
+    let notes = |s: &Server| {
+        s.editor
+            .decorations(id)
+            .iter()
+            .map(|d| (d.line, d.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    // Both unchosen: each has its note, beside its opening marker, and none is in the text.
+    let before = notes(&s);
+    assert!(
+        before.iter().any(|(line, text)| *line == 1
+            && text.contains("conflict 1 not chosen yet: markers stay until you choose")),
+        "{before:?}"
+    );
+    assert!(
+        before
+            .iter()
+            .any(|(_, text)| text.contains("conflict 2 not chosen yet")),
+        "{before:?}"
+    );
+    s.run("C-c m b");
+    let after = notes(&s);
+    assert!(
+        after.contains(&(1, "  ours".to_owned())) && after.contains(&(2, "  theirs".to_owned())),
+        "{after:?}"
+    );
+    assert!(
+        !after
+            .iter()
+            .any(|(_, text)| text.contains("conflict 1 not chosen")),
+        "{after:?}"
+    );
+    assert!(
+        !named_text(&s, "*vc-merge: a.txt*")
+            .unwrap()
+            .contains("ours  "),
+        "tags are never in the text"
+    );
+    // Moving the cursor into the other conflict by any key draws its panes after the next tick.
+    s.run("C-c R");
+    let panes = named_text(&s, "*vc-merge-panes: a.txt*").unwrap();
+    assert!(
+        panes.contains("conflict 2 of 2") && panes.contains("dos"),
+        "{panes}"
+    );
+    s.run("M-<");
+    s.run("C-c R");
+    // With nothing at point, the one drawn stays.
+    assert!(
+        named_text(&s, "*vc-merge-panes: a.txt*")
+            .unwrap()
+            .contains("conflict")
+    );
+}
+
+// G11: blame.
+
+fn by(r: &Directory, who: &str, message: &str) {
+    git(
+        r,
+        &[
+            "commit",
+            "-q",
+            "--author",
+            &format!("{who} <{who}@x>"),
+            "-m",
+            message,
+        ],
+    );
+}
+
+/// The margin decorations of a buffer, by line, and its notes under a line.
+fn margins(s: &Server, name: &str) -> Vec<(usize, String)> {
+    let id = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == name)
+        .map(|(id, _)| id)
+        .unwrap();
+    let mut found: Vec<_> = s
+        .editor
+        .decorations(id)
+        .iter()
+        .filter(|d| d.kind == vyne_core::decorate::Kind::Margin)
+        .map(|d| (d.line, d.text.clone()))
+        .collect();
+    found.sort();
+    found
+}
+
+fn details(s: &Server, name: &str) -> Vec<(usize, String)> {
+    let id = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == name)
+        .map(|(id, _)| id)
+        .unwrap();
+    s.editor
+        .decorations(id)
+        .iter()
+        .filter(|d| d.kind == vyne_core::decorate::Kind::Below)
+        .map(|d| (d.line, d.text.clone()))
+        .collect()
+}
+
+#[test]
+fn blame_writes_each_commit_in_the_margin_and_b_goes_to_the_file_before_it() {
+    let r = repository("vc-g11-blame", &[("f.txt", b"one\ntwo\n")]);
+    identity(&r);
+    std::fs::write(r.0.join("f.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    by(&r, "ada", "second (#7)");
+    std::fs::write(r.0.join("f.txt"), "ONE\ntwo\nthree\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    by(&r, "ben", "third");
+    let before = git_text(&r, &["rev-parse", "--short=7", "HEAD~2"])
+        .trim()
+        .to_owned();
+    let path = format!("{}/f.txt", r.0.display());
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    // The buffer has a line that is not saved.
+    visit(&mut s, &path, "ONE\ntwo\nthree\nfour\n");
+    s.settle();
+    s.command("tick", "C-c T", "(vc-blame-follow! cx)");
+    s.run("C-x v g");
+    until(&mut s, |s| margins(s, "f.txt").len() == 4);
+    let all = margins(&s, "f.txt");
+    assert!(
+        all[0].1.contains("ben") && all[1].1.contains(" t ") || all[1].1.contains("t "),
+        "{all:?}"
+    );
+    assert!(
+        all[2].1.contains("ada") && all[2].1.contains("#7"),
+        "{all:?}"
+    );
+    assert!(all[3].1.contains("not committed"), "{all:?}");
+    // All as wide as each other, the text of the buffer unchanged and read-only.
+    assert!(
+        all.iter()
+            .all(|(_, text)| text.chars().count() == all[0].1.chars().count()),
+        "{all:?}"
+    );
+    assert_eq!(named_text(&s, "f.txt").unwrap(), "ONE\ntwo\nthree\nfour\n");
+    // Under the cursor's line, what its commit was; it follows the cursor.
+    s.run("C-c T");
+    let detail = details(&s, "f.txt");
+    assert!(
+        detail.len() == 1 && detail[0].0 == 0 && detail[0].1.contains("third"),
+        "{detail:?}"
+    );
+    s.run("C-n");
+    s.run("C-n");
+    s.run("C-c T");
+    let detail = details(&s, "f.txt");
+    assert!(
+        detail.len() == 1 && detail[0].0 == 2 && detail[0].1.contains("second (#7)"),
+        "{detail:?}"
+    );
+    // b: the file as it was before the commit of this line, in a buffer of its own.
+    s.run("b");
+    let older = format!("{before}:f.txt");
+    until(&mut s, |s| {
+        named_text(s, &older).is_some_and(|text| text == "one\ntwo\n")
+            && margins(s, &older).len() == 2
+    });
+    assert!(margins(&s, &older)[0].1.contains("one") || !margins(&s, &older)[0].1.is_empty());
+    // Typing is refused where blame is on: the text stays.
+    s.run("x");
+    assert_eq!(named_text(&s, &older).unwrap(), "one\ntwo\n");
+    // B comes back to the newest and closes it; q leaves blame.
+    s.run("B");
+    s.settle();
+    assert!(named_text(&s, &older).is_none());
+    s.run("q");
+    s.settle();
+    assert!(margins(&s, "f.txt").is_empty() && details(&s, "f.txt").is_empty());
+    s.run("x");
+    assert!(
+        named_text(&s, "f.txt").unwrap().contains('x'),
+        "typing works again"
+    );
+}
+
+#[test]
+fn blame_says_when_there_is_nothing_to_blame() {
+    let r = repository("vc-g11-none", &[("a.txt", b"a\n")]);
+    std::fs::write(r.0.join("new.txt"), "n\n").unwrap();
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    visit(&mut s, &format!("{}/new.txt", r.0.display()), "n\n");
+    s.settle();
+    s.run("C-x v g");
+    let mut heard = Vec::new();
+    for _ in 0..200 {
+        s.settle();
+        heard.extend(s.heard());
+        if heard.iter().any(|line| line.contains("no history")) {
+            break;
+        }
+        s.next_report();
+    }
+    assert!(
+        heard.iter().any(|line| line.contains("no history")),
+        "{heard:?}"
+    );
+    assert!(margins(&s, "new.txt").is_empty());
+    // The failed blame left the buffer as it was.
+    s.run("x");
+    assert!(named_text(&s, "new.txt").unwrap().contains('x'));
+}
+
+// G12: bisect.
+
+fn marked(s: &mut Server, root: &str, verb: &str, branch: &str, expect: i64) -> String {
+    let line = built(s, root, verb, &[], "", branch).unwrap();
+    let (text, code) = ran(root, &line);
+    assert_eq!(code, expect, "{verb}: {text}");
+    text
+}
+
+#[test]
+fn bisect_is_run_by_git_as_a_process_and_its_range_and_first_bad_commit_are_read() {
+    let r = repository("vc-g12-line", &[("n.txt", b"1\n")]);
+    identity(&r);
+    for n in 2..=8 {
+        commit_file(&r, "n.txt", &format!("{n}\n"), &format!("commit {n}"));
+    }
+    let root = r.0.display().to_string();
+    let mut s = server_in(&r, "n.txt");
+    let hashes: Vec<String> = (1..=8)
+        .map(|n| {
+            git_text(&r, &["rev-parse", &format!("HEAD~{}", 8 - n)])
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    let hash = |n: usize| hashes[n - 1].clone();
+    let (bad, good) = (hash(8), hash(1));
+    // Nothing is going on: nothing can be marked, and what is not allowed is refused.
+    assert!(
+        built(&mut s, &root, "bisect-bad", &[], "", "")
+            .unwrap_err()
+            .contains("No bisect is going on")
+    );
+    assert!(
+        built(&mut s, &root, "bisect-start", &["--term-old"], "", "")
+            .unwrap_err()
+            .contains("not an argument")
+    );
+    assert!(
+        built(&mut s, &root, "bisect-run", &[], "", "true")
+            .unwrap_err()
+            .contains("No bisect is going on")
+    );
+    let text = marked(&mut s, &root, "bisect-start", "", 0);
+    assert_eq!(
+        summary(&mut s, &root, "bisect-start", &text, 0)[1],
+        "started: mark a bad commit and a good one"
+    );
+    let operation = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)),
+    );
+    assert!(operation.starts_with("bisect|0|0|main|"), "{operation}");
+    assert!(
+        built(&mut s, &root, "bisect-start", &[], "", "")
+            .unwrap_err()
+            .contains("going on already")
+    );
+    // A name Git would take for an option is not a commit.
+    assert!(built(&mut s, &root, "bisect-bad", &[], "", "--help").is_err());
+    marked(&mut s, &root, "bisect-bad", &bad, 0);
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!(
+        (rows[0][0].as_str(), rows[0][7].as_str()),
+        ("waiting", "good"),
+        "{rows:?}"
+    );
+    let text = marked(&mut s, &root, "bisect-good", &good, 0);
+    let said = summary(&mut s, &root, "bisect-good", &text, 0);
+    assert!(said[1].contains("left to test"), "{said:?}");
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!(
+        (
+            rows[0][0].as_str(),
+            rows[0][5].as_str(),
+            rows[0][3].as_str()
+        ),
+        ("testing", "7", "main"),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|row| row[0] == "testing")
+            && rows[1][0] == "bad"
+            && rows.last().unwrap()[0] == "good",
+        "{rows:?}"
+    );
+    let operation = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)),
+    );
+    assert!(operation.starts_with("bisect|7|"), "{operation}");
+    // Skip the commit checked out.
+    marked(&mut s, &root, "bisect-skip", "", 0);
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert!(rows.iter().any(|row| row[0] == "skip"), "{rows:?}");
+    // Start again: a command run at each step finds the first bad commit, which is the
+    // first of those with a 5 or more in them.
+    marked(&mut s, &root, "bisect-reset", "", 0);
+    marked(&mut s, &root, "bisect-start", "", 0);
+    marked(&mut s, &root, "bisect-bad", &bad, 0);
+    marked(&mut s, &root, "bisect-good", &good, 0);
+    let text = marked(&mut s, &root, "bisect-run", "test $(cat n.txt) -lt 5", 0);
+    let said = summary(&mut s, &root, "bisect-run", &text, 0);
+    assert!(
+        said[1].contains(&hash(5)[..7]) && said[1].contains("first bad commit"),
+        "{said:?} {text}"
+    );
+    let rows = listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)));
+    assert_eq!(
+        (rows[0][0].as_str(), rows[0][6].as_str()),
+        ("done", hash(5).as_str()),
+        "{rows:?}"
+    );
+    let operation = value(
+        &mut s,
+        &format!("(string-join (vc-git-operation {}) \"|\")", quoted(&root)),
+    );
+    assert!(operation.contains(&hash(5)[..7]), "{operation}");
+    // An empty command is refused; a continue or an abort is not what ends a bisect.
+    assert!(
+        built(&mut s, &root, "bisect-run", &[], "", "  ")
+            .unwrap_err()
+            .contains("command")
+    );
+    assert!(
+        built(&mut s, &root, "abort", &[], "", "")
+            .unwrap_err()
+            .contains("bisect is going on")
+    );
+    // Reset goes back to the branch.
+    marked(&mut s, &root, "bisect-reset", "", 0);
+    assert_eq!(
+        git_text(&r, &["symbolic-ref", "--short", "HEAD"]).trim(),
+        "main"
+    );
+    assert!(listed(&mut s, &format!("(vc-git-bisect {})", quoted(&root)))[0][0] == "none");
+    // A repository whose settings name a filter is not given a checkout to make.
+    git(&r, &["config", "filter.x.clean", "true"]);
+    assert!(
+        built(&mut s, &root, "bisect-start", &[], "", "")
+            .unwrap_err()
+            .contains("filter or a merge driver")
+    );
+}
+
+#[test]
+fn the_bisect_buffer_lists_the_range_and_marks_run_as_processes() {
+    let r = repository("vc-g12-ui", &[("n.txt", b"1\n")]);
+    identity(&r);
+    for n in 2..=8 {
+        commit_file(&r, "n.txt", &format!("{n}\n"), &format!("commit {n}"));
+    }
+    let short = r.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let (bisect, status, process) = (
+        format!("*vc-bisect: {short}*"),
+        format!("*vc: {short}*"),
+        format!("*vc-process: {short}*"),
+    );
+    git(&r, &["bisect", "start"]);
+    git(&r, &["bisect", "bad", "HEAD"]);
+    git(&r, &["bisect", "good", "HEAD~7"]);
+    let mut s = server_in(&r, "n.txt");
+    s.run("C-x v b");
+    wait_for(&mut s, &bisect, "▾ Range");
+    let text = buffer_text(&mut s, &bisect);
+    assert!(
+        text.starts_with("Bisecting: from ") && text.contains("Left: 7 commits, about "),
+        "{text}"
+    );
+    assert!(
+        text.contains("  bad     ")
+            && text.contains("  testing ")
+            && text.contains("← checked out")
+            && text.contains("  good    "),
+        "{text}"
+    );
+    assert!(
+        text.contains("Run: none · r runs a test at each step"),
+        "{text}"
+    );
+    // The status says so too, as it does of a rebase.
+    s.run("C-x g");
+    s.heard();
+    let text = buffer_text(&mut s, &status);
+    assert!(text.contains("Bisecting: 7 left, about "), "{text}");
+    // s skips the commit checked out, through Git, as a process whose output is kept.
+    s.run("C-x v b");
+    s.run("s");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(
+        command.iter().any(|part| part == "bisect") && command.iter().any(|part| part == "skip"),
+        "{command:?}"
+    );
+    wait_for(&mut s, &process, "git bisect skip");
+    wait_for(&mut s, &bisect, "  skip    ");
+    // r asks for the command, and x asks before it goes back.
+    s.run("r");
+    assert_eq!(question(&s).as_deref(), Some("Run at each step: "));
+    s.run("C-g");
+    s.run("x");
+    assert!(
+        question(&s).is_some_and(|label| label.starts_with("Reset the bisect, going back to main")),
+        "{:?}",
+        question(&s)
+    );
+    s.run("RET");
+    until(&mut s, started);
+    let command = run_git_process(&mut s);
+    assert!(command.iter().any(|part| part == "reset"), "{command:?}");
+    wait_for(&mut s, &bisect, "No bisect is going on");
+    assert_eq!(
+        git_text(&r, &["symbolic-ref", "--short", "HEAD"]).trim(),
+        "main"
+    );
 }

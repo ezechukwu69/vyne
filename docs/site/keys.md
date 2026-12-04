@@ -380,6 +380,71 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `vc-bisect` | `C-x v b` | Show the bisect going on in this repository: what is left to try, and the commits of the range with what is known of each. |
+| `vc-bisect-bad` | `b` | Mark the commit checked out bad: it has the fault. In the log, the commit at point. |
+| `vc-bisect-confirm` |  | Reset the bisect once the answer is yes. |
+| `vc-bisect-done` |  | Draw the bisect a task has read, in its buffer. |
+| `vc-bisect-good` | `g` | Mark the commit checked out good: it does not have the fault. In the log, the commit at point. |
+| `vc-bisect-log` | `l` | Show the log of the repository. |
+| `vc-bisect-menu` | `?`, `B` | Find the commit that broke something: mark commits good and bad and Git narrows the range. |
+| `vc-bisect-mode` |  | Read the bisect going on and mark the commit checked out: g good, b bad, s skip, r runs a command at each step, x resets, l shows the log and RET shows the commit at point. |
+| `vc-bisect-next` | `<down>`, `C-n`, `n` | Move to the next commit of the range. |
+| `vc-bisect-previous` | `<up>`, `C-p`, `p` | Move to the previous commit of the range. |
+| `vc-bisect-ref` |  | Mark the commit that was typed. |
+| `vc-bisect-refresh` | `G` | Read the bisect again. |
+| `vc-bisect-reset` | `x` | End the bisect and go back to where it was started, asking first if that moves off the commit checked out. |
+| `vc-bisect-run` | `r` | Ask for a command and have Git run it at each step (git bisect run): it ends 0 for a good commit, 125 to skip one and 1 to 127 for a bad one. The command is yours: Vyne runs it as typed, in the repository, by the shell. |
+| `vc-bisect-run-go` |  | Run the command that was typed at each step of the bisect. |
+| `vc-bisect-show` | `RET` | Show the commit on this line, as the log does. |
+| `vc-bisect-skip` | `s` | Skip the commit checked out: it cannot be tried. |
+| `vc-bisect-start` | `C-x v B` | Open the bisect menu from any buffer of a repository: mark a commit bad or good to start finding the commit that broke something. |
+| `vc-blame` | `C-x v g` | Show who last changed each line of this file: the commit, author and age in the margin, and under the cursor's line what the commit was. Lines changed in the buffer and not committed say so. RET shows the commit, b blames the line before it, and q leaves blame. |
+| `vc-blame-before` | `b` | Blame the file as it was before the commit of the line at point, in a buffer of its own: another b goes further back, and B comes back. |
+| `vc-blame-copy` | `c` | Copy the full hash of the commit of the line at point. |
+| `vc-blame-done` |  | Draw the blame a task has read, in the buffer that asked. |
+| `vc-blame-leave` | `q` | Leave blame: the margins go, and the older versions b opened with them. |
+| `vc-blame-mode` |  | Each line of the file has the commit, author and age of its last change in the margin. RET shows the commit, p opens its pull request, b blames the line before it and B goes back to the newest, n and N move between authors, c copies the hash and q leaves blame. |
+| `vc-blame-newest` | `B` | Go back to the file blamed as it is, closing the older versions that b opened. |
+| `vc-blame-next-author` | `n` | Move to the next run of lines by an author other than this line's. |
+| `vc-blame-previous-author` | `N` | Move to the previous run of lines by an author other than this line's. |
+| `vc-blame-pull` | `p` | Open the pull request the commit of the line at point names in its subject, as a review. Nothing is asked of the forge until it opens. |
+| `vc-blame-show` | `RET` | Show the commit of the line at point, as the log does. |
+| `vc-branch-activate` |  | Check out the branch of the row that was chosen; a remote branch gets a local one that follows it. |
+| `vc-branch-checkout` | `o` | Check out a branch: the one at point, or one that is asked for. |
+| `vc-branch-create` | `c` | Make a branch and check it out. |
+| `vc-branch-delete` | `k` | Delete the branch at point, after asking; a second question comes if it has commits no other branch has. |
+| `vc-branch-force-delete` | `D` | Delete the branch at point even if it has commits no other branch has, after asking in plain words that they may be lost. |
+| `vc-branch-log` | `l` | Show the log of the branch at point. |
+| `vc-branch-menu` | `b` | Check out, create, rename and delete branches. |
+| `vc-branch-rename` | `m` | Rename the branch at point. |
+| `vc-branch-upstream` | `u` | Set the upstream of the branch at point. |
+| `vc-branches` |  | Show the branches of the repository as a table: the upstream of each, how far ahead and behind it is, its last commit and when. RET checks one out. |
+| `vc-branches-done` |  | Show the branches a task has read, in the branch list that asked. |
+| `vc-branches-filter` | `/` | Show only the branches with the text that is typed in a cell. |
+| `vc-branches-filtered` |  | Filter the branch list by the text typed. |
+| `vc-branches-mode` |  | Read the branches of a repository. RET checks one out, and k, m, u and l delete it, rename it, set its upstream and show its log; b opens the branch menu. |
+| `vc-branches-refresh` | `g` | Read the branches again. |
+| `vc-cf-abort` | `A` | Abort the rebase or merge, after asking. |
+| `vc-cf-acted` |  | Say what was done to a conflict, draw the files left, and offer to continue once none is. |
+| `vc-cf-confirm` |  | Settle the conflict the buffer asked about, once the answer is yes. |
+| `vc-cf-continue` | `C-c C-c` | Continue the rebase or merge, once no file is in conflict. |
+| `vc-cf-diff` | `d` | Show what the side that has the file changed from the common ancestor. |
+| `vc-cf-diffed` |  | Show the diff of a conflict's side once a task has made it. |
+| `vc-cf-edit` | `e` | Keep the side that has the file, stage it and open it to edit. |
+| `vc-cf-next` | `n` | Go to the next conflict. |
+| `vc-cf-open` | `RET` | Open the conflict at point: in the merge editor if it is a conflict of text, else the file. |
+| `vc-cf-ours` | `o` | Take ours for the conflict at point: keep our file, or delete it if we have none. |
+| `vc-cf-previous` | `p` | Go to the previous conflict. |
+| `vc-cf-read` |  | Draw the conflicts buffer once a task has read the files in conflict. |
+| `vc-cf-refresh` | `g` | Read the files in conflict again. |
+| `vc-cf-theirs` | `t` | Take theirs for the conflict at point: take their file, or delete it if they have none. |
+| `vc-checks-browse` | `o` | Open the page of the check at point on its forge. |
+| `vc-checks-done` |  | Show the log a task has read, under the checks that asked. |
+| `vc-checks-mode` |  | Read a pull request's checks, and the log of one of them, errors first. |
+| `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
+| `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
+| `vc-checks-previous` | `p` | Go to the previous error of the log, going round at the start. |
+| `vc-checks-whole-log` | `l` | Show the whole of the log that is shown, or only its end. |
 | `vc-commit-cancel` | `C-c C-k` | Leave writing a commit, keeping the text for the next commit. |
 | `vc-commit-earlier` | `M-p` | Put the message of an earlier commit in place of the one written, going one commit further back each time. |
 | `vc-commit-ended` |  | Look at how a commit ended: if it did, the message is closed and the status read again, and if not, its output is shown and the message kept. |
@@ -388,6 +453,24 @@ list that `C-x r l` shows.
 | `vc-commit-menu` | `c` | Make a commit from the status buffer. |
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
+| `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
+| `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
+| `vc-de-all-or-none` | `a` | Choose every line of every file, or none if every line is chosen. |
+| `vc-de-applied` |  | Say that the choice is written, and close the diff editor; or why it could not be. |
+| `vc-de-cancel` | `C-c C-k` | Give the choice up, after asking if something is chosen: jj stops and changes nothing. |
+| `vc-de-cancelled` |  | Say why jj could not be told that the choice was given up. |
+| `vc-de-choose-file` | `f` | Choose or unchoose the whole file at point. |
+| `vc-de-choose-hunk` | `h` | Choose or unchoose the hunk at point. |
+| `vc-de-choose-item` | `o` | Choose or unchoose the lines of the syntax item at point (a function, a type, a section). |
+| `vc-de-choose-line` | `SPC` | Choose or unchoose the line at point; on an item, hunk or file it is all of its lines. |
+| `vc-de-finish` | `C-c C-c` | Write what is chosen into the change and let jj go on: the lines chosen are the first change of a split, or move into the parent of a squash. |
+| `vc-de-fold` | `RET` | Fold or unfold the file, item or hunk at point; on a line, choose or unchoose it. |
+| `vc-de-next` | `n` | Move to the next item (or hunk, when choosing by lines). |
+| `vc-de-opened` |  | Make the diff editor's buffer once a task has read the two trees, or say why it could not. |
+| `vc-de-previous` | `p` | Move to the previous item (or hunk, when choosing by lines). |
+| `vc-de-switch` | `TAB` | Switch between choosing by lines (grouped by hunk) and by syntax items. |
+| `vc-de-widen` | `O` | Choose the item around the one at point (and the lines of everything inside it); again, the next one around, up to the whole file. |
 | `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
@@ -397,42 +480,240 @@ list that `C-x r l` shows.
 | `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
+| `vc-diffedit-start` |  | Open the diff editor on the trees that `vyne diffedit` asked for. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
+| `vc-fetch-menu` | `f` | Get the commits of a remote, changing none of your branches. |
+| `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
+| `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
+| `vc-g7-named` |  | Ask what the new branch starts from. |
+| `vc-g7-picked` |  | Go on with the branch that was chosen. |
+| `vc-g7-remote-picked` |  | Check out the remote branch that was chosen, as a local one. |
+| `vc-g7-renamed` |  | Rename the branch to the name typed. |
+| `vc-g7-started` |  | Make the new branch from what was typed. |
+| `vc-g7-tree-acted` |  | Say what was done to a worktree, or why Git would not, and read the lists again. |
+| `vc-g7-tree-branch` |  | Ask where the worktree goes. |
+| `vc-g7-tree-path` |  | Add the worktree at the path typed. |
+| `vc-g7-tree-picked` |  | Go on with the worktree that was chosen. |
+| `vc-g7-upstream-chosen` |  | Set the upstream of the branch to the branch chosen. |
+| `vc-g8-branch-chosen` |  | Pull or push the branch that was typed. |
+| `vc-g8-confirm` |  | Do what was asked of Git, once the answer is yes. |
+| `vc-g8-remote-chosen` |  | Go on with the remote that was chosen. |
+| `vc-g8-target-chosen` |  | Merge or rebase onto the branch that was chosen. |
+| `vc-jj-abandon` | `a` | Abandon the change at point, after asking: its changes are dropped and what is on it moves onto its parent. |
+| `vc-jj-bookmark-chosen` |  | Do what was asked of the bookmark that was chosen. |
+| `vc-jj-bookmark-create` |  | Create a bookmark at the change at point, or at the working copy, named by what is typed. |
+| `vc-jj-bookmark-menu` | `b` | Create, move, delete and follow the bookmarks of a Jujutsu repository. |
+| `vc-jj-bookmark-named` |  | Create the bookmark that was named. |
+| `vc-jj-confirm` |  | Do what was asked of Jujutsu, once the answer is yes. |
+| `vc-jj-describe` | `d` | Write the description of the change at point, or of the working copy, in a message buffer: C-c C-c runs jj describe with it. |
+| `vc-jj-down` | `<down>`, `C-n` | Move to the next line, reading more of the log when the end of what is read is near. |
+| `vc-jj-edit` | `e` | Make the change at point the working copy, to edit it. |
+| `vc-jj-fetch` | `f` | Fetch the commits of a remote with jj git fetch: the one remote there is, or the one chosen, or all. |
+| `vc-jj-list-next` | `n` | Move to the next line of the list. |
+| `vc-jj-list-previous` | `p` | Move to the previous line of the list. |
+| `vc-jj-list-refresh` | `g` | Read the list again. |
+| `vc-jj-mark` | `m` | Mark or unmark the file at point for a split by files. |
+| `vc-jj-menu` | `?` | Everything that can be done to a Jujutsu repository from its status buffer. |
+| `vc-jj-mode` |  | Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, i splits by lines, hunks, files or syntax items in a diff editor, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action. |
+| `vc-jj-new` | `n` | Start a new change on the change at point, or on the working copy. |
+| `vc-jj-next` | `M-n` | Move to the next section, file, hunk or change. |
+| `vc-jj-not-here` | `B`, `C`, `F`, `R`, `U`, `Z`, `c`, `k`, `l`, `r`, `z` | Say that a Git action does not apply in a Jujutsu repository. |
+| `vc-jj-op-restore` | `r` | Restore the repository to the state after the operation at point, after asking. Later operations stay in the log. |
+| `vc-jj-operations-open` | `o` | Show the operation log of the repository: what was done to it, newest first. |
+| `vc-jj-ops-mode` |  | Read what was done to a Jujutsu repository, newest first. u undoes the last operation and r restores the repository to the state after the one at point; both ask first. |
+| `vc-jj-previous` | `M-p` | Move to the previous section, file, hunk or change. |
+| `vc-jj-push` | `P` | Push bookmarks with jj git push: choose the remote and the bookmarks, see what moves, and answer. |
+| `vc-jj-push-chosen` |  | Ask Jujutsu what the push would move, once the bookmarks are chosen, and ask before it is done. |
+| `vc-jj-read-done` |  | Show what a task read of a Jujutsu repository, in the status buffer that asked. |
+| `vc-jj-remote-chosen` |  | Go on with the remote that was chosen. |
+| `vc-jj-reread` | `G` | Read the status and the log again, without taking a snapshot: the working copy is as it was last snapshotted. |
+| `vc-jj-show-mode` |  | Read one change of a Jujutsu repository: its description and what it changes. q leaves. |
+| `vc-jj-shown` |  | Show the change that a task read, in a buffer of its own. |
+| `vc-jj-snapshot` | `g` | Take a snapshot of the working copy, which is the one read that does not use --ignore-working-copy, and read again. |
+| `vc-jj-snapshotted` |  | Say how a snapshot went and read the repository again. |
+| `vc-jj-split` | `S` | Split the files marked (m), or the file at point, off the working copy into a change of their own: the message buffer is for it. |
+| `vc-jj-split-interactive` | `i` | Split the change at point, or the working copy, in Vyne's diff editor: choose lines, hunks, whole syntax items or files for the first change (jj split -i). |
+| `vc-jj-squash` | `s` | Squash the change at point, or the working copy, into its parent. |
+| `vc-jj-squash-chosen` |  | Squash into the change that was chosen. |
+| `vc-jj-squash-interactive` |  | Squash part of the change at point, or the working copy, into its parent, choosing lines, hunks, syntax items or files in Vyne's diff editor (jj squash -i). |
+| `vc-jj-squash-into` | `t` | Squash the change at point, or the working copy, into a change chosen from the log. |
+| `vc-jj-status-open` | `s` | Go to the status buffer of this repository. |
+| `vc-jj-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
+| `vc-jj-undo` | `u` | Undo the last operation of the repository, after asking what it was. |
+| `vc-jj-visit` | `RET` | Show the change on this line, open the file on it, or read more of the log: a 2-sided conflict is resolved in the merge editor (jj resolve, with Vyne as the merge tool); one with more sides is for jj resolve in a terminal. |
+| `vc-jj-workspace-add` | `a` | Add a workspace in a folder that is asked for: it gets the name of the folder. |
+| `vc-jj-workspace-forget` | `k` | Forget the workspace at point, after asking: its folder is left as it is. |
+| `vc-jj-workspace-path` |  | Add the workspace in the folder that was typed. |
+| `vc-jj-workspaces-mode` |  | Read the workspaces of a Jujutsu repository. a adds one and k forgets the one at point, after asking. |
+| `vc-jj-workspaces-open` | `w` | List the workspaces of the repository. |
 | `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
+| `vc-log-acted` |  | Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again. |
+| `vc-log-checkout` | `o` | Check out the commit at point, detached, after asking. |
+| `vc-log-cherry-pick` | `A` | Cherry-pick the commit at point onto the branch, after asking. |
+| `vc-log-confirm` |  | Do what was asked of a commit, once the answer is yes. |
+| `vc-log-done` |  | Show the commits a task has read, in the log buffer that asked. |
+| `vc-log-file` |  | Log the file that was typed, a path in the repository. |
+| `vc-log-menu` | `l` | Read the history of the repository with its commit graph. |
+| `vc-log-mode` |  | Read the history of a repository as a commit graph. RET shows a commit, and o, A, V and X check it out, cherry-pick it, revert it or reset to it. |
+| `vc-log-next` | `<down>`, `C-n`, `n` | Move to the next commit, reading more of the log near its end. |
+| `vc-log-previous` | `<up>`, `C-p`, `p` | Move to the previous commit. |
+| `vc-log-range` |  | Log the range that was typed, as A..B. |
+| `vc-log-ref` |  | Log the branch or ref that was typed. |
+| `vc-log-refresh` | `g` | Read the log again from its first commit, keeping the commit the cursor is on. |
+| `vc-log-reset` | `X` | Reset the branch to the commit at point, softly, mixed or hard, after asking. |
+| `vc-log-reset-mode` |  | Take the kind of reset chosen for a commit, and ask once more before doing it. |
+| `vc-log-revert` | `V` | Revert the commit at point with a new commit, after asking. |
+| `vc-log-show` | `RET` | Show the commit on this line in a diff buffer, or read more of the log on the last line. |
+| `vc-log-this-file` |  | Show the log of the file this buffer visits. |
+| `vc-merge-menu` | `m` | Bring another branch into this one, or go on with a merge that stopped. |
+| `vc-mergetool-start` |  | Open the merge editor on the files that `vyne mergetool` asked for. |
+| `vc-mg-all-both` |  | Take both for every conflict left. |
+| `vc-mg-all-neither` |  | Take neither for every conflict left. |
+| `vc-mg-all-ours` |  | Take ours for every conflict left. |
+| `vc-mg-all-theirs` |  | Take theirs for every conflict left. |
+| `vc-mg-both` |  | Take both for the conflict at point, ours first. |
+| `vc-mg-confirm` |  | Do what the merge editor asked about, once the answer is yes. |
+| `vc-mg-counted` |  | Nothing to do: a task ended, and the mode line is asked again. |
+| `vc-mg-finish` | `C-c C-c` | Mark the file resolved: write the result and stage it, asking first if conflict markers are left, then offer to continue the rebase or merge once no file is unmerged. |
+| `vc-mg-leave` | `C-c C-k` | Leave the merge editor with the file unmerged and unchanged on disk. |
+| `vc-mg-neither` |  | Take neither for the conflict at point. |
+| `vc-mg-next` | `M-n` | Go to the next conflict left in the result. |
+| `vc-mg-opened` |  | Open the merge editor once a task has read the conflict, or say why it is not one of text. |
+| `vc-mg-ours` |  | Take ours for the conflict at point. |
+| `vc-mg-panes-mode` |  | Ours, the common ancestor and theirs for one conflict of a merge. Work in the Result below: C-c C-c marks the file resolved and C-c C-k leaves it unmerged. |
+| `vc-mg-previous` | `M-p` | Go to the previous conflict left in the result. |
+| `vc-mg-redraw` | `C-c C-r` | Draw the panes for the conflict at point. |
+| `vc-mg-resolved` |  | Say that a file is staged, and offer to continue the rebase or merge once no file is unmerged. |
+| `vc-mg-result-mode` |  | Edit the result of a merge by hand, or choose a side for a conflict: M-n and M-p move between conflicts, C-c m chooses (o ours, t theirs, b both, n neither; capitals for the whole file), C-/ undoes a choice, C-c C-c marks the file resolved and C-c C-k leaves it unmerged. |
+| `vc-mg-theirs` |  | Take theirs for the conflict at point. |
+| `vc-mg-undo` | `C-/`, `C-_`, `C-x u` | Undo the last change to the result, a choice or an edit. |
+| `vc-mt-left` |  | Say why Git's merge tool could not be told that its file was left. |
+| `vc-mt-resolved` |  | Say that the file of Git's merge tool is written, and close the merge editor. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
+| `vc-process` | `$` | Show the Git runs of this repository: each with its command, how it went, how long it took and a line saying what came of it. TAB folds one. |
+| `vc-process-abort` | `A` | Abort the rebase or merge that stopped. |
+| `vc-process-clear` | `k` | Forget the runs that have ended. |
+| `vc-process-fold` | `TAB` | Show or hide the output of the run at point. |
+| `vc-process-force` | `f` | After a rejected push: force with lease, after asking. |
+| `vc-process-mode` |  | Read what Git was asked to run, fold each run's output, and settle what stopped. |
+| `vc-process-next` | `n` | Move to the next run. |
+| `vc-process-previous` | `p` | Move to the previous run. |
+| `vc-process-pull-then-push` | `r` | After a rejected push: pull with rebase from the same place, then push again. |
+| `vc-process-show-theirs` | `l` | After a rejected push: fetch, then show the commits that are there and not here. |
+| `vc-process-skip` | `S` | Skip the commit a rebase stopped at. |
+| `vc-process-status` | `g` | Go to the status buffer of this repository. |
+| `vc-process-stop` | `C-c C-c` | End the run at point, if it is still going, after asking; on a run that stopped on a conflict, continue it. |
+| `vc-process-visit` | `RET` | Open the merge editor for the file in conflict at point; on a run, fold it. |
+| `vc-pull-menu` | `F` | Fetch, then merge or rebase what came into this branch. |
+| `vc-push-menu` | `P` | Send the commits of this branch to a remote. |
+| `vc-rebase-based` |  | Start an interactive rebase onto the branch or commit that was chosen. |
+| `vc-rebase-down` | `M-n` | Move the commit on this line below the one after it. |
+| `vc-rebase-drop` | `d` | Leave the commit on this line out of the rebase. |
+| `vc-rebase-edit` | `e` | Stop at the commit on this line, so that it is changed. |
+| `vc-rebase-fixup` | `f` | Fold the commit on this line into the one above it, keeping the upper message. |
+| `vc-rebase-go` | `C-c C-c` | Check the todo and start the rebase with it; a line that is wrong is told, and nothing is run. |
+| `vc-rebase-keys` | `C-c C-t` | Go back to the keys of the rebase todo, from typing in it. |
+| `vc-rebase-leave` | `C-c C-k` | Leave the rebase todo, with nothing run. |
+| `vc-rebase-left` |  | Nothing more to do once a todo is forgotten. |
+| `vc-rebase-menu` | `r` | Move this branch's commits onto another, or go on with a rebase that stopped. |
+| `vc-rebase-opened` |  | Show the todo of a rebase that a task has read. |
+| `vc-rebase-pick` | `p` | Keep the commit on this line as it is. |
+| `vc-rebase-reword` | `r` | Stop at the commit on this line, so that its message is changed (c w, then r c). |
+| `vc-rebase-reword` | `r` | Stop at the commit on this line and open its message to change: C-c C-c amends it and goes on, C-c C-k goes on as it is. |
+| `vc-rebase-saved` |  | Start the rebase once its todo is checked, or say which line is wrong. |
+| `vc-rebase-show` | `RET` | Show the commit on this line, beside the todo. |
+| `vc-rebase-squash` | `s` | Fold the commit on this line into the one above it, joining their messages. |
+| `vc-rebase-text-mode` |  | Type in the rebase todo as in any text. C-c C-t goes back to the keys, C-c C-c starts the rebase and C-c C-k leaves it. |
+| `vc-rebase-todo-mode` |  | Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it. |
+| `vc-rebase-type` | `t` | Let the todo be typed in as text, which is checked when the rebase starts. |
+| `vc-rebase-undo` | `u` | Undo the last change made to the todo. |
+| `vc-rebase-up` | `M-p` | Move the commit on this line above the one before it. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
 | `vc-review` | `R` | Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number. |
 | `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
 | `vc-review-apply` | `a` | Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge. |
 | `vc-review-apply-all` | `A` | Apply every suggestion of the threads that are open and not outdated, or of those on the lines of the region, as vc-review-apply does, in one commit message. |
+| `vc-review-apply-batch` | `C-c C-a` | Apply the suggestions of the batch together, as vc-review-apply-all does: in one commit message, and refused before any file is touched unless every one fits. The batch is emptied when they are applied. |
+| `vc-review-batch` | `B` | Put the suggestion of the thread at point in the batch, or take it out if it is in: C-c C-a applies the whole batch at once, as vc-review-apply-all does for every suggestion, with the same checks. Nothing is sent. |
+| `vc-review-browse` | `o` | Open the pull request on its forge's page, in Vyne's browser or the system's, as you choose. |
+| `vc-review-changes-done` |  | Show the changes a task has read, in the review buffer that asked. |
+| `vc-review-checks` | `K` | Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff. |
 | `vc-review-comment` | `c` | Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing. |
-| `vc-review-compose-cancel` | `C-c C-k` | Give up what is being written, asking first if there is any text. |
-| `vc-review-compose-finish` | `C-c C-c` | Keep what was written in your pending review (a comment or a reply), or, for a summary, submit the review. Nothing else is sent. |
-| `vc-review-compose-mode` |  | Write a comment, a reply or a summary. C-c C-c keeps it, C-c C-k gives it up. |
+| `vc-review-commits` | `m` | Step through the pull request one commit at a time, from its first: n and p go to the next and the previous commit, A shows the whole pull request again, and RET on a commit in the details shows that one. Comments and suggestions go on the lines of the whole pull request, so they are for A's view. |
+| `vc-review-compose-cancel` | `C-c C-k` | Close what is being written without adding it. The text is kept, and comes back when you write at the same place again. |
+| `vc-review-compose-finish` | `C-c C-c` | Add what was written to your pending review (a comment or a reply), or keep it as the summary of the review. Nothing is sent. |
+| `vc-review-compose-mode` |  | Write a comment, a reply or a summary. C-c C-c adds it to your pending review, C-c C-k cancels and keeps the text. |
 | `vc-review-discard` | `d` | Take the pending comment or reply at point out of your pending review, after asking. |
 | `vc-review-done` |  | Show the pull request a task has read, in the review buffer that asked. |
 | `vc-review-found` |  | Read the pull request a task found for the branch, in the review buffer that asked. |
-| `vc-review-menu` |  | Submit your pending review. |
+| `vc-review-hide-resolved` | `h` | Hide the threads that are resolved, or show them again. |
+| `vc-review-menu` | `?` | Everything you can do in a review: write, move and send. |
 | `vc-review-mode` |  | Read a pull request: its header, then each file's changes with the review threads on their lines. |
-| `vc-review-next-file` | `N`, `n` | Go to the next file's heading, going round at the end. |
+| `vc-review-next-file` | `]` | Go to the next file's heading, going round at the end. |
+| `vc-review-next-thread` | `n` | Go to the next thread or pending comment, going round at the end. When one commit is shown, go to the next commit. |
 | `vc-review-number` | `@` | Review the pull request of a number, asked for. |
 | `vc-review-number-go` |  | Open the review of the number that was asked for. |
-| `vc-review-previous-file` | `P`, `p` | Go to the previous file's heading, going round at the start. |
+| `vc-review-open` | `RET`, `TAB` | Open or shut what is at point: the changes of a file, a thread, or the details of the pull request. |
+| `vc-review-previous-file` | `[` | Go to the previous file's heading, going round at the start. |
+| `vc-review-previous-thread` | `p` | Go to the previous thread or pending comment, going round at the start. When one commit is shown, go to the previous commit. |
 | `vc-review-refresh` | `g` | Read the pull request again, in a task, and draw it, keeping the line the cursor is on. |
 | `vc-review-reply` | `r` | Reply to the thread at point, in a buffer: C-c C-c adds the reply to your pending review, which sends nothing. |
-| `vc-review-resolve` | `x` | Resolve the thread at point, or reopen it if it is resolved, after asking. It is sent at once, as the forge has no pending form of it. |
-| `vc-review-submit` | `C-c C-c`, `s` | Submit your pending review as a comment, an approval or a request for changes, after writing its summary. This is what sends the comments and replies to the forge. |
+| `vc-review-resolve` | `R`, `x` | Resolve the thread at point, or reopen it if it is resolved, after asking. It is sent at once, as the forge has no pending form of it. |
+| `vc-review-send-approve` | `a` | Send your pending review to the forge with your approval, with the summary if you wrote one. |
+| `vc-review-send-comment` | `c` | Send your pending review to the forge as a comment, with the summary if you wrote one. |
+| `vc-review-send-request-changes` | `x` | Send your pending review to the forge as a request for changes. GitLab has none: use u there. |
+| `vc-review-send-unapprove` | `u` | On GitLab, send the summary as a note and remove your approval, which is as near to requesting changes as GitLab goes. |
+| `vc-review-signin-done` |  | Show how to sign in, in a buffer of its own, after a task has asked what holds a token. |
+| `vc-review-since` | `w` | Show what changed since the commit of your last review, or the whole pull request again if that is shown. It is the changes between that commit and the head, as the forge says them. |
+| `vc-review-submit` | `C-c C-s` | Open the screen that sends your pending review as a comment, an approval or a request for changes: what is going, and the keys that send it. Nothing is sent until you choose one there. |
+| `vc-review-submit-close` | `C-g`, `q` | Close the submit screen, keeping everything pending and sending nothing. |
+| `vc-review-submit-drop` | `k` | Take the pending comment on this line out of your pending review, after asking. |
+| `vc-review-submit-mode` |  | Look over your pending review and send it: c as a comment, a as an approval, x as a request for changes (u on GitLab, which unapproves), e writes the summary, RET goes to a pending comment and k drops it. C-g keeps it all pending and closes this. |
+| `vc-review-submit-open` | `RET` | Go to the pending comment at point, in the review; on the summary, write it. |
 | `vc-review-suggest` | `S` | Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on. |
+| `vc-review-summary-edit` | `e` | Write the summary of the review in a buffer: C-c C-c keeps it for the submission, which sends nothing. |
 | `vc-review-viewed` | `v` | Mark the file at point viewed, or not viewed if it is, on the forge, at once. |
+| `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
+| `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
+| `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
+| `vc-signin-close` | `C-g`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
+| `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
+| `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
+| `vc-split-mode` |  | Choose what goes into the first change of a jj split, or what a jj squash moves into the parent, by line, hunk, Tree-sitter item or file. SPC chooses the line, item, hunk or file at point, o the item at point, O widens the choice to the item around it, h the hunk, f the file, a all or none, TAB switches between lines and syntax items, RET folds, n and p move, C-c C-c does it and C-c C-k cancels. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
+| `vc-stash-apply` | `a` | Apply the stash at point, or one that is asked for, keeping it. |
+| `vc-stash-branch` | `b` | Make a branch from the stash at point, with the changes in it. |
+| `vc-stash-branched` |  | Make a branch from the stash, with the name that was typed. |
+| `vc-stash-chosen` |  | Go on with the stash that was chosen. |
+| `vc-stash-drop` | `k` | Drop the stash at point, after asking; it cannot be undone. |
+| `vc-stash-menu` | `z` | Put changes away for later, and bring them back. |
+| `vc-stash-pop` | `p` | Apply the stash at point and drop it; if it conflicts it is kept. |
+| `vc-stash-pushed` |  | Stash the changes, with the message that was typed. |
+| `vc-stashes` |  | Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch. |
+| `vc-stashes-listed` |  | Show the stashes a task has read, and read what the one shown holds. |
+| `vc-stashes-mode` |  | Read the stashes of a repository and what one holds. a applies it, p pops it, k drops it, b makes a branch from it, z stashes the changes now, RET shows what a stash holds and q leaves. |
+| `vc-stashes-next` | `<down>`, `C-n`, `M-n` | Go to the next stash and show what it holds. |
+| `vc-stashes-previewed` |  | Show what a stash holds, below the list, once a task has read it. |
+| `vc-stashes-previous` | `<up>`, `C-p`, `M-p` | Go to the previous stash and show what it holds. |
+| `vc-stashes-refresh` | `g` | Read the stashes again. |
+| `vc-stashes-show` | `RET` | Show what the stash on this line holds. |
 | `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
 | `vc-status-mode` |  | Read what has changed in a repository, and open its files. |
 | `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
 | `vc-unstage` | `u` | Unstage the staged hunk, file or section at point, leaving the working files as they are. |
 | `vc-unstage-all` | `U` | Unstage everything that is staged, leaving the working files as they are. |
-| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
+| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one; a file in conflict opens in the merge editor. |
+| `vc-worktree-activate` |  | Open the status of the worktree of the row that was chosen. |
+| `vc-worktree-force-remove` | `K` | Remove the worktree at point even though it has changes, after asking in plain words that they are lost. |
+| `vc-worktree-menu` | `Z` | Add, visit and remove the worktrees of a repository. |
+| `vc-worktree-prune` | `P` | Forget the worktrees whose directories are gone, after asking. |
+| `vc-worktree-remove` | `k` | Remove the worktree at point, after asking. |
+| `vc-worktrees` |  | Show the worktrees of the repository as a table: where each is, its branch, and whether it has changes or is locked. RET opens its status. |
+| `vc-worktrees-done` |  | Show the worktrees a task has read, in the worktree list that asked. |
+| `vc-worktrees-mode` |  | Read the worktrees of a repository. RET opens the status of one, k removes it, and Z opens the worktree menu. |
+| `vc-worktrees-refresh` | `g` | Read the worktrees again. |
 
 ## Buffers
 

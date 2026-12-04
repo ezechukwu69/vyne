@@ -43,12 +43,35 @@ pub(crate) struct Repo {
     pub name: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Check {
     pub name: String,
     /// The conclusion of a finished check ("success", "failure"...), else its status
     /// ("queued", "in_progress").
     pub state: String,
+    /// What its log is asked by (a check run's or a job's number); empty if it has none.
+    pub id: String,
+    /// Its page on the forge, or empty.
+    pub url: String,
+}
+
+/// Someone asked to review, or who has: "approved", "changes" (asked for changes) or
+/// "requested" (asked, and has not answered since).
+/// The sha of your last review, and each reviewer's login and state.
+type Reviews = (Option<String>, Vec<(String, String)>);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reviewer {
+    pub login: String,
+    pub state: String,
+}
+
+/// Whether the pull request can be merged, in the forge's own words: "ready", "blocked" or
+/// "unknown" (the forge has not worked it out yet).
+#[derive(Debug, Default)]
+pub(crate) struct Merge {
+    pub state: String,
+    pub words: String,
 }
 
 #[derive(Debug)]
@@ -79,6 +102,9 @@ pub(crate) struct Pull {
     pub commits: Vec<CommitInfo>,
     /// The head of the signed-in user's latest review, if they made one.
     pub reviewed_sha: Option<String>,
+    pub reviewers: Vec<Reviewer>,
+    pub labels: Vec<String>,
+    pub merge: Merge,
     /// What could not be read or was cut short, said to the reader.
     pub notes: Vec<String>,
 }
@@ -213,6 +239,17 @@ pub(crate) trait Forge {
     fn resolve(&self, thread: &str, resolved: bool) -> Result<(), String>;
     /// Marks a file of the pull request viewed, or not.
     fn mark_viewed(&self, number: u64, path: &str, viewed: bool) -> Result<(), String>;
+    /// The log of a check, as text (cleaned by the caller). A forge that keeps none says so.
+    fn check_log(&self, _check: &Check) -> Result<String, String> {
+        Err("this forge keeps no logs of its checks".to_owned())
+    }
+    /// What one commit of the pull request changed.
+    fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String>;
+    /// What changed from one commit to another, directly (not from their merge base), or
+    /// why that cannot be told.
+    fn compare_files(&self, _from: &str, _to: &str) -> Result<Listed<ChangedFile>, String> {
+        Err("this forge's API cannot compare two commits".to_owned())
+    }
 }
 
 /// Text that may be shown: with its escape sequences and control characters taken out
@@ -448,8 +485,44 @@ fn token_from_keychain(_: &str) -> Option<String> {
     None
 }
 
-/// The token for a host: `gh`'s, `glab`'s or `tea`'s, else the keychain's (service `vyne-forge`,
-/// account the host). It never leaves Rust.
+/// The names of the environment variables that may hold a token for a host, first the one
+/// that is for this host alone, then the usual one of a forge's own site. A variable of a
+/// forge's own site is never sent to another host.
+fn env_names(host: &str) -> Vec<String> {
+    let host_part: String = host
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut names = vec![format!("VYNE_FORGE_TOKEN_{host_part}")];
+    match host {
+        "github.com" => names.extend(["GH_TOKEN".to_owned(), "GITHUB_TOKEN".to_owned()]),
+        "gitlab.com" => names.push("GITLAB_TOKEN".to_owned()),
+        _ => {}
+    }
+    names
+}
+
+/// The first of a host's variables that holds a token, as `get` reads them.
+fn token_from_env(host: &str, get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env_names(host).iter().find_map(|name| {
+        let token = get(name)?.trim().to_owned();
+        (!token.is_empty() && token.chars().all(|c| c.is_ascii_graphic())).then_some(token)
+    })
+}
+
+fn process_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The token for a host: an environment variable (see [`env_names`]), `gh`'s, `glab`'s or
+/// `tea`'s, else the keychain's (service `vyne-forge`, account the host). It never leaves
+/// Rust.
 fn token_for(host: &str, kind: &str, testing: bool) -> Result<String, String> {
     if testing {
         let kept = TEST_TOKEN
@@ -458,19 +531,35 @@ fn token_for(host: &str, kind: &str, testing: bool) -> Result<String, String> {
         return kept.clone().ok_or_else(|| "not signed in".to_owned());
     }
     let forgejo = matches!(kind, "forgejo" | "gitea");
-    let tool = if forgejo {
-        crate::forgejo::token_from_tea(host)
-    } else {
-        token_from_tool(host, kind)
-    };
-    tool.or_else(|| token_from_keychain(host)).ok_or_else(|| {
-        let how = match kind {
-            "gitlab" => format!("run glab auth login --hostname {host}"),
-            _ if forgejo => "run tea login add".to_owned(),
-            _ => format!("run gh auth login --hostname {host}"),
-        };
-        format!("not signed in to {host}: {how}, or keep a token in the keychain (service {SERVICE}, account {host})")
-    })
+    token_from_env(host, &process_env)
+        .or_else(|| {
+            if forgejo {
+                crate::forgejo::token_from_tea(host)
+            } else {
+                token_from_tool(host, kind)
+            }
+        })
+        .or_else(|| token_from_keychain(host))
+        .ok_or_else(|| not_signed_in(host, kind))
+}
+
+/// What is said when there is no token; the review screen opens its sign-in screen on a
+/// message that begins "not signed in to ".
+fn not_signed_in(host: &str, kind: &str) -> String {
+    format!(
+        "not signed in to {host}: {}, or keep a token in the keychain (service {SERVICE}, account {host}), or in the variable {}",
+        login_command(host, kind),
+        env_names(host)[0]
+    )
+}
+
+/// What a forge's own tool is run as to sign in.
+fn login_command(host: &str, kind: &str) -> String {
+    match kind {
+        "gitlab" => format!("run glab auth login --hostname {host}"),
+        "forgejo" | "gitea" => "run tea login add".to_owned(),
+        _ => format!("run gh auth login --hostname {host}"),
+    }
 }
 
 /// The forge of a repository's remote, with the token it is asked with.
@@ -732,25 +821,159 @@ impl GitHub {
                 Check {
                     name: text(&run["name"]),
                     state,
+                    id: run["id"]
+                        .as_u64()
+                        .map_or_else(String::new, |id| id.to_string()),
+                    url: text(&run["html_url"]),
                 }
             })
             .collect())
     }
 
-    fn reviewed(&self, number: u64) -> Result<Option<String>, String> {
+    /// The commit of your latest review, and who has approved or asked for changes.
+    fn reviews(&self, number: u64) -> Result<Reviews, String> {
         let me = self.login()?;
         let (reviews, _) = self.pages(
             &format!("{}/pulls/{number}/reviews", self.prefix()),
             100,
             1000,
         )?;
-        Ok(reviews
+        let mine = reviews
             .iter()
             .rfind(|review| {
                 text(&review["user"]["login"]) == me && text(&review["state"]) != "PENDING"
             })
             .map(|review| text(&review["commit_id"]))
-            .filter(|sha| !sha.is_empty()))
+            .filter(|sha| !sha.is_empty());
+        let said = reviews
+            .iter()
+            .map(|review| (text(&review["user"]["login"]), text(&review["state"])))
+            .collect();
+        Ok((mine, said))
+    }
+
+    /// A text the forge keeps at a path (a job's log), which is not JSON.
+    fn raw(&self, path: &str) -> Result<String, String> {
+        let headers = [
+            ("authorization".to_owned(), format!("Bearer {}", self.token)),
+            (
+                "accept".to_owned(),
+                "application/vnd.github+json".to_owned(),
+            ),
+            ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
+        ];
+        let response = http::request(
+            "GET",
+            &format!("{}{path}", self.rest),
+            &headers,
+            b"",
+            REQUEST,
+        )
+        .map_err(|error| error.replace(&self.token, "[redacted]"))?;
+        if (200..300).contains(&response.status) {
+            Ok(String::from_utf8_lossy(&response.body).into_owned())
+        } else {
+            Err(answer(response)
+                .err()
+                .unwrap_or_else(|| "GitHub answered no log".to_owned()))
+        }
+    }
+}
+
+/// The files of a commit or a comparison: both answer with a `files` list.
+fn listed_files(got: &Value) -> Listed<ChangedFile> {
+    let files = got["files"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    Listed {
+        // GitHub lists at most 300 files of a commit.
+        cut: files.len() >= 300,
+        items: files.iter().map(changed_file).collect(),
+    }
+}
+
+fn changed_file(file: &Value) -> ChangedFile {
+    ChangedFile {
+        path: text(&file["filename"]),
+        previous: text(&file["previous_filename"]),
+        status: text(&file["status"]),
+        additions: file["additions"].as_u64().unwrap_or(0),
+        deletions: file["deletions"].as_u64().unwrap_or(0),
+        patch: file["patch"].as_str().map(clean),
+    }
+}
+
+/// Who has approved or asked for changes (a review's last word on it counts, and one that
+/// only comments or was dismissed says nothing), and who is asked and has not answered:
+/// asking again after a review makes the reviewer "requested". `said` is each review's
+/// author and state, oldest first, in GitHub's words or Forgejo's.
+pub(crate) fn reviewer_states(said: &[(String, String)], requested: &[String]) -> Vec<Reviewer> {
+    let mut found: Vec<Reviewer> = Vec::new();
+    for (login, state) in said {
+        let state = match state.as_str() {
+            "APPROVED" => "approved",
+            "CHANGES_REQUESTED" | "REQUEST_CHANGES" => "changes",
+            "DISMISSED" => "",
+            _ => continue,
+        };
+        found.retain(|one| one.login != *login);
+        if !state.is_empty() && !login.is_empty() {
+            found.push(Reviewer {
+                login: login.clone(),
+                state: state.to_owned(),
+            });
+        }
+    }
+    for login in requested {
+        found.retain(|one| one.login != *login);
+        if !login.is_empty() {
+            found.push(Reviewer {
+                login: login.clone(),
+                state: "requested".to_owned(),
+            });
+        }
+    }
+    found
+}
+
+/// What GitHub says of whether a pull request can be merged, in a few words.
+fn github_merge(got: &Value) -> Merge {
+    let base = text(&got["base"]["ref"]);
+    let (state, words) = match (
+        got["mergeable"].as_bool(),
+        text(&got["mergeable_state"]).as_str(),
+    ) {
+        (None, _) | (_, "unknown") => (
+            "unknown",
+            "GitHub is still working out whether it can be merged".to_owned(),
+        ),
+        (_, "clean" | "has_hooks") => ("ready", "Can be merged".to_owned()),
+        (_, "unstable") => (
+            "ready",
+            "Can be merged, though some checks are not passing".to_owned(),
+        ),
+        (_, "behind") => (
+            "blocked",
+            format!("Cannot be merged yet: the branch is behind {base}"),
+        ),
+        (_, "dirty") => (
+            "blocked",
+            format!("Cannot be merged: it has conflicts with {base}"),
+        ),
+        (_, "draft") => ("blocked", "Cannot be merged yet: it is a draft".to_owned()),
+        (_, "blocked") => (
+            "blocked",
+            "Cannot be merged yet: checks or reviews the branch requires are missing".to_owned(),
+        ),
+        (_, other) => (
+            "blocked",
+            format!("Cannot be merged yet: {}", other.replace('_', " ")),
+        ),
+    };
+    Merge {
+        state: state.to_owned(),
+        words,
     }
 }
 
@@ -794,8 +1017,23 @@ impl Forge for GitHub {
             head_ref: text(&got["head"]["ref"]),
             head_sha: text(&got["head"]["sha"]),
             url: text(&got["html_url"]),
+            labels: got["labels"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .map(|label| text(&label["name"]))
+                .collect(),
+            merge: github_merge(&got),
             ..Pull::default()
         };
+        let requested: Vec<String> = got["requested_reviewers"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|user| text(&user["login"]))
+            .collect();
         match self.checks(&pull.head_sha) {
             Ok(checks) => pull.checks = checks,
             Err(error) => pull
@@ -826,11 +1064,16 @@ impl Forge for GitHub {
             pull.notes
                 .push(format!("Only the first {MOST_COMMITS} commits are read."));
         }
-        match self.reviewed(number) {
-            Ok(sha) => pull.reviewed_sha = sha,
-            Err(error) => pull
-                .notes
-                .push(format!("Your last review could not be read: {error}")),
+        match self.reviews(number) {
+            Ok((sha, said)) => {
+                pull.reviewed_sha = sha;
+                pull.reviewers = reviewer_states(&said, &requested);
+            }
+            Err(error) => {
+                pull.reviewers = reviewer_states(&[], &requested);
+                pull.notes
+                    .push(format!("Your last review could not be read: {error}"));
+            }
         }
         Ok(pull)
     }
@@ -841,18 +1084,74 @@ impl Forge for GitHub {
             100,
             MOST_FILES,
         )?;
-        let items = files
-            .iter()
-            .map(|file| ChangedFile {
-                path: text(&file["filename"]),
-                previous: text(&file["previous_filename"]),
-                status: text(&file["status"]),
-                additions: file["additions"].as_u64().unwrap_or(0),
-                deletions: file["deletions"].as_u64().unwrap_or(0),
-                patch: file["patch"].as_str().map(clean),
-            })
-            .collect();
+        let items = files.iter().map(changed_file).collect();
         Ok(Listed { items, cut })
+    }
+
+    fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String> {
+        let got = self.get(&format!("{}/commits/{}", self.prefix(), percent(sha)))?;
+        Ok(listed_files(&got))
+    }
+
+    /// Only when the first commit is still an ancestor of the second is GitHub's comparison
+    /// (from their merge base) what changed between them; after a force-push it is not.
+    fn compare_files(&self, from: &str, to: &str) -> Result<Listed<ChangedFile>, String> {
+        let got = self.get(&format!(
+            "{}/compare/{}...{}",
+            self.prefix(),
+            percent(from),
+            percent(to)
+        ))?;
+        if text(&got["merge_base_commit"]["sha"]) != from {
+            return Err("the pull request was force-pushed since your review, so the commit you reviewed is not part of its history now and GitHub cannot tell what changed since it".to_owned());
+        }
+        Ok(listed_files(&got))
+    }
+
+    /// The log of the job that ran a check (a check run is a job's number); else what the
+    /// check says of itself, with its annotations, which stand for the errors it found.
+    fn check_log(&self, check: &Check) -> Result<String, String> {
+        if check.id.is_empty() || !check.id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("this check has no log to read".to_owned());
+        }
+        let prefix = self.prefix();
+        if let Ok(log) = self.raw(&format!("{prefix}/actions/jobs/{}/logs", check.id))
+            && !log.trim().is_empty()
+        {
+            return Ok(log);
+        }
+        let run = self.get(&format!("{prefix}/check-runs/{}", check.id))?;
+        let mut out = String::new();
+        for part in ["title", "summary", "text"] {
+            let said = text(&run["output"][part]);
+            if !said.is_empty() {
+                out.push_str(&said);
+                out.push('\n');
+            }
+        }
+        if let Ok(notes) = self.get(&format!(
+            "{prefix}/check-runs/{}/annotations?per_page=50",
+            check.id
+        )) {
+            for note in notes.as_array().map(Vec::as_slice).unwrap_or_default() {
+                let level = match text(&note["annotation_level"]).as_str() {
+                    "failure" => "error",
+                    "warning" => "warning",
+                    _ => "note",
+                };
+                out.push_str(&format!(
+                    "{level}: {}\n  --> {}:{}\n",
+                    text(&note["message"]).replace('\n', " "),
+                    text(&note["path"]),
+                    note["start_line"].as_u64().unwrap_or(0)
+                ));
+            }
+        }
+        if out.trim().is_empty() {
+            Err("GitHub keeps no log for this check (it did not run as an Actions job): open it on its page".to_owned())
+        } else {
+            Ok(out)
+        }
     }
 
     fn threads(&self, number: u64) -> Result<Listed<Thread>, String> {
@@ -1068,10 +1367,35 @@ fn encode(
             said(login),
             said(&pull.base_sha),
             said(&pull.start_sha),
+            pull.reviewed_sha.clone().unwrap_or_default(),
         ],
     );
+    for reviewer in &pull.reviewers {
+        record(
+            &mut out,
+            "reviewer",
+            &[said(&reviewer.login), said(&reviewer.state)],
+        );
+    }
+    for label in &pull.labels {
+        record(&mut out, "label", &[said(label)]);
+    }
+    record(
+        &mut out,
+        "merge",
+        &[said(&pull.merge.state), said(&pull.merge.words)],
+    );
     for check in &pull.checks {
-        record(&mut out, "check", &[said(&check.name), said(&check.state)]);
+        record(
+            &mut out,
+            "check",
+            &[
+                said(&check.name),
+                said(&check.state),
+                said(&check.id),
+                said(&check.url),
+            ],
+        );
     }
     for commit in &pull.commits {
         record(
@@ -1084,7 +1408,20 @@ fn encode(
             ],
         );
     }
-    let mut notes = pull.notes.clone();
+    out.extend(encode_files(files, threads, viewed, pull.notes.clone()));
+    out
+}
+
+/// The "file", "line", "thread" and "note" records of changes, each thread placed on the
+/// drawn line it is on.
+fn encode_files(
+    files: &Listed<ChangedFile>,
+    threads: &Listed<Thread>,
+    viewed: &[String],
+    mut notes: Vec<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let said = |text: &str| text.to_owned();
     if files.cut {
         notes.push(format!("Only the first {MOST_FILES} files are read."));
     }
@@ -1173,6 +1510,116 @@ fn encode(
     out
 }
 
+const MOST_LOG_LINES: usize = 5000;
+const MOST_PROBLEMS: usize = 40;
+
+/// A line of a log without the time a CI service puts in front of it.
+fn unstamped(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    if bytes.len() > 21
+        && bytes[4] == b'-'
+        && bytes[10] == b'T'
+        && let Some(at) = line.find("Z ").filter(|at| *at <= 32)
+    {
+        return &line[at + 2..];
+    }
+    line
+}
+
+/// Whether text is `path:line` or `path:line:column`.
+fn located(text: &str) -> bool {
+    let mut parts = text.split(':');
+    let path = parts.next().unwrap_or_default();
+    let numbers: Vec<&str> = parts.collect();
+    !path.is_empty()
+        && !path.contains(char::is_whitespace)
+        && (1..=2).contains(&numbers.len())
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A log read for what went wrong: records "log" (the lines in all, the lines kept), then
+/// "problem" (error or warning, what it says, and where, as `path:line:column` or empty),
+/// errors first, found by the words error and warning that compilers and CI services
+/// begin a line with, and the `-->` line of rustc under it; then a "line" for each of the
+/// last lines. The log is only read: nothing in it is run or fetched, and the places it
+/// names are only looked for among the files of the pull request.
+pub(crate) fn digest(log: &str) -> Vec<String> {
+    let lines: Vec<&str> = log.lines().map(unstamped).collect();
+    let mut problems: Vec<[String; 3]> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        let (kind, said) = if let Some(rest) = trimmed.strip_prefix("##[error]") {
+            ("error", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("##[warning]") {
+            ("warning", rest.trim())
+        } else if let Some(mark) = [": error", ": warning"].iter().find(|mark| {
+            trimmed
+                .find(**mark)
+                .is_some_and(|at| located(&trimmed[..at]))
+        }) {
+            let at = trimmed.find(*mark).unwrap_or_default();
+            let kind = if *mark == ": error" {
+                "error"
+            } else {
+                "warning"
+            };
+            let place = trimmed[..at].to_owned();
+            let said = trimmed[at + mark.len()..]
+                .trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+            problems.push([kind.to_owned(), said.chars().take(200).collect(), place]);
+            continue;
+        } else {
+            let lower = trimmed.to_ascii_lowercase();
+            let starts = |word: &str| {
+                lower
+                    .strip_prefix(word)
+                    .is_some_and(|rest| rest.starts_with([':', '[', ' ']))
+            };
+            // The word is dropped, with its colon: the screen says it already.
+            let after = |word: &str| {
+                let rest = &trimmed[word.len()..];
+                match rest.chars().next() {
+                    Some(':' | ' ') => rest.trim_start_matches([':', ' ']),
+                    _ => trimmed,
+                }
+            };
+            if starts("error") {
+                ("error", after("error"))
+            } else if starts("warning") {
+                ("warning", after("warning"))
+            } else {
+                continue;
+            }
+        };
+        let place = lines[at + 1..lines.len().min(at + 4)]
+            .iter()
+            .find_map(|next| next.trim().strip_prefix("--> "))
+            .map(|place| place.trim().to_owned())
+            .filter(|place| located(place))
+            .unwrap_or_default();
+        problems.push([kind.to_owned(), said.chars().take(200).collect(), place]);
+    }
+    problems.dedup();
+    problems.sort_by_key(|problem| problem[0] != "error");
+    problems.truncate(MOST_PROBLEMS);
+    let kept = &lines[lines.len().saturating_sub(MOST_LOG_LINES)..];
+    let mut out = Vec::new();
+    record(
+        &mut out,
+        "log",
+        &[lines.len().to_string(), kept.len().to_string()],
+    );
+    for problem in &problems {
+        record(&mut out, "problem", problem);
+    }
+    for line in kept {
+        record(&mut out, "line", &[(*line).to_owned()]);
+    }
+    out
+}
+
 /// A forge whose API keeps no viewed files has them kept by Vyne, with the pending review.
 fn keeps_viewed(kind: &str) -> bool {
     matches!(kind, "gitlab" | "forgejo" | "gitea")
@@ -1198,7 +1645,66 @@ fn root_of(root: &str) -> Result<&Path, String> {
     }
 }
 
+/// Seconds since 1970 of an RFC 3339 time, or `None` if it is not one.
+fn unix_of(time: &str) -> Option<i64> {
+    let number = |from: usize, to: usize| -> Option<i64> { time.get(from..to)?.parse().ok() };
+    let bytes = time.as_bytes();
+    if bytes.len() < 19 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[13] != b':' {
+        return None;
+    }
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    let rest = time
+        .get(19..)?
+        .trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let offset = match rest.chars().next() {
+        Some(sign @ ('+' | '-')) => {
+            let zone = |from: usize, to: usize| -> Option<i64> { rest.get(from..to)?.parse().ok() };
+            let seconds = zone(1, 3)? * 3600 + zone(4, 6)? * 60;
+            if sign == '-' { -seconds } else { seconds }
+        }
+        _ => 0,
+    };
+    // Days from the civil date, by Howard Hinnant's algorithm.
+    let (year, month) = if month <= 2 {
+        (year - 1, month + 9)
+    } else {
+        (year, month - 3)
+    };
+    let era = year.div_euclid(400);
+    let in_era = year - era * 400;
+    let in_year = (153 * month + 2) / 5 + day - 1;
+    let days = era * 146_097 + in_era * 365 + in_era / 4 - in_era / 100 + in_year - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+}
+
+/// How long before `now` (seconds since 1970) a time was, in a few words; its date when it
+/// is a month or more ago, or when it is not a time.
+fn ago(created: &str, now: i64) -> String {
+    let date = || created.chars().take(10).collect::<String>();
+    let Some(then) = unix_of(created) else {
+        return date();
+    };
+    let seconds = now - then;
+    let (count, unit) = match seconds {
+        ..=59 => return "just now".to_owned(),
+        60..=3599 => (seconds / 60, "minute"),
+        3600..=86_399 => (seconds / 3600, "hour"),
+        86_400..=172_799 => return "yesterday".to_owned(),
+        172_800..=2_591_999 => (seconds / 86_400, "day"),
+        _ => return date(),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
 pub(crate) fn register(engine: &mut Engine) {
+    // How long ago a time the forge gave was ("2 hours ago"), for the review's threads.
+    engine.register_fn("forge-ago", |created: String| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(0));
+        ago(&created, now)
+    });
     engine.register_fn("forge-of", |root: String, hosts: String| {
         let found = locate(root_of(&root)?, &hosts)?;
         let Located {
@@ -1259,6 +1765,153 @@ pub(crate) fn register(engine: &mut Engine) {
                 &threads,
                 &viewed,
             ))
+        },
+    );
+    // What changed in one commit of a pull request (`kind` "commit", `from` its hash), or
+    // from one commit to another (`kind` "since": `from` is the commit of your review and
+    // `to` the head), as the "file", "line" and "note" records of forge-review, with no
+    // threads, which are on the whole pull request's lines and not on these.
+    engine.register_fn(
+        "forge-changes",
+        |root: String, hosts: String, base: String, kind: String, from: String, to: String| {
+            in_task("forge-changes")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            let sha_ok = |sha: &str| {
+                (1..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
+            };
+            if !sha_ok(&from) || (kind == "since" && !sha_ok(&to)) {
+                return Err("a commit is named by its hash".to_owned());
+            }
+            let files = match kind.as_str() {
+                "commit" => forge.commit_files(&from)?,
+                "since" => forge.compare_files(&from, &to)?,
+                other => {
+                    return Err(format!(
+                        "{other:?} is not a kind of changes: commit or since"
+                    ));
+                }
+            };
+            Ok::<_, String>(encode_files(
+                &files,
+                &Listed {
+                    items: Vec::new(),
+                    cut: false,
+                },
+                &[],
+                Vec::new(),
+            ))
+        },
+    );
+    // The log of a check, by the id forge-review gives it, read for its errors: see
+    // `digest`.
+    engine.register_fn(
+        "forge-check-log",
+        |root: String, hosts: String, base: String, id: String| {
+            in_task("forge-check-log")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            let log = forge.check_log(&Check {
+                id,
+                ..Check::default()
+            })?;
+            Ok::<_, String>(digest(&clean(&log)))
+        },
+    );
+    // Where a token for the repository's forge may come from, and which of those hold one
+    // now: records "forge" (kind, host, the command that signs in with its own tool),
+    // "env" (variable, "set" or "not set"), "tool" (its name, state) and "keychain"
+    // (service, account, state, the command that keeps a token there, or empty). Only
+    // whether there is a token is said, never the token.
+    engine.register_fn(
+        "forge-signin",
+        |root: String, hosts: String, base: String| {
+            let found = locate(root_of(&root)?, &hosts)?;
+            let testing = !base.is_empty();
+            let host = found.repo.host.clone();
+            let has = |token: Option<String>| {
+                if testing {
+                    "not asked"
+                } else if token.is_some() {
+                    "has a token"
+                } else {
+                    "has no token"
+                }
+            };
+            let mut out = Vec::new();
+            record(
+                &mut out,
+                "forge",
+                &[
+                    found.kind.to_owned(),
+                    host.clone(),
+                    login_command(&host, found.kind),
+                ],
+            );
+            for name in env_names(&host) {
+                let set =
+                    !testing && process_env(&name).is_some_and(|value| !value.trim().is_empty());
+                record(
+                    &mut out,
+                    "env",
+                    &[
+                        name,
+                        if testing {
+                            "not asked"
+                        } else if set {
+                            "set"
+                        } else {
+                            "not set"
+                        }
+                        .to_owned(),
+                    ],
+                );
+            }
+            let (tool, state) = match found.kind {
+                "gitlab" => (
+                    "glab",
+                    if testing {
+                        None
+                    } else {
+                        token_from_tool(&host, "gitlab")
+                    },
+                ),
+                "forgejo" | "gitea" => (
+                    "tea",
+                    if testing {
+                        None
+                    } else {
+                        crate::forgejo::token_from_tea(&host)
+                    },
+                ),
+                _ => (
+                    "gh",
+                    if testing {
+                        None
+                    } else {
+                        token_from_tool(&host, "github")
+                    },
+                ),
+            };
+            record(&mut out, "tool", &[tool.to_owned(), has(state).to_owned()]);
+            record(
+                &mut out,
+                "keychain",
+                &[
+                    SERVICE.to_owned(),
+                    host.clone(),
+                    has(if testing {
+                        None
+                    } else {
+                        token_from_keychain(&host)
+                    })
+                    .to_owned(),
+                    if cfg!(target_os = "macos") {
+                        format!("security add-generic-password -s {SERVICE} -a {host} -w")
+                    } else {
+                        String::new()
+                    },
+                ],
+            );
+            Ok::<_, String>(out)
         },
     );
     // Where a comment on the rows from a first to a last goes: line, side, and for more
@@ -1483,6 +2136,154 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewers_are_the_last_word_of_each_and_asking_again_wins() {
+        let said = |login: &str, state: &str| (login.to_owned(), state.to_owned());
+        let found = reviewer_states(
+            &[
+                said("ada", "APPROVED"),
+                said("ben", "CHANGES_REQUESTED"),
+                said("ben", "COMMENTED"),
+                said("cy", "APPROVED"),
+                said("cy", "DISMISSED"),
+                said("di", "APPROVED"),
+            ],
+            &["di".to_owned(), "eve".to_owned()],
+        );
+        let pairs: Vec<(&str, &str)> = found
+            .iter()
+            .map(|one| (one.login.as_str(), one.state.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("ada", "approved"),
+                ("ben", "changes"),
+                ("di", "requested"),
+                ("eve", "requested")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_log_is_read_for_its_errors_and_where_they_are() {
+        let log = "2026-12-01T10:00:00.1234567Z Compiling x\n\
+2026-12-01T10:00:01.0000000Z warning: unused import: `std::fs`\n\
+2026-12-01T10:00:01.0000000Z   --> src/vcs.rs:4:5\n\
+error: this `if` has identical blocks\n\
+  --> crates/a/src/vcs.rs:91:5\n\
+src/main.rs:7:3: error: expected ;\n\
+##[error]Process completed with exit code 1.\n\
+an errored line is not an error\n";
+        let records = digest(log);
+        let flat: Vec<&str> = records.iter().map(String::as_str).collect();
+        assert_eq!(&flat[..4], ["log", "2", "8", "8"]);
+        let problems: Vec<&[&str]> = flat[4..]
+            .chunks(5)
+            .take_while(|chunk| chunk[0] == "problem")
+            .map(|chunk| &chunk[2..])
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                &[
+                    "error",
+                    "this `if` has identical blocks",
+                    "crates/a/src/vcs.rs:91:5"
+                ][..],
+                &["error", "expected ;", "src/main.rs:7:3"][..],
+                &["error", "Process completed with exit code 1.", ""][..],
+                &["warning", "unused import: `std::fs`", "src/vcs.rs:4:5"][..],
+            ]
+        );
+        assert!(
+            records
+                .iter()
+                .filter(|text| text.as_str() == "line")
+                .count()
+                == 8
+        );
+    }
+
+    #[test]
+    fn a_token_variable_belongs_to_its_host() {
+        let get = |set: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                set.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            }
+        };
+        let env = get(&[
+            ("GH_TOKEN", " ghp_x \n"),
+            ("GITLAB_TOKEN", "glpat_y"),
+            ("VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG", "mine"),
+        ]);
+        assert_eq!(token_from_env("github.com", &env).as_deref(), Some("ghp_x"));
+        // gitlab.com's variable is not sent to a self-hosted GitLab, nor GitHub's to another host.
+        assert_eq!(
+            token_from_env("git.example.org", &env).as_deref(),
+            Some("mine")
+        );
+        assert_eq!(
+            token_from_env("gitlab.com", &env).as_deref(),
+            Some("glpat_y")
+        );
+        assert_eq!(token_from_env("ghe.example.org", &env), None);
+        assert_eq!(
+            env_names("git.example.org"),
+            ["VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG"]
+        );
+        let spaced = get(&[("GH_TOKEN", "has space")]);
+        assert_eq!(token_from_env("github.com", &spaced), None);
+    }
+
+    #[test]
+    fn no_token_is_said_in_words_the_sign_in_screen_knows() {
+        let said = not_signed_in("git.example.org", "gitlab");
+        assert!(
+            said.starts_with("not signed in to git.example.org: run glab auth login"),
+            "{said}"
+        );
+        assert!(said.contains("VYNE_FORGE_TOKEN_GIT_EXAMPLE_ORG"), "{said}");
+    }
+
+    #[test]
+    fn what_github_says_of_merging_is_said_in_words() {
+        let merge = |mergeable: Value, state: &str| {
+            github_merge(
+                &json!({"mergeable": mergeable, "mergeable_state": state, "base": {"ref": "main"}}),
+            )
+        };
+        assert_eq!(merge(json!(true), "clean").state, "ready");
+        assert_eq!(merge(Value::Null, "unknown").state, "unknown");
+        let behind = merge(json!(true), "behind");
+        assert_eq!(
+            (behind.state.as_str(), behind.words.contains("behind main")),
+            ("blocked", true)
+        );
+        assert!(
+            merge(json!(false), "dirty")
+                .words
+                .contains("conflicts with main")
+        );
+    }
+
+    #[test]
+    fn a_time_is_said_as_how_long_ago() {
+        // 2026-12-03T12:00:00Z.
+        let now = unix_of("2026-12-03T12:00:00Z").unwrap();
+        assert_eq!(now, 1_796_299_200);
+        assert_eq!(ago("2026-12-03T11:59:30Z", now), "just now");
+        assert_eq!(ago("2026-12-03T11:59:00Z", now), "1 minute ago");
+        assert_eq!(ago("2026-12-03T10:00:00.123Z", now), "2 hours ago");
+        assert_eq!(ago("2026-12-03T14:00:00+02:00", now), "just now");
+        assert_eq!(ago("2026-12-02T10:00:00Z", now), "yesterday");
+        assert_eq!(ago("2026-11-28T10:00:00Z", now), "5 days ago");
+        assert_eq!(ago("2026-10-01T10:00:00Z", now), "2026-10-01");
+        assert_eq!(ago("soon", now), "soon");
+    }
 
     fn repo(url: &str) -> Option<(String, String, String)> {
         parse_remote(url).map(|r| (r.host, r.owner, r.name))

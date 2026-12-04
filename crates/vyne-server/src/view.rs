@@ -852,19 +852,27 @@ fn notes(
     let mut notes: Vec<Note> = hinted.chain(offered).collect();
     // What plugins put at the end of a line or above it.
     for one in editor.decorations(window.buffer) {
-        let above = match one.kind {
-            DecorationKind::End => false,
-            DecorationKind::Above => true,
+        let (above, below, margin) = match one.kind {
+            DecorationKind::End => (false, false, false),
+            DecorationKind::Above => (true, false, false),
+            DecorationKind::Below => (false, true, false),
+            DecorationKind::Margin => (false, false, true),
             _ => continue,
         };
-        if shown(one.line) {
+        // shortcut: a margin is written within the line, which a window that wraps
+        // its lines leaves no room for; it shows nothing there until it is widened.
+        if shown(one.line) && (!margin || within) {
+            let text = one.text[..one.text.floor_char_boundary(NOTE_BYTES)].to_owned();
             notes.push(Note {
                 line: one.line as u64,
-                text: one.text[..one.text.floor_char_boundary(NOTE_BYTES)].to_owned(),
                 face: one.face.clone(),
-                below: false,
+                below,
                 above,
-                within: None,
+                within: margin.then(|| Within {
+                    column: 0,
+                    text: text.clone(),
+                }),
+                text,
             });
         }
     }

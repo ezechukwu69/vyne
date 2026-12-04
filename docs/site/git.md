@@ -30,6 +30,9 @@ and removed (`-`), such as `main +3 ~1 -2`. A file that Git does not track says
 | `C-x v [` | `[ c` | Go to the change before |
 | `C-x v =` | | Show what the change on the cursor's line replaced; `q` closes it |
 | `C-x v u` | | Put back what it replaced. One undo takes that away again |
+| `C-x v g` | | [Blame](vc.md#blame) the file: who last changed each line, in a margin |
+| `C-x v B` | | Open the [bisect](vc.md#bisect) menu |
+| `C-x v b` | | Show the bisect going on |
 
 In a [diff](diffs.md) the first two go between its changed parts.
 

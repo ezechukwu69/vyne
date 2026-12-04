@@ -201,6 +201,38 @@ pub enum Request {
         args: Vec<String>,
         directory: String,
     },
+    /// Asks the editor to open its merge editor on the four files Git's merge tool gives
+    /// (`vyne mergetool`), in the window of one of its sessions. The paths must be
+    /// absolute. The editor writes "resolved" or "left" in `done` (named `done`, in a
+    /// directory only the user can enter) when the user marks the file resolved or leaves
+    /// it; the sender waits for that. A control connection may send it. Answered with a
+    /// [`ServerMessage::Message`], or an [`ServerMessage::Error`] if no editor window is open.
+    MergeTool {
+        base: String,
+        local: String,
+        remote: String,
+        merged: String,
+        done: String,
+        /// For a conflict of a Jujutsu repository (`jj resolve`): its root, the path in
+        /// it, and the names of the base, the left and the right side. Empty for Git's.
+        #[serde(default)]
+        context: Vec<String>,
+    },
+    /// Asks the editor to open its diff editor on the two trees Jujutsu gives
+    /// (`vyne diffedit`, for `jj split -i` and `jj squash -i`), in the window of one of its
+    /// sessions. The paths must be absolute directories. The editor writes "applied" or
+    /// "cancelled" in `done` (named `done`, in a directory only the user can enter) once
+    /// the right tree holds what was chosen, or the choice is given up; the sender waits
+    /// for that. `context` is the root of the repository, the verb (`split` or `squash`)
+    /// and the change, or empty. A control connection may send it. Answered with a
+    /// [`ServerMessage::Message`], or an [`ServerMessage::Error`] if no editor window is open.
+    DiffEdit {
+        left: String,
+        right: String,
+        done: String,
+        #[serde(default)]
+        context: Vec<String>,
+    },
 }
 
 /// What a top-level window is for, in a request to open one.

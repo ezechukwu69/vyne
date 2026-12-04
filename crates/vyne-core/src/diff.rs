@@ -427,6 +427,13 @@ fn replaced(text: &Text, edits: &[Edit]) -> Vec<Replaced> {
     all
 }
 
+/// The runs of whole lines of `old` that others, or none, take the place of in `new`:
+/// how a three-way merge reads what each side changed.
+#[must_use]
+pub fn line_changes(old: &str, new: &str) -> Vec<crate::Change> {
+    compare::changes(old, new, &|| false).unwrap_or_default()
+}
+
 /// The changes of whole lines that make `old` into `new`, keeping the most lines.
 fn line_edits(old: &str, new: &str) -> Vec<Edit> {
     let lines: Vec<&str> = new.split_inclusive('\n').collect();

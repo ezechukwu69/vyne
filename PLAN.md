@@ -3273,12 +3273,169 @@ wanted before G4). A bundled package, `vc`; one commit each:
       are read again by `revert-buffer-by-id!`, not by a package write path, and a buffer
       with unsaved text is only named; suggestions on a renamed file's old path and on a
       file not in the shown changes are refused; no GUI capture
-- [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
+- [x] D2 Design pass on the code review screens, drawn on the canvas first and checked by
       capture against them, for each forge of R1 to R4
-- [ ] G6 Log, with the commit graph
-- [ ] G7 Branches, checkout, worktrees
-- [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
+      D2a (2026-12-03) the review buffer, the composer and the submit screen as the canvas
+      draws them: threads are real lines under the changed line they are on (author, when,
+      replies, pending marked, a resolved one folded to a line, an outdated one under its
+      file) and rows know them, so `r`, `R` and `d` work on any line of a thread and `c`
+      and `S` refuse there; a three-line header (number, title, state, forge; branches and
+      size; checks counted) over a folded `▸ details`; `▾ path  ✓ viewed` or
+      `○ not viewed · N threads` headings that fold; mode-line segments for pending, viewed
+      and thread counts; keys n and p (threads), ] and [ (files), RET and TAB (fold), h, o,
+      R (x kept), `C-c C-s`, `?` (a menu of everything); the composer says where the text
+      goes and `C-c C-k` keeps the text for the same place; `*vc-review: #N*` (`!N`) is the
+      submit screen, with c, a and x (u on GitLab), e for the summary, RET and k on
+      pending comments and `C-g` to keep it all pending (replaces the transient submit
+      menu); `forge-ago`. D2b (2026-12-03) the rest of D2's screens: reviewers, labels and the merge verdict (PrHeader),
+      the checks screen with logs read in Rust (`K`, PrChecks), commit by commit (`m`,
+      PrCommits), since my last review (`w`, PrSinceLast), the suggestion batch (`B`,
+      `C-c C-a`), the sign-in screen (ReviewSignIn; no token is taken typed or pasted, as Vyne has
+      no secret prompt: it names the tool, the variables and the keychain command), the buffer
+      `*vc-diff: #N*`, the composer's heading above its text and a key bar that wraps. Left, small:
+      PrHeader's C, E, L, V and U are display only; checks show no durations and have no re-run;
+      commits go oldest first; Forgejo cannot compare commits or read a check's log; the sign-in
+      has no forge chooser; "applied in sha" is not read; the batch has no capture; the key bar can keep the review's keys over the checks and sign-in screens, and the mode line keeps its thread counts in a commit view
+- [x] G6 Log, with the commit graph (done 2026-12-03: the `l` menu (current, another branch,
+      all, local branches, a file, a range; `--first-parent`, `--no-merges`, author and message
+      filters) and `*vc-log: …*`; Rust (`vclog.rs`) reads 200 commits a page on a task with a fixed
+      NUL format, lays the graph out in lanes as box characters in the rows (there is no M20 canvas
+      beside buffer rows, so the window and the terminal draw it alike) with a colour for each lane,
+      and the next page is read near the end; RET shows the commit in G5's diff view; `o` checkout
+      (detached), `A` cherry-pick, `V` revert and `X` reset (soft, mixed, hard) each ask first, hard
+      says it discards, and Git's reason is the message. Left: no commit total or `-n`/graph/branch-name
+      switches; `h` HEAD is `l`; no `--follow`; lanes are laid out in Git's date order, so a
+      commit dated before its parent leaves a stray lane; one line of graph per commit (no extra
+      connector rows); no search in the log; a merge needs a mainline for cherry-pick and revert, so
+      Git refuses it; no mouse paging)
+- [x] G7 Branches, checkout, worktrees (done 2026-12-04: `b` menu (check out, a local from a remote
+      branch, new branch with or without checking out, rename, upstream, delete, delete anyway) and
+      `*vc-branches: …*`, a `ui-table` read from one `for-each-ref` on a task, with upstream,
+      ahead/behind, last commit, age and the worktree that has each branch; `Z` menu (add for a
+      branch or with a new branch, visit, remove, remove with changes, prune) and `*vc-worktrees: …*`,
+      with changes, lock and stale state. Rust (`vcbranch.rs`) validates names with `git
+      check-ref-format --branch` and paths, runs Git with `--end-of-options`, never forces a checkout
+      and refuses a repository that names a filter. `-D` and `worktree remove --force` are only
+      their own keys (`D`, `K`), after a plain question; a task's command cannot ask, so the second
+      question cannot follow the refusal by itself. Left: one table, not Local and remote
+      headings; no move, lock, detached or pull-request worktree; no spin-off, reset-to or force switch of the canvas menus; no remote branch deletion (G8))
+- [x] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
+      G8a done 2026-12-04: `f` fetch, `F` pull, `P` push (first push sets the upstream), `m` merge, `r` rebase
+      onto a ref, and continue, skip and abort of what is going on, as transient menus of the status
+      buffer; Git runs on a task into a buffer of its own with `--progress`, and `*vc-process: …*` keeps
+      an entry for each run (command, state, time, summary, folded output, a rejected push's fixes,
+      stop with C-c C-c, clear with k). Rust (`vcremote.rs`) checks names and the repository's own
+      settings, builds the line (protocols limited to https, ssh, git and file, no prompt, `--end-of-options`,
+      `--force-with-lease` only, a push sent as `HEAD:refs/heads/<branch>`), and reads the summary, the
+      operation in progress and the conflicted files. Left for G8b: the interactive rebase's todo
+      buffer (room left as an `i` entry in the `r` menu), the `z` stash menu and stash list. Later:
+      a passphrase prompt (ssh-agent and a credential helper only now), the merge editor (G9; a
+      conflicted file is opened to edit), cherry-pick and revert have continue/abort in the `r` menu
+      but no menu of their own, and the process buffer has no live clock between outputs
+      G8b done 2026-12-04: `r i` (from the commit at point in a log, or a branch or commit asked for) opens
+      `git-rebase-todo`, a read-only buffer of `verb hash subject` lines with the keys p r e s f d, M-p and
+      M-n to move, RET to show the commit, u to undo, t to type in it as text, C-c C-c to start and C-c C-k
+      to leave with nothing run; the mode line counts commits and drops. Rust (`vctodo.rs`) checks the text
+      (verbs pick, reword, edit, squash, fixup, drop and a commit of the range; `exec`, `break`, `label`,
+      `reset`, `merge`, `update-ref` and anything else refused; what follows the hash is replaced by Git's own
+      subject), keeps it in a file of a directory only the user enters and checks it again as the command is
+      built; Git gets `GIT_SEQUENCE_EDITOR=/bin/cp -- <file>`. `z` is the stash menu (`- u`, `- k`; stash now with
+      a message, list, apply, pop, drop after a question, branch) and `*vc-stashes: …*` lists the stashes
+      with the changes of the one shown below (Rust: `vcstash.rs`, a stash only ever named `stash@{N}`
+      from the list); a stash that conflicts is said plainly and a pop keeps it. Left: a
+      squash keeps its joined message unedited; the status buffer has no Stashes section (the canvas has none:
+      its key bar says `z stash`); the stash preview follows M-n, M-p, the arrows and RET, not other cursor
+      motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
+- [x] G9 Merge editor for text conflicts
+      G9 done 2026-12-04: RET on an unmerged file (status buffer and `*vc-process*`) opens the merge editor:
+      three read-only panes (ours, the common ancestor, theirs; `merge-*` faces; changed words underlined) over the
+      editable Result, header `Rebasing X onto Y · 2/5 commits ‹ conflict N of M ›`, mode line `N conflicts left ·
+      M files unmerged`. Rust (`vcmerge.rs`, `vc-merge-*`) builds the conflicts from stages 1 to 3 with a pure diff3
+      (no markers parsed, no `merge-file`), chooses ours, theirs, both or neither per conflict or for the file
+      (`C-c m`, M-n and M-p move, C-/ undoes through the buffer's own undo), finds markers left, and writes the Result
+      atomically (same directory, rename, same mode) before `git add`; C-c C-c asks first when markers are left
+      (default no), then offers to continue through G8's helper; C-c C-k leaves the file unmerged and unchanged
+      (asks if choices are unsaved). Renamed, deleted, binary and over-4-MiB conflicts open the conflicts buffer (G10). The Result is tagged in the margin (ours, theirs) beside the lines a choice took
+      and a conflict not chosen yet has its note, drawn as decorations and never in the written text; the panes
+      show three lines of context either side of the conflict and follow the cursor into any conflict (from the key
+      bar's tick, from the cached model, no git call). Decisions: the word differences compare each side with
+      the ancestor, not ours with theirs; a repository with a filter or a merge driver is refused at the write
+- [x] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
+      G10 done 2026-12-04 (with the G8b reword): a rebase stopped at a todo `reword` opens that commit's
+      message in the commit buffer (C-c C-c amends and goes on, C-c C-k goes on as it is; Rust knows the
+      rewords from the checked todo). `C` in the status buffer, or RET on a non-text file, opens
+      `*vc-conflicts: <repo>*`: Rust (`vcmerge.rs`) classifies each unmerged path from its stages (modified
+      or added by both, deleted by us or them, renamed, binary by attributes or a NUL, over 4 MiB) with sizes,
+      image dimensions and the deleting commit; keys o, t, e, d, n, p, g, C-c C-c, A; ours and theirs are
+      `checkout --ours/--theirs` and `add`, delete is `rm`, all through G9's path checks and never `--force`;
+      a delete or take that loses our changes asks first (default no). `vyne mergetool BASE LOCAL REMOTE
+      MERGED` asks the running window (starting a server if none runs) to open the merge editor on the four
+      files, writes MERGED atomically without `git add`, and exits 0 resolved or 1 left; its git config lines
+      are in `docs/site/vc.md` and the conflicts buffer, and Vyne never changes anyone's git config.
+      Decisions: the answer goes through a private 0700 directory made per call; the buffers of a mergetool
+      are shown by the key bar's tick, which the call opens; the rows are coloured by faced lines because
+      font-lock has a cap of 125 rules. Tested end to end with `git -c merge.tool=vyne` in a temp repository.
+- [x] G11 Blame: each line's commit, author and age beside the text, and moving to the
+      blame before a commit
+      G11 done 2026-12-04: `C-x v g` (`vc-blame`) turns on the `vc-blame-mode` minor mode in a file's buffer:
+      Rust (`vcblame.rs`, `vc-git-blame`) runs `git blame --porcelain` on a task, with the buffer's text as
+      `--contents` so unsaved or uncommitted lines say `not committed`, and parses it into runs of lines with
+      commit, author, age ("40 min ago", "yesterday", "2 Dec", UTC days), the pull request from a subject's
+      `(#N)` or `Merge pull request #N` (never a forge call per line) and the commit before it (porcelain's
+      `previous`). The margin is a new decoration kind, `'margin`, drawn within the line before its text
+      (first line of a run only; blank margins keep the width), for the 4,000 lines about the cursor; `'below`
+      gives the detail row under the cursor's line. Keys: RET shows the commit, `p` opens the pull request as a
+      review (R1's path), `b` blames the file before the commit in `<hash>:<path>` (again for further back), `B`
+      back to the newest, `n`/`N` next or previous author (the canvas's `p` is the pull request), `c` copies the
+      hash, `q` leaves; the buffer is read-only meanwhile. Decisions: the margin is written inside the line, so a
+      window that wraps lines shows none; line numbers stay left of it (the canvas has them right of it).
+- [x] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
+      G12 done 2026-12-04: `B` in the status buffer or log (or `C-x v B`) is the bisect menu; `C-x v b` shows
+      `*vc-bisect: <repo>*`: the commits of the range tagged bad, skip, testing, good, how many are left and
+      about how many steps, the run command, and the first bad commit once found. Git runs as a process
+      (`vc-git-command` verbs bisect-start, -good, -bad, -skip, -run, -reset; marks in the bisect's terms,
+      Git given full hashes; `run` gives the user's command to `sh -c` as one argument; refused beside another
+      operation or with filters or merge drivers in the repository's settings), shown in `*vc-process*`; Rust
+      (`vcbisect.rs`, `vc-git-bisect`) reads the refs and `rev-list --bisect-vars` on a task. A mark that starts
+      a bisect starts it first; `vc-git-operation` reports `bisect` so the status header says `Bisecting: N
+      left, about S steps`; `x` asks (yes first) when reset moves HEAD. Decisions: the header says which
+      commits it runs between, not a description, as Git keeps none; marks in the buffer are of the commit
+      checked out, in the log of the one at point.
+- [x] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
+      J1 done 2026-12-04: a repository with a `.jj` opens `*vc: <repo>*` in the mode "Jujutsu status" (`C-x g`):
+      `Working:` and `Parent:` with the unique id prefix set apart, `Changes in @` (files fold to hunks as Git's
+      do), `Conflicts` (RET opens the file as it is; J3 later made it the merge editor) and `Log mine() | trunk()` with the
+      graph, read a page at a time as you scroll; RET shows a change; the mode line says `xk @ on <bookmark>` and
+      the number of conflicts. Rust (`vcjj.rs`, `repository::jj`) runs jj hardened (no pager, colour, editor or
+      prompt; reads use `--ignore-working-copy` with an empty config but the user's `user.email`; `g` is the one
+      snapshot) and parses jj's templates. Git helpers are refused in a Jujutsu repository (`vcs::full`), and the
+      Git-only keys say so. M27's marks come from `@` against its parent. Decisions: a merge change is shown
+      against the automatic merge, a renamed file as a new one, a file made since the last snapshot is untracked
+      until `g`; CI has no jj, so the tests (`tests/vc_jj.rs`) do nothing there.
+- [x] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
+      J2 done 2026-12-04: d describe (the G4 message buffer, `C-c C-c` runs `jj describe --message`), n new, s and
+      t squash into the parent or a chosen change, m and S split the marked files, e edit, a abandon (asks), b
+      bookmarks (create, move, delete asking, follow, stop following), f fetch, P push (the question lists each
+      bookmark that moves and how, and asks again if it replaces commits on the remote; the repository's own
+      settings naming a program to reach a remote refuse it, as for Git), u undo and o the operation log (`u`
+      undoes the last, `r` restores one, each after a question), w workspaces (list, add, forget asking), `?` a
+      menu of all. Each is a run in `*vc-process*`, with a message passed as one argument and never through a
+      shell. Writes use the user's own jj configuration (name, email, signing) with the editors, pager and
+      colour turned off on the command line.
+- [x] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
+      hunks, files or Tree-sitter syntax items
+      J3 done 2026-12-04: RET on a 2-sided conflict runs `jj resolve --tool vyne` (tool given on jj's command
+      line only) and G10's merge editor opens with jj's labels; 3 or more sides are left for `jj resolve`. `vyne
+      diffedit LEFT RIGHT` is jj's diff editor: `i` (and `I` in `?`) runs `jj split -i` / `jj squash -i`, and the
+      buffer `*jj split: xk*` chooses by line, hunk, Tree-sitter item (`o`, `O` widens) or file, with a patch
+      engine in Rust (partial hunks, no final newline, CRLF) and writes only inside RIGHT.
+- [ ] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
+      bisect and JJ), checked by capture against the canvas
+
+On hold until the owner brings them back (owner, 2026-12-04: code review waits until the
+core Git and JJ interface and its design pass are done):
+
 - [ ] R5 Pull requests: create from the current branch, check out, update, request
       reviewers, merge and close (from M21)
 - [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
@@ -3288,17 +3445,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
 - [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
       pending review, which the user edits and sends; nothing reaches the forge from the
       agent itself
-- [ ] D3 Design pass on the pull request, issue, notification, agent review, rebase and
-      stash screens, checked by capture against the canvas
-- [ ] G9 Merge editor for text conflicts
-- [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
-- [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
-      blame before a commit
-- [ ] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
-- [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
-- [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
-- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
-      hunks, files or Tree-sitter syntax items
+- [ ] D4 Design pass on the pull request, issue, notification and agent review screens,
+      checked by capture against the canvas
 
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs

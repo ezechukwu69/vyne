@@ -700,6 +700,71 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-bisect
+command vc-bisect-bad
+command vc-bisect-confirm
+command vc-bisect-done
+command vc-bisect-good
+command vc-bisect-log
+command vc-bisect-menu
+command vc-bisect-mode
+command vc-bisect-next
+command vc-bisect-previous
+command vc-bisect-ref
+command vc-bisect-refresh
+command vc-bisect-reset
+command vc-bisect-run
+command vc-bisect-run-go
+command vc-bisect-show
+command vc-bisect-skip
+command vc-bisect-start
+command vc-blame
+command vc-blame-before
+command vc-blame-copy
+command vc-blame-done
+command vc-blame-leave
+command vc-blame-mode
+command vc-blame-newest
+command vc-blame-next-author
+command vc-blame-previous-author
+command vc-blame-pull
+command vc-blame-show
+command vc-branch-activate
+command vc-branch-checkout
+command vc-branch-create
+command vc-branch-delete
+command vc-branch-force-delete
+command vc-branch-log
+command vc-branch-menu
+command vc-branch-rename
+command vc-branch-upstream
+command vc-branches
+command vc-branches-done
+command vc-branches-filter
+command vc-branches-filtered
+command vc-branches-mode
+command vc-branches-refresh
+command vc-cf-abort
+command vc-cf-acted
+command vc-cf-confirm
+command vc-cf-continue
+command vc-cf-diff
+command vc-cf-diffed
+command vc-cf-edit
+command vc-cf-next
+command vc-cf-open
+command vc-cf-ours
+command vc-cf-previous
+command vc-cf-read
+command vc-cf-refresh
+command vc-cf-theirs
+command vc-checks-browse
+command vc-checks-done
+command vc-checks-mode
+command vc-checks-next
+command vc-checks-open
+command vc-checks-previous
+command vc-checks-whole-log
 command vc-commit-cancel
 command vc-commit-earlier
 command vc-commit-ended
@@ -708,6 +773,24 @@ command vc-commit-hooks
 command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
+command vc-conflict-menu
+command vc-conflicts
+command vc-conflicts-mode
+command vc-de-all-or-none
+command vc-de-applied
+command vc-de-cancel
+command vc-de-cancelled
+command vc-de-choose-file
+command vc-de-choose-hunk
+command vc-de-choose-item
+command vc-de-choose-line
+command vc-de-finish
+command vc-de-fold
+command vc-de-next
+command vc-de-opened
+command vc-de-previous
+command vc-de-switch
+command vc-de-widen
 command vc-diff-commit
 command vc-diff-done
 command vc-diff-menu
@@ -717,42 +800,239 @@ command vc-diff-previous-file
 command vc-diff-range
 command vc-diff-refresh
 command vc-diff-visit
+command vc-diffedit-start
 command vc-discard
+command vc-fetch-menu
+command vc-g7-acted
+command vc-g7-confirm
+command vc-g7-named
+command vc-g7-picked
+command vc-g7-remote-picked
+command vc-g7-renamed
+command vc-g7-started
+command vc-g7-tree-acted
+command vc-g7-tree-branch
+command vc-g7-tree-path
+command vc-g7-tree-picked
+command vc-g7-upstream-chosen
+command vc-g8-branch-chosen
+command vc-g8-confirm
+command vc-g8-remote-chosen
+command vc-g8-target-chosen
+command vc-jj-abandon
+command vc-jj-bookmark-chosen
+command vc-jj-bookmark-create
+command vc-jj-bookmark-menu
+command vc-jj-bookmark-named
+command vc-jj-confirm
+command vc-jj-describe
+command vc-jj-down
+command vc-jj-edit
+command vc-jj-fetch
+command vc-jj-list-next
+command vc-jj-list-previous
+command vc-jj-list-refresh
+command vc-jj-mark
+command vc-jj-menu
+command vc-jj-mode
+command vc-jj-new
+command vc-jj-next
+command vc-jj-not-here
+command vc-jj-op-restore
+command vc-jj-operations-open
+command vc-jj-ops-mode
+command vc-jj-previous
+command vc-jj-push
+command vc-jj-push-chosen
+command vc-jj-read-done
+command vc-jj-remote-chosen
+command vc-jj-reread
+command vc-jj-show-mode
+command vc-jj-shown
+command vc-jj-snapshot
+command vc-jj-snapshotted
+command vc-jj-split
+command vc-jj-split-interactive
+command vc-jj-squash
+command vc-jj-squash-chosen
+command vc-jj-squash-interactive
+command vc-jj-squash-into
+command vc-jj-status-open
+command vc-jj-toggle-fold
+command vc-jj-undo
+command vc-jj-visit
+command vc-jj-workspace-add
+command vc-jj-workspace-forget
+command vc-jj-workspace-path
+command vc-jj-workspaces-mode
+command vc-jj-workspaces-open
 command vc-keys-refresh
+command vc-log-acted
+command vc-log-checkout
+command vc-log-cherry-pick
+command vc-log-confirm
+command vc-log-done
+command vc-log-file
+command vc-log-menu
+command vc-log-mode
+command vc-log-next
+command vc-log-previous
+command vc-log-range
+command vc-log-ref
+command vc-log-refresh
+command vc-log-reset
+command vc-log-reset-mode
+command vc-log-revert
+command vc-log-show
+command vc-log-this-file
+command vc-merge-menu
+command vc-mergetool-start
+command vc-mg-all-both
+command vc-mg-all-neither
+command vc-mg-all-ours
+command vc-mg-all-theirs
+command vc-mg-both
+command vc-mg-confirm
+command vc-mg-counted
+command vc-mg-finish
+command vc-mg-leave
+command vc-mg-neither
+command vc-mg-next
+command vc-mg-opened
+command vc-mg-ours
+command vc-mg-panes-mode
+command vc-mg-previous
+command vc-mg-redraw
+command vc-mg-resolved
+command vc-mg-result-mode
+command vc-mg-theirs
+command vc-mg-undo
+command vc-mt-left
+command vc-mt-resolved
 command vc-next
 command vc-previous
+command vc-process
+command vc-process-abort
+command vc-process-clear
+command vc-process-fold
+command vc-process-force
+command vc-process-mode
+command vc-process-next
+command vc-process-previous
+command vc-process-pull-then-push
+command vc-process-show-theirs
+command vc-process-skip
+command vc-process-status
+command vc-process-stop
+command vc-process-visit
+command vc-pull-menu
+command vc-push-menu
+command vc-rebase-based
+command vc-rebase-down
+command vc-rebase-drop
+command vc-rebase-edit
+command vc-rebase-fixup
+command vc-rebase-go
+command vc-rebase-keys
+command vc-rebase-leave
+command vc-rebase-left
+command vc-rebase-menu
+command vc-rebase-opened
+command vc-rebase-pick
+command vc-rebase-reword
+command vc-rebase-saved
+command vc-rebase-show
+command vc-rebase-squash
+command vc-rebase-text-mode
+command vc-rebase-todo-mode
+command vc-rebase-type
+command vc-rebase-undo
+command vc-rebase-up
 command vc-refresh
 command vc-review
 command vc-review-acted
 command vc-review-apply
 command vc-review-apply-all
+command vc-review-apply-batch
+command vc-review-batch
+command vc-review-browse
+command vc-review-changes-done
+command vc-review-checks
 command vc-review-comment
+command vc-review-commits
 command vc-review-compose-cancel
 command vc-review-compose-finish
 command vc-review-compose-mode
 command vc-review-discard
 command vc-review-done
 command vc-review-found
+command vc-review-hide-resolved
 command vc-review-menu
 command vc-review-mode
 command vc-review-next-file
+command vc-review-next-thread
 command vc-review-number
 command vc-review-number-go
+command vc-review-open
 command vc-review-previous-file
+command vc-review-previous-thread
 command vc-review-refresh
 command vc-review-reply
 command vc-review-resolve
+command vc-review-send-approve
+command vc-review-send-comment
+command vc-review-send-request-changes
+command vc-review-send-unapprove
+command vc-review-signin-done
+command vc-review-since
 command vc-review-submit
+command vc-review-submit-close
+command vc-review-submit-drop
+command vc-review-submit-mode
+command vc-review-submit-open
 command vc-review-suggest
+command vc-review-summary-edit
 command vc-review-viewed
+command vc-run-built
+command vc-run-ended
+command vc-run-summarized
+command vc-signin-close
+command vc-signin-mode
+command vc-signin-retry
+command vc-split-mode
 command vc-stage
 command vc-stage-all
+command vc-stash-apply
+command vc-stash-branch
+command vc-stash-branched
+command vc-stash-chosen
+command vc-stash-drop
+command vc-stash-menu
+command vc-stash-pop
+command vc-stash-pushed
+command vc-stashes
+command vc-stashes-listed
+command vc-stashes-mode
+command vc-stashes-next
+command vc-stashes-previewed
+command vc-stashes-previous
+command vc-stashes-refresh
+command vc-stashes-show
 command vc-status
 command vc-status-mode
 command vc-toggle-fold
 command vc-unstage
 command vc-unstage-all
 command vc-visit
+command vc-worktree-activate
+command vc-worktree-force-remove
+command vc-worktree-menu
+command vc-worktree-prune
+command vc-worktree-remove
+command vc-worktrees
+command vc-worktrees-done
+command vc-worktrees-mode
+command vc-worktrees-refresh
 command view-echo-area-messages
 command view-language-server-log
 command vue-mode
@@ -1019,12 +1299,16 @@ function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
 function (folds cx)
 function (font-lock! name where pattern face . group)
+function (forge-ago created)
 function (forge-anchor first-old first-new last-old last-new)
+function (forge-changes root hosts base kind from to)
+function (forge-check-log root hosts base id)
 function (forge-of root hosts)
 function (forge-pending root owner repo number op fields)
 function (forge-pull-for-branch root hosts base)
 function (forge-resolve root hosts base thread resolved)
 function (forge-review root hosts base number)
+function (forge-signin root hosts base)
 function (forge-submit root hosts base number event current)
 function (forge-suggestions kind line start body)
 function (forge-viewed root hosts base number path viewed)
@@ -1308,23 +1592,84 @@ function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
+function (vc-blame-age now then)
+function (vc-blame-pull subject)
+function (vc-diffedit-apply done chosen)
+function (vc-diffedit-asked)
+function (vc-diffedit-cancel done)
+function (vc-diffedit-open left right done)
+function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
+function (vc-git-behind root remote branch)
+function (vc-git-bisect root)
+function (vc-git-blame root path rev contents)
+function (vc-git-branch-act root action name other track)
+function (vc-git-branches root)
+function (vc-git-command root verb options remote branch)
+function (vc-git-conflicts root)
 function (vc-git-delete-untracked root paths)
 function (vc-git-diff root kind spec paths)
 function (vc-git-discard-files root paths staged)
 function (vc-git-file-hunks root path staged)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
+function (vc-git-log root kind target options skip count lanes)
 function (vc-git-numstat root)
+function (vc-git-operation root)
+function (vc-git-rebase-forget root)
+function (vc-git-rebase-save root base text)
+function (vc-git-rebase-todo root base)
 function (vc-git-recent root count)
+function (vc-git-remotes root)
 function (vc-git-stage-files root paths)
 function (vc-git-staged-diff root)
+function (vc-git-stash-preview root stash)
+function (vc-git-stashes root)
 function (vc-git-status root)
+function (vc-git-summary root verb output code)
 function (vc-git-unstage-files root paths)
+function (vc-git-worktree-act root action path branch start)
+function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
+function (vc-jj-bookmarks root)
+function (vc-jj-change-line root revision)
+function (vc-jj-command root verb args)
+function (vc-jj-conflict-labels root path)
+function (vc-jj-description root revision)
+function (vc-jj-file-hunks root revision path)
+function (vc-jj-log root revset limit)
+function (vc-jj-mergetool-open base local remote merged done root path)
+function (vc-jj-operations root limit)
+function (vc-jj-push-plan root remote bookmark)
+function (vc-jj-remotes root)
+function (vc-jj-show root revision)
+function (vc-jj-snapshot root)
+function (vc-jj-status root)
+function (vc-jj-summary output code)
+function (vc-jj-workspaces root)
+function (vc-jj-write-message root text)
+function (vc-log-lines rows first)
+function (vc-merge-act root path how)
+function (vc-merge-choose result which how)
+function (vc-merge-conflicts root)
+function (vc-merge-files root)
+function (vc-merge-labels root)
+function (vc-merge-markers result)
+function (vc-merge-open root path)
+function (vc-merge-panes model index width heading ours base theirs rows)
+function (vc-merge-resolve root path text)
+function (vc-merge-side-diff root path side)
+function (vc-merge-standing model result)
+function (vc-merge-taken model result hows)
+function (vc-mergetool-asked)
+function (vc-mergetool-leave done)
+function (vc-mergetool-open base local remote merged done)
+function (vc-mergetool-resolve done text)
+function (vc-now-ms)
 function (vc-root path)
+function (vc-strip-userinfo text)
 function (vyne-api-version)
 function (vyne-source file)
 function (watch-directories! cx name paths)
@@ -1415,11 +1760,31 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-bisect-mode major
+mode vc-blame-mode minor
+mode vc-branches-mode major
+mode vc-checks-mode major
 mode vc-commit-mode major
+mode vc-conflicts-mode major
 mode vc-diff-mode major
+mode vc-jj-mode major
+mode vc-jj-ops-mode major
+mode vc-jj-show-mode major
+mode vc-jj-workspaces-mode major
+mode vc-log-mode major
+mode vc-mg-panes-mode major
+mode vc-mg-result-mode major
+mode vc-process-mode major
+mode vc-rebase-text-mode major
+mode vc-rebase-todo-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
+mode vc-review-submit-mode major
+mode vc-signin-mode major
+mode vc-split-mode major
+mode vc-stashes-mode major
 mode vc-status-mode major
+mode vc-worktrees-mode major
 mode vue-mode major
 mode wdired-mode major
 mode yaml-mode major

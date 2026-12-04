@@ -136,7 +136,7 @@ Example:
 (decorate-line! cx buffer key line kind text face . command)
 ```
 
-Draw on a line of the buffer of a name, from zero, once the command ends: kind is 'gutter (a mark beside the line, which gives way to a diagnostic's), 'end (text after the line's) or 'above (a row before it, which names a command, if given, that the click on it runs; a client that does not lay such a row out writes it after the line). Calling it again with the same key and line replaces it. The decoration belongs to the package that is loading, else to you, and goes with it; at most 5,000 a buffer.
+Draw on a line of the buffer of a name, from zero, once the command ends: kind is 'gutter (a mark beside the line, which gives way to a diagnostic's), 'end (text after the line's), 'margin (text before the line's own, written within it, which a window that wraps its lines does not show), 'below (a row of its own after the line) or 'above (a row before it, which names a command, if given, that the click on it runs; a client that does not lay such a row out writes it after the line). Calling it again with the same key and line replaces it. The decoration belongs to the package that is loading, else to you, and goes with it; at most 5,000 a buffer.
 
 Example:
 
