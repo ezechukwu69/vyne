@@ -96,6 +96,80 @@ pub enum MouseMode {
     Motion,
 }
 
+/// The most keyboard flags a program may have pushed at once, the oldest dropped.
+const KEYBOARD_STACK: usize = 16;
+
+/// The flags of the Kitty keyboard protocol that Vyne acts on: 1, to disambiguate escape
+/// codes. The others (2 events, 4 alternate keys, 8 all keys as escape codes, 16 text)
+/// need keys that Vyne's [`Key`](crate::Key) cannot say (shift, super, releases), so
+/// they are not kept: a program that asks for them and reads the answer sees only 1.
+pub const KEYBOARD_DISAMBIGUATE: u8 = 1;
+
+/// What the program pushed with `CSI > flags u`, popped with `CSI < n u`, set with
+/// `CSI = flags ; mode u` and asks of with `CSI ? u`.
+///
+/// shortcut: one stack, though the protocol keeps one for each of the main and the
+/// alternate screen; use two when a program is seen to depend on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyboardFlags {
+    stack: [u8; KEYBOARD_STACK],
+    depth: usize,
+}
+
+impl KeyboardFlags {
+    /// The flags in force.
+    #[must_use]
+    pub fn current(&self) -> u8 {
+        self.depth.checked_sub(1).map_or(0, |top| self.stack[top])
+    }
+
+    /// Whether escape codes are disambiguated (flag 1).
+    #[must_use]
+    pub fn disambiguate(&self) -> bool {
+        self.current() & KEYBOARD_DISAMBIGUATE != 0
+    }
+
+    fn push(&mut self, flags: u8) {
+        if self.depth == KEYBOARD_STACK {
+            self.stack.copy_within(1.., 0);
+            self.depth -= 1;
+        }
+        self.stack[self.depth] = flags & KEYBOARD_DISAMBIGUATE;
+        self.depth += 1;
+    }
+
+    /// Does what a control sequence ending in `u` with this first byte (`>`, `<`, `=`
+    /// or `?`) and these numbers asks, and gives the flags to answer with for `?`.
+    pub fn update(&mut self, prefix: u8, numbers: &[Option<usize>]) -> Option<u8> {
+        let number = |at: usize| numbers.get(at).copied().flatten();
+        let flags = number(0).unwrap_or(0).min(255) as u8;
+        match prefix {
+            b'>' => self.push(flags),
+            b'<' => {
+                self.depth = self
+                    .depth
+                    .saturating_sub(number(0).filter(|n| *n > 0).unwrap_or(1))
+            }
+            b'=' => {
+                if self.depth == 0 {
+                    self.push(0);
+                }
+                let top = &mut self.stack[self.depth - 1];
+                let supported = flags & KEYBOARD_DISAMBIGUATE;
+                match number(1).filter(|mode| *mode > 0).unwrap_or(1) {
+                    1 => *top = supported,
+                    2 => *top |= supported,
+                    3 => *top &= !supported,
+                    _ => {}
+                }
+            }
+            b'?' => return Some(self.current()),
+            _ => {}
+        }
+        None
+    }
+}
+
 /// What the program has asked of the terminal's behaviour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
@@ -106,6 +180,8 @@ pub struct Modes {
     /// Mouse reports in the SGR form (1006), the only one Vyne sends.
     pub mouse_sgr: bool,
     pub alternate: bool,
+    /// The Kitty keyboard protocol's flags, which [`encode_key`] follows.
+    pub keyboard: KeyboardFlags,
 }
 
 /// The most rows of scrollback a screen keeps unless told another number.
@@ -467,7 +543,7 @@ impl Basic {
 
     fn numbers(&self) -> Vec<Option<usize>> {
         let text = String::from_utf8_lossy(&self.params);
-        let body = text.trim_start_matches(['?', '>', '=']);
+        let body = text.trim_start_matches(['?', '>', '=', '<']);
         body.split([';', ':'])
             .map(|part| part.parse::<usize>().ok())
             .collect()
@@ -582,6 +658,12 @@ impl Basic {
             }
             b'c' if !private && arg(0, 0) == 0 => reply.extend_from_slice(b"\x1b[?62;c"),
             b'q' if self.params.last() == Some(&b' ') => {}
+            b'u' if matches!(self.params.first(), Some(b'>' | b'<' | b'=' | b'?')) => {
+                let prefix = self.params[0];
+                if let Some(flags) = screen.modes.keyboard.update(prefix, &args) {
+                    reply.extend_from_slice(format!("\x1b[?{flags}u").as_bytes());
+                }
+            }
             _ => {}
         }
     }
@@ -780,6 +862,11 @@ pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
         let lead = if modes.application_cursor { 'O' } else { '[' };
         format!("\x1b{lead}{letter}").into_bytes()
     };
+    if modes.keyboard.disambiguate()
+        && let Some(bytes) = disambiguated(key)
+    {
+        return Some(bytes);
+    }
     let mut bytes = match key.code {
         KeyCode::Char(c) if key.control => {
             let lower = c.to_ascii_lowercase();
@@ -814,6 +901,30 @@ pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
         bytes.insert(0, 0x1b);
     }
     Some(bytes)
+}
+
+/// A key that the legacy bytes do not tell from another, as `CSI code ; modifiers u`
+/// when the program asked for that (Kitty's flag 1): Esc, and Control or Meta (as Alt)
+/// with a character, Enter, Tab or Backspace. Plain typing and the other keys keep their
+/// own bytes. The code is the key's lower-case character, with Shift added for a capital.
+fn disambiguated(key: crate::Key) -> Option<Vec<u8>> {
+    use crate::KeyCode;
+    let chord = key.control || key.meta;
+    let (code, shift) = match key.code {
+        KeyCode::Escape => (27, false),
+        KeyCode::Char(c) if chord => (c.to_lowercase().next()? as u32, c.is_uppercase()),
+        KeyCode::Enter if chord => (13, false),
+        KeyCode::Tab if chord => (9, false),
+        KeyCode::Backspace if chord => (127, false),
+        _ => return None,
+    };
+    let modifiers = 1 + u8::from(shift) + 2 * u8::from(key.meta) + 4 * u8::from(key.control);
+    let text = if modifiers == 1 {
+        format!("\x1b[{code}u")
+    } else {
+        format!("\x1b[{code};{modifiers}u")
+    };
+    Some(text.into_bytes())
 }
 
 /// What a paste sends, in the bracketed form when the program asked for it. The text
@@ -952,6 +1063,115 @@ mod tests {
         emulator.resize(10, 2);
         assert_eq!(emulator.screen().text(), ["b", "c"]);
         assert_eq!(emulator.screen().scrollback_len(), 1);
+    }
+
+    #[test]
+    fn keyboard_flags_are_pushed_popped_set_and_asked() {
+        let (mut emulator, reply) = run(b"\x1b[?u");
+        assert_eq!(reply, b"\x1b[?0u");
+        let mut reply = Vec::new();
+        // Pushed: only flag 1 is kept, as the answer shows.
+        emulator.feed(b"\x1b[>31u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?1u");
+        assert!(emulator.screen().modes.keyboard.disambiguate());
+        // Another on top, then both taken off.
+        reply.clear();
+        emulator.feed(b"\x1b[>0u\x1b[?u\x1b[<u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?0u\x1b[?1u");
+        // Set, add and remove bits of the top.
+        reply.clear();
+        emulator.feed(
+            b"\x1b[=0u\x1b[?u\x1b[=1;2u\x1b[?u\x1b[=1;3u\x1b[?u",
+            &mut reply,
+        );
+        assert_eq!(reply, b"\x1b[?0u\x1b[?1u\x1b[?0u");
+        // More popped than pushed leaves none; the stack never grows past its limit.
+        reply.clear();
+        emulator.feed(b"\x1b[<9u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?0u");
+        reply.clear();
+        for _ in 0..40 {
+            emulator.feed(b"\x1b[>1u", &mut reply);
+        }
+        reply.clear();
+        emulator.feed(b"\x1b[<16u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?0u");
+    }
+
+    #[test]
+    fn disambiguated_keys_are_escape_codes_and_the_rest_are_as_before() {
+        let legacy = Modes::default();
+        let kitty = Modes {
+            keyboard: {
+                let mut flags = KeyboardFlags::default();
+                flags.update(b'>', &[Some(1)]);
+                flags
+            },
+            ..Modes::default()
+        };
+        let key = |code| Key::new(code);
+        let sent = |key: Key, modes: &Modes| {
+            encode_key(key, modes).map(|bytes| String::from_utf8(bytes).unwrap())
+        };
+        // C-i is not Tab, C-m not Enter, C-[ not Esc, and M-x is not Esc then x.
+        assert_eq!(sent(key(KeyCode::Escape), &legacy).as_deref(), Some("\x1b"));
+        assert_eq!(
+            sent(key(KeyCode::Escape), &kitty).as_deref(),
+            Some("\x1b[27u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char('i')).control(), &kitty).as_deref(),
+            Some("\x1b[105;5u")
+        );
+        assert_eq!(sent(key(KeyCode::Tab), &kitty).as_deref(), Some("\t"));
+        assert_eq!(
+            sent(key(KeyCode::Char('m')).control(), &kitty).as_deref(),
+            Some("\x1b[109;5u")
+        );
+        assert_eq!(sent(key(KeyCode::Enter), &kitty).as_deref(), Some("\r"));
+        assert_eq!(
+            sent(key(KeyCode::Char('[')).control(), &kitty).as_deref(),
+            Some("\x1b[91;5u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char('x')).meta(), &kitty).as_deref(),
+            Some("\x1b[120;3u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char('x')).meta(), &legacy).as_deref(),
+            Some("\x1bx")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char('x')).control().meta(), &kitty).as_deref(),
+            Some("\x1b[120;7u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char('A')).control(), &kitty).as_deref(),
+            Some("\x1b[97;6u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Char(' ')).control(), &kitty).as_deref(),
+            Some("\x1b[32;5u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Tab).meta(), &kitty).as_deref(),
+            Some("\x1b[9;3u")
+        );
+        assert_eq!(
+            sent(key(KeyCode::Backspace).control(), &kitty).as_deref(),
+            Some("\x1b[127;5u")
+        );
+        // Plain text and the keys that already have their own codes stay as they were.
+        assert_eq!(sent(key(KeyCode::Char('a')), &kitty).as_deref(), Some("a"));
+        assert_eq!(
+            sent(key(KeyCode::Backspace), &kitty).as_deref(),
+            Some("\x7f")
+        );
+        assert_eq!(sent(key(KeyCode::Up), &kitty).as_deref(), Some("\x1b[A"));
+        assert_eq!(
+            sent(key(KeyCode::Delete), &kitty).as_deref(),
+            Some("\x1b[3~")
+        );
     }
 
     #[test]

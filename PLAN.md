@@ -398,7 +398,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
 | M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Done 2026-12-03: `terminal-yank`, which waits for the clipboard as `yank` does (tested in `vyne-server/tests/terminal.rs`) |
-| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Not built |
+| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Flag 1 (disambiguate escape codes) done 2026-12-04, in both emulators, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); not built: the higher flags, which need shift, super and key releases on the wire (`Key` carries only control and meta), a larger follow-up |
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |

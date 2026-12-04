@@ -81,6 +81,18 @@ its own cell size and its own window, so what is about those is ignored.
 | Background | The terminal's own, unless `--theme-background` |
 | All the others (editing, completion, language servers, Evil, saving, projects and so on) | The same as in the window: the server holds them |
 
+## Programs in a Vyne terminal
+
+A program that runs in one of Vyne's own terminals (`project-shell`, an agent's terminal) may
+ask for the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)'s
+first flag, to disambiguate escape codes: `CSI > 1 u` pushes it, `CSI < u` pops it, `CSI = 1 u`
+sets it and `CSI ? u` asks what is in force. While it is, Esc is sent as `CSI 27 u`, and Control
+or Meta (as Alt) with a character, Enter, Tab or Backspace as `CSI code ; modifiers u`, so that
+`C-i` is not Tab, `C-m` not Enter, `C-[` not Esc and `M-x` not Esc then x. Plain typing and the
+arrow and other keys are sent as before. The other flags (events, alternate keys, all keys as
+escape codes, text) need Shift, Super and key releases, which Vyne's keys do not carry yet, so a
+program that asks for them is told only flag 1 is on.
+
 ## Limits
 
 - Terminal windows (M22) are drawn in cells, as the program makes them; the browser (M12)

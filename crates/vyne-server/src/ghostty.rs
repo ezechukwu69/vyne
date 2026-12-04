@@ -24,6 +24,7 @@ pub(crate) struct Ghostty {
     scan: Scan,
     asked_cursor: bool,
     asked_attributes: bool,
+    asked_keyboard: bool,
 }
 
 #[derive(Default)]
@@ -31,8 +32,9 @@ enum Scan {
     #[default]
     Ground,
     Escape,
-    /// In a control sequence: whether it began `?`, the number being read and those read.
-    Csi(bool, Option<u32>, Vec<u32>),
+    /// In a control sequence: the byte it began with, if `?`, `>`, `<` or `=`, the number
+    /// being read and those read.
+    Csi(Option<u8>, Option<u32>, Vec<u32>),
 }
 
 impl Ghostty {
@@ -53,6 +55,7 @@ impl Ghostty {
             scan: Scan::Ground,
             asked_cursor: false,
             asked_attributes: false,
+            asked_keyboard: false,
         })
     }
 
@@ -60,9 +63,9 @@ impl Ghostty {
         for &byte in bytes {
             self.scan = match (std::mem::take(&mut self.scan), byte) {
                 (_, 0x1b) => Scan::Escape,
-                (Scan::Escape, b'[') => Scan::Csi(false, None, Vec::new()),
-                (Scan::Csi(false, None, done), b'?') if done.is_empty() => {
-                    Scan::Csi(true, None, done)
+                (Scan::Escape, b'[') => Scan::Csi(None, None, Vec::new()),
+                (Scan::Csi(None, None, done), b'?' | b'>' | b'<' | b'=') if done.is_empty() => {
+                    Scan::Csi(Some(byte), None, done)
                 }
                 (Scan::Csi(private, n, done), b'0'..=b'9') => {
                     let n = n
@@ -75,14 +78,22 @@ impl Ghostty {
                     done.push(n.unwrap_or(0));
                     Scan::Csi(private, None, done)
                 }
-                (Scan::Csi(private, n, mut done), b'h' | b'l' | b'n' | b'c') => {
+                (Scan::Csi(prefix, n, mut done), b'h' | b'l' | b'n' | b'c' | b'u') => {
                     done.push(n.unwrap_or(0));
-                    match (private, byte) {
-                        (true, b'h' | b'l') => {
+                    match (prefix, byte) {
+                        (Some(b'?'), b'h' | b'l') => {
                             done.iter().for_each(|&mode| self.set(mode, byte == b'h'))
                         }
-                        (false, b'n') => self.asked_cursor |= done == [6],
-                        (false, b'c') => self.asked_attributes |= done == [0],
+                        (None, b'n') => self.asked_cursor |= done == [6],
+                        (None, b'c') => self.asked_attributes |= done == [0],
+                        (Some(prefix @ (b'>' | b'<' | b'=' | b'?')), b'u') => {
+                            let numbers: Vec<_> =
+                                done.iter().map(|&number| Some(number as usize)).collect();
+                            // `CSI ? u` has no number, which is not a 0 to push or set.
+                            let numbers = if prefix == b'?' { Vec::new() } else { numbers };
+                            self.asked_keyboard |=
+                                self.modes.keyboard.update(prefix, &numbers).is_some();
+                        }
                         _ => {}
                     }
                     Scan::Ground
@@ -213,6 +224,10 @@ impl Emulator for Ghostty {
         if std::mem::take(&mut self.asked_attributes) {
             reply.extend_from_slice(b"\x1b[?62;c");
         }
+        if std::mem::take(&mut self.asked_keyboard) {
+            let answer = format!("\x1b[?{}u", self.modes.keyboard.current());
+            reply.extend_from_slice(answer.as_bytes());
+        }
     }
 
     fn screen(&self) -> &Screen {
@@ -258,5 +273,18 @@ mod tests {
         let modes = emulator.screen().modes;
         assert!(modes.bracketed_paste && modes.mouse_sgr);
         assert_eq!(modes.mouse, MouseMode::Clicks);
+    }
+
+    #[test]
+    fn keyboard_flags_are_pushed_asked_and_popped() {
+        let mut emulator = Ghostty::new(10, 3).unwrap();
+        let mut reply = Vec::new();
+        emulator.feed(b"\x1b[>1u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?1u");
+        assert!(emulator.screen().modes.keyboard.disambiguate());
+        reply.clear();
+        emulator.feed(b"\x1b[<u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?0u");
+        assert!(!emulator.screen().modes.keyboard.disambiguate());
     }
 }
