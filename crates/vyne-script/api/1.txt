@@ -773,6 +773,21 @@ command vc-commit-pick
 command vc-conflict-menu
 command vc-conflicts
 command vc-conflicts-mode
+command vc-de-all-or-none
+command vc-de-applied
+command vc-de-cancel
+command vc-de-cancelled
+command vc-de-choose-file
+command vc-de-choose-hunk
+command vc-de-choose-item
+command vc-de-choose-line
+command vc-de-finish
+command vc-de-fold
+command vc-de-next
+command vc-de-opened
+command vc-de-previous
+command vc-de-switch
+command vc-de-widen
 command vc-diff-commit
 command vc-diff-done
 command vc-diff-menu
@@ -782,6 +797,7 @@ command vc-diff-previous-file
 command vc-diff-range
 command vc-diff-refresh
 command vc-diff-visit
+command vc-diffedit-start
 command vc-discard
 command vc-fetch-menu
 command vc-g7-acted
@@ -833,8 +849,10 @@ command vc-jj-shown
 command vc-jj-snapshot
 command vc-jj-snapshotted
 command vc-jj-split
+command vc-jj-split-interactive
 command vc-jj-squash
 command vc-jj-squash-chosen
+command vc-jj-squash-interactive
 command vc-jj-squash-into
 command vc-jj-status-open
 command vc-jj-toggle-fold
@@ -978,6 +996,7 @@ command vc-run-summarized
 command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
+command vc-split-mode
 command vc-stage
 command vc-stage-all
 command vc-stash-apply
@@ -1571,6 +1590,10 @@ function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
 function (vc-blame-age now then)
 function (vc-blame-pull subject)
+function (vc-diffedit-apply done chosen)
+function (vc-diffedit-asked)
+function (vc-diffedit-cancel done)
+function (vc-diffedit-open left right done)
 function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
@@ -1607,10 +1630,13 @@ function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
 function (vc-jj-bookmarks root)
+function (vc-jj-change-line root revision)
 function (vc-jj-command root verb args)
+function (vc-jj-conflict-labels root path)
 function (vc-jj-description root revision)
 function (vc-jj-file-hunks root revision path)
 function (vc-jj-log root revset limit)
+function (vc-jj-mergetool-open base local remote merged done root path)
 function (vc-jj-operations root limit)
 function (vc-jj-push-plan root remote bookmark)
 function (vc-jj-remotes root)
@@ -1751,6 +1777,7 @@ mode vc-review-compose-mode major
 mode vc-review-mode major
 mode vc-review-submit-mode major
 mode vc-signin-mode major
+mode vc-split-mode major
 mode vc-stashes-mode major
 mode vc-status-mode major
 mode vc-worktrees-mode major

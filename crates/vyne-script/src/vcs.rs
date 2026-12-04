@@ -1125,7 +1125,7 @@ fn git_diff_rows(
 }
 
 /// The grammar for a file's name, if Vyne has one.
-fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
+pub(crate) fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
     let name = match path.rsplit_once('.')?.1 {
         "rs" => "rust",
         "py" => "python",

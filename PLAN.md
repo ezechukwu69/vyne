@@ -3369,7 +3369,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
 - [x] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
       J1 done 2026-12-04: a repository with a `.jj` opens `*vc: <repo>*` in the mode "Jujutsu status" (`C-x g`):
       `Working:` and `Parent:` with the unique id prefix set apart, `Changes in @` (files fold to hunks as Git's
-      do), `Conflicts` (RET opens the file as it is; the merge editor is J3) and `Log mine() | trunk()` with the
+      do), `Conflicts` (RET opens the file as it is; J3 later made it the merge editor) and `Log mine() | trunk()` with the
       graph, read a page at a time as you scroll; RET shows a change; the mode line says `xk @ on <bookmark>` and
       the number of conflicts. Rust (`vcjj.rs`, `repository::jj`) runs jj hardened (no pager, colour, editor or
       prompt; reads use `--ignore-working-copy` with an empty config but the user's `user.email`; `g` is the one
@@ -3387,8 +3387,13 @@ wanted before G4). A bundled package, `vc`; one commit each:
       menu of all. Each is a run in `*vc-process*`, with a message passed as one argument and never through a
       shell. Writes use the user's own jj configuration (name, email, signing) with the editors, pager and
       colour turned off on the command line.
-- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
+- [x] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
       hunks, files or Tree-sitter syntax items
+      J3 done 2026-12-04: RET on a 2-sided conflict runs `jj resolve --tool vyne` (tool given on jj's command
+      line only) and G10's merge editor opens with jj's labels; 3 or more sides are left for `jj resolve`. `vyne
+      diffedit LEFT RIGHT` is jj's diff editor: `i` (and `I` in `?`) runs `jj split -i` / `jj squash -i`, and the
+      buffer `*jj split: xk*` chooses by line, hunk, Tree-sitter item (`o`, `O` widens) or file, with a patch
+      engine in Rust (partial hunks, no final newline, CRLF) and writes only inside RIGHT.
 - [ ] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
       bisect and JJ), checked by capture against the canvas
 

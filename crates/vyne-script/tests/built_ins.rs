@@ -261,6 +261,9 @@ fn run_example(command: &Command) {
             "No bookmarks",
             // The Jujutsu commands, run in a buffer that is not its status, or with nothing chosen.
             "Not a Jujutsu buffer",
+            // The diff editor's keys, run in a buffer that is not one.
+            "Put the cursor on a file, item, hunk or line of the change",
+            "No more here",
             "No bookmark chosen",
             "No bookmark created",
             "End of buffer",

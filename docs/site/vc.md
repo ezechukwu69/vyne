@@ -398,7 +398,7 @@ It begins with `Working:` (the change id with its shortest prefix set apart, the
 `(no description set)` when there is none), `Parent:`, and a note that says it is colocated and not snapshotted. Then
 come `▾ Changes in @ (N)`, whose files fold as Git's do (TAB, with the hunks drawn the same way; a merge change is shown
 against the automatic merge of its parents and a renamed file as a new one), `▾ Conflicts (N)` (`2-sided c.txt`; `RET`
-opens the file as it is, and the merge editor for Jujutsu is J3), and `▾ Log mine() | trunk()` with the graph drawn as
+resolves a 2-sided one in the [merge editor](#jujutsu-conflicts-and-the-diff-editor)), and `▾ Log mine() | trunk()` with the graph drawn as
 `jj log` draws it: `@` the working copy, `○` a change, `×` a conflict, `◆` an immutable one. The log is read a page at a
 time: `~ (older changes are read as you scroll)` ends it, and going down with `C-n` or the arrow, or `M-n`, reads the
 next page. `RET` on a change shows it (its author, description and diff) in a buffer of its own. The mode line says
@@ -412,6 +412,8 @@ file made since the last snapshot is untracked until a snapshot (`g`) takes it i
 | `n` | New change on the change at point, or on the working copy |
 | `s`, `t` | Squash the change at point into its parent; into a change chosen from the log |
 | `m`, `S` | Mark the file at point for a split; split the marked files (or the file at point) off the working copy into a change of their own, with a message written as for `d` |
+| `i` | Split the change at point (the working copy if the cursor is not on one) in the [diff editor](#jujutsu-conflicts-and-the-diff-editor): choose by line, hunk, syntax item or file what is the first change. `?` then `I` does the same for `jj squash -i` |
+| `RET` on a conflict | Resolve it in the merge editor (`jj resolve --tool vyne`), if it has two sides |
 | `e` | Edit the change at point: it becomes the working copy |
 | `a` | Abandon the change at point, after asking |
 | `b` | Bookmarks: `c` create at the change at point, `m` move one to it (backwards too: `u` undoes), `d` delete (asks), `t` follow a remote one, `u` stop following |
@@ -426,6 +428,55 @@ Each of these is a run you can read in `*vc-process: <repository>*` (`Jujutsu in
 printed, and a message goes to jj as one argument, never through a shell. Writes use your own jj configuration, so your
 name, email and signing are used; they are run with no pager, colour, editor or prompt, and `jj git` commands that reach a
 remote have no password asked for: ssh-agent and a credential helper are used, as for Git.
+
+### Jujutsu conflicts and the diff editor
+
+**Conflicts.** `RET` on a line of `Conflicts` that is 2-sided runs `jj resolve --tool vyne <path>` as a visible process, and the
+[merge editor](#git-mergetool) opens in the window on it: Ours is jj's left side, Theirs its right side and Base the common
+ancestor, each named as jj names it in the conflict markers (the change's short id and the first line of its description, such as
+`wkptsyol "left"`). `C-c C-c` writes the result into the file jj made for the tool and `vyne mergetool` exits 0, so jj takes it as
+the resolution; `C-c C-k` leaves it, the tool exits 1 and jj stops with the conflict as it was. The mode line says `jj resolve`. A
+conflict with three or more sides is not opened: `RET` says plainly that only 2-sided conflicts open in the merge editor, and
+that it is left for `jj resolve` in a terminal. Binary files and links are left for the terminal too.
+
+**Diff editor.** `i` (and `I` in the `?` menu, for `jj squash -i`) runs `jj split --interactive --tool=vyne` on the change at
+point; `vyne diffedit LEFT RIGHT` (see [running](running.md#the-server)) asks the running window for the buffer `*jj split: xk*`
+(`xk` is the shortest prefix of the change's id) on the two directories jj made, and waits. The buffer shows, as a tree with
+check states, the files, the items Tree-sitter names in them (a function, a type, an `impl`, a Markdown section) and the changed
+lines: `[x]` chosen, `[ ]` not, `[~]` partly. What is chosen is the **first change** of a split, or what a squash moves into its
+parent. `TAB` switches between choosing **by syntax items** (the default: lines are grouped by the smallest named item that
+holds them) and **by lines** (grouped by hunk, with the hunk's `@@` line).
+
+| Key | Does |
+|---|---|
+| `SPC` | Choose or unchoose the line at point; on a file, item or hunk line, all its lines |
+| `o` | The item at point: all the lines it changes. `O` widens to the item around it, and again, up to the file |
+| `h`, `f` | The hunk at point; the whole file |
+| `a` | Everything, or nothing if everything is chosen |
+| `TAB` | Lines / syntax items |
+| `RET` | Fold the file, item or hunk; on a line, choose it |
+| `n`, `p` | Next and previous item (hunk, in the lines view) |
+| `C-c C-c` | Write the choice into the change and let jj go on. Refused with nothing chosen, and for a split with everything chosen (nothing would be left for the second change) |
+| `C-c C-k` | Cancel (asks if something is chosen): `vyne diffedit` exits 1 and jj stops, changing nothing |
+
+Below the tree a summary says what each change will get, with the files, the lines and the names of the items: for a split,
+`First change` (it keeps the original change id and `will need a description`) and `Second change` (it keeps the description).
+A split is run with an empty message for the first change, so that no editor is asked for; `d` describes it afterwards.
+
+How a file is chosen: a file with a grammar by item, hunk or line; one with **no grammar** by hunk or line (it is shown with
+`no grammar`); an **added** or **deleted** file by line, or whole with `f` (nothing chosen of an added file leaves it out of
+the first change; everything chosen of a deleted file deletes it); a **binary** file, a **link**, a file **over 4 MiB** or
+with too many changed lines, and a **mode change** only whole (one line, `~`). A file with a mode change and other changes
+takes the new mode only if all its changes are chosen. The patch that chooses lines is exact about the end of a file with no
+final newline, and about `CRLF` line ends. What jj leaves as `JJ-INSTRUCTIONS` is not a file of the change.
+
+The tool is given on jj's command line, never in your configuration, and your jj and Git settings are never changed:
+`--config=merge-tools.vyne.program="<the running vyne>"` and `merge-args` (`["mergetool", "$base", "$left", "$right",
+"$output"]`) or `edit-args` (`["diffedit", "$left", "$right"]`). jj itself does not read the two trees' root, the change or the
+sides' names to the tool, so Vyne's own run passes them in `VYNE_JJ_*` variables and its own socket in `VYNE_SOCKET`. To use the
+diff editor from a terminal, `jj split -i --tool vyne` needs the same two settings (or your own `[merge-tools.vyne]` table); the
+buffer then has no change in its title. `vyne diffedit` takes absolute directories only, refuses a link that points out of
+them, and writes only inside RIGHT, never through a link, a file at a time (a temporary file beside it, renamed over it).
 
 ## Committing
 

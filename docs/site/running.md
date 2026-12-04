@@ -73,7 +73,8 @@ connected, the others may leave and come back, whatever the setting says.
 | `vyne server` | Runs the server in this terminal. It too quits when its last client leaves, unless kept. Interrupting it leaves unsaved changes to [recovery](editing.md#recovery) |
 | `vyne stop` | Stops a running server. Refused while files have unsaved changes |
 | `vyne stop --force` | Stops it. The unsaved changes remain only as recovery copies |
-| `vyne mergetool BASE LOCAL REMOTE MERGED` | Git's merge tool: opens the [merge editor](vc.md#git-mergetool) on the four files in the running window (a server is started if none runs) and waits. Exits 0 when the file is marked resolved and 1 when it is left |
+| `vyne mergetool BASE LOCAL REMOTE MERGED` | Git's merge tool: opens the [merge editor](vc.md#git-mergetool) on the four files in the running window (a server is started if none runs) and waits. Exits 0 when the file is marked resolved and 1 when it is left. Jujutsu's `jj resolve --tool` runs it too (Vyne gives the tool on jj's command line) |
+| `vyne diffedit LEFT RIGHT` | Jujutsu's diff editor, for `jj split -i` and `jj squash -i`: opens the [diff editor](vc.md#jujutsu-conflicts-and-the-diff-editor) on the two directories (absolute, with no link that points out of them) in the running window (a server is started if none runs) and waits. Exits 0 once the choice is written into RIGHT, and 1 if it is cancelled, so that jj stops |
 
 A server reads your [init file](configuration.md) as it starts.
 

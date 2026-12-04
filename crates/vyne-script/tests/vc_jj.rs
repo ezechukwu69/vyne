@@ -433,7 +433,7 @@ fn the_log_is_read_as_you_scroll_and_ret_shows_a_change_and_a_conflict_opens_its
     let name = status_name(&r);
     let text = buffer_text(&mut s, &name);
     assert!(
-        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET shows it"),
+        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET resolves it in the merge editor"),
         "{text}"
     );
     assert!(
@@ -447,7 +447,8 @@ fn the_log_is_read_as_you_scroll_and_ret_shows_a_change_and_a_conflict_opens_its
     // C-n down the log reads the next page.
     s.run(&"C-n ".repeat(45));
     wait_for(&mut s, &name, "change 3\n");
-    // RET on a conflict opens the file, and says the merge editor is J3's.
+    // RET on a conflict runs `jj resolve` with Vyne as the merge tool, given on its command
+    // line. (Not run here: the tool would be this test's own program.)
     s.run("M-p");
     s.asked.clear();
     let at = buffer_text(&mut s, &name)
@@ -456,11 +457,129 @@ fn the_log_is_read_as_you_scroll_and_ret_shows_a_change_and_a_conflict_opens_its
         .unwrap();
     goto(&mut s, at);
     s.run("RET");
+    until(&mut s, started);
+    let command = asked_command(&s);
+    let line = command.join(" ");
+    assert!(line.contains(" resolve --tool=vyne "), "{line}");
     assert!(
-        s.heard()
+        line.contains("--config=merge-tools.vyne.program=\"/"),
+        "{line}"
+    );
+    assert!(
+        line.contains("merge-tools.vyne.merge-args=[\"mergetool\", \"$base\", \"$left\", \"$right\", \"$output\"]"),
+        "{line}"
+    );
+    assert!(line.contains("root-file:\"c.txt\""), "{line}");
+    // What the merge tool is told rides in the environment of this one run, not a configuration.
+    assert!(
+        command.contains(&"VYNE_JJ_PATH=c.txt".to_owned()),
+        "{command:?}"
+    );
+    assert!(
+        command
             .iter()
-            .any(|line| line.contains("merge editor for Jujutsu comes with J3")),
+            .any(|word| word.starts_with("VYNE_JJ_LABELS=")
+                && word.contains("\"left\"")
+                && word.contains("\"right\"")),
+        "{command:?}"
+    );
+    assert!(
+        !line.contains("--repository-config") && !line.contains("config set"),
+        "{line}"
+    );
+}
+
+/// The program and arguments of the process that was asked for, not run.
+fn asked_command(s: &Server) -> Vec<String> {
+    s.asked
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Process(ProcessJob::Start { command, .. }) => Some(command.clone()),
+            _ => None,
+        })
+        .expect("a process is asked for")
+}
+
+#[test]
+fn a_conflict_of_three_sides_is_left_for_jj_resolve_in_a_terminal() {
+    if !ready("a_conflict_of_three_sides_is_left_for_jj_resolve_in_a_terminal") {
+        return;
+    }
+    let r = repository("vc-jj-three");
+    std::fs::write(r.0.join("c.txt"), "base\n").unwrap();
+    jj(&r, &["new", "-m", "base"]);
+    let mut sides = Vec::new();
+    for side in ["one", "two", "three"] {
+        jj(&r, &["new", "description(exact:\"base\\n\")", "-m", side]);
+        std::fs::write(r.0.join("c.txt"), format!("{side}\n")).unwrap();
+        sides.push(format!("description(exact:\"{side}\\n\")"));
+    }
+    let mut args = vec!["new".to_owned()];
+    args.extend(sides);
+    args.extend(["-m".to_owned(), "merge".to_owned()]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    jj(&r, &args);
+    let mut s = opened(&r);
+    let name = status_name(&r);
+    let text = buffer_text(&mut s, &name);
+    assert!(
+        text.contains(
+            "  3-sided  c.txt  RET says how: only 2-sided conflicts open in the merge editor"
+        ),
+        "{text}"
+    );
+    let at = text
+        .lines()
+        .position(|line| line.starts_with("  3-sided"))
+        .unwrap();
+    goto(&mut s, at);
+    s.asked.clear();
+    s.run("RET");
+    assert!(
+        s.heard().iter().any(|line| line.contains("3 sides: only 2-sided conflicts open in the merge editor. Resolve it with jj resolve in a terminal")),
         "said"
+    );
+    assert!(
+        !started(&s),
+        "no process for a conflict the merge editor cannot take"
+    );
+}
+
+#[test]
+fn i_runs_jj_split_with_vyne_as_the_diff_editor_given_on_the_command_line() {
+    if !ready("i_runs_jj_split_with_vyne_as_the_diff_editor_given_on_the_command_line") {
+        return;
+    }
+    let r = repository("vc-jj-split-i");
+    let mut s = opened(&r);
+    s.asked.clear();
+    s.run("i");
+    until(&mut s, started);
+    let command = asked_command(&s);
+    let line = command.join(" ");
+    assert!(
+        line.contains(" split --interactive --tool=vyne --revision=@ --message= "),
+        "{line}"
+    );
+    assert!(
+        line.contains("merge-tools.vyne.edit-args=[\"diffedit\", \"$left\", \"$right\"]"),
+        "{line}"
+    );
+    assert!(
+        command.contains(&"VYNE_JJ_VERB=split".to_owned()),
+        "{command:?}"
+    );
+    assert!(command.contains(&"VYNE_JJ_REV=@".to_owned()), "{command:?}");
+    // From the ? menu: squash -i.
+    s.asked.clear();
+    s.run("? I");
+    until(&mut s, started);
+    let line = asked_command(&s).join(" ");
+    assert!(
+        line.contains(
+            " squash --interactive --tool=vyne --from=@ --into=@- --use-destination-message "
+        ),
+        "{line}"
     );
 }
 
@@ -563,12 +682,9 @@ fn bookmarks_are_created_and_deleted_through_the_transient_and_a_question() {
 }
 
 fn change_id(r: &Directory, revision: &str) -> String {
-    jj(
-        r,
-        &["log", "--no-graph", "-r", revision, "-T", "change_id"],
-    )
-    .trim()
-    .to_owned()
+    jj(r, &["log", "--no-graph", "-r", revision, "-T", "change_id"])
+        .trim()
+        .to_owned()
 }
 
 /// Presses a key that runs jj, runs the process it asks for and waits for it to be done.
@@ -594,7 +710,11 @@ fn new_squash_and_edit_run_jj_on_the_change_at_point() {
     let command = press(&mut s, &r, "n", "✓ jj new");
     assert!(command.iter().any(|part| part == "new"), "{command:?}");
     assert_eq!(change_id(&r, "@-"), before);
-    wait_for(&mut s, &status_name(&r), &format!("Parent:   {}", &before[..8]));
+    wait_for(
+        &mut s,
+        &status_name(&r),
+        &format!("Parent:   {}", &before[..8]),
+    );
 
     // e on the parent row makes that change the working copy.
     let at = buffer_text(&mut s, &status_name(&r))
@@ -608,7 +728,11 @@ fn new_squash_and_edit_run_jj_on_the_change_at_point() {
 
     // s squashes the working copy (the change that was edited) into its parent, which
     // is `first`, so that a.txt's new text and b.txt are in it.
-    wait_for(&mut s, &status_name(&r), &format!("Working:  {}", &before[..8]));
+    wait_for(
+        &mut s,
+        &status_name(&r),
+        &format!("Working:  {}", &before[..8]),
+    );
     goto(&mut s, 0);
     let command = press(&mut s, &r, "s", "✓ jj squash");
     assert!(command.iter().any(|part| part == "squash"), "{command:?}");
@@ -642,10 +766,7 @@ fn workspaces_are_listed_added_and_forgotten() {
     answer(&mut s, &typed);
     until(&mut s, started);
     let command = run_process(&mut s);
-    assert!(
-        command.iter().any(|part| part == "add"),
-        "{command:?}"
-    );
+    assert!(command.iter().any(|part| part == "add"), "{command:?}");
     wait_for(&mut s, &process_name(&r), "✓ jj workspace add");
     let added = std::path::Path::new(&other)
         .file_name()
@@ -705,7 +826,10 @@ fn fetch_brings_what_a_remote_has() {
     };
     git(&["init", "-q", "--bare", "-b", "main", &origin]);
     jj(&r, &["git", "remote", "add", "origin", &origin]);
-    jj(&r, &["git", "push", "--remote", "origin", "--bookmark", "main"]);
+    jj(
+        &r,
+        &["git", "push", "--remote", "origin", "--bookmark", "main"],
+    );
     // Someone else adds a commit to main on the remote.
     git(&["clone", "-q", &origin, &elsewhere]);
     std::fs::write(format!("{elsewhere}/other.txt"), "other\n").unwrap();
@@ -715,14 +839,18 @@ fn fetch_brings_what_a_remote_has() {
     let mut s = opened(&r);
     // One remote: f fetches from it at once, as a visible process.
     let command = press(&mut s, &r, "f", "✓ jj git fetch");
-    assert!(
-        command.iter().any(|part| part == "fetch"),
-        "{command:?}"
-    );
+    assert!(command.iter().any(|part| part == "fetch"), "{command:?}");
     assert_eq!(
         jj(
             &r,
-            &["log", "--no-graph", "-r", "main@origin", "-T", "description"]
+            &[
+                "log",
+                "--no-graph",
+                "-r",
+                "main@origin",
+                "-T",
+                "description"
+            ]
         )
         .trim(),
         "from elsewhere"

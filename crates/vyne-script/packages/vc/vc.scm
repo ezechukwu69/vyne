@@ -3489,6 +3489,7 @@
       (vc-conflicts-open! cx (car want) (cadr want))))
   (vc-mg-follow! cx)
   (vc-blame-follow! cx)
+  (vc-de-ready! cx)
   (when vc-mg-offer
     (define offer vc-mg-offer)
     (set! vc-mg-offer #f)
@@ -3520,7 +3521,8 @@
            (message! cx (caddr data)))]
       [else
        ;; "tool" is a file of Git's merge tool: the file that is answered to comes before the model.
-       (define tool (equal? (car data) "tool"))
+       (define jj (equal? (car data) "tool-jj"))
+       (define tool (or jj (equal? (car data) "tool")))
        (define root (cadr data))
        (define path (caddr data))
        (define model (drop data (if tool 14 13)))
@@ -3535,7 +3537,7 @@
              (hash-insert vc-mg-views name
                           (hash "root" root "path" path "model" model "labels" (take (drop data 10) 3)
                                 "files" (string->number (cadddr data)) "op" (take (drop data 4) 6) "panes" panes
-                                "chosen" (hash) "start" result "tool" (and tool (list-ref data 13)))))
+                                "chosen" (hash) "start" result "tool" (and tool (list-ref data 13)) "jj" jj)))
        (define left (vc-merge-standing model result))
        (refresh-buffer-text-at! cx name result (if (pair? left) (string->number (cadr (car left))) 0))
        (vc-mg-draw! cx name (if (pair? left) (string->number (car (car left))) 0) result)
@@ -3807,8 +3809,9 @@
       [(not (pair? data)) #f]
       [(equal? (car data) "failed") (message! cx (caddr data))]
       [else
+       (define jj (let ([view (vc-mg-view (cadr data))]) (and view (hash-try-get view "jj"))))
        (vc-mg-close! cx (cadr data))
-       (message! cx (string-append (caddr data) ": git mergetool goes on"))])))
+       (message! cx (string-append (caddr data) (if jj ": jj resolve goes on" ": git mergetool goes on")))])))
 
 ;; Close the merge editor's two buffers and forget the file.
 (define (vc-mg-close! cx name)
@@ -3865,12 +3868,15 @@
   (when view
     (define root (hash-ref view "root"))
     (define tool (hash-try-get view "tool"))
+    (define jj (hash-try-get view "jj"))
     (vc-mg-close! cx name)
     (cond
       [tool
        (start-task! cx "vc merge leave" "vc-mt-left"
                     (lambda () (with-handler (lambda (failure) (list "failed" (vc-g7-plain failure))) (list "ok" (vc-mergetool-leave tool)))))
-       (message! cx "Left the merge: git mergetool is told the file is not merged")]
+       (message! cx (if jj
+                        "Left the merge: jj resolve is told, and stops with the conflict as it was"
+                        "Left the merge: git mergetool is told the file is not merged"))]
       [else
        (vc-open! cx root "git")
        (message! cx "Left the merge: the file is unmerged and unchanged")])))
@@ -3886,6 +3892,8 @@
 ;; Rust checks the files; nothing is staged, as `git mergetool` does that.
 (define (vc-mt-start! cx ticket)
   (define merged (list-ref ticket 3))
+  ;; Jujutsu's `jj resolve` adds the repository, the path and the names of base, left and right.
+  (define jj (>= (length ticket) 10))
   ;; What the task makes is shown by the key bar's tick, which runs only while the bar is
   ;; open: so that it is, even when the window is on a buffer that is not of the status.
   (unless (ui-state vc-keys-name)
@@ -3896,10 +3904,16 @@
                (lambda ()
                  (with-handler
                   (lambda (failure) (list "failed" merged (vc-g7-plain failure)))
-                  (let ([opened (vc-mergetool-open (car ticket) (cadr ticket) (caddr ticket) (cadddr ticket) (list-ref ticket 4))])
-                    (append (list "tool" (car opened) (cadr opened) "1")
-                            (vc-operation (car opened))
-                            (list "LOCAL" "BASE" "REMOTE" (list-ref ticket 4))
+                  (let ([opened (if jj
+                                    (vc-jj-mergetool-open (car ticket) (cadr ticket) (caddr ticket) (cadddr ticket) (list-ref ticket 4)
+                                                          (list-ref ticket 5) (list-ref ticket 6))
+                                    (vc-mergetool-open (car ticket) (cadr ticket) (caddr ticket) (cadddr ticket) (list-ref ticket 4)))])
+                    (append (list (if jj "tool-jj" "tool") (car opened) (cadr opened) "1")
+                            (if jj (list "" "" "" "" "" "") (vc-operation (car opened)))
+                            ;; Ours, base, theirs: Jujutsu's left, base and right.
+                            (if jj
+                                (list (list-ref ticket 8) (list-ref ticket 7) (list-ref ticket 9) (list-ref ticket 4))
+                                (list "LOCAL" "BASE" "REMOTE" (list-ref ticket 4)))
                             (cdr opened)))))))
 
 (define-command "vc-mergetool-start" "vc"
@@ -3948,7 +3962,7 @@
          (string-join
           (list (vc-mg-count-text (or (hash-try-get view "left") 0))
                 (if (hash-try-get view "tool")
-                    "git mergetool"
+                    (if (hash-try-get view "jj") "jj resolve" "git mergetool")
                     (string-append (number->string (hash-ref view "files")) (if (= (hash-ref view "files") 1) " file unmerged" " files unmerged"))))
           " · "))))
 
@@ -7804,10 +7818,14 @@
                  (list "RET" "show commit") (list "n p" "commits") (list "G" "refresh") (list "q" "leave"))
            (list (list "l" "log") (list "?" "menu")))]
     [(equal? mode "vc-jj-mode")
-     (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files")
+     (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files") (list "i" "split by lines or items")
                  (list "e" "edit change") (list "a" "abandon"))
            (list (list "b" "bookmark") (list "f" "git fetch") (list "P" "git push") (list "u" "undo operation")
                  (list "g" "snapshot") (list "?" "all actions")))]
+    [(equal? mode "vc-split-mode")
+     (list (list (list "SPC" "choose line") (list "o" "choose item") (list "O" "widen to parent") (list "h" "choose hunk")
+                 (list "f" "choose file") (list "TAB" "lines / items") (list "n p" "next item") (list "a" "all / none"))
+           (list (list "C-c C-c" (if (vc-de-squash? cx) "squash" "split")) (list "C-c C-k" "cancel")))]
     [(equal? mode "vc-jj-ops-mode")
      (list (list (list "u" "undo the last operation…") (list "r" "restore to this one…") (list "n p" "operations")
                  (list "g" "refresh") (list "s" "status") (list "q" "leave"))
@@ -7914,7 +7932,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
+  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
                                   "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode"))))
 
@@ -7956,7 +7974,7 @@
 ;; this draws it and asks. Each verb is a run in *vc-process: <repo>*, as Git's are.
 
 (define-major-mode "vc-jj-mode" "Jujutsu status"
-  "Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action."
+  "Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, i splits by lines, hunks, files or syntax items in a diff editor, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action."
   (list))
 (define-major-mode "vc-jj-show-mode" "Jujutsu change"
   "Read one change of a Jujutsu repository: its description and what it changes. q leaves."
@@ -8090,8 +8108,10 @@
       (for-each
        (lambda (row)
          (add! (string-append "  " (vc-pad (list-ref row 2) 9) (list-ref row 1)
-                              "  RET shows it; the merge editor comes with J3")
-               (list "conflict" (list-ref row 1))))
+                              (if (= (vc-jj-sides (list-ref row 2)) 2)
+                                  "  RET resolves it in the merge editor"
+                                  "  RET says how: only 2-sided conflicts open in the merge editor"))
+               (list "conflict" (list-ref row 1) (list-ref row 2))))
        conflicts)))
   (define log-open (vc-open? view "section:log" #t))
   (add! "" (list "blank"))
@@ -8303,7 +8323,7 @@
        (display-buffer cx name)])))
 
 (define-command "vc-jj-visit" "vc"
-  "Show the change on this line, open the file on it, or read more of the log: a conflict opens its file as it is, as the merge editor is J3."
+  "Show the change on this line, open the file on it, or read more of the log: a 2-sided conflict is resolved in the merge editor (jj resolve, with Vyne as the merge tool); one with more sides is for jj resolve in a terminal."
   "RET"
   (lambda (cx)
     (define root (vc-jj-root cx))
@@ -8319,9 +8339,7 @@
       [(member kind (list "hunk" "hunk-line"))
        (open-file! cx (vc-join root (list-ref row 1)))
        (show-at-line! cx (list-ref row 2))]
-      [(equal? kind "conflict")
-       (open-file! cx (vc-join root (list-ref row 1)))
-       (message! cx "The merge editor for Jujutsu comes with J3: the file is shown as it is")]
+      [(equal? kind "conflict") (vc-jj-resolve! cx root (list-ref row 1) (vc-jj-sides (list-ref row 2)))]
       [(equal? kind "section") (run-command! cx "vc-jj-toggle-fold")]
       [(equal? kind "more")
        (vc-jj-put! (buffer-name cx) "limit" (+ (hash-ref (vc-jj-view (buffer-name cx)) "limit") vc-jj-page))
@@ -8399,6 +8417,7 @@
       [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
       [(equal? (car data) "abandon") (vc-jj-run! cx (cadr data) "abandon" (list (caddr data)) "")]
       [(equal? (car data) "undo") (vc-jj-run! cx (cadr data) "undo" (list) "")]
+      [(equal? (car data) "diffedit-cancel") (vc-de-cancel! cx (cadr data))]
       [(equal? (car data) "restore") (vc-jj-run! cx (cadr data) "op-restore" (list (caddr data)) "")]
       [(equal? (car data) "delete-bookmark") (vc-jj-run! cx (cadr data) "bookmark-delete" (list (caddr data)) "")]
       [(equal? (car data) "forget") (vc-jj-run! cx (cadr data) "workspace-forget" (list (caddr data)) "")]
@@ -8897,6 +8916,666 @@
                     (list "forget" root (cadr row)) (list))
         (message! cx "Not on a workspace"))))
 
+;;; Jujutsu conflicts and the diff editor (J3)
+
+;; `jj resolve --tool vyne`: the merge editor on a conflict of the working copy, G10's
+;; `vyne mergetool` with Jujutsu's labels. Rust builds the command line, which gives the
+;; tool on it and nowhere in anyone's configuration. RET on a conflict starts it.
+(define (vc-jj-sides word)
+  (or (string->number (car (split-many word "-"))) 0))
+
+(define (vc-jj-resolve! cx root path sides)
+  (cond
+    [(not (= sides 2))
+     (message! cx (string-append path " has " (number->string sides) " sides: only 2-sided conflicts open in the merge editor. Resolve it with jj resolve in a terminal"))]
+    [else
+     (define labels (with-handler (lambda (failure) (list "base" "left" "right")) (vc-jj-conflict-labels root path)))
+     (vc-jj-run! cx root "resolve" (cons path labels) "")]))
+
+;; `jj split -i` and `jj squash -i`: Vyne is the diff editor. `vyne diffedit LEFT RIGHT`
+;; asks for the buffer *jj split: <change>* on the two trees. Rust reads them into files,
+;; the Tree-sitter items the lines change, hunks and lines, and writes what is chosen into
+;; RIGHT (vcsplit.rs); this draws it and keeps the choice, by line number.
+(define-major-mode "vc-split-mode" "JJ diff editor"
+  "Choose what goes into the first change of a jj split, or what a jj squash moves into the parent, by line, hunk, Tree-sitter item or file. SPC chooses the line, item, hunk or file at point, o the item at point, O widens the choice to the item around it, h the hunk, f the file, a all or none, TAB switches between lines and syntax items, RET folds, n and p move, C-c C-c does it and C-c C-k cancels."
+  (list))
+
+;; By buffer name: the answer's file, the trees, what it is for, the files as Rust gave
+;; them, what is chosen (a file and line number to #t), how it is shown, what is folded and
+;; the rows of its lines. And the names of those that are open, and those to show.
+(define vc-de-views (hash))
+(define vc-de-names (list))
+(define vc-de-show (list))
+(define (vc-de-view name) (hash-try-get vc-de-views name))
+(define (vc-de-put! name key value)
+  (set! vc-de-views (hash-insert vc-de-views name (hash-insert (hash-ref vc-de-views name) key value))))
+(define (vc-de-squash? cx)
+  (define view (vc-de-view (buffer-name cx)))
+  (and view (equal? (hash-ref view "verb") "squash")))
+
+(define (vc-de-key f l) (string-append (number->string f) ":" (number->string l)))
+
+;; The files of the rows Rust gave, each a hash with its hunks, items and lines in order.
+;; An item is (id parent label kind newness direct short), a line (number item hunk sign
+;; text left right) and a hunk (number header).
+(define (vc-de-model rows)
+  (define files (list))
+  (define (update! key value) (set! files (cons (hash-insert (car files) key value) (cdr files))))
+  (define (num row at) (string->number (list-ref row at)))
+  (for-each
+   (lambda (row)
+     (define kind (car row))
+     (cond
+       [(equal? kind "file")
+        (set! files (cons (hash "index" (num row 1) "path" (list-ref row 2) "state" (list-ref row 3)
+                                "language" (list-ref row 4) "whole" (equal? (list-ref row 5) "1") "note" (list-ref row 6)
+                                "hunks" (list) "items" (list) "lines" (list))
+                          files))]
+       [(equal? kind "hunk")
+        (update! "hunks" (cons (list (num row 2) (list-ref row 3)) (hash-ref (car files) "hunks")))]
+       [(equal? kind "item")
+        (update! "items" (cons (list (num row 2) (num row 3) (list-ref row 4) (list-ref row 5) (list-ref row 6) (num row 7) (list-ref row 8))
+                               (hash-ref (car files) "items")))]
+       [(equal? kind "line")
+        (update! "lines" (cons (list (num row 2) (num row 3) (num row 4) (list-ref row 5) (list-ref row 6) (list-ref row 7) (list-ref row 8))
+                               (hash-ref (car files) "lines")))]
+       [else #f]))
+   rows)
+  (map (lambda (file)
+         (define items (reverse (hash-ref file "items")))
+         (hash-insert
+          (hash-insert (hash-insert (hash-insert file "hunks" (reverse (hash-ref file "hunks"))) "items" items)
+                       "lines" (reverse (hash-ref file "lines")))
+          "parents"
+          (let loop ([left items] [found (hash)])
+            (if (null? left) found (loop (cdr left) (hash-insert found (number->string (car (car left))) (cadr (car left))))))))
+       (reverse files)))
+
+;; Line numbers of a file's lines, of an item's own, of an item with all within it, of a hunk.
+(define (vc-de-all-lines file) (map car (hash-ref file "lines")))
+(define (vc-de-item-lines file item)
+  (map car (filter (lambda (line) (= (cadr line) item)) (hash-ref file "lines"))))
+(define (vc-de-chain file item)
+  (let loop ([at item] [found (list)])
+    (if (or (< at 0) (> (length found) 60))
+        (reverse found)
+        (loop (let ([up (hash-try-get (hash-ref file "parents") (number->string at))]) (if up up -1)) (cons at found)))))
+(define (vc-de-subtree-lines file item)
+  (map car (filter (lambda (line) (member item (vc-de-chain file (cadr line)))) (hash-ref file "lines"))))
+(define (vc-de-hunk-lines file hunk)
+  (map car (filter (lambda (line) (= (caddr line) hunk)) (hash-ref file "lines"))))
+
+(define (vc-de-count view f lines)
+  (length (filter (lambda (l) (hash-try-get (hash-ref view "chosen") (vc-de-key f l))) lines)))
+(define (vc-de-box view f lines)
+  (define n (vc-de-count view f lines))
+  (cond [(= n 0) "[ ]"] [(= n (length lines)) "[x]"] [else "[~]"]))
+(define (vc-de-set! name f lines on)
+  (vc-de-put! name "chosen"
+              (let loop ([left lines] [h (hash-ref (vc-de-view name) "chosen")])
+                (if (null? left) h (loop (cdr left) (hash-insert h (vc-de-key f (car left)) on))))))
+;; Chooses them all, unless they all are chosen: then none.
+(define (vc-de-toggle! name f lines)
+  (define view (vc-de-view name))
+  (vc-de-set! name f lines (not (and (pair? lines) (= (vc-de-count view f lines) (length lines))))))
+
+(define (vc-de-file view f) (list-ref (hash-ref view "files") f))
+
+;; What the choice comes to: lines chosen and in all, the files and the names of the items on each side.
+(define (vc-de-tally view)
+  (define files (hash-ref view "files"))
+  (define chosen 0)
+  (define total 0)
+  (define names (list))
+  (define kept (list))
+  (define first-files 0)
+  (define second-files 0)
+  (define items 0)
+  (for-each
+   (lambda (file)
+     (define f (hash-ref file "index"))
+     (define lines (hash-ref file "lines"))
+     (define n (vc-de-count view f (vc-de-all-lines file)))
+     (set! total (+ total (length lines)))
+     (set! chosen (+ chosen n))
+     (when (> n 0) (set! first-files (+ first-files 1)))
+     (when (< n (length lines)) (set! second-files (+ second-files 1)))
+     (for-each
+      (lambda (item)
+        (define own (vc-de-item-lines file (car item)))
+        (define k (vc-de-count view f own))
+        (when (> k 0)
+          (set! items (+ items 1))
+          (unless (member (list-ref item 6) names) (set! names (append names (list (list-ref item 6))))))
+        (when (< k (length own))
+          (unless (member (list-ref item 6) kept) (set! kept (append kept (list (list-ref item 6)))))))
+      (filter (lambda (item) (> (list-ref item 5) 0)) (hash-ref file "items"))))
+   files)
+  (hash "chosen" chosen "total" total "first-files" first-files "second-files" second-files
+        "items" items "names" names "kept" kept))
+
+(define (vc-de-files-word n) (if (= n 1) "1 file" (string-append (number->string n) " files")))
+(define (vc-de-names-text names)
+  (if (null? names)
+      ""
+      (string-append " · " (string-join (if (> (length names) 5) (append (take names 5) (list "…")) names) ", "))))
+
+;; The text of the spec "start end face ..." moved right by `shift` bytes.
+(define (vc-de-shift spec shift)
+  (let loop ([words (filter (lambda (word) (not (equal? word ""))) (split-many spec " "))] [out (list)])
+    (if (or (null? words) (null? (cdr words)) (null? (cddr words)))
+        (string-join (reverse out) " ")
+        (loop (cdddr words)
+              (cons (caddr words)
+                    (cons (number->string (+ shift (string->number (cadr words))))
+                          (cons (number->string (+ shift (string->number (car words)))) out)))))))
+
+(define (vc-de-closed? view key) (equal? (hash-try-get (hash-ref view "closed") key) "closed"))
+
+;; Faces are put over lines as byte ranges, since a font lock rule is too dear: the room
+;; for them is the same for every package.
+(define (vc-de-bytes text)
+  (apply + (map (lambda (c)
+                  (define n (char->integer c))
+                  (cond [(< n 128) 1] [(< n 2048) 2] [(< n 65536) 3] [else 4]))
+                (string->list text))))
+(define (vc-de-box-face box)
+  (cond [(equal? box "[x]") "success"] [(equal? box "[~]") "warning"] [else "muted"]))
+;; The face of a check box that starts `at` bytes into a line.
+(define (vc-de-box-spec box at)
+  (string-append (number->string at) " " (number->string (+ at 3)) " " (vc-de-box-face box)))
+(define (vc-de-whole-spec text face)
+  (string-append "0 " (number->string (vc-de-bytes text)) " " face))
+
+;; The text of the buffer, the row of each line and the faces of its lines.
+(define (vc-de-layout name)
+  (define view (vc-de-view name))
+  (define by-items (equal? (hash-ref view "mode") "items"))
+  (define lines (list))
+  (define rows (list))
+  (define specs (list))
+  (define (add! text row . faces)
+    (unless (or (null? faces) (equal? (car faces) ""))
+      (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
+    (set! lines (cons text lines))
+    (set! rows (cons row rows)))
+  (define verb (hash-ref view "verb"))
+  (define name-of-tool (cond [(equal? verb "squash") "jj squash -i"] [(equal? verb "split") "jj split -i"] [else "jj diff editor"]))
+  (add! (string-append name-of-tool
+                       (if (equal? (hash-ref view "id") "") "" (string-append "  " (hash-ref view "id")))
+                       (if (equal? (hash-ref view "id") "")
+                           ""
+                           (if (equal? (hash-ref view "description") "") "  (no description set)" (string-append "  " (hash-ref view "description")))))
+        (list "title")
+        (string-append "0 " (number->string (string-length name-of-tool)) " info"))
+  (define mode-text (string-append "Choose by  " (if by-items "○ Lines  ● Syntax items" "● Lines  ○ Syntax items")))
+  (add! mode-text (list "mode") (vc-de-whole-spec mode-text "muted"))
+  (define explain
+    (if by-items
+        "Lines are grouped by the Tree-sitter item they change; chosen lines go into the first change."
+        "Lines are grouped by hunk; chosen lines go into the first change."))
+  (add! explain (list "note") (vc-de-whole-spec explain "muted"))
+  (add! "" (list "blank"))
+  (for-each
+   (lambda (file)
+     (define f (hash-ref file "index"))
+     (define all (vc-de-all-lines file))
+     (define items (filter (lambda (item) (> (list-ref item 5) 0)) (hash-ref file "items")))
+     (define use-items (and by-items (pair? items)))
+     (define file-key (string-append "f" (number->string f)))
+     (define open (not (vc-de-closed? view file-key)))
+     (define language (hash-ref file "language"))
+     (define detail
+       (cond
+         [(hash-ref file "whole") (hash-ref file "note")]
+         [(equal? language "")
+          (string-append "no grammar · " (vc-lines-word (length all)))]
+         [use-items (string-append language " · " (if (= (length items) 1) "1 item" (string-append (number->string (length items)) " items")))]
+         [else (string-append language " · " (vc-lines-word (length all)))]))
+     (add! (string-append (if open "▾ " "▸ ") (vc-de-box view f all) " " (hash-ref file "path") "  " detail)
+           (list "file" f)
+           (vc-de-box-spec (vc-de-box view f all) 4))
+     (when (and open (not (hash-ref file "whole")) (not (equal? (hash-ref file "note") "")))
+       (add! (string-append "    " (hash-ref file "note")) (list "filenote" f)
+             (vc-de-whole-spec (string-append "    " (hash-ref file "note")) "muted")))
+     ;; The lines of the file, drawn together so that the grammar reads them as code.
+     (define drawn
+       (if (hash-ref file "whole")
+           (list)
+           (vc-hunk-draw (hash-ref file "path")
+                         (map (lambda (line) (string-append (list-ref line 3) (list-ref line 4))) (hash-ref file "lines")))))
+     (define (add-line! line indent)
+       (define l (car line))
+       (define on (hash-try-get (hash-ref view "chosen") (vc-de-key f l)))
+       (define prefix (string-append indent (if on "[x] " "[ ] ")))
+       (define box-spec (vc-de-box-spec (if on "[x]" "[ ]") (string-length indent)))
+       (if (hash-ref file "whole")
+           (add! (string-append prefix (list-ref line 3) " " (list-ref line 4)) (list "line" f l) box-spec)
+           (add! (string-append prefix (list-ref drawn (* 2 l)))
+                 (list "line" f l)
+                 (string-append box-spec " " (vc-de-shift (list-ref drawn (+ 1 (* 2 l))) (string-length prefix))))))
+     (when open
+       (cond
+         [use-items
+          (for-each
+           (lambda (item)
+             (define id (car item))
+             (define own (vc-de-item-lines file id))
+             (define key (string-append "i" (number->string f) ":" (number->string id)))
+             (define item-open (not (vc-de-closed? view key)))
+             (define shown-above
+               (length (filter (lambda (up)
+                                 (and (not (= up id))
+                                      (let ([found (filter (lambda (other) (= (car other) up)) items)])
+                                        (pair? found))))
+                               (vc-de-chain file id))))
+             (define pad (vc-pad "" (+ 2 (* 2 shown-above))))
+             (define n (vc-de-count view f own))
+             (add! (string-append pad (if item-open "▾ " "▸ ") (vc-de-box view f own) " " (list-ref item 2) "  "
+                                  (cond [(equal? (list-ref item 4) "new") "new · "] [(equal? (list-ref item 4) "gone") "deleted · "] [else ""])
+                                  (if (> n 0)
+                                      (string-append (number->string n) " of " (vc-lines-word (length own)))
+                                      (vc-lines-word (length own))))
+                   (list "item" f id)
+                   (vc-de-box-spec (vc-de-box view f own) (+ (string-length pad) 4)))
+             (when item-open
+               (for-each (lambda (line) (add-line! line (string-append pad "    ")))
+                         (filter (lambda (line) (= (cadr line) id)) (hash-ref file "lines")))))
+           items)]
+         [(or by-items (hash-ref file "whole") (null? (hash-ref file "hunks")))
+          (for-each (lambda (line) (add-line! line "    ")) (hash-ref file "lines"))]
+         [else
+          (for-each
+           (lambda (hunk)
+             (define h (car hunk))
+             (define own (vc-de-hunk-lines file h))
+             (define key (string-append "h" (number->string f) ":" (number->string h)))
+             (define hunk-open (not (vc-de-closed? view key)))
+             (add! (string-append "  " (if hunk-open "▾ " "▸ ") (vc-de-box view f own) " " (cadr hunk)) (list "hunk" f h)
+                   (vc-de-box-spec (vc-de-box view f own) 6))
+             (when hunk-open
+               (for-each (lambda (line) (add-line! line "      "))
+                         (filter (lambda (line) (= (caddr line) h)) (hash-ref file "lines")))))
+           (hash-ref file "hunks"))])))
+   (hash-ref view "files"))
+  (add! "" (list "blank"))
+  (define tally (vc-de-tally view))
+  (define left (- (hash-ref tally "total") (hash-ref tally "chosen")))
+  (define id (hash-ref view "id"))
+  (define short (if (equal? id "") "the change" (substring id 0 (min 2 (string-length id)))))
+  (define squash (equal? verb "squash"))
+  (add! (string-append (if squash "Moves into the parent  " "First change   ")
+                       (vc-de-files-word (hash-ref tally "first-files")) " · " (vc-lines-word (hash-ref tally "chosen"))
+                       (vc-de-names-text (hash-ref tally "names"))
+                       (if (equal? verb "split") (string-append "   will need a description · keeps " short "'s id") ""))
+        (list "summary"))
+  (add! (string-append (if squash (string-append "Stays in " short "  ") "Second change  ")
+                       (vc-de-files-word (hash-ref tally "second-files")) " · " (vc-lines-word left)
+                       (vc-de-names-text (hash-ref tally "kept"))
+                       (if (equal? verb "split") "   keeps the description" ""))
+        (list "summary"))
+  (define grammar-note "Grammar  Tree-sitter, as in the buffer. A file with no grammar is chosen by lines; a binary file, a link or a mode change whole.")
+  (add! grammar-note (list "note") (vc-de-whole-spec grammar-note "muted"))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
+
+(define (vc-de-draw! cx name locator old-line)
+  (define laid (vc-de-layout name))
+  (vc-de-put! name "rows" (cadr laid))
+  ;; The mode line is asked again when a task ends, so one that does nothing says the count changed.
+  (start-task! cx "vc diff count" "vc-mg-counted" (lambda () "ok"))
+  (define found (and locator (vc-index-of (cadr laid) locator)))
+  (refresh-buffer-text-faced-at! cx name (car laid)
+                                 (or found (min old-line (max 0 (- (length (cadr laid)) 1))))
+                                 (caddr laid)))
+
+(define (vc-de-row cx)
+  (define view (vc-de-view (buffer-name cx)))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length rows)) (list-ref rows line)))
+
+;; The file number, and the line, item or hunk of a row that has one.
+(define (vc-de-row-file row) (and row (member (car row) (list "file" "filenote" "item" "hunk" "line")) (cadr row)))
+
+(define (vc-de-redraw! cx)
+  (define name (buffer-name cx))
+  (vc-de-draw! cx name (vc-de-row cx) (vc-current-line cx)))
+
+;; The line numbers that a command at point acts on, by what it chooses: "line", "item",
+;; "hunk" or "file". #f, after saying why, if there is none.
+(define (vc-de-target cx what)
+  (define name (buffer-name cx))
+  (define view (vc-de-view name))
+  (define row (vc-de-row cx))
+  (define f (vc-de-row-file row))
+  (define kind (and row (car row)))
+  (define (fail text) (message! cx text) #f)
+  (cond
+    [(not (and view f)) (fail "Put the cursor on a file, item, hunk or line of the change")]
+    [else
+     (define file (vc-de-file view f))
+     (cond
+       [(equal? what "file") (list f (vc-de-all-lines file))]
+       [(equal? what "line")
+        (cond [(equal? kind "line") (list f (list (caddr row)))]
+              [(equal? kind "item") (list f (vc-de-item-lines file (caddr row)))]
+              [(equal? kind "hunk") (list f (vc-de-hunk-lines file (caddr row)))]
+              [else (list f (vc-de-all-lines file))])]
+       [(equal? what "item")
+        (define item (cond [(equal? kind "item") (caddr row)]
+                           [(equal? kind "line") (cadr (list-ref (hash-ref file "lines") (caddr row)))]
+                           [else #f]))
+        (if (and item (pair? (hash-ref file "items")))
+            (list f (vc-de-item-lines file item) item)
+            (fail "No syntax item here: a file with no grammar is chosen by line (SPC), hunk (h) or file (f)"))]
+       [(equal? what "hunk")
+        (cond [(equal? kind "hunk") (list f (vc-de-hunk-lines file (caddr row)))]
+              [(equal? kind "line") (list f (vc-de-hunk-lines file (caddr (list-ref (hash-ref file "lines") (caddr row)))))]
+              [else (fail "Put the cursor on a hunk or one of its lines")])]
+       [else #f])]))
+
+(define (vc-de-act! cx what)
+  (define target (vc-de-target cx what))
+  (when target
+    (vc-de-toggle! (buffer-name cx) (car target) (cadr target))
+    (vc-de-redraw! cx)))
+
+(define-command "vc-de-choose-line" "vc"
+  "Choose or unchoose the line at point; on an item, hunk or file it is all of its lines."
+  "M-x v c - d e - c h o o s e - l i n e RET"
+  (lambda (cx) (vc-de-act! cx "line")))
+(define-command "vc-de-choose-item" "vc"
+  "Choose or unchoose the lines of the syntax item at point (a function, a type, a section)."
+  "M-x v c - d e - c h o o s e - i t e m RET"
+  (lambda (cx) (vc-de-act! cx "item")))
+(define-command "vc-de-choose-hunk" "vc"
+  "Choose or unchoose the hunk at point."
+  "M-x v c - d e - c h o o s e - h u n k RET"
+  (lambda (cx) (vc-de-act! cx "hunk")))
+(define-command "vc-de-choose-file" "vc"
+  "Choose or unchoose the whole file at point."
+  "M-x v c - d e - c h o o s e - f i l e RET"
+  (lambda (cx) (vc-de-act! cx "file")))
+
+(define-command "vc-de-widen" "vc"
+  "Choose the item around the one at point (and the lines of everything inside it); again, the next one around, up to the whole file."
+  "M-x v c - d e - w i d e n RET"
+  (lambda (cx)
+    (define target (vc-de-target cx "item"))
+    (when target
+      (define name (buffer-name cx))
+      (define view (vc-de-view name))
+      (define f (car target))
+      (define file (vc-de-file view f))
+      ;; The nearest item around, whose lines are not all chosen already; the file is the last.
+      (define wider
+        (let loop ([chain (vc-de-chain file (caddr target))])
+          (cond
+            [(null? chain) (vc-de-all-lines file)]
+            [else
+             (define lines (vc-de-subtree-lines file (car chain)))
+             (if (< (vc-de-count view f lines) (length lines)) lines (loop (cdr chain)))])))
+      (if (= (vc-de-count view f wider) (length wider))
+          (message! cx "Everything in this file is chosen already")
+          (begin (vc-de-set! name f wider #t)
+                 (vc-de-redraw! cx))))))
+
+(define-command "vc-de-all-or-none" "vc"
+  "Choose every line of every file, or none if every line is chosen."
+  "M-x v c - d e - a l l - o r - n o n e RET"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-de-view name))
+    (when view
+      (define tally (vc-de-tally view))
+      (define on (< (hash-ref tally "chosen") (hash-ref tally "total")))
+      (for-each (lambda (file) (vc-de-set! name (hash-ref file "index") (vc-de-all-lines file) on)) (hash-ref view "files"))
+      (vc-de-redraw! cx))))
+
+(define-command "vc-de-switch" "vc"
+  "Switch between choosing by lines (grouped by hunk) and by syntax items."
+  "TAB"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-de-view name))
+    (when view
+      (define row (vc-de-row cx))
+      (vc-de-put! name "mode" (if (equal? (hash-ref view "mode") "items") "lines" "items"))
+      (vc-de-draw! cx name (and row (member (car row) (list "file" "filenote")) row) (vc-current-line cx)))))
+
+(define-command "vc-de-fold" "vc"
+  "Fold or unfold the file, item or hunk at point; on a line, choose or unchoose it."
+  "RET"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-de-view name))
+    (define row (vc-de-row cx))
+    (define kind (and row (car row)))
+    (define key
+      (cond [(equal? kind "file") (string-append "f" (number->string (cadr row)))]
+            [(equal? kind "item") (string-append "i" (number->string (cadr row)) ":" (number->string (caddr row)))]
+            [(equal? kind "hunk") (string-append "h" (number->string (cadr row)) ":" (number->string (caddr row)))]
+            [else #f]))
+    (cond
+      [(not view) #f]
+      [key (vc-de-put! name "closed" (hash-insert (hash-ref view "closed") key (if (vc-de-closed? view key) "open" "closed")))
+           (vc-de-redraw! cx)]
+      [(equal? kind "line") (vc-de-act! cx "line")]
+      [else (message! cx "Nothing to fold here")])))
+
+(define (vc-de-move! cx step)
+  (define view (vc-de-view (buffer-name cx)))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define wanted (if (and view (equal? (hash-ref view "mode") "items")) (list "item" "file") (list "hunk" "file")))
+  (define found
+    (let loop ([at (+ (vc-current-line cx) step)])
+      (cond [(or (< at 0) (>= at (length rows))) #f]
+            [(member (car (list-ref rows at)) wanted) at]
+            [else (loop (+ at step))])))
+  (if found
+      (let ([at (line-start cx found)]) (select! cx (list (list at at)) 0))
+      (message! cx "No more here")))
+(define-command "vc-de-next" "vc" "Move to the next item (or hunk, when choosing by lines)."
+  "M-x v c - d e - n e x t RET" (lambda (cx) (vc-de-move! cx 1)))
+(define-command "vc-de-previous" "vc" "Move to the previous item (or hunk, when choosing by lines)."
+  "M-x v c - d e - p r e v i o u s RET" (lambda (cx) (vc-de-move! cx -1)))
+
+;; The numbers of the lines chosen, for Rust: a file's path, how many and the numbers.
+(define (vc-de-chosen-flat view)
+  (apply append
+         (map (lambda (file)
+                (define f (hash-ref file "index"))
+                (define lines (filter (lambda (l) (hash-try-get (hash-ref view "chosen") (vc-de-key f l))) (vc-de-all-lines file)))
+                (if (null? lines)
+                    (list)
+                    (append (list (hash-ref file "path") (number->string (length lines))) (map number->string lines))))
+              (hash-ref view "files"))))
+
+(define-command "vc-de-finish" "vc"
+  "Write what is chosen into the change and let jj go on: the lines chosen are the first change of a split, or move into the parent of a squash."
+  "C-c C-c"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-de-view name))
+    (cond
+      [(not view) (message! cx "Not a diff editor: jj split -i or jj squash -i opens one")]
+      [else
+       (define tally (vc-de-tally view))
+       (cond
+         [(= (hash-ref tally "chosen") 0)
+          (message! cx "Nothing is chosen: choose lines (SPC), items (o), hunks (h) or files (f), or cancel with C-c C-k")]
+         [(and (equal? (hash-ref view "verb") "split") (= (hash-ref tally "chosen") (hash-ref tally "total")))
+          (message! cx "Everything is chosen, so nothing would be left for the second change: unchoose something, or cancel with C-c C-k")]
+         [else
+          (define done (hash-ref view "done"))
+          (define flat (vc-de-chosen-flat view))
+          (message! cx "Writing the choice...")
+          (start-task! cx "vc diffedit apply" "vc-de-applied"
+                       (lambda ()
+                         (with-handler
+                          (lambda (failure) (list "failed" name (vc-g7-plain failure)))
+                          (list "ok" name (vc-diffedit-apply done flat)))))])])))
+
+(define-command "vc-de-applied" "vc"
+  "Say that the choice is written, and close the diff editor; or why it could not be."
+  "M-x v c - d e - a p p l i e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (string-append (caddr data) ": the choice is kept, C-c C-c tries again"))]
+      [else
+       (vc-de-close! cx (cadr data))
+       (message! cx (string-append (caddr data) ": jj goes on"))])))
+
+(define (vc-de-close! cx name)
+  (define id (buffer-id cx name))
+  (set! vc-de-names (filter (lambda (each) (not (equal? each name))) vc-de-names))
+  (set! vc-de-views (hash-insert vc-de-views name #f))
+  (when id (discard-buffer! cx id (buffer-version cx id))))
+
+;; Gives the choice up: jj's diff editor ends with 1 and jj stops, changing nothing.
+(define (vc-de-cancel! cx name)
+  (define view (vc-de-view name))
+  (when view
+    (define done (hash-ref view "done"))
+    (vc-de-close! cx name)
+    (start-task! cx "vc diffedit cancel" "vc-de-cancelled"
+                 (lambda () (with-handler (lambda (failure) (list "failed" (vc-g7-plain failure))) (begin (vc-diffedit-cancel done) (list "ok")))))
+    (message! cx "Cancelled: jj stops and nothing is changed")))
+
+(define-command "vc-de-cancelled" "vc"
+  "Say why jj could not be told that the choice was given up."
+  "M-x v c - d e - c a n c e l l e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (equal? (car data) "failed")) (message! cx (cadr data)))))
+
+(define-command "vc-de-cancel" "vc"
+  "Give the choice up, after asking if something is chosen: jj stops and changes nothing."
+  "C-c C-k"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define view (vc-de-view name))
+    (cond
+      [(not view) (message! cx "Not a diff editor")]
+      [(> (hash-ref (vc-de-tally view) "chosen") 0)
+       (vc-jj-ask! cx "Give up the choice? jj stops and nothing is changed. " (list "diffedit-cancel" name) (list))]
+      [else (vc-de-cancel! cx name)])))
+
+;; `vyne diffedit` asked, through the server, for the diff editor on two trees. Rust checks
+;; them and reads them on a task; the buffer is shown where the key bar's tick lets it take
+;; the keyboard.
+(define (vc-de-start! cx ticket)
+  (define left (car ticket))
+  (define right (cadr ticket))
+  (define done (caddr ticket))
+  (define context (cdddr ticket))
+  (unless (ui-state vc-keys-name)
+    (ui-open! cx "vc-keys" vc-keys-name)
+    (ui-every! cx vc-keys-name 1 "tick"))
+  (message! cx "Reading the change for the diff editor...")
+  (start-task! cx "vc diffedit open" "vc-de-opened"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" done (vc-g7-plain failure)))
+                  (let* ([rows (vc-diffedit-open left right done)]
+                         [known (and (>= (length context) 3) (not (equal? (car context) "")))]
+                         [info (if known
+                                   (with-handler (lambda (failure) (list)) (vc-jj-change-line (car context) (caddr context)))
+                                   (list))])
+                    (append (list "ok" done (if known (car context) "") (if known (cadr context) "") (number->string (length info)))
+                            info
+                            (vc-jj-flat rows)))))))
+
+(define-command "vc-diffedit-start" "vc"
+  "Open the diff editor on the trees that `vyne diffedit` asked for."
+  "M-x v c - d i f f e d i t - s t a r t RET"
+  (lambda (cx) (for-each (lambda (ticket) (vc-de-start! cx ticket)) (vc-diffedit-asked))))
+
+(define-command "vc-de-opened" "vc"
+  "Make the diff editor's buffer once a task has read the two trees, or say why it could not."
+  "M-x v c - d e - o p e n e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (string-append "Diff editor: " (caddr data)))]
+      [else
+       (define done (cadr data))
+       (define root (caddr data))
+       (define verb (cadddr data))
+       (define known (string->number (list-ref data 4)))
+       (define info (take (drop data 5) known))
+       (define rows (vc-jj-unflat (drop data (+ 5 known))))
+       (define id (if (pair? info) (car info) ""))
+       (define unique (if (pair? info) (string->number (cadr info)) 2))
+       (define name (if (equal? id "")
+                        "*jj diff editor*"
+                        (string-append "*jj " verb ": " (substring id 0 (min unique (string-length id))) "*")))
+       (define old (buffer-id cx name))
+       (when old (discard-buffer! cx old (buffer-version cx old)))
+       (set! vc-de-names (cons name (filter (lambda (each) (not (equal? each name))) vc-de-names)))
+       (set! vc-de-views
+             (hash-insert vc-de-views name
+                          (hash "done" done "root" root "verb" verb "id" id "unique" unique
+                                "description" (if (pair? info) (caddr info) "")
+                                "files" (vc-de-model rows) "chosen" (hash) "mode" "items" "closed" (hash) "rows" (list))))
+       (%declare-mode-files! name "vc-split-mode")
+       (refresh-buffer-text-at! cx name "" 0)
+       (vc-de-draw! cx name #f 0)
+       (set! vc-de-show (cons name vc-de-show))
+       (message! cx "Choose what goes into the first change: SPC a line, o an item, h a hunk, f a file; C-c C-c does it")])))
+
+;; Shows what was opened, and gives up for a buffer that was killed: jj would wait for ever.
+(define (vc-de-ready! cx)
+  (when (pair? vc-de-show)
+    (let ([shown vc-de-show])
+      (set! vc-de-show (list))
+      (for-each (lambda (name) (when (and (vc-de-view name) (buffer-id cx name)) (display-buffer cx name)))
+                (reverse shown))))
+  (for-each
+   (lambda (name)
+     (when (and (vc-de-view name) (not (member name vc-de-show)) (not (buffer-id cx name)))
+       (vc-de-cancel! cx name)))
+   vc-de-names))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-split-mode" (car binding) (cadr binding)))
+ (list (list "SPC" "vc-de-choose-line") (list "o" "vc-de-choose-item") (list "O" "vc-de-widen")
+       (list "h" "vc-de-choose-hunk") (list "f" "vc-de-choose-file") (list "a" "vc-de-all-or-none")
+       (list "TAB" "vc-de-switch") (list "RET" "vc-de-fold") (list "n" "vc-de-next") (list "p" "vc-de-previous")
+       (list "C-c C-c" "vc-de-finish") (list "C-c C-k" "vc-de-cancel") (list "?" "describe-mode")))
+(set-setting-for! (list 'mode 'vc-split-mode) 'line-numbers 'off)
+
+(define-status-segment! "vc-diffedit" 'right 3
+  (lambda (cx)
+    (define view (vc-de-view (buffer-name cx)))
+    (and view
+         (let ([tally (vc-de-tally view)])
+           (string-join (list (string-append (number->string (hash-ref tally "items")) (if (= (hash-ref tally "items") 1) " item" " items")
+                                             " · " (vc-lines-word (hash-ref tally "chosen")))
+                              "JJ diff editor")
+                        "  ")))))
+
+(define-command "vc-jj-split-interactive" "vc"
+  "Split the change at point, or the working copy, in Vyne's diff editor: choose lines, hunks, whole syntax items or files for the first change (jj split -i)."
+  "i"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (vc-jj-run! cx root "split-edit" (list (car at)) ""))))
+
+(define-command "vc-jj-squash-interactive" "vc"
+  "Squash part of the change at point, or the working copy, into its parent, choosing lines, hunks, syntax items or files in Vyne's diff editor (jj squash -i)."
+  "M-x v c - j j - s q u a s h - i n t e r a c t i v e RET"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (vc-jj-run! cx root "squash-edit" (list (car at)) ""))))
+
 ;;; The ? menu
 
 (define-menu 'vc-jj-menu "Jujutsu" "Everything that can be done to a Jujutsu repository from its status buffer."
@@ -8907,6 +9586,8 @@
          (menu-action "s" "squash it into its parent" (lambda (cx arguments) (run-command! cx "vc-jj-squash")))
          (menu-action "t" "squash it into a chosen change..." (lambda (cx arguments) (run-command! cx "vc-jj-squash-into")))
          (menu-action "S" "split the marked files off the working copy..." (lambda (cx arguments) (run-command! cx "vc-jj-split")))
+         (menu-action "i" "split by lines, hunks, syntax items or files (jj split -i)" (lambda (cx arguments) (run-command! cx "vc-jj-split-interactive")))
+         (menu-action "I" "squash by lines, hunks, syntax items or files (jj squash -i)" (lambda (cx arguments) (run-command! cx "vc-jj-squash-interactive")))
          (menu-action "e" "edit the change" (lambda (cx arguments) (run-command! cx "vc-jj-edit")))
          (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon"))))
    (list "Bookmarks and remotes"
@@ -8935,7 +9616,7 @@
  (list (list "TAB" "vc-jj-toggle-fold") (list "RET" "vc-jj-visit") (list "M-n" "vc-jj-next") (list "M-p" "vc-jj-previous")
        (list "C-n" "vc-jj-down") (list "<down>" "vc-jj-down")
        (list "g" "vc-jj-snapshot") (list "G" "vc-jj-reread")
-       (list "d" "vc-jj-describe") (list "n" "vc-jj-new") (list "s" "vc-jj-squash") (list "S" "vc-jj-split")
+       (list "d" "vc-jj-describe") (list "n" "vc-jj-new") (list "s" "vc-jj-squash") (list "S" "vc-jj-split") (list "i" "vc-jj-split-interactive")
        (list "t" "vc-jj-squash-into") (list "m" "vc-jj-mark") (list "e" "vc-jj-edit") (list "a" "vc-jj-abandon")
        (list "b" "vc-jj-bookmark-menu") (list "f" "vc-jj-fetch") (list "P" "vc-jj-push")
        (list "u" "vc-jj-undo") (list "o" "vc-jj-operations-open") (list "w" "vc-jj-workspaces-open")
@@ -8960,7 +9641,7 @@
 (bind-key-in "vc-jj-workspaces-mode" "a" "vc-jj-workspace-add")
 (bind-key-in "vc-jj-workspaces-mode" "k" "vc-jj-workspace-forget")
 
-(vc-colour "vc-jj-note" "^(Colocated with Git|Read without snapshotting|~  \\(older changes).*$|  RET shows it; the merge editor comes with J3$|^    \\(no text changes\\)$" 'muted)
+(vc-colour "vc-jj-note" "^(Colocated with Git|Read without snapshotting|~  \\(older changes).*$|  RET (resolves it in the merge editor|says how: only 2-sided conflicts open in the merge editor)$|^    \\(no text changes\\)$" 'muted)
 (vc-colour "vc-jj-conflict" "^  ([0-9]+-sided) " 'error 1)
 (font-lock! "vc-jj-title" (list "pattern" "^\\*vc-jj-") "^(Operations|Workspaces) of .*$" 'muted)
 (font-lock! "vc-jj-ops-current" (list "mode" "vc-jj-ops-mode") "^@  .*$" 'success)

@@ -453,6 +453,21 @@ list that `C-x r l` shows.
 | `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
 | `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
 | `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
+| `vc-de-all-or-none` | `a` | Choose every line of every file, or none if every line is chosen. |
+| `vc-de-applied` |  | Say that the choice is written, and close the diff editor; or why it could not be. |
+| `vc-de-cancel` | `C-c C-k` | Give the choice up, after asking if something is chosen: jj stops and changes nothing. |
+| `vc-de-cancelled` |  | Say why jj could not be told that the choice was given up. |
+| `vc-de-choose-file` | `f` | Choose or unchoose the whole file at point. |
+| `vc-de-choose-hunk` | `h` | Choose or unchoose the hunk at point. |
+| `vc-de-choose-item` | `o` | Choose or unchoose the lines of the syntax item at point (a function, a type, a section). |
+| `vc-de-choose-line` | `SPC` | Choose or unchoose the line at point; on an item, hunk or file it is all of its lines. |
+| `vc-de-finish` | `C-c C-c` | Write what is chosen into the change and let jj go on: the lines chosen are the first change of a split, or move into the parent of a squash. |
+| `vc-de-fold` | `RET` | Fold or unfold the file, item or hunk at point; on a line, choose or unchoose it. |
+| `vc-de-next` | `n` | Move to the next item (or hunk, when choosing by lines). |
+| `vc-de-opened` |  | Make the diff editor's buffer once a task has read the two trees, or say why it could not. |
+| `vc-de-previous` | `p` | Move to the previous item (or hunk, when choosing by lines). |
+| `vc-de-switch` | `TAB` | Switch between choosing by lines (grouped by hunk) and by syntax items. |
+| `vc-de-widen` | `O` | Choose the item around the one at point (and the lines of everything inside it); again, the next one around, up to the whole file. |
 | `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
@@ -462,6 +477,7 @@ list that `C-x r l` shows.
 | `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
+| `vc-diffedit-start` |  | Open the diff editor on the trees that `vyne diffedit` asked for. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
 | `vc-fetch-menu` | `f` | Get the commits of a remote, changing none of your branches. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
@@ -495,7 +511,7 @@ list that `C-x r l` shows.
 | `vc-jj-list-refresh` | `g` | Read the list again. |
 | `vc-jj-mark` | `m` | Mark or unmark the file at point for a split by files. |
 | `vc-jj-menu` | `?` | Everything that can be done to a Jujutsu repository from its status buffer. |
-| `vc-jj-mode` |  | Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action. |
+| `vc-jj-mode` |  | Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, i splits by lines, hunks, files or syntax items in a diff editor, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action. |
 | `vc-jj-new` | `n` | Start a new change on the change at point, or on the working copy. |
 | `vc-jj-next` | `M-n` | Move to the next section, file, hunk or change. |
 | `vc-jj-not-here` | `B`, `C`, `F`, `R`, `U`, `Z`, `c`, `k`, `l`, `r`, `z` | Say that a Git action does not apply in a Jujutsu repository. |
@@ -513,13 +529,15 @@ list that `C-x r l` shows.
 | `vc-jj-snapshot` | `g` | Take a snapshot of the working copy, which is the one read that does not use --ignore-working-copy, and read again. |
 | `vc-jj-snapshotted` |  | Say how a snapshot went and read the repository again. |
 | `vc-jj-split` | `S` | Split the files marked (m), or the file at point, off the working copy into a change of their own: the message buffer is for it. |
+| `vc-jj-split-interactive` | `i` | Split the change at point, or the working copy, in Vyne's diff editor: choose lines, hunks, whole syntax items or files for the first change (jj split -i). |
 | `vc-jj-squash` | `s` | Squash the change at point, or the working copy, into its parent. |
 | `vc-jj-squash-chosen` |  | Squash into the change that was chosen. |
+| `vc-jj-squash-interactive` |  | Squash part of the change at point, or the working copy, into its parent, choosing lines, hunks, syntax items or files in Vyne's diff editor (jj squash -i). |
 | `vc-jj-squash-into` | `t` | Squash the change at point, or the working copy, into a change chosen from the log. |
 | `vc-jj-status-open` | `s` | Go to the status buffer of this repository. |
 | `vc-jj-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
 | `vc-jj-undo` | `u` | Undo the last operation of the repository, after asking what it was. |
-| `vc-jj-visit` | `RET` | Show the change on this line, open the file on it, or read more of the log: a conflict opens its file as it is, as the merge editor is J3. |
+| `vc-jj-visit` | `RET` | Show the change on this line, open the file on it, or read more of the log: a 2-sided conflict is resolved in the merge editor (jj resolve, with Vyne as the merge tool); one with more sides is for jj resolve in a terminal. |
 | `vc-jj-workspace-add` | `a` | Add a workspace in a folder that is asked for: it gets the name of the folder. |
 | `vc-jj-workspace-forget` | `k` | Forget the workspace at point, after asking: its folder is left as it is. |
 | `vc-jj-workspace-path` |  | Add the workspace in the folder that was typed. |
@@ -659,6 +677,7 @@ list that `C-x r l` shows.
 | `vc-signin-close` | `C-g`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
+| `vc-split-mode` |  | Choose what goes into the first change of a jj split, or what a jj squash moves into the parent, by line, hunk, Tree-sitter item or file. SPC chooses the line, item, hunk or file at point, o the item at point, O widens the choice to the item around it, h the hunk, f the file, a all or none, TAB switches between lines and syntax items, RET folds, n and p move, C-c C-c does it and C-c C-k cancels. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
 | `vc-stash-apply` | `a` | Apply the stash at point, or one that is asked for, keeping it. |

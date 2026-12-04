@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 170] = [
+const RETURNED: [(&str, &str); 177] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -153,6 +153,13 @@ const RETURNED: [(&str, &str); 170] = [
     ("vc-mergetool-open", "list of strings"),
     ("vc-mergetool-resolve", "string"),
     ("vc-mergetool-leave", "string"),
+    ("vc-jj-mergetool-open", "list of strings"),
+    ("vc-jj-conflict-labels", "list of strings"),
+    ("vc-jj-change-line", "list of strings"),
+    ("vc-diffedit-asked", "list of lists of strings"),
+    ("vc-diffedit-open", "list of lists of strings"),
+    ("vc-diffedit-apply", "string"),
+    ("vc-diffedit-cancel", "string"),
     ("vc-git-rebase-todo", "list of strings"),
     ("vc-git-rebase-save", "string"),
     ("vc-git-rebase-forget", "boolean"),

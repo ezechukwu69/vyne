@@ -36,6 +36,7 @@ mod vclog;
 mod vcmerge;
 mod vcremote;
 mod vcs;
+mod vcsplit;
 mod vcstash;
 mod vctodo;
 
@@ -47,4 +48,6 @@ pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;
 pub use terminals::{VyneTerminals, request_jump};
+pub use vcjj::note_socket;
 pub use vcmerge::request_mergetool;
+pub use vcsplit::{check_tree, request_diffedit};

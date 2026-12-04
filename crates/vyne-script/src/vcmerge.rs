@@ -1270,10 +1270,14 @@ fn side_diff(root: &Path, path: &str, which: &str) -> Result<String, String> {
 static ASKED: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::new(Vec::new());
 
 /// Asks the editor in this process to open the merge editor on files (the next
-/// `vc-mergetool-open`).
-pub fn request_mergetool(paths: [String; 5]) {
+/// `vc-mergetool-open`). `context` is empty for Git's merge tool; for Jujutsu's it is the
+/// repository's root, the path in it and the names of the base, left and right sides,
+/// which follow the five paths in the request.
+pub fn request_mergetool(paths: [String; 5], context: Vec<String>) {
     if let Ok(mut held) = ASKED.lock() {
-        held.push(paths.to_vec());
+        let mut ticket = paths.to_vec();
+        ticket.extend(context);
+        held.push(ticket);
     }
 }
 
@@ -1282,7 +1286,7 @@ static TOOLS: std::sync::Mutex<Vec<(PathBuf, PathBuf)>> = std::sync::Mutex::new(
 
 /// The directory of an answer must be one only this user can enter, and the file in it
 /// `done`: so that a request cannot have a file of someone else's written.
-fn answer_checked(done: &Path) -> Result<(), String> {
+pub(crate) fn answer_checked(done: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let bad = || "the place for the answer is not one only you can enter".to_owned();
     if !done.is_absolute() || done.file_name().is_none_or(|name| name != "done") {
@@ -1302,7 +1306,7 @@ fn answer_checked(done: &Path) -> Result<(), String> {
 }
 
 /// Writes the answer, once: "resolved", "left" or "error: why".
-fn answer(done: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn answer(done: &Path, text: &str) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     answer_checked(done)?;
     let mut file = std::fs::OpenOptions::new()
@@ -1331,12 +1335,12 @@ fn tool_input(path: &str, what: &str, optional: bool) -> Result<Option<String>, 
                 std::fs::read(given).map_err(|error| format!("cannot read {what}: {error}"))?;
             if is_binary(&bytes) {
                 return Err(format!(
-                    "{what} is binary: choose a side in Git's own prompt, or use the conflicts buffer of a merge"
+                    "{what} is binary: choose a side in the tool's own prompt, or use the conflicts buffer of a merge"
                 ));
             }
             String::from_utf8(bytes)
                 .map(Some)
-                .map_err(|_| format!("{what} is not text: choose a side in Git's own prompt"))
+                .map_err(|_| format!("{what} is not text: choose a side in the tool's own prompt"))
         }
         Ok(meta) if meta.is_file() => Err(format!("{what} is over 4 MiB: too big to merge here")),
         Ok(_) => Err(format!("{what} is not a plain file")),
@@ -1356,6 +1360,7 @@ fn tool_open(
     remote: &str,
     merged: &str,
     done: &str,
+    jj: Option<(&str, &str)>,
 ) -> Result<Vec<String>, String> {
     let done = Path::new(done);
     answer_checked(done)?;
@@ -1368,18 +1373,49 @@ fn tool_open(
         let worked = tool_input(merged, "MERGED", false)?;
         let merged = std::fs::canonicalize(merged)
             .map_err(|error| format!("cannot find MERGED: {error}"))?;
-        let directory = merged.parent().ok_or("MERGED has no directory")?;
-        let top = std::fs::canonicalize(text_of(repository::query(
-            directory,
-            &["rev-parse", "--show-toplevel"],
-        )?))
-        .map_err(|error| format!("MERGED is not in a work tree: {error}"))?;
-        let relative = merged
-            .strip_prefix(&top)
-            .map_err(|_| "MERGED is not inside the work tree".to_owned())?
-            .to_str()
-            .ok_or("the path is not text")?
-            .to_owned();
+        let (top, relative, worked) = match jj {
+            // Jujutsu's output file is in a directory of its own, and empty: the work tree
+            // is the repository it names, and the file in it the path it names.
+            Some((root, path)) => {
+                use std::os::unix::fs::MetadataExt;
+                let top = std::fs::canonicalize(root)
+                    .ok()
+                    .filter(|top| top.join(".jj").is_dir())
+                    .ok_or("this is not a Jujutsu repository")?;
+                let own = merged.parent().is_some_and(|directory| {
+                    directory
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with("jj-resolve-"))
+                        && std::fs::symlink_metadata(directory).is_ok_and(|meta| {
+                            meta.is_dir() && meta.uid() == rustix::process::getuid().as_raw()
+                        })
+                });
+                if !own {
+                    return Err(
+                        "MERGED is not a file that Jujutsu made for a merge tool".to_owned()
+                    );
+                }
+                if path.is_empty() || path.starts_with(".jj/") {
+                    return Err("the conflict's path is not one in the repository".to_owned());
+                }
+                (top, path.to_owned(), None)
+            }
+            None => {
+                let directory = merged.parent().ok_or("MERGED has no directory")?;
+                let top = std::fs::canonicalize(text_of(repository::query(
+                    directory,
+                    &["rev-parse", "--show-toplevel"],
+                )?))
+                .map_err(|error| format!("MERGED is not in a work tree: {error}"))?;
+                let relative = merged
+                    .strip_prefix(&top)
+                    .map_err(|_| "MERGED is not inside the work tree".to_owned())?
+                    .to_str()
+                    .ok_or("the path is not text")?
+                    .to_owned();
+                (top, relative, worked)
+            }
+        };
         checked_path(&top, &relative)?;
         let (base, ours, theirs) = (
             base.unwrap_or_default(),
@@ -1752,7 +1788,19 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn(
         "vc-mergetool-open",
         |base: String, local: String, remote: String, merged: String, done: String| {
-            tool_open(&base, &local, &remote, &merged, &done)
+            tool_open(&base, &local, &remote, &merged, &done, None)
+        },
+    );
+    engine.register_fn(
+        "vc-jj-mergetool-open",
+        |base: String,
+         local: String,
+         remote: String,
+         merged: String,
+         done: String,
+         root: String,
+         path: String| {
+            tool_open(&base, &local, &remote, &merged, &done, Some((&root, &path)))
         },
     );
     engine.register_fn("vc-mergetool-resolve", |done: String, text: String| {

@@ -296,6 +296,62 @@ Example:
 (vc-blame-pull "fix: a thing (#219)")
 ```
 
+## `vc-diffedit-apply`
+
+```scheme
+(vc-diffedit-apply done chosen)
+```
+
+Write what was chosen into the right tree of the diff editor that waits on the answer file done, and answer "applied" so that \`vyne diffedit\` exits with 0 and jj goes on. chosen is a list of strings: for each file with a line chosen, its path, how many numbers follow, and the numbers of its changed lines (those of vc-diffedit-open's rows); a file chosen whole is its line 0. Each changed file is written whole or not at all (a temporary file beside it, renamed over it), with nothing written outside the tree or through a link, and one with nothing chosen is made as the left tree has it. Return what was done. It is an error if no diff editor waits on done. It writes files: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-diffedit-apply "/tmp/vyne-diffedit-1/done" (list "src/vcs.rs" "2" "1" "2")))
+```
+
+## `vc-diffedit-asked`
+
+```scheme
+(vc-diffedit-asked)
+```
+
+Take what \`vyne diffedit\` has asked of the editor since this was last called, as a list with a list of strings for each request: the full paths of the left tree and the right tree, and of the file the answer is to be written in, then the repository's root, the verb (split or squash) and the change that jj's own run gave, or nothing if it was started by hand. The server queues a request and runs vc-diffedit-start, which takes them. Nothing is read of the trees.
+
+Example:
+
+```scheme
+(vc-diffedit-asked)
+```
+
+## `vc-diffedit-cancel`
+
+```scheme
+(vc-diffedit-cancel done)
+```
+
+Give up the diff editor that waits on the answer file done and answer "cancelled", so that \`vyne diffedit\` exits with 1 and jj stops without changing anything. Return "Cancelled". It writes a file: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-diffedit-cancel "/tmp/vyne-diffedit-1/done"))
+```
+
+## `vc-diffedit-open`
+
+```scheme
+(vc-diffedit-open left right done)
+```
+
+Read the diff editor's model from the two trees that jj gives its diff editor (full paths of directories; \`jj split -i\` and \`jj squash -i\`), the right one holding the change and the left one what it is made from. Neither may be a link or hold a link that points out of it, and done must be named done in a directory that only the current user can enter. Return a list of rows, each a list of strings with a kind first: \`file index path state language whole note\` for each changed file (state is modified, added, deleted, binary, link, mode, too-big or large, and whole is "1" for a file that is chosen whole and not by lines: a binary file, a link, a mode change, one over 4 MiB or with too many changed lines), \`hunk file number header\`, \`item file id parent label kind newness direct short\` for each Tree-sitter item of a file with a grammar that a changed line is in or inside (newness is new, gone or ""), and \`line file number item hunk sign text left right\` for each changed line, numbered from zero in the order of the diff. If anything is refused the reason is written as the answer, "error: ...", and is the error. The note jj leaves in the right tree (JJ-INSTRUCTIONS) is not a file of the change. It reads files: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-diffedit-open "/tmp/jj-diff-a/left" "/tmp/jj-diff-a/right" "/tmp/vyne-diffedit-1/done"))
+```
+
 ## `vc-git-act`
 
 ```scheme
@@ -800,6 +856,20 @@ Example:
 (lambda () (vc-jj-bookmarks "/work/vyne"))
 ```
 
+## `vc-jj-change-line`
+
+```scheme
+(vc-jj-change-line root revision)
+```
+
+A change as the diff editor's title names it: a list of three strings, the first eight characters of its id, how many of them tell it from every other change, and the first line of its description ("" for none). It asks jj without snapshotting: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-change-line "/work/vyne" "@"))
+```
+
 ## `vc-jj-command`
 
 ```scheme
@@ -812,6 +882,20 @@ Example:
 
 ```scheme
 (lambda () (vc-jj-command "/work/vyne" "describe" (list "@" "feat: a thing")))
+```
+
+## `vc-jj-conflict-labels`
+
+```scheme
+(vc-jj-conflict-labels root path)
+```
+
+The names Jujutsu gives the three sides of a conflicted file of the working copy, as it writes them in the conflict markers (a change's short id and the first line of its description): a list of three strings, base, left and right, each of which is "base", "left" or "right" if the markers do not name it. It asks jj without snapshotting: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-conflict-labels "/work/vyne" "src/f.rs"))
 ```
 
 ## `vc-jj-description`
@@ -854,6 +938,20 @@ Example:
 
 ```scheme
 (lambda () (vc-jj-log "/work/vyne" "mine() | trunk()" 30))
+```
+
+## `vc-jj-mergetool-open`
+
+```scheme
+(vc-jj-mergetool-open base local remote merged done root path)
+```
+
+As vc-mergetool-open, for Jujutsu's \`jj resolve --tool\` (Vyne gives the tool on jj's command line, never in a configuration): MERGED is the empty output file in the directory of its own that jj made (named jj-resolve-..., owned by the current user), not a file of a work tree, and root and path say which file of which Jujutsu repository it is for. BASE, LOCAL and REMOTE are jj's base, left and right. Return a list of strings: the repository's root, then what vc-merge-open returns. If anything is refused, the reason is written as the answer, "error: ...", and is the error. The result is written with vc-mergetool-resolve and left with vc-mergetool-leave. It reads files: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-mergetool-open "/tmp/jj-resolve-a/base_f.rs" "/tmp/jj-resolve-a/left_f.rs" "/tmp/jj-resolve-a/right_f.rs" "/tmp/jj-resolve-a/output_f.rs" "/tmp/vyne-mergetool-1/done" "/work/vyne" "src/f.rs"))
 ```
 
 ## `vc-jj-operations`

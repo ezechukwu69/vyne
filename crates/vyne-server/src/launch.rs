@@ -88,6 +88,7 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
         })),
         ..Options::default()
     };
+    vyne_script::note_socket(socket);
     let server = Server::start(options).map_err(other)?;
     vyne_script::monitor::track(vyne_script::monitor::Tracked {
         pid: std::process::id(),

@@ -750,6 +750,7 @@ fn engine(
     crate::vcblame::register(&mut engine);
     crate::vcbisect::register(&mut engine);
     crate::vcmerge::register(&mut engine);
+    crate::vcsplit::register(&mut engine);
     crate::vcstash::register(&mut engine);
     crate::vctodo::register(&mut engine);
     crate::http::register(&mut engine);

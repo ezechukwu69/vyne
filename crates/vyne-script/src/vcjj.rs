@@ -935,6 +935,52 @@ fn arguments(root: &Path, verb: &str, args: &[String]) -> Result<(Vec<String>, S
             }
             shown = format!("jj split {} ({} files)", at(0), args.len() - 2);
         }
+        "resolve" => {
+            // One conflicted file, in Vyne's merge editor: (path base left right). The tool
+            // is given here, on the command line, and nowhere in anyone's configuration.
+            let path = crate::vcs::inside(at(0))?;
+            out.extend(["resolve".to_owned(), "--tool=vyne".to_owned()]);
+            out.extend(tool_settings(&[
+                "mergetool",
+                "$base",
+                "$left",
+                "$right",
+                "$output",
+            ])?);
+            out.extend(["--".to_owned(), fileset(path)]);
+            shown = format!("jj resolve {path}");
+        }
+        "split-edit" | "squash-edit" => {
+            // The lines, hunks, items and files of a change, chosen in Vyne's diff editor:
+            // the first change of a split has no message (the second keeps the description),
+            // and a squash keeps the message of what takes it.
+            let rev = revision(0)?;
+            if verb == "split-edit" {
+                out.extend([
+                    "split".to_owned(),
+                    "--interactive".to_owned(),
+                    "--tool=vyne".to_owned(),
+                ]);
+                out.extend([format!("--revision={rev}"), "--message=".to_owned()]);
+            } else {
+                out.extend([
+                    "squash".to_owned(),
+                    "--interactive".to_owned(),
+                    "--tool=vyne".to_owned(),
+                ]);
+                out.extend([
+                    format!("--from={rev}"),
+                    format!("--into={}", plain_revision(&format!("{rev}-"))?),
+                ]);
+                out.push("--use-destination-message".to_owned());
+            }
+            out.extend(
+                tool_settings(&["diffedit", "$left", "$right"])?
+                    .into_iter()
+                    .map(|setting| setting.replace("merge-args", "edit-args")),
+            );
+            shown = format!("jj {} -i {rev}", verb.trim_end_matches("-edit"));
+        }
         "edit" => {
             out.extend(["edit".to_owned(), revision(0)?]);
             shown = format!("jj edit {}", at(0));
@@ -1055,6 +1101,164 @@ fn arguments(root: &Path, verb: &str, args: &[String]) -> Result<(Vec<String>, S
     Ok((out, shown))
 }
 
+/// A change as a split names it: the first eight characters of its id, how many of them
+/// tell it from every other, and the first line of its description.
+fn change_line(root: &Path, revision: &str) -> Result<Vec<String>, String> {
+    let change = changes(root, plain_revision(revision)?)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("{revision} is not a change"))?;
+    Ok(vec![
+        change.id.chars().take(8).collect(),
+        change.unique.min(8).to_string(),
+        change.description,
+    ])
+}
+
+/// A TOML string.
+fn toml_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The program that is Vyne's command line: the running `vyne`, or the one beside the
+/// running program if that is another of Vyne's (the window's).
+fn vyne_program() -> Result<String, String> {
+    let me = std::env::current_exe()
+        .map_err(|error| format!("cannot find the running vyne: {error}"))?;
+    let program = match me.parent().map(|directory| directory.join("vyne")) {
+        Some(beside) if me.file_name().is_some_and(|name| name != "vyne") && beside.is_file() => {
+            beside
+        }
+        _ => me,
+    };
+    program
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "the path of vyne is not text".to_owned())
+}
+
+/// The settings that make `vyne` Jujutsu's tool of that name for one run: its program and
+/// the arguments it is given (`merge-args` here, which a diff editor's caller renames).
+fn tool_settings(arguments: &[&str]) -> Result<Vec<String>, String> {
+    let list: Vec<String> = arguments.iter().map(|word| toml_string(word)).collect();
+    Ok(vec![
+        format!(
+            "--config=merge-tools.vyne.program={}",
+            toml_string(&vyne_program()?)
+        ),
+        format!("--config=merge-tools.vyne.merge-args=[{}]", list.join(", ")),
+    ])
+}
+
+/// What the run of a verb tells `vyne mergetool` and `vyne diffedit`, which Jujutsu starts:
+/// where the editor is (the socket of this server) and what the run is for, as `name=value`
+/// for `env`. Nothing is put in anyone's configuration.
+fn tool_environment(root: &Path, verb: &str, args: &[String]) -> Vec<String> {
+    let at = |index: usize| args.get(index).map_or("", String::as_str);
+    let one = |text: &str| text.replace(['\n', '\r'], " ");
+    let mut sets = Vec::new();
+    if matches!(verb, "resolve" | "split-edit" | "squash-edit") {
+        if let Some(socket) = SOCKET.get() {
+            sets.push(format!("VYNE_SOCKET={}", socket.display()));
+        }
+        sets.push(format!("VYNE_JJ_ROOT={}", root.display()));
+    }
+    match verb {
+        "resolve" => {
+            sets.push(format!("VYNE_JJ_PATH={}", one(at(0))));
+            sets.push(format!(
+                "VYNE_JJ_LABELS={}\n{}\n{}",
+                one(at(1)),
+                one(at(2)),
+                one(at(3))
+            ));
+        }
+        "split-edit" | "squash-edit" => {
+            sets.push(format!("VYNE_JJ_VERB={}", verb.trim_end_matches("-edit")));
+            sets.push(format!("VYNE_JJ_REV={}", one(at(0))));
+        }
+        _ => {}
+    }
+    sets
+}
+
+/// The socket of the server this script runs in, if it was started on one.
+static SOCKET: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Notes the socket of the server, for the runs of Jujutsu that start `vyne` again.
+pub fn note_socket(path: &Path) {
+    let _ = SOCKET.set(path.to_path_buf());
+}
+
+/// The names of the base and of the two sides of a conflicted file, as Jujutsu writes
+/// them in the markers of the file (the change's short id and its first line of
+/// description), or "base", "left" and "right" for any it does not name.
+fn conflict_labels(root: &Path, path: &str) -> Result<Vec<String>, String> {
+    let (said, _) = repository::jj_query(
+        root,
+        &[
+            "file",
+            "show",
+            "--revision=@",
+            "--",
+            &fileset(crate::vcs::inside(path)?),
+        ],
+    )?;
+    Ok(labels_in(&String::from_utf8_lossy(&said)))
+}
+
+/// A label of a marker line, without the commit's own id: `qpvuntsm "text"` for
+/// `qpvuntsm 7ba1e0cd "text"`.
+fn short_label(label: &str) -> String {
+    let label = label.trim();
+    let mut words = label.splitn(3, ' ');
+    match (words.next(), words.next(), words.next()) {
+        (Some(change), Some(commit), Some(rest))
+            if commit.len() >= 8 && commit.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            format!("{change} {rest}")
+        }
+        (Some(change), Some(commit), None)
+            if commit.len() >= 8 && commit.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            change.to_owned()
+        }
+        _ => label.to_owned(),
+    }
+}
+
+/// The three labels in the first conflict of a file's text with Jujutsu's markers, in the
+/// order base, left (first side), right, as `labels` says.
+fn labels_in(text: &str) -> Vec<String> {
+    let (mut base, mut sides): (Option<String>, Vec<String>) = (None, Vec::new());
+    let mut in_conflict = false;
+    for line in text.lines() {
+        if line.starts_with("<<<<<<<") {
+            in_conflict = true;
+        } else if in_conflict && line.starts_with(">>>>>>>") {
+            break;
+        } else if in_conflict {
+            if let Some(from) = line.strip_prefix("%%%%%%% diff from:") {
+                base = Some(short_label(from));
+            } else if line.starts_with('\\')
+                && let Some((_, to)) = line.split_once("to:")
+            {
+                sides.push(short_label(to));
+            } else if let Some(side) = line.strip_prefix("+++++++") {
+                sides.push(short_label(side));
+            } else if let Some(from) = line.strip_prefix("------- ") {
+                base = Some(short_label(from));
+            }
+        }
+    }
+    let mut sides = sides.into_iter();
+    vec![
+        base.unwrap_or_else(|| "base".to_owned()),
+        sides.next().unwrap_or_else(|| "left".to_owned()),
+        sides.next().unwrap_or_else(|| "right".to_owned()),
+    ]
+}
+
 /// The line that starts a verb: what people read, then the program and arguments that
 /// `start-process!` takes, with the environment set by `env`, as `vc-git-command` gives.
 fn command(root: &Path, verb: &str, args: &[String]) -> Result<Vec<String>, String> {
@@ -1074,6 +1278,7 @@ fn command(root: &Path, verb: &str, args: &[String]) -> Result<Vec<String>, Stri
         }
     }
     line.extend(sets);
+    line.extend(tool_environment(root, verb, args));
     line.push("jj".to_owned());
     if verb == "git-push" {
         jj.arg("--ignore-working-copy");
@@ -1207,6 +1412,12 @@ pub(crate) fn register(engine: &mut Engine) {
     );
     engine.register_fn("vc-jj-summary", |output: String, code: i64| {
         summarize(&output, code)
+    });
+    engine.register_fn("vc-jj-change-line", |root: String, revision: String| {
+        change_line(absolute(&root)?, &revision)
+    });
+    engine.register_fn("vc-jj-conflict-labels", |root: String, path: String| {
+        conflict_labels(absolute(&root)?, &path)
     });
     engine.register_fn("vc-jj-snapshot", |root: String| snapshot(absolute(&root)?));
     engine.register_fn("vc-jj-write-message", |root: String, text: String| {
@@ -1574,5 +1785,70 @@ mod tests {
     fn a_file_is_named_to_a_fileset_exactly() {
         assert_eq!(fileset("a/b.rs"), "root-file:\"a/b.rs\"");
         assert_eq!(fileset("q\"u\\x"), "root-file:\"q\\\"u\\\\x\"");
+    }
+
+    #[test]
+    fn the_tool_of_resolve_and_the_diff_editor_is_given_on_the_command_line() {
+        let root = Path::new("/work/repo");
+        let said = |verb: &str, args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|word| (*word).to_owned()).collect();
+            arguments(root, verb, &args).unwrap().0
+        };
+        let resolve = said("resolve", &["src/a.rs", "base", "left", "right"]);
+        assert_eq!(resolve[0], "resolve");
+        assert!(resolve.contains(&"--tool=vyne".to_owned()));
+        assert!(
+            resolve
+                .iter()
+                .any(|word| word.starts_with("--config=merge-tools.vyne.program=\"/"))
+        );
+        assert!(resolve.contains(
+            &"--config=merge-tools.vyne.merge-args=[\"mergetool\", \"$base\", \"$left\", \"$right\", \"$output\"]".to_owned()
+        ));
+        assert_eq!(resolve[resolve.len() - 2], "--");
+        let split = said("split-edit", &["@"]);
+        assert_eq!(&split[..3], ["split", "--interactive", "--tool=vyne"]);
+        assert!(split.contains(&"--message=".to_owned()));
+        assert!(split.contains(
+            &"--config=merge-tools.vyne.edit-args=[\"diffedit\", \"$left\", \"$right\"]".to_owned()
+        ));
+        let squash = said("squash-edit", &["@"]);
+        assert_eq!(&squash[..3], ["squash", "--interactive", "--tool=vyne"]);
+        assert!(squash.contains(&"--into=@-".to_owned()));
+        // A path or a revision that is not one is refused, and nothing is put in a configuration.
+        assert!(arguments(root, "resolve", &["../x".to_owned()]).is_err());
+        assert!(arguments(root, "split-edit", &["--evil".to_owned()]).is_err());
+        let env = tool_environment(
+            root,
+            "resolve",
+            &[
+                "a\nb".to_owned(),
+                "x".to_owned(),
+                "y".to_owned(),
+                "z".to_owned(),
+            ],
+        );
+        assert!(env.contains(&"VYNE_JJ_PATH=a b".to_owned()), "{env:?}");
+        assert!(env.contains(&"VYNE_JJ_LABELS=x\ny\nz".to_owned()));
+        assert!(tool_environment(root, "undo", &[]).is_empty());
+    }
+
+    #[test]
+    fn the_sides_of_a_conflict_are_named_as_jujutsu_names_them() {
+        let diff = "a\n<<<<<<< conflict 1 of 1\n%%%%%%% diff from: plpkktxw 229c11d6 \"base\"\n\\\\\\\\\\\\\\        to: wkptsyol 9db169d5 \"left one\"\n-b\n+L\n+++++++ uwwnxoox 9d3ca22d \"right\"\nR\n>>>>>>> conflict 1 of 1 ends\nc\n";
+        assert_eq!(
+            labels_in(diff),
+            [
+                "plpkktxw \"base\"",
+                "wkptsyol \"left one\"",
+                "uwwnxoox \"right\""
+            ]
+        );
+        let snapshot = "<<<<<<< conflict 1 of 1\n+++++++ aaaaaaaa 11111111 \"ours\"\nA\n------- bbbbbbbb 22222222 \"base\"\nB\n+++++++ cccccccc 33333333\nC\n>>>>>>> end\n";
+        assert_eq!(
+            labels_in(snapshot),
+            ["bbbbbbbb \"base\"", "aaaaaaaa \"ours\"", "cccccccc"]
+        );
+        assert_eq!(labels_in("no markers\n"), ["base", "left", "right"]);
     }
 }

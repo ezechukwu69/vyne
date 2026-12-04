@@ -29,6 +29,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne mergetool [--socket PATH] BASE LOCAL REMOTE MERGED
+       vyne diffedit [--socket PATH] LEFT RIGHT
        vyne api [--json] [WORD...]
        vyne --version | --help";
 
@@ -69,6 +70,14 @@ mergetool
         waits until the file is marked resolved (exit 0) or left (exit 1). Set it up with
         `git config merge.tool vyne` and `git config mergetool.vyne.cmd 'vyne mergetool
         \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'`; Vyne never changes your Git config.
+        Jujutsu's `jj resolve --tool` runs it too: Vyne's own runs of jj give it on the
+        command line.
+diffedit
+        Jujutsu's diff editor, for `jj split -i` and `jj squash -i`: opens the diff editor
+        of the running editor on the two directories LEFT and RIGHT (absolute, with no link
+        that points out of them), where lines, hunks, files and whole syntax items are
+        chosen, and waits until the choice is written into RIGHT (exit 0) or given up
+        (exit 1). Vyne's own runs of jj give it on the command line, never in your jj config.
 api     List everything Scheme can use and configure, for AI agents and other programs:
         with words, all about the names that contain one.
 
@@ -139,6 +148,10 @@ enum Asked {
     /// Git's merge tool, with the files it is given: base, local, remote, merged.
     Mergetool {
         files: [PathBuf; 4],
+    },
+    /// Jujutsu's diff editor, with the two trees it is given: left and right.
+    Diffedit {
+        files: [PathBuf; 2],
     },
     Api {
         words: Vec<String>,
@@ -211,6 +224,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
                 file = Some(PathBuf::from(other));
             }
             other if verb == "mergetool" && files.len() < 4 => files.push(PathBuf::from(other)),
+            other if verb == "diffedit" && files.len() < 2 => files.push(PathBuf::from(other)),
             _ => return None,
         }
     }
@@ -244,6 +258,9 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "mergetool" => Asked::Mergetool {
             files: <[PathBuf; 4]>::try_from(files).ok()?,
         },
+        "diffedit" => Asked::Diffedit {
+            files: <[PathBuf; 2]>::try_from(files).ok()?,
+        },
         _ => return None,
     };
     Some((asked, socket))
@@ -259,6 +276,7 @@ fn is_subcommand(first: Option<&str>) -> bool {
                     | "attach"
                     | "stop"
                     | "mergetool"
+                    | "diffedit"
                     | "api"
                     | "board"
                     | "launchers"
@@ -382,6 +400,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
         Asked::Mergetool { files } => mergetool::mergetool(&socket()?, files)?,
+        Asked::Diffedit { files } => mergetool::diffedit(&socket()?, files)?,
         Asked::Api { words, json } => {
             let listed = vyne_server::describe(&words, json).map_err(|error| error.to_string())?;
             // Whoever reads it may have read enough.

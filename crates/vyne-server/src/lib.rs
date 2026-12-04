@@ -36,4 +36,5 @@ pub use recovery::{Recovery, default_recovery_directory};
 pub use server::{Connector, Options, Server};
 pub use socket::{Claim, Listening, claim, connect, default_socket, listen};
 pub use view::{LINE_BYTES, PAGE, PAGE_MOST, PAGE_SETTING, SELECTIONS, row_weights};
+pub use vyne_script::check_tree;
 pub use workspaces::default_workspaces_file;
