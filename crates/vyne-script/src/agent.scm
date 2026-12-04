@@ -131,7 +131,7 @@
 ;; Keys as the design draws them: a cap, then what it does.
 (define (%agent-keys items)
   (text (apply append
-               (map (lambda (k) (list (list (string-append " " (car k) " ") "keycap")
+               (map (lambda (k) (list (list (string-append " " (car k) " ") "key")
                                       (list (string-append " " (cadr k) "   ") "ui-muted")))
                     items))))
 

@@ -127,7 +127,8 @@ fn the_themes_are_the_colours_of_the_design() {
         // These give no colour: they are the weight and slant of what Markdown marks,
         // and the line through what is deprecated; and the sizes of headings.
         theme.faces.retain(|name, _| {
-            let sized = name.starts_with("syntax.") || name == "vc-section";
+            // The version control package's own faces, which it defines for every theme.
+            let sized = name.starts_with("syntax.") || name.starts_with("vc-");
             !(name.starts_with("markdown-") || sized || name == "terminal-bold")
                 && name != "deprecated"
         });
@@ -295,6 +296,16 @@ fn a_script_can_define_themes_and_change_settings() {
         bold: true,
         ..sized(130)
     };
+    let heading = Face {
+        foreground: Some(0x74b8ff),
+        bold: true,
+        ..Face::default()
+    };
+    let keycap = Face {
+        foreground: Some(0xffab7a),
+        background: Some(0x1c2029),
+        ..Face::default()
+    };
     assert_eq!(
         theme.faces,
         BTreeMap::from([
@@ -307,6 +318,8 @@ fn a_script_can_define_themes_and_change_settings() {
             ("syntax.title.markup.h1".to_owned(), sized(140)),
             ("syntax.title.markup.h2".to_owned(), sized(120)),
             ("vc-section".to_owned(), section),
+            ("vc-heading".to_owned(), heading),
+            ("vc-keycap".to_owned(), keycap),
         ])
     );
     let setting = |s: &Server, name: &str| s.editor.style().setting(name).cloned();
@@ -329,7 +342,8 @@ fn a_script_can_define_themes_and_change_settings() {
     assert!(
         theme.dark
             && given.all(|name| {
-                let sized = name.starts_with("syntax.") || name == "vc-section";
+                // The version control package's own faces, which it defines for every theme.
+                let sized = name.starts_with("syntax.") || name.starts_with("vc-");
                 name.starts_with("markdown-") || name == "deprecated" || sized
             })
     );

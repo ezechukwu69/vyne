@@ -380,7 +380,8 @@ fn the_picker_tells_which_programs_are_installed() {
         .unwrap();
     s.eval(r#"(when (program-on-path? "no-such-agent-program") (error "found"))"#)
         .unwrap();
-    // One row for every agent of the panel and every terminal agent, each saying if it is found.
-    s.eval(r#"(unless (>= (length (%agent-choices)) 13) (error "choices"))"#)
+    // One row for every agent of the panel and every terminal agent, each saying if it is found:
+    // the four the panel starts with and the eight of terminals, and those other tests define.
+    s.eval(r#"(unless (>= (length (%agent-choices)) 12) (error "choices"))"#)
         .unwrap();
 }

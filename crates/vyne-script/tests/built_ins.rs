@@ -265,6 +265,8 @@ fn run_example(command: &Command) {
             "Recovered.",
             "Discarded ",
             "Text s",
+            // What toggle-relative-line-numbers says it did.
+            "Line numbers ",
             // The commands of a directory listing, run where there is none.
             "Not a directory listing",
             "No names are being edited here",

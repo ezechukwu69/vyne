@@ -1105,7 +1105,6 @@ face info
 face inlay-hint
 face isearch
 face key
-face keycap
 face keyword
 face lazy-highlight
 face link
