@@ -18,6 +18,10 @@ nothing is run, until you accept it.**
 | `d` | Show the whole output of its tool calls |
 | `u` | In the panel: undo the agent's last turn of edits, also the **Undo turn** button |
 
+The panel opens beside the code you are in, at the right edge, as a [panel](display-rules.md#panels)
+(60 columns), and the picker of `C-c a s` floats over it. Change either with `display-rule!` for
+`*agent*` and `*agent-start*`.
+
 Every button of the panel can be clicked, or reached with `TAB` and pressed with `RET`.
 
 ## Agents

@@ -17,6 +17,10 @@
 (define %agent-list "*agents*")
 (define %agent-picker "*agent-start*")
 (define %agent-seconds 1)
+;; Beside the code, as the design draws it, not in place of it.
+(display-rule! 'agent-panel (list 'name %agent-panel) (list 'panel-right) (list 'columns 60) #t)
+;; The picker floats over the code, as the design draws it.
+(display-rule! 'agent-picker (list 'name %agent-picker) (list 'popup-float) (list 'lines 18 'columns 100) #t)
 ;; Accepted edits waiting to be put in a buffer, by path: lists of (session write).
 (define %agent-writes (hash))
 ;; By session, the turns that wrote something, newest first: (turn agent open-files other-files).
@@ -166,7 +170,9 @@
   (define id (%agent-cell ask 1))
   (define hunks (filter (lambda (h) (and (equal? (car h) "hunk") (equal? (%agent-cell h 1) id))) rows))
   (define splittable (filter (lambda (h) (not (equal? (%agent-cell h 5) "whole"))) hunks))
-  (framed (list 'title (string-append "Waiting for you: " (%agent-cell ask 2)) 'border 'rounded)
+  ;; The title is a wrapped line inside: a frame's own title is one line and a long path ran over its border.
+  (framed (list 'border 'rounded)
+          (text (string-append "Waiting for you: " (%agent-cell ask 2)) 'face 'ui-heading 'wrap #t)
           (if (equal? (%agent-cell ask 3) "")
               (spacer 0)
               (text (%agent-head (%agent-cell ask 3) 6) 'face 'ui-muted 'wrap #t))
@@ -179,7 +185,7 @@
               (row (list 'gap 1)
                    (ui-button "Allow once (y)" 'key (string-append "once:" id))
                    (if (equal? (%agent-cell ask 6) "yes")
-                       (ui-button "Always for this session (a)" 'key (string-append "always:" id))
+                       (ui-button "Always (a)" 'key (string-append "always:" id))
                        (spacer 0))
                    (ui-button "Deny (n)" 'key (string-append "deny:" id)))
               (row (list 'gap 1)
@@ -221,7 +227,9 @@
         (text (string-append (%agent-cell meta 2) "  ACP v" (%agent-cell meta 1)
                              (if (equal? (%agent-cell meta 4) "") "" (string-append "  " (%agent-cell meta 4))))
               'face 'ui-heading)
-        (text (%agent-chip (%agent-cell meta 3)) 'face 'ui-link)
+        (text (%agent-chip (%agent-cell meta 3)) 'face 'ui-link))
+   ;; Their own line: the panel is a side panel, narrower than the buttons and the name together.
+   (row (list 'gap 1)
         (ui-button "Stop (C-c C-k)" 'key "stop")
         (if (null? (%agent-turns-of (hash-ref state 'sid)))
             (spacer 0)
@@ -812,7 +820,7 @@
                "Agents"
                (string-append "⏸ " (number->string waiting) " agent" (if (= waiting 1) " needs" "s need") " you"))
            'face 'ui-heading)
-     (ui-table "sessions" (list "Agent" "ACP" "State" "Project" "Files" "Waiting for")
+     (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Waiting for")
                'label "Agent sessions" 'rows 12 'on-activate "agent-session-open")
      (row (list 'gap 1)
           (ui-button "Open (RET)" 'key "open")
@@ -834,9 +842,10 @@
   (hash 'rows (list)))
 
 (define (%agent-session-row cells)
-  (ui-table-row (list-ref cells 0) (list-ref cells 1)
-                (string-append "v" (list-ref cells 2))
-                (%agent-chip (list-ref cells 3)) (list-ref cells 4) (list-ref cells 5)
+  (ui-table-row (list-ref cells 0) (%agent-chip (list-ref cells 3))
+                (list-ref cells 1)
+                (string-append "ACP v" (list-ref cells 2))
+                (list-ref cells 4) (list-ref cells 5)
                 (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7))))
 
 (define (%agent-sessions-refresh cx state)

@@ -298,7 +298,7 @@ fn a_rule_that_makes_no_sense_is_refused() {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
     // Only Vyne's own.
-    assert_eq!(s.editor.display_rules().iter().count(), 21);
+    assert_eq!(s.editor.display_rules().iter().count(), 24);
 }
 
 #[test]

@@ -53,6 +53,13 @@ scenario to `NAME-tui.txt`). Look at the captures first, in the report: a baseli
 that shows the wrong thing keeps passing. Bless only the scenarios you changed
 (`--bless --only NAME`). Baselines are at one pixel per point.
 
+## Scenarios that run a real program
+
+`agent-terminal` and `tui-agent-terminal` start the real `claude` found on your `PATH` (a link to it
+is put in the scenario's own `PATH`) on the scenario's temporary `HOME`, so it shows its logged-out
+first screen. Nothing is typed to it and nothing is sent: the capture is of what it draws first.
+The animated stars of that screen are masked (`mask`, `ignore_rows`). They need `claude` installed.
+
 ## Adding a scenario
 
 Add a table to `scenarios.toml`:

@@ -382,28 +382,61 @@
                                   (%package-when)))]
       [else (message! cx "There is nothing to roll back")])))
 
+;; The list is a table, as the other lists are: one row to a package, its name the key.
+(define-component "package-list"
+  (lambda (state)
+    (define rows (hash-ref state 'rows))
+    (column
+     (list 'gap 1)
+     (row (list 'gap 2)
+          (text "Packages" 'face 'ui-heading)
+          (text (string-append (number->string (length rows)) " packages, "
+                               (number->string (length (filter (lambda (r) (equal? (%package-row-state r) "on")) rows)))
+                               " on, "
+                               (number->string (length (%packages-loaded))) " loaded")
+                'face 'ui-muted))
+     (if (%package-safe?)
+         (text "Safe start: no package is loaded." 'face 'ui-heading)
+         (spacer 0))
+     (if (null? rows)
+         (text "No packages." 'face 'ui-muted)
+         (ui-table "packages" (list "Name" "State" "Commit" "Standing" "Loaded" "Source")
+                   'label "Packages" 'rows 16))
+     (row (list 'gap 1)
+          (ui-button "Install" 'key "install")
+          (ui-button "Update" 'key "update")
+          (ui-button "Enable" 'key "enable")
+          (ui-button "Disable" 'key "disable")
+          (ui-button "Remove" 'key "remove")
+          (ui-button "Roll back" 'key "rollback"))))
+  (lambda (state event)
+    (define cx (ui-event-context))
+    (define commands
+      (hash "install" "package-install" "update" "package-update" "enable" "package-enable"
+            "disable" "package-disable" "remove" "package-remove" "rollback" "package-rollback"))
+    (if (and (equal? (ui-event-name event) "activate") (hash-try-get commands (ui-event-key event)))
+        (begin (run-command! cx (hash-ref commands (ui-event-key event))) state)
+        state))
+  (hash 'rows (list)))
+
+(define (%package-table-row row loaded)
+  (define name (%package-row-name row))
+  (ui-table-row name name
+                (if (equal? (%package-row-state row) "on") "✓ on" "○ off")
+                (%package-short (%package-row-commit row))
+                (list-ref row 5)
+                (if (member name loaded) "loaded" "not loaded")
+                (%package-row-url row)))
+
 (define-command "package-list" "packages"
   "Show every package: whether it is on, its commit, how it stands and where it is from."
   "M-x p a c k a g e - l i s t RET"
   (lambda (cx)
-    (define loaded (%packages-loaded))
-    (define lines
-      (map (lambda (row)
-             (define name (%package-row-name row))
-             (string-join (list name
-                                (%package-row-state row)
-                                (%package-short (%package-row-commit row))
-                                (list-ref row 5)
-                                (if (member name loaded) "loaded" "not loaded")
-                                (%package-row-url row))
-                          "  "))
-           (%package-status)))
-    (set-buffer-text!
-     cx %package-buffer
-     (string-append (if (%package-safe?) "Safe start: no package is loaded.\n\n" "")
-                    (if (null? lines)
-                        "No packages.\n"
-                        (string-append (string-join lines "\n") "\n"))))
+    (define rows (%package-status))
+    (ui-open! cx "package-list" %package-buffer)
+    (ui-set-state! cx %package-buffer (hash 'rows rows))
+    (ui-model-set! cx %package-buffer "packages"
+                   (map (lambda (row) (%package-table-row row (%packages-loaded))) rows))
     (display-buffer cx %package-buffer)))
 
 (%document! "loaded-packages"

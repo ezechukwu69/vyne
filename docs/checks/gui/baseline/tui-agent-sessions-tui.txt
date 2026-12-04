@@ -2,11 +2,11 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ⏸ 1 agent needs you
 
-Agent    ACP    State        Project                               Files    Waiting for
-fake     v1     ○ idle       /tmp/vgc/tui-agent-sessions-tui/vyne  0
-fake     v1     ⏸ needs you  /tmp/vgc/tui-agent-sessions-tui/vyne  0        Run cargo test
-fake     v1     ● running    /tmp/vgc/tui-agent-sessions-tui/vyne  0
-fake     v1     ○ idle       /tmp/vgc/tui-agent-sessions-tui/vyne  0
+State        Agent    Kind    Project                               Files    Waiting for
+○ idle       fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0
+⏸ needs you  fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0        Run cargo test
+● running    fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0
+○ idle       fake     ACP v1  /tmp/vgc/tui-agent-sessions-tui/vyne  0
 
 
 

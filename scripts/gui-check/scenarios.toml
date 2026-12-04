@@ -90,6 +90,13 @@ fixture = "git-changes"
 keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n TAB"
 
 [[scenario]]
+name = "git-status-lines"
+design = "VcStatus.dc.html"
+about = "Status with two lines of a hunk chosen: the key bar says what they take, the status line how many"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n TAB down down down ctrl-space down ctrl-e wait-for:stage+2+lines wait:150"
+
+[[scenario]]
 name = "git-commit-compose"
 design = "VcCommit.dc.html"
 about = "Commit: the message buffer beside the staged diff"
@@ -108,7 +115,7 @@ name = "git-branches"
 design = "VcBranches.dc.html"
 about = "Branches as a table"
 fixture = "git-worktrees"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 b B wait-for:vc-branches wait:1500"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 b B wait-for:Local+(5) wait:300"
 
 [[scenario]]
 name = "git-branch-menu"
@@ -122,7 +129,7 @@ name = "git-worktrees"
 design = "VcWorktrees.dc.html"
 about = "Worktrees as a table"
 fixture = "git-worktrees"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 Z l wait-for:vc-worktrees wait:1500"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 Z l wait-for:main+checkout wait:300"
 
 [[scenario]]
 name = "git-stashes"
@@ -237,7 +244,7 @@ name = "debug-panel"
 design = "Debug.dc.html"
 about = "The debugging panel after a stop: sessions, call stack, variables, breakpoints"
 fixture = "debugging"
-keys = "down down down down down down down down ctrl-c d b ctrl-x 3 ctrl-c d p ctrl-x o ctrl-c d d wait:800 enter wait:4000"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d p ctrl-x o ctrl-c d d wait:800 enter wait:4000"
 
 [[scenario]]
 name = "process-monitor"
@@ -304,22 +311,30 @@ name = "agent-panel"
 design = "AgentPanel.dc.html"
 about = "An agent's panel beside a buffer: its plan and message"
 fixture = "agent-plan"
-keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
 
 [[scenario]]
 name = "agent-approval"
 design = "AgentApproval.dc.html"
 about = "An agent waits for permission to run a command"
 fixture = "agent-ask"
-keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
 
 [[scenario]]
 name = "agent-hunks"
 design = "AgentPlan.dc.html"
 about = "An agent proposes a write: the hunks to accept or reject"
 fixture = "agent-write"
-keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
 appearances = ["dark", "light"]
+
+[[scenario]]
+name = "agent-terminal"
+design = "AgentTerminal.dc.html"
+about = "A real coding agent (Claude Code) in a terminal on a fresh HOME: its first screen, nothing sent"
+fixture = "agent-terminal-claude"
+keys = "wait:1000 alt-x type(agent-terminal) enter type(Claude Code) enter wait:6000"
+mask = [[0, 72, 700, 185]]  # the animated stars and mascot of its welcome screen
 
 [[scenario]]
 name = "agent-picker"
@@ -462,3 +477,13 @@ about = "TUI: all agent sessions"
 fixture = "agent-many"
 size = "36x112"
 keys = "wait:3000 C-c j wait:1500"
+
+[[scenario]]
+name = "tui-agent-terminal"
+kind = "tui"
+design = "TuiAgentTerminal.dc.html"
+about = "TUI: a real coding agent (Claude Code) in a terminal on a fresh HOME, its first screen, nothing sent"
+fixture = "agent-terminal-claude"
+size = "36x112"
+keys = "wait:1000 M-x type(agent-terminal) RET type(Claude Code) RET wait:6000"
+ignore_rows = [[2, 13]]  # the animated stars and mascot of its welcome screen

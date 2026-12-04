@@ -1,36 +1,36 @@
- *scratch* ×   main.rs ×   *agents* ×   *agent* ×
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-fake 0.0.1  ACP v1  ○ idle  [ Stop (C-c C-k) ]  [ Sessions (C-c j) ]  [ Close ]
-
-Mode: ‹ Ask ›
-
-╭─ Plan  1 of 3 ───────────────────────────────────────────────────────────────────────────────────────────────╮
-│Plan progress ██████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%│
-│[ Pause after this step (p) ] [ Edit plan (e) ]                                                               │
-│✓ Read it                                                                                                     │
-│◐ Change it                                                                                                   │
-│○ Test it                                                                                                     │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-
-you:
-plan
-
-agent:
-planned
-
-Message: [                                                            ]
-
-[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
-
-Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output,
- u undo the last turn, p pause after this step, e edit the plan, f fold steps, @ mention, C-c m model.
-
-
-
-
-
-
-
-
- *agent*                                                                                   1:1  Agent  UTF-8 LF
+ *scratch* ×   main.rs ×   *agents* ×     │fake 0.0.1  ACP v1  ○ idle
+──────────────────────────────────────────│
+Agents                                    │[ Stop (C-c C-k) ] [ Sessions (C-c j) ] [ Close ]
+                                          │
+State    Agent    Kind    Project     F  W│Mode: ‹ Ask ›
+○ idle   fake     ACP v1  /tmp/vgc/t  0   │
+                                          │╭─ Plan  1 of 3 ────────────────────────────────────────────────────╮
+                                          ││Plan progress ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%│
+                                          ││[ Pause after this step (p) ] [ Edit plan (e) ]                    │
+                                          ││✓ Read it                                                          │
+                                          ││◐ Change it                                                        │
+                                          ││○ Test it                                                          │
+                                          │╰───────────────────────────────────────────────────────────────────╯
+                                          │
+                                          │you:
+                                          │plan
+                                          │
+                                          │agent:
+[ Open (RET) ] [ Start another (s) ] [ St…│planned
+                                          │
+RET opens the panel of a session; k asks b│Message: [                                                          …
+efore stopping it; x forgets an ended one;│
+ s starts another.                        │[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
+                                          │
+                                          │Nothing is written until you accept it. y accept, n reject, a always,
+                                          │ A accept all, R reject all, d full output, u undo the last turn, p p
+                                          │ause after this step, e edit the plan, f fold steps, @ mention, C-c m
+                                          │ model.
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+ *agents*            1:1  Agent  UTF-8 LF │ *agent*                                        1:1  Agent  UTF-8 LF
 

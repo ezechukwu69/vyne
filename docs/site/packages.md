@@ -22,7 +22,7 @@ Run each with `M-x`. A change takes effect **at once**, with no restart: see
 | `package-disable` | Turn a package off |
 | `package-enable` | Turn it on again |
 | `package-rollback` | Put the lockfile back as it was before the last change; again to redo |
-| `package-list` | Show every package, how it stands and whether it is loaded |
+| `package-list` | Show every package in a table (state, commit, how it stands, whether it is loaded, where it is from), with buttons for the commands above |
 
 `package-disable` and `package-remove` refuse a package that another one that is on
 requires: turn that one off first.

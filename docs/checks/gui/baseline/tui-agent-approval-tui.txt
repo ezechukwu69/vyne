@@ -1,36 +1,36 @@
- *scratch* ×   main.rs ×   *agents* ×   *agent* ×
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-fake 0.0.1  ACP v1  ⏸ needs you  [ Stop (C-c C-k) ]  [ Sessions (C-c j) ]  [ Close ]
-
-Mode: ‹ Ask ›
-
-you:
-ask
-
-[ ▾ ] execute  Run cargo test  ○ pending
-
-╭─ Waiting for you: Run cargo test ─────────────────────────────╮
-│cargo test                                                     │
-│[ Allow once (y) ] [ Always for this session (a) ] [ Deny (n) ]│
-╰───────────────────────────────────────────────────────────────╯
-
-Message: [                                                            ]
-
-[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
-
-Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output,
- u undo the last turn, p pause after this step, e edit the plan, f fold steps, @ mention, C-c m model.
-
-
-
-
-
-
-
-
-
-
-
-
- *agent*                                                              1:1  Agent  UTF-8 LF  ⏸ 1 agent needs you
+ *scratch* ×   main.rs ×   *agents* ×     │fake 0.0.1  ACP v1  ⏸ needs you
+──────────────────────────────────────────│
+⏸ 1 agent needs you                       │[ Stop (C-c C-k) ] [ Sessions (C-c j) ] [ Close ]
+                                          │
+State        Agent    Kind    Projec  F  W│Mode: ‹ Ask ›
+⏸ needs you  fake     ACP v1  /tmp/v  0  R│
+                                          │you:
+                                          │ask
+                                          │
+                                          │[ ▾ ] execute  Run cargo test  ○ pending
+                                          │
+                                          │╭──────────────────────────────────────────────╮
+                                          ││Waiting for you: Run cargo test               │
+                                          ││cargo test                                    │
+                                          ││[ Allow once (y) ] [ Always (a) ] [ Deny (n) ]│
+                                          │╰──────────────────────────────────────────────╯
+                                          │
+                                          │Message: [                                                          …
+[ Open (RET) ] [ Start another (s) ] [ St…│
+                                          │[ Mention (@) ] [ Send (RET) ] [ Full output (d) ]
+RET opens the panel of a session; k asks b│
+efore stopping it; x forgets an ended one;│Nothing is written until you accept it. y accept, n reject, a always,
+ s starts another.                        │ A accept all, R reject all, d full output, u undo the last turn, p p
+                                          │ause after this step, e edit the plan, f fold steps, @ mention, C-c m
+                                          │ model.
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+ *agents* 1:1  Agent  ⏸ 1 agent needs you │ *agent*                   1:1  Agent  UTF-8 LF  ⏸ 1 agent needs you
 

@@ -2,6 +2,7 @@
 needs under its own directory, and says what the window is opened on. Everything is scratch: the
 user's own files, repositories and servers are never touched."""
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -286,6 +287,18 @@ def terminal(base):
     return fx
 
 
+def agent_terminal(name):
+    """A real coding-agent CLI in a terminal, started on a fresh HOME so it shows its logged-out first screen."""
+    def make(base):
+        fx = terminal(base)
+        real = shutil.which(name)
+        if real is None:
+            raise SystemExit(f"{name} is not installed here: this scenario needs the real program")
+        (base / "bin" / name).symlink_to(real)
+        return fx
+    return make
+
+
 def agent(prompts):
     """The fake ACP agent started at launch, once for each prompt, in the project."""
     def make(base):
@@ -363,7 +376,7 @@ def nofile(base):
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello"]), "pictures": pictures, "terminal": terminal, "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

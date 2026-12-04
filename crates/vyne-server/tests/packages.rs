@@ -407,7 +407,7 @@ fn what_changes_packages_takes_effect_at_once() {
     command(&mut client, "package-list", &[]);
     client.until(|client| {
         let view = client.view.as_ref();
-        view.is_some_and(|view| format!("{view:?}").contains("comes with Vyne"))
+        view.is_some_and(|view| format!("{view:?}").contains("*packages*"))
     });
     let said = client.said.join(" ");
     assert!(
