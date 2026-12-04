@@ -87,7 +87,7 @@ name = "git-status-hunk"
 design = "VcStatus.dc.html"
 about = "Status with a file's hunk opened (TAB) under the cursor"
 fixture = "git-changes"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n TAB"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n TAB wait-for:@@ wait-for:discard wait:400"
 
 [[scenario]]
 name = "git-status-lines"
