@@ -3584,9 +3584,11 @@ and list the supported syntax explicitly.
 **Goal:** the parts of [M5](#m5--lsp) that could not be built when it was, each waiting
 on something outside it. Moved here on 2026-12-01 so that M5 could close.
 
-- [ ] Files a project holds followed, so that servers hear of watched files and
-      capabilities registered and dropped while running are taken (needs a file-watching
-      crate, which the owner has to agree)
+- [x] Files a project holds followed, so that servers hear of watched files and
+      capabilities registered and dropped while running are taken (done 2026-12-04, see
+      [Files that change on disk](docs/site/language-servers.md#files-that-change-on-disk);
+      the `notify` crate, which the owner agreed; tested with a fake server in
+      `vyne-server/tests/language.rs`)
 - [ ] Partial results for the questions put to servers (when an installed server sends them)
 - [ ] Notebook documents (wait for Vyne to edit notebooks)
 - [ ] Semantic tokens of a range (when an installed server offers them without whole

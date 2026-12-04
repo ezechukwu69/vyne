@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Follows the files of a project for the servers that ask to be told of them.
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 # To learn the user's number without unsafe code.
 rustix = { version = "1.1", features = ["process", "pty", "termios", "fs", "event"] }
 serde = { version = "1.0.228", features = ["derive"] }

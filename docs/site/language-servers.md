@@ -376,6 +376,21 @@ To see more of what a server is doing, ask it for a trace:
 message. It goes into the same log, and a server need not send any. The server is started
 again; `""` asks for nothing.
 
+## Files that change on disk
+
+A server may ask to be told when files change outside the editor: a build writing
+`Cargo.lock`, a checkout of another branch, a file made in a terminal. Vyne then follows
+the files of the project for that server and tells it of each file made, changed or
+deleted that its patterns name, a moment (about a tenth of a second) after the changes
+stop. `.git`, `target` and `node_modules` are not followed. The following ends as the
+server drops its request, or stops.
+
+Servers also register and drop other parts while they run, such as formatting. Vyne takes
+those it uses (hover, completion, code actions, formatting, rename, inlay hints, semantic
+tokens, diagnostics and the rest of what these pages describe) as if the server had
+offered them as it started, and answers any other request successfully without doing
+anything. A registration that names only some files is taken for all of them.
+
 ## If a server stops
 
 Vyne starts it again after 1, 4 and 16 seconds. After that it is left stopped:

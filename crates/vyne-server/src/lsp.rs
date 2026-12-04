@@ -19,6 +19,7 @@ mod symbols;
 mod text;
 mod tokens;
 mod typing;
+mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -202,6 +203,11 @@ pub(crate) enum Heard {
     },
     Ended {
         link: u64,
+    },
+    /// Files of the project that changed, by their paths within it.
+    Watched {
+        link: u64,
+        changes: Vec<(PathBuf, u8)>,
     },
     /// Where the places an answer named are.
     Located {
@@ -476,6 +482,8 @@ struct Client {
     refused: BTreeSet<&'static str>,
     /// The part it was last asked of as it stopped.
     suspect: Option<&'static str>,
+    /// What it registered while running, and the following of files for it.
+    registrations: watch::Registrations,
 }
 
 /// A question a server has been asked.
@@ -562,6 +570,7 @@ impl Client {
     /// Forgets all that the process was told.
     fn forget(&mut self) {
         self.abilities = None;
+        self.registrations = watch::Registrations::default();
         for told in self.documents.values_mut() {
             told.texts.clear();
             told.due = None;
@@ -735,9 +744,7 @@ impl Client {
                 all.for_each(|told| told.lenses.soon());
                 Ok(Value::Null)
             }
-            "client/registerCapability"
-            | "client/unregisterCapability"
-            | "window/workDoneProgress/create" => Ok(Value::Null),
+            "window/workDoneProgress/create" => Ok(Value::Null),
             // Nobody is there to be asked: it is read, and nothing it offers chosen.
             "window/showMessageRequest" => {
                 said = Some(self.says(params));
@@ -980,6 +987,7 @@ fn initialize(server: &LanguageServer, root: &Path) -> Result<(Value, Option<Str
     });
     edit::announce(&mut workspace);
     workspace["symbol"] = symbols::announce_search();
+    watch::announce(&mut documents, &mut workspace);
     let mut params = json!({
         "processId": std::process::id(),
         "clientInfo": { "name": "Vyne", "version": env!("CARGO_PKG_VERSION") },
@@ -1924,6 +1932,12 @@ impl Servers {
                         let put = client.question_asked(id, params, token);
                         put.or_else(|| client.asked(id.clone(), method, params))
                     }
+                    (
+                        Some(
+                            method @ ("client/registerCapability" | "client/unregisterCapability"),
+                        ),
+                        Some(id),
+                    ) => client.registration(id, method, params, &self.hear),
                     (Some(method), Some(id)) => client.asked(id.clone(), method, params),
                     (Some("textDocument/publishDiagnostics"), None) => {
                         client.published(params, &self.documents)
@@ -1955,6 +1969,13 @@ impl Servers {
                 out.into_iter().collect()
             }
             Heard::Ended { link } => self.ended(link),
+            Heard::Watched { link, changes } => {
+                let of = |client: &&mut Client| client.link.as_ref().is_some_and(|l| l.id == link);
+                if let Some(client) = self.clients.iter_mut().find(of) {
+                    client.watched(&changes);
+                }
+                Vec::new()
+            }
             Heard::Located { request, places } => {
                 vec![answered(request, Answer::Places(places))]
             }
@@ -2010,6 +2031,7 @@ impl Servers {
                     offers: Value::Null,
                     refused: BTreeSet::new(),
                     suspect: None,
+                    registrations: watch::Registrations::default(),
                 };
                 self.last += 1;
                 out.extend(client.start(self.last, &*self.spawn, &self.hear));

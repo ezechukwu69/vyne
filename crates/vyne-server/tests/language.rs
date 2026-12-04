@@ -389,6 +389,105 @@ fn opened() -> (Directory, Server, Receiver<Fake>, TestClient) {
     (d, server, started, a)
 }
 
+/// The parameters of the next `workspace/didChangeWatchedFiles`, which a server's
+/// registration brought about.
+#[track_caller]
+fn expect_files_told(fake: &mut Fake) -> Value {
+    loop {
+        let message = fake.next();
+        if message["method"] == "workspace/didChangeWatchedFiles" {
+            break message["params"].clone();
+        }
+    }
+}
+
+#[test]
+fn what_a_server_registers_is_taken_and_the_files_it_watches_are_told_of() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "fn one() {}\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let asked = fake.start(json!({ "textDocumentSync": 1 }));
+    let watched = &asked["capabilities"]["workspace"]["didChangeWatchedFiles"];
+    assert_eq!(watched["dynamicRegistration"], true);
+    assert_eq!(
+        asked["capabilities"]["textDocument"]["formatting"]["dynamicRegistration"],
+        true
+    );
+    fake.expect("textDocument/didOpen");
+    let base = format!("file://{}", d.0.join("docs").display());
+    fake.say(
+        json!({ "id": 70, "method": "client/registerCapability", "params": {
+        "registrations": [
+            { "id": "w", "method": "workspace/didChangeWatchedFiles", "registerOptions": {
+                "watchers": [
+                    { "globPattern": "**/*.txt" },
+                    { "globPattern": { "baseUri": base, "pattern": "*.md" }, "kind": 4 },
+                ],
+            } },
+            { "id": "f", "method": "textDocument/formatting" },
+            { "id": "c", "method": "workspace/didChangeConfiguration" },
+            { "id": "u", "method": "unheard/of" },
+        ],
+    } }),
+    );
+    assert_eq!(fake.expect_reply(70), Value::Null);
+
+    // The formatting it registered is asked for.
+    a.run("C-c c f");
+    fake.expect_request("textDocument/formatting");
+
+    std::fs::create_dir(d.0.join("docs")).unwrap();
+    std::fs::write(d.0.join("new.txt"), "x").unwrap();
+    // Not matched: a file the patterns do not name, and one under what is ignored.
+    std::fs::write(d.0.join("other.log"), "x").unwrap();
+    std::fs::create_dir(d.0.join("target")).unwrap();
+    std::fs::write(d.0.join("target/ignored.txt"), "x").unwrap();
+    let told = expect_files_told(&mut fake);
+    assert_eq!(
+        told["changes"],
+        json!([{ "uri": format!("file://{}", d.0.join("new.txt").display()), "type": 1 }])
+    );
+
+    // Only deletions are told of for the second pattern.
+    std::fs::write(d.0.join("docs/a.md"), "x").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    std::fs::remove_file(d.0.join("docs/a.md")).unwrap();
+    std::fs::remove_file(d.0.join("new.txt")).unwrap();
+    let mut types = Vec::new();
+    while types.len() < 2 {
+        let told = expect_files_told(&mut fake);
+        for one in told["changes"].as_array().unwrap() {
+            types.push((one["uri"].as_str().unwrap().to_owned(), one["type"].clone()));
+        }
+    }
+    types.sort_by_key(|(uri, _)| uri.clone());
+    assert!(
+        types[0].0.ends_with("/docs/a.md") && types[0].1 == 3,
+        "{types:?}"
+    );
+    assert!(
+        types[1].0.ends_with("/new.txt") && types[1].1 == 3,
+        "{types:?}"
+    );
+
+    // Once it drops its registration, nothing more is told.
+    fake.say(
+        json!({ "id": 71, "method": "client/unregisterCapability", "params": {
+        "unregisterations": [{ "id": "w", "method": "workspace/didChangeWatchedFiles" }],
+    } }),
+    );
+    assert_eq!(fake.expect_reply(71), Value::Null);
+    std::fs::write(d.0.join("again.txt"), "x").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    a.run("C-c c f");
+    // The next thing it is sent is what was asked, and no word of the file.
+    fake.expect_request("textDocument/formatting");
+}
+
 #[test]
 fn a_server_that_does_not_read_is_ended_and_holds_up_no_typing() {
     let (_d, _server, started, mut a) = opened();
