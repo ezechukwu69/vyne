@@ -486,6 +486,14 @@ impl Editor {
             .is_some_and(|running| running.terminal.is_some())
     }
 
+    /// The size of the terminal in this buffer, in columns and rows, and whether its
+    /// program has ended.
+    #[must_use]
+    pub fn terminal_state(&self, buffer: BufferId) -> Option<((u16, u16), bool)> {
+        let running = self.processes.get(&buffer)?;
+        Some((running.terminal?, running.ended))
+    }
+
     /// The line a terminal that has ended leaves under its last screen, if it has.
     #[must_use]
     pub fn terminal_ended(&self, buffer: BufferId) -> Option<String> {

@@ -495,7 +495,7 @@ fn text_window(
     let changes = changes(editor, window.buffer, text, first..first + lines.len());
     let notes = notes(editor, session, window, &whole);
 
-    let segments = status(editor, open, SegmentLine::Status);
+    let segments = status(editor, open, window.buffer, SegmentLine::Status);
     let state = segments.iter().find(|segment| segment.name == "state");
     let state = state.map(|segment| segment.text.clone());
 
@@ -538,7 +538,7 @@ fn text_window(
         status: segments,
         tabs: tabs(editor, window),
         tab_status: match window.tab_line {
-            true => status(editor, open, SegmentLine::Tab),
+            true => status(editor, open, window.buffer, SegmentLine::Tab),
             false => Vec::new(),
         },
     })
@@ -564,13 +564,25 @@ fn tabs(editor: &Editor, window: &Window) -> Vec<Tab> {
 }
 
 /// The segments of a line for a window on a buffer, without those that read nothing.
-fn status(editor: &Editor, open: &OpenBuffer, line: SegmentLine) -> Vec<Segment> {
+fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLine) -> Vec<Segment> {
+    // A terminal says what it is and how it stands, not what a file would.
+    let terminal = editor.terminal_state(buffer);
     let segments = editor.segments().iter();
     segments
         .filter(|segment| segment.line == line)
         .filter_map(|segment| {
             let name = segment.name.as_str();
-            let text = match open.segment(name) {
+            if terminal.is_some() && name == "encoding" {
+                return None;
+            }
+            let told = terminal.and_then(|((cols, rows), ended)| match name {
+                "state" => Some("TERM".to_owned()),
+                "position" => Some(format!("{cols}×{rows}")),
+                "modes" if ended => Some("ended".to_owned()),
+                "modes" => Some("⟳ running".to_owned()),
+                _ => None,
+            });
+            let text = match told.as_deref().or_else(|| open.segment(name)) {
                 Some(text) => text.to_owned(),
                 // A mode's setting, so that it is right as soon as the mode is.
                 None if name == "state" => match editor.local_settings(open).get(STATE_SETTING) {
@@ -640,7 +652,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
     let workspace_status = focused
         .filter(|_| !shown.is_empty())
         .map_or_else(Vec::new, |open| {
-            status(editor, open, SegmentLine::Workspace)
+            status(editor, open, state.window().buffer, SegmentLine::Workspace)
         });
     Some(View {
         seen,
@@ -847,8 +859,8 @@ fn notes(
         text: titles.join(" | "),
         face: LENS_FACE.to_owned(),
         below: false,
-        above: false,
-        clickable: false,
+        above: true,
+        clickable: true,
         within: None,
     });
     let mut notes: Vec<Note> = hinted.chain(offered).collect();
@@ -1079,7 +1091,7 @@ fn shown_popup(editor: &Editor, session: SessionId, (high, wide): Size) -> Optio
     let rows = said.rows(columns, (high / 2).max(1));
     Some(Popup {
         rows: rows.iter().map(|line| said_row(line, false)).collect(),
-        above: false,
+        above: true,
         back: 0,
         selected: None,
         surface: None,

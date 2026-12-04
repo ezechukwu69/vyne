@@ -49,7 +49,7 @@ shows the one in focus.
 
 ### From a code lens
 
-`rust-analyzer` puts a `Debug` lens beside each test and `main`, as it does `Run`;
+`rust-analyzer` puts a `Debug` lens above each test and `main`, as it does `Run`;
 `C-c c l` on its line (or a click) builds that test or binary with cargo, as a
 [compilation](processes.md), and if the build succeeds starts it under the `lldb`
 adapter, with the test's name and the arguments, directory and environment the lens
@@ -110,7 +110,7 @@ when the file is saved, and are kept for the next time Vyne runs, with the proje
 (`project-data` under `debug-breakpoints`, see [Projects](reference/projects.md)). A file in no
 project has its breakpoints for this run only. Forgetting a project forgets its breakpoints.
 
-When a session stops, Vyne shows the place, and the panel (`C-c d p`) shows the
+When a session stops, Vyne shows the place, and the panel (`C-c d p`, a sidebar to the right of the code) shows the
 project's sessions, the stack, the variables of the frame (open a row to see what is
 in it), the watches and the breakpoints. `RET` on a session puts it in focus, on a frame
 goes there, and on a breakpoint goes to it. In a terminal the panel is drawn in cells,

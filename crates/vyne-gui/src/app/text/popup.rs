@@ -137,8 +137,10 @@ impl Drawn {
         // Its text, not its edge, lines up with what it is about.
         let from = at.left() - cell * (self.back as f32 + 1.) - self.icons;
         let left = from.min(bounds.right() - wide).max(bounds.left());
-        let over = at.top() - high;
-        let under = at.bottom();
+        // A gap parts it from the line it is about, which its border would meet.
+        let gap = height / 6.;
+        let over = at.top() - high - gap;
+        let under = at.bottom() + gap;
         let (fits_over, fits_under) = (over >= bounds.top(), under + high <= bounds.bottom());
         let top = match (self.above && fits_over) || !fits_under {
             true => over.max(bounds.top()),

@@ -134,6 +134,16 @@ impl TerminalArea {
     }
 }
 
+/// The bounds the program's cells are drawn in: a cell's width in from each side, so
+/// that text does not touch the window's edge.
+fn inset(bounds: Bounds<Pixels>, cell: Pixels) -> Bounds<Pixels> {
+    let width = (bounds.size.width - cell * 2.).max(cell);
+    Bounds::new(
+        point(bounds.left() + cell, bounds.top()),
+        size(width, bounds.size.height),
+    )
+}
+
 impl Element for TerminalArea {
     type RequestLayoutState = ();
     type PrepaintState = Option<Prepared>;
@@ -169,6 +179,7 @@ impl Element for TerminalArea {
         cx: &mut App,
     ) -> Option<Prepared> {
         let prepared = self.prepare(window, cx)?;
+        let bounds = inset(bounds, prepared.cell);
         // The program is given as many columns as fit; the rows are the window's.
         let columns = ((bounds.size.width / prepared.cell).floor() as u32).max(1);
         let id = self.1;
@@ -200,6 +211,7 @@ impl Element for TerminalArea {
         }
         let (cell, line) = (prepared.cell, prepared.line);
         window.paint_quad(fill(bounds, rgb(prepared.base)));
+        let bounds = inset(bounds, cell);
         let lifted = |row: u16| usize::from(row).checked_sub(prepared.lift);
         let at = |row: usize, col: u16| {
             point(

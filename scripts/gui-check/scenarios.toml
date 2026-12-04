@@ -212,7 +212,7 @@ keys = "wait:2000"
 name = "lens-click"
 about = "Clicking the Run lens runs it in *compilation*"
 fixture = "lsp"
-keys = "wait:2000 click:190,214 wait:2500"
+keys = "wait:2000 click:100,214 wait:2500"
 
 [[scenario]]
 name = "inlay-hints"

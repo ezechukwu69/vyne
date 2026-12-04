@@ -188,13 +188,14 @@ To turn this off, for all buffers or some:
 ## Code lenses
 
 Some servers offer to do things at a line, such as running the test that starts there or
-showing how often something is used. What they offer is written at the end of the line.
+showing how often something is used. What they offer is written in a row of its own above
+the line, in line with its code, as `Run | Debug`.
 
 | Keys | Do |
 |---|---|
 | `C-c c l` | `run-code-lens`: run what is offered on the cursor's line, choosing if there are several |
 
-In a window you can also click it. `M-x toggle-code-lenses` hides them in the buffer and
+In a window you can also click the row. `M-x toggle-code-lenses` hides them in the buffer and
 shows them again, and the setting `code-lenses` does so for all.
 
 Many lenses the server carries out itself. Of those meant for the editor, Vyne does the

@@ -486,6 +486,8 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
     };
     let mut all = Vec::with_capacity(rows.len() + window.notes.len());
     let mut rows = rows.into_iter().peekable();
+    // Where the rows of the line being read begin, which what is above it goes before.
+    let mut first = 0;
     while let Some(mut row) = rows.next() {
         let number = row.number;
         if rows.peek().is_some_and(|next| next.number == number) {
@@ -503,13 +505,37 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
             line_break: false,
         };
         let mut below = Vec::new();
+        let mut above = Vec::new();
         for note in notes {
             let text: String = note
                 .text
                 .chars()
                 .map(|c| if c.is_control() { ' ' } else { c })
                 .collect();
-            if note.below {
+            if note.above {
+                // A row of its own before the line, in line with the line's code.
+                let own = all
+                    .get(first)
+                    .map_or(row.text.as_str(), |own| own.text.as_str());
+                let indent = own.len() - own.trim_start_matches(' ').len();
+                let words = indent..indent + text.len();
+                above.push(Row {
+                    number,
+                    continues: true,
+                    blanks: Vec::new(),
+                    marks: vec![mark(words.clone(), &note.face)],
+                    cursors: Vec::new(),
+                    current: false,
+                    origin: None,
+                    note: Some(indent),
+                    clicks: if note.clickable {
+                        vec![words]
+                    } else {
+                        Vec::new()
+                    },
+                    text: format!("{}{text}", " ".repeat(indent)),
+                });
+            } else if note.below {
                 below.push(Row {
                     number,
                     continues: true,
@@ -533,8 +559,14 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
                 }
             }
         }
+        all.splice(first..first, above);
         all.push(row);
         all.extend(below);
+        first = all.len();
+    }
+    // What was put above lines may push the cursor's row out: the top gives way.
+    if let Some(at) = all.iter().position(|row| row.current) {
+        all.drain(..(at + 1).saturating_sub(most));
     }
     all.truncate(most);
     all
@@ -753,12 +785,39 @@ mod tests {
             text: "run".to_owned(),
             face: "ui-muted".to_owned(),
             below: false,
-            above: true,
+            above: false,
             clickable: true,
             within: None,
         }];
         let clicks = &rows(&shown)[0].clicks;
         assert!(clicks.len() == 1 && clicks[0] == (4..7));
+    }
+
+    #[test]
+    fn a_note_above_a_line_is_a_row_before_it_in_line_with_its_code() {
+        let mut shown = window(0, &["a", "    b"], at(1, 4));
+        shown.rows = 4;
+        shown.notes = vec![Note {
+            line: 1,
+            text: "Run | Debug".to_owned(),
+            face: "code-lens".to_owned(),
+            below: false,
+            above: true,
+            clickable: true,
+            within: None,
+        }];
+        let found = rows(&shown);
+        let texts: Vec<&str> = found.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["a", "    Run | Debug", "    b"]);
+        assert!(found[1].continues && found[1].origin.is_none());
+        assert_eq!(found[1].clicks, [4..15]);
+        assert_eq!(found[1].marks[0].range, 4..15);
+        // The cursor's row is kept in a window too low for all of them.
+        shown.rows = 2;
+        let found = rows(&shown);
+        let texts: Vec<&str> = found.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["    Run | Debug", "    b"]);
+        assert!(found[1].current);
     }
 
     #[test]

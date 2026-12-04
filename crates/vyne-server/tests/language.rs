@@ -645,7 +645,7 @@ fn the_servers_installed_here_work_as_declared() {
 }
 
 #[test]
-fn code_lenses_are_shown_beside_their_lines_and_run() {
+fn code_lenses_are_shown_above_their_lines_and_run() {
     let d = Directory::new();
     d.file("Cargo.toml", "");
     let path = d.file("a.rs", "struct A;\nfn t() {}\n");
@@ -692,6 +692,12 @@ fn code_lenses_are_shown_beside_their_lines_and_run() {
     };
     let both = [(0, "2 uses".to_owned()), (1, "Run test".to_owned())];
     a.until(|client| offered(client) == both);
+    assert!(
+        a.window()
+            .notes
+            .iter()
+            .all(|note| note.above && note.clickable)
+    );
 
     // One the server does not list as its own is not sent to it.
     a.run("C-c c l");

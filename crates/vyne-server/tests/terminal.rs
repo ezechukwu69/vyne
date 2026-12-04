@@ -92,6 +92,16 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
     a.until(|c| c.rows().iter().any(|row| row == "hello"));
     assert!(a.terminal().unwrap().cursor.is_some());
 
+    // The status line says it is a terminal, its size and that it runs.
+    let said = |a: &TestClient, name: &str| {
+        let found = a.window().status.iter().find(|segment| segment.name == name);
+        found.map(|segment| segment.text.clone())
+    };
+    assert_eq!(said(&a, "state").as_deref(), Some("TERM"));
+    assert!(said(&a, "position").is_some_and(|size| size.contains('×')));
+    assert_eq!(said(&a, "modes").as_deref(), Some("⟳ running"));
+    assert_eq!(said(&a, "encoding"), None);
+
     // The escape key sent on: cat shows it as ^].
     type_in(&mut a, "cat -v\n");
     a.press("C-] C-]");

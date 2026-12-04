@@ -620,7 +620,7 @@ impl Basic {
                 row.truncate(cols - n);
                 row.splice(from..from, std::iter::repeat_n(Cell::BLANK, n));
             }
-            b'm' => self.sgr(&args),
+            b'm' => self.sgr_groups(),
             b'h' | b'l' if private => {
                 let on = last == b'h';
                 for mode in args.iter().flatten() {
@@ -666,6 +666,50 @@ impl Basic {
             }
             _ => {}
         }
+    }
+
+    /// Sets the pen from the parameters of an SGR, in which a colon joins the parts of
+    /// one: `4:0` ends an underline, `4:3` is a curly one, `38:2::r:g:b` a colour. Its
+    /// parts are not parameters of their own, which the rest are.
+    fn sgr_groups(&mut self) {
+        let text = String::from_utf8_lossy(&self.params).into_owned();
+        let mut plain = Vec::new();
+        for group in text.split(';') {
+            if !group.contains(':') {
+                plain.push(group.parse::<usize>().ok());
+                continue;
+            }
+            // What came before is set first.
+            self.sgr(&std::mem::take(&mut plain));
+            let parts: Vec<Option<usize>> = group.split(':').map(|p| p.parse().ok()).collect();
+            let at = |k: usize| parts.get(k).copied().flatten();
+            match at(0) {
+                Some(4) => match at(1) {
+                    Some(0) => self.pen.attrs &= !attr::UNDERLINE,
+                    _ => self.pen.attrs |= attr::UNDERLINE,
+                },
+                Some(code @ (38 | 48)) => {
+                    // An empty colour space, as in `2::r:g:b`, may be left out.
+                    let from = if at(1) == Some(2) && parts.len() > 5 {
+                        3
+                    } else {
+                        2
+                    };
+                    let byte = |k: usize| at(from + k).unwrap_or(0).min(255) as u8;
+                    let colour = match at(1) {
+                        Some(5) => Colour::Palette(byte(0)),
+                        Some(2) => Colour::Rgb(byte(0), byte(1), byte(2)),
+                        _ => Colour::Default,
+                    };
+                    match code {
+                        38 => self.pen.fg = colour,
+                        _ => self.pen.bg = colour,
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.sgr(&plain);
     }
 
     fn sgr(&mut self, args: &[Option<usize>]) {
@@ -992,6 +1036,20 @@ mod tests {
         let mut reply = Vec::new();
         emulator.feed(bytes, &mut reply);
         (emulator, reply)
+    }
+
+    #[test]
+    fn a_colon_joins_the_parts_of_one_parameter_of_a_graphic_rendition() {
+        // 4:0 ends an underline and does not reset; 4:3 is one; 38:2::r:g:b is a colour.
+        let (emulator, _) = run(b"\x1b[1m\x1b[4:0ma\x1b[4:3mb\x1b[38:2::1:2:3mc\x1b[4:0md");
+        let row = emulator.screen().row(0);
+        let under = |n: usize| row[n].attrs & attr::UNDERLINE != 0;
+        assert_eq!(
+            [under(0), under(1), under(2), under(3)],
+            [false, true, true, false]
+        );
+        assert!(row[3].attrs & attr::BOLD != 0 && row[2].attrs & attr::ITALIC == 0);
+        assert_eq!(row[2].fg, Colour::Rgb(1, 2, 3));
     }
 
     #[test]

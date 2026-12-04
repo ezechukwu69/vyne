@@ -41,14 +41,18 @@
 (define (%monitor-last history)
   (if (null? history) 0 (list-ref history (- (length history) 1))))
 
-;; The totals as one quiet line: each figure in the text's colour, what it is in muted.
-(define (%monitor-totals totals)
-  (define (figure value what) (text (list (list value "ui-text") (list what "ui-muted"))))
-  (row (list 'gap 3)
-       (figure (number->string (list-ref totals 3)) " processes")
-       (figure (string-append (number->string (quotient (list-ref totals 0) 10)) "%") " of one core")
-       (figure (string-append (number->string (quotient (list-ref totals 1) 1024)) " MiB") " of memory")
-       (figure (number->string (list-ref totals 2)) " cores")))
+;; The head of the view as the design has it: what it is in the heading's face, then the
+;; totals and how often they are read in muted, each figure in the text's colour. One
+;; element, so that it is not cut to a share of the width.
+(define (%monitor-head totals)
+  (define (figure value what) (list (list value "ui-text") (list what "ui-muted")))
+  (define dot (list (list " · " "ui-muted")))
+  (text (append (list (list "Processes Vyne started" "ui-heading") (list "  " "ui-text"))
+                (figure (number->string (list-ref totals 3)) " running") dot
+                (figure (string-append (number->string (quotient (list-ref totals 0) 10)) "%") " CPU") dot
+                (figure (string-append (number->string (quotient (list-ref totals 1) 1024)) " MiB") " memory")
+                (list (list (string-append " · read every " (number->string %monitor-seconds) " s")
+                            "ui-muted")))))
 
 (define-component "process-monitor"
   (lambda (state)
@@ -58,6 +62,7 @@
      (list 'border 'none 'padding 1)
      (column
       (list 'gap 1)
+      (%monitor-head (hash-ref state 'totals))
       (framed (list 'border 'rounded)
               (row (list 'gap 3)
                    (%monitor-chart "CPU use of what Vyne started, over the last readings"
@@ -66,11 +71,10 @@
                    (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
                                    (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
                                    'ui-button mem (%monitor-peak mem 64))))
-      (%monitor-totals (hash-ref state 'totals))
       (row (list 'gap 3)
            (ui-field "Filter" (hash-ref state 'filter) 'width 24)
            (text "RET stops a process, asking first · S sorts" 'face 'ui-muted))
-      (framed (list 'title "Processes" 'border 'rounded)
+      (framed (list 'border 'rounded)
               (ui-table "procs"
                         (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
                         'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop"))

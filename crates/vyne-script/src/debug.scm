@@ -294,20 +294,24 @@
   (when (and root (>= (length data) 2))
     (proceed root id (cadr data))))
 
+;; Beside the code, as the design draws it, not in place of it.
+(display-rule! 'debug-panel (list 'pattern "^\\*debug: ") (list 'panel-right) 38 #t)
+
+;; The rows of each list are few, so that all five sections fit a window of thirty rows.
 (define-component "debug"
   (lambda (state)
-    (column (list 'gap 1)
+    (column (list 'gap 0)
       (text (hash-ref state 'title) 'face 'ui-heading)
       (framed (list 'title "Sessions")
-        (ui-list "sessions" 'label "Debug sessions" 'rows 4 'on-activate "debug-focus-session"))
-      (framed (list 'title "Stack")
-        (ui-list "stack" 'label "Call stack" 'rows 8 'on-activate "debug-go-to-frame"))
+        (ui-list "sessions" 'label "Debug sessions" 'rows 2 'on-activate "debug-focus-session"))
+      (framed (list 'title "Call stack")
+        (ui-list "stack" 'label "Call stack" 'rows 4 'on-activate "debug-go-to-frame"))
       (framed (list 'title "Variables")
-        (ui-tree "variables" 'label "Variables" 'rows 12 'on-expand "debug-expand-variable"))
+        (ui-tree "variables" 'label "Variables" 'rows 6 'on-expand "debug-expand-variable"))
       (framed (list 'title "Watches")
-        (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 5))
+        (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 3))
       (framed (list 'title "Breakpoints")
-        (ui-list "breakpoints" 'label "Breakpoints" 'rows 6 'on-activate "debug-go-to-breakpoint"))))
+        (ui-list "breakpoints" 'label "Breakpoints" 'rows 3 'on-activate "debug-go-to-breakpoint"))))
   #f
   (hash 'title "Debugging"))
 
