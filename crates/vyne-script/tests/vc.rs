@@ -3661,6 +3661,9 @@ fn a_take_of_theirs_or_a_delete_that_is_confirmed_is_done_and_the_offer_to_conti
     // bin.dat is the first row now: t takes theirs, asking first, as it replaces ours.
     s.settle();
     s.run("g");
+    // The list is read again on a task: rows are counted only once it has.
+    let name = conflicts_name(&r);
+    until(&mut s, |s| named_text(s, &name).is_some_and(|text| !text.contains("a.txt:")));
     s.settle();
     s.run("M-< n");
     s.run("t");
@@ -3675,6 +3678,7 @@ fn a_take_of_theirs_or_a_delete_that_is_confirmed_is_done_and_the_offer_to_conti
     // The renamed file: theirs has new.txt, ours deleted old.txt; o would delete it.
     s.settle();
     s.run("g");
+    until(&mut s, |s| named_text(s, &name).is_some_and(|text| !text.contains("bin.dat:")));
     s.settle();
     s.run("M-< n");
     s.run("t");
