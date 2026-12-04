@@ -1927,8 +1927,8 @@ must also keep the keys it needs while the web view has focus.
       element), and a link is stopped for the question only where the element names
       `on-link`, so a page without it follows its links: the `browser` element,
       `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
-      handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); not yet:
-      reserving editor keys while a page has the keyboard, Linux and Windows)
+      handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); reserving editor keys while a page has the keyboard done 2026-12-04, see
+      [web pages](docs/site/images.md#web-pages), unseen in a window; not yet: Linux and Windows)
 - [x] Two-way communication between the browser and Scheme (built 2026-12-02; seen
       2026-12-03 in a live macOS window: `'url`, `'script` run once for each `'serial`, and
       the `on-message`, `on-navigated`, `on-title` and `on-link` handlers, a message sent at

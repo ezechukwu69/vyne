@@ -66,6 +66,87 @@ pub fn name(pressed: Pressed<'_>) -> Option<String> {
     Some(format!("{control}{meta}{base}"))
 }
 
+/// A key of a web page, as its `KeyboardEvent` has it, as the protocol writes it, or
+/// `None` for one the editor has no name for (Command's, modifiers alone, F-keys). The
+/// page's script sends only Control, Option and Escape chords; `flags` is its `ctrl`,
+/// `alt`, `shift` and `meta` as four characters of 0 and 1.
+///
+/// shortcut: shifted punctuation follows the US layout, which Option's own characters
+/// (Option+Shift+comma is not `<` in the page) are mapped back through; use the layout's
+/// when it matters.
+pub fn from_web(flags: &str, code: &str, key: &str) -> Option<String> {
+    let [control, alt, shift, command] =
+        <[bool; 4]>::try_from(flags.chars().map(|flag| flag == '1').collect::<Vec<_>>()).ok()?;
+    if command {
+        return None;
+    }
+    let named = [
+        ("Escape", "escape"),
+        ("Enter", "enter"),
+        (" ", "space"),
+        ("Backspace", "backspace"),
+        ("Tab", "tab"),
+        ("Delete", "delete"),
+        ("ArrowLeft", "left"),
+        ("ArrowRight", "right"),
+        ("ArrowUp", "up"),
+        ("ArrowDown", "down"),
+        ("Home", "home"),
+        ("End", "end"),
+        ("PageUp", "pageup"),
+        ("PageDown", "pagedown"),
+    ];
+    let mut shown = String::new();
+    let gpui = match named.iter().find(|(theirs, _)| *theirs == key) {
+        Some(&(_, ours)) => ours,
+        None => {
+            // Option types characters of its own, so the key is read from its place.
+            let from_place = alt.then(|| unmodified(code, shift)).flatten();
+            let character = from_place.or_else(|| single(key))?;
+            shown.extend(character.to_lowercase());
+            &shown
+        }
+    };
+    name(Pressed {
+        key: gpui,
+        typed: None,
+        control,
+        meta: alt,
+        command: false,
+    })
+}
+
+/// The character of a key by its place, as on a US keyboard, with Shift or without.
+fn unmodified(code: &str, shift: bool) -> Option<char> {
+    let letter = code
+        .strip_prefix("Key")
+        .and_then(|rest| rest.chars().next());
+    let digit = code
+        .strip_prefix("Digit")
+        .and_then(|rest| rest.chars().next());
+    let pair = match code {
+        "Comma" => (',', '<'),
+        "Period" => ('.', '>'),
+        "Slash" => ('/', '?'),
+        "Semicolon" => (';', ':'),
+        "Quote" => ('\'', '"'),
+        "BracketLeft" => ('[', '{'),
+        "BracketRight" => (']', '}'),
+        "Backslash" => ('\\', '|'),
+        "Minus" => ('-', '_'),
+        "Equal" => ('=', '+'),
+        "Backquote" => ('`', '~'),
+        _ => {
+            let shifted =
+                digit.and_then(|digit| ")!@#$%^&*(".chars().nth(digit.to_digit(10)? as usize));
+            return letter
+                .or(digit.filter(|_| !shift))
+                .or(shifted.filter(|_| shift));
+        }
+    };
+    Some(if shift { pair.1 } else { pair.0 })
+}
+
 #[cfg(test)]
 mod tests {
     use vyne_core::Key;
@@ -179,6 +260,42 @@ mod tests {
             plain("a", "ab"),
         ] {
             assert_eq!(name(pressed), None, "{pressed:?}");
+        }
+    }
+
+    #[test]
+    fn a_web_page_key_is_written_as_the_editor_reads_it() {
+        let web = |flags: &str, code: &str, key: &str| from_web(flags, code, key);
+        assert_eq!(web("1000", "KeyX", "x").as_deref(), Some("C-x"));
+        assert_eq!(web("1010", "KeyX", "X").as_deref(), Some("C-x"));
+        assert_eq!(web("1000", "KeyG", "g").as_deref(), Some("C-g"));
+        assert_eq!(web("1000", "Space", " ").as_deref(), Some("C-SPC"));
+        assert_eq!(web("0000", "Escape", "Escape").as_deref(), Some("ESC"));
+        // Option's own characters are read from the key's place.
+        assert_eq!(web("0100", "KeyX", "\u{2248}").as_deref(), Some("M-x"));
+        assert_eq!(web("0110", "Comma", "\u{af}").as_deref(), Some("M-<"));
+        assert_eq!(
+            web("0100", "Backspace", "Backspace").as_deref(),
+            Some("M-DEL")
+        );
+        assert_eq!(web("0100", "Digit1", "\u{a1}").as_deref(), Some("M-1"));
+        assert_eq!(web("1100", "KeyF", "\u{192}").as_deref(), Some("C-M-f"));
+        assert_eq!(
+            web("1000", "ArrowLeft", "ArrowLeft").as_deref(),
+            Some("C-<left>")
+        );
+        // Command's keys are the page's or the system's; modifiers alone and F-keys
+        // have no name.
+        assert_eq!(web("1001", "KeyC", "c"), None);
+        assert_eq!(web("1000", "ControlLeft", "Control"), None);
+        assert_eq!(web("0000", "F1", "F1"), None);
+        assert_eq!(web("10", "KeyX", "x"), None);
+        for flags in ["1000", "0100", "1100"] {
+            for (code, key) in [("KeyA", "a"), ("Slash", "/"), ("Tab", "Tab")] {
+                if let Some(name) = web(flags, code, key) {
+                    assert!(name.parse::<Key>().is_ok(), "{name}");
+                }
+            }
         }
     }
 }

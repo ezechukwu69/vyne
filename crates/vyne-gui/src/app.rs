@@ -489,10 +489,12 @@ impl Editor {
         })
         .detach();
         let (tell, mut said) = unbounded();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             while let Some(posted) = said.next().await {
                 if this
-                    .update(cx, |editor, _| editor.page_said(posted))
+                    .update_in(cx, |editor, window, cx| {
+                        editor.page_said(posted, window, cx)
+                    })
                     .is_err()
                 {
                     return;
@@ -566,7 +568,10 @@ impl Editor {
     }
 
     /// Tells the server what a web page did, to the window that shows its surface.
-    fn page_said(&mut self, posted: browser::Posted) {
+    fn page_said(&mut self, posted: browser::Posted, window: &mut Window, cx: &mut Context<Self>) {
+        if posted.event == "key" {
+            return self.page_key(&posted, window, cx);
+        }
         let Some(window) = self
             .frontend
             .model()
@@ -585,6 +590,21 @@ impl Editor {
             event: posted.event.to_owned(),
             value: Some(vyne_protocol::Value::Text(posted.value)),
         });
+    }
+
+    /// A key the editor needs that a page kept from GPUI: it is the editor's, and the
+    /// keyboard goes back to the window for the rest of a chord.
+    fn page_key(&mut self, posted: &browser::Posted, window: &mut Window, cx: &mut Context<Self>) {
+        self.pages
+            .give_back_keyboard(posted.surface, posted.element);
+        window.focus(&self.focus, cx);
+        let mut parts = posted.value.splitn(3, ':');
+        if let (Some(flags), Some(code), Some(key)) = (parts.next(), parts.next(), parts.next())
+            && let Some(key) = vyne_client::keys::from_web(flags, code, key)
+        {
+            self.frontend.send(Request::Key { key });
+            cx.notify();
+        }
     }
 
     /// The text of the window with the keyboard has been painted.

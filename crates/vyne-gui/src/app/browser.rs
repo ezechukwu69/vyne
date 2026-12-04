@@ -45,6 +45,28 @@ document.addEventListener("click", (event) => {
 /// use, as the channel cuts a message at a NUL.
 const LINK: &str = "\u{E000}link:";
 
+/// Added to every page: once the web view has the keyboard, AppKit gives it keys that GPUI
+/// never sees, so the keys the editor needs (Control and Option chords, and Escape unless
+/// the page is being typed in) are kept from the page and sent, as [`KEY`], with the
+/// modifiers as four 0s and 1s, `code` and `key`. Command's keys, which the page and the
+/// system have, and plain typing are left alone.
+const KEYS: &str = r#"
+document.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.metaKey || ["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
+  const target = event.target;
+  const typing = target instanceof Element &&
+    (target.isContentEditable || !!target.closest("input, textarea, select"));
+  if (!(event.ctrlKey || event.altKey || (event.key === "Escape" && !typing))) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const flags = [event.ctrlKey, event.altKey, event.shiftKey, event.metaKey].map((on) => (on ? "1" : "0")).join("");
+  window.ipc.postMessage("\uE001key:" + flags + ":" + event.code + ":" + event.key);
+}, true);"#;
+
+/// What starts a message from [`KEYS`]: a character of private use, as the channel cuts a
+/// message at a NUL.
+const KEY: &str = "\u{E001}key:";
+
 struct Page {
     view: NativeView,
     /// Kept alive: it owns the web view and its handlers.
@@ -118,6 +140,14 @@ impl Pages {
         self.pages
             .get(&(surface, element))
             .map(|page| page.view.clone())
+    }
+
+    /// Takes the keyboard from a page, back to the window, so that what follows a key
+    /// the page gave up (the rest of a chord) goes to the editor.
+    pub(super) fn give_back_keyboard(&self, surface: u64, element: u64) {
+        if let Some(page) = self.pages.get(&(surface, element)) {
+            let _ = page.web.focus_parent();
+        }
     }
 
     /// Makes the pages those the surfaces ask for: new ones made, those gone dropped, an
@@ -199,15 +229,18 @@ impl Pages {
                 "about:blank"
             })
             .with_initialization_script(&if stops_links {
-                format!("{SCRIPT}{LINKS}")
+                format!("{SCRIPT}{KEYS}{LINKS}")
             } else {
-                SCRIPT.to_owned()
+                format!("{SCRIPT}{KEYS}")
             })
             .with_ipc_handler(move |request| {
                 let body = request.into_body();
-                match body.strip_prefix(LINK) {
-                    Some(address) => post(&messages, "link", address.to_owned()),
-                    None => post(&messages, "message", body),
+                if let Some(address) = body.strip_prefix(LINK) {
+                    post(&messages, "link", address.to_owned());
+                } else if let Some(key) = body.strip_prefix(KEY) {
+                    post(&messages, "key", key.to_owned());
+                } else {
+                    post(&messages, "message", body);
                 }
             })
             .with_navigation_handler(move |address| {

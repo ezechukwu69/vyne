@@ -29,5 +29,7 @@ impl Pages {
         None
     }
 
+    pub(super) fn give_back_keyboard(&self, _: u64, _: u64) {}
+
     pub(super) fn sync(&mut self, _: &BTreeMap<u64, Surface>, _: &mut Window, _: &mut App) {}
 }
