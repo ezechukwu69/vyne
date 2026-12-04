@@ -1,0 +1,384 @@
+"""Named set-ups for the scenarios: each makes the files, repositories and helper servers a scenario
+needs under its own directory, and says what the window is opened on. Everything is scratch: the
+user's own files, repositories and servers are never touched."""
+import os
+import subprocess
+from pathlib import Path
+
+DATE = "2026-11-20T12:00:00+00:00"
+GIT_ENV = {"GIT_AUTHOR_NAME": "Ada Lovelace", "GIT_AUTHOR_EMAIL": "ada@example.org",
+           "GIT_COMMITTER_NAME": "Ada Lovelace", "GIT_COMMITTER_EMAIL": "ada@example.org",
+           "GIT_AUTHOR_DATE": DATE, "GIT_COMMITTER_DATE": DATE}
+
+MAIN_RS = """\
+//! The vyne editor.
+
+use std::collections::HashMap;
+use vyne_core::Editor;
+
+/// Where it starts.
+fn main() {
+    let editor = Editor::new();
+    editor.open("PLAN.md", 42);
+    // the server keeps running
+    run(editor);
+}
+
+fn run(editor: Editor) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for line in editor.lines() {
+        *seen.entry(line.to_string()).or_default() += 1;
+    }
+    println!("{} distinct lines", seen.len());
+}
+"""
+
+LIB_RS = """\
+pub struct Editor {
+    lines: Vec<String>,
+}
+
+impl Editor {
+    pub fn new() -> Self {
+        Editor { lines: Vec::new() }
+    }
+
+    pub fn open(&mut self, _name: &str, _line: usize) {}
+
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+}
+"""
+
+PLAN_MD = "# Vyne project plan\n\nSource of requirements for\nthe editor and its packages.\n"
+
+
+def run(cmd, cwd, env=None, **kw):
+    e = dict(os.environ)
+    e.update(GIT_ENV)
+    e.update(env or {})
+    return subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True, check=kw.pop("check", True), **kw)
+
+
+def git(d, *args):
+    return run(["git", *args], d)
+
+
+def write(path, text):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def home(base):
+    h = Path(base) / "home"
+    h.mkdir(parents=True, exist_ok=True)
+    (h / ".gitconfig").write_text(
+        "[user]\n\tname = Ada Lovelace\n\temail = ada@example.org\n[init]\n\tdefaultBranch = main\n"
+        "[commit]\n\tgpgsign = false\n[core]\n\teditor = true\n")
+
+
+def repo(base, name="vyne"):
+    """A repository of a Rust crate with one commit."""
+    home(base)
+    d = Path(base) / name
+    d.mkdir(parents=True, exist_ok=True)
+    git(d, "init", "-q")
+    write(d / "Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n')
+    write(d / "src" / "main.rs", MAIN_RS)
+    write(d / "src" / "lib.rs", LIB_RS)
+    write(d / "PLAN.md", PLAN_MD)
+    write(d / ".gitignore", "target\n")
+    git(d, "add", "-A")
+    git(d, "commit", "-q", "-m", "First commit")
+    return d
+
+
+def project(base):
+    d = repo(base)
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+def commit(d, msg, files=None, when=None):
+    for name, text in (files or {}).items():
+        write(Path(d) / name, text)
+    git(d, "add", "-A")
+    env = {}
+    if when:
+        env = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+    run(["git", "commit", "-q", "-m", msg], d, env)
+
+
+def hist(d, n=6):
+    """A few commits on a file, one every day, from two authors."""
+    for i in range(n):
+        who = {"GIT_AUTHOR_NAME": "Grace Hopper", "GIT_AUTHOR_EMAIL": "grace@example.org"} if i % 2 else {}
+        when = f"2026-11-{10 + i}T12:00:00+00:00"
+        write(Path(d) / "src" / "util.rs", "".join(f"pub fn step_{k}() -> u32 {{ {k * i} }}\n" for k in range(i + 2)))
+        git(d, "add", "-A")
+        run(["git", "commit", "-q", "-m", f"util: step {i}"], d,
+            dict(who, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when))
+
+
+def with_origin(d, base):
+    """A bare clone of the repository as its origin, with the branch tracking it."""
+    bare = Path(base) / "origin.git"
+    run(["git", "clone", "-q", "--bare", str(d), str(bare)], base)
+    git(d, "remote", "add", "origin", str(bare))
+    git(d, "fetch", "-q", "origin")
+    git(d, "branch", "-q", "--set-upstream-to=origin/main", "main")
+    return bare
+
+
+def git_changes(base):
+    d = repo(base)
+    hist(d, 4)
+    with_origin(d, base)
+    git(d, "checkout", "-q", "-b", "m9-git-jj")
+    git(d, "push", "-q", "-u", "origin", "m9-git-jj")
+    commit(d, "feat: the vc package's status buffer (M9)", {"src/vcs.rs": "pub fn register() {\n    vc_root();\n    vc_git_status(status);\n}\n"})
+    commit(d, "feat: file hunks", {"src/hunks.rs": "pub fn hunks() {}\n"})
+    write(d / "src" / "vcs.rs", "pub fn register() {\n    vc_root();\n    vc_git_status(porcelain_v2);\n    vc_git_file_hunks(file_hunks);\n    // JJ comes in J1, through the same names.\n}\n")
+    write(d / "src" / "hunks.rs", "pub fn hunks() {}\npub fn more() {}\npub fn most() {}\n")
+    write(d / "src" / "staged.rs", "pub fn staged() {}\n")
+    git(d, "add", "src/staged.rs")
+    write(d / "src" / "new.rs", "pub fn brand_new() {}\n")
+    return {"file": d / "src" / "vcs.rs", "cwd": d}
+
+
+def git_log(base):
+    d = repo(base)
+    hist(d, 5)
+    with_origin(d, base)
+    git(d, "checkout", "-q", "-b", "feature/log")
+    commit(d, "feat: log graph", {"src/graph.rs": "pub fn graph() {}\n"}, "2026-11-16T09:00:00+00:00")
+    git(d, "checkout", "-q", "main")
+    commit(d, "fix: off by one", {"src/util.rs": "pub fn step_0() -> u32 { 1 }\n"}, "2026-11-17T09:00:00+00:00")
+    run(["git", "merge", "--no-ff", "-q", "-m", "Merge branch 'feature/log'", "feature/log"], d,
+        {"GIT_AUTHOR_DATE": "2026-11-18T09:00:00+00:00", "GIT_COMMITTER_DATE": "2026-11-18T09:00:00+00:00"})
+    git(d, "tag", "v0.1.0")
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+def git_conflict(base):
+    d = repo(base)
+    write(d / "src" / "conflict.rs", "fn pick() -> &'static str {\n    \"base\"\n}\n\nfn keep() {}\n")
+    commit(d, "add conflict.rs")
+    git(d, "checkout", "-q", "-b", "theirs")
+    commit(d, "theirs: pick theirs", {"src/conflict.rs": "fn pick() -> &'static str {\n    \"theirs\"\n}\n\nfn keep() {}\n"})
+    git(d, "checkout", "-q", "main")
+    commit(d, "ours: pick ours", {"src/conflict.rs": "fn pick() -> &'static str {\n    \"ours\"\n}\n\nfn keep() {}\n"})
+    run(["git", "merge", "theirs"], d, check=False)
+    return {"file": d / "src" / "conflict.rs", "cwd": d}
+
+
+def git_conflict_other(base):
+    d = repo(base)
+    write(d / "src" / "gone.rs", "fn gone() {}\n")
+    write(d / "src" / "moved.rs", "fn moved() { 1 }\n")
+    (d / "logo.bin").write_bytes(bytes(range(256)))
+    commit(d, "more files")
+    git(d, "checkout", "-q", "-b", "theirs")
+    git(d, "rm", "-q", "src/gone.rs")
+    git(d, "mv", "src/moved.rs", "src/renamed.rs")
+    (d / "logo.bin").write_bytes(bytes(range(255, -1, -1)))
+    commit(d, "theirs: delete, rename, change binary")
+    git(d, "checkout", "-q", "main")
+    commit(d, "ours: edit", {"src/gone.rs": "fn gone() { 2 }\n", "src/moved.rs": "fn moved() { 3 }\n"})
+    (d / "logo.bin").write_bytes(bytes(range(0, 256, 2)) * 2)
+    commit(d, "ours: binary")
+    run(["git", "merge", "theirs"], d, check=False)
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+def git_stash(base):
+    d = repo(base)
+    hist(d, 3)
+    write(d / "src" / "util.rs", "pub fn changed() {}\n")
+    git(d, "stash", "push", "-q", "-m", "work in progress on util")
+    write(d / "src" / "main.rs", MAIN_RS + "// second stash\n")
+    git(d, "stash", "push", "-q", "-m", "second idea")
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+def git_blame(base):
+    d = repo(base)
+    hist(d, 6)
+    return {"file": d / "src" / "util.rs", "cwd": d}
+
+
+def git_rebase(base):
+    d = repo(base)
+    hist(d, 6)
+    four = git(d, "rev-parse", "--short", "HEAD~4").stdout.strip()
+    return {"file": d / "src" / "main.rs", "cwd": d, "subst": {"head4": four}}
+
+
+def git_worktrees(base):
+    d = repo(base)
+    hist(d, 3)
+    git(d, "worktree", "add", "-q", str(Path(base) / "vyne-review"), "-b", "review")
+    git(d, "worktree", "add", "-q", str(Path(base) / "vyne-hotfix"), "-b", "hotfix")
+    git(d, "branch", "feature/a")
+    git(d, "branch", "feature/b")
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+def git_pushing(base):
+    """A push the remote refuses: someone else's commit is there."""
+    d = repo(base)
+    hist(d, 3)
+    bare = with_origin(d, base)
+    other = Path(base) / "other"
+    run(["git", "clone", "-q", str(bare), str(other)], base)
+    commit(other, "someone else's commit", {"src/theirs.rs": "fn theirs() {}\n"})
+    git(other, "push", "-q", "origin", "main")
+    commit(d, "my commit", {"src/mine.rs": "fn mine() {}\n"})
+    return {"file": d / "src" / "main.rs", "cwd": d}
+
+
+FAKES = Path(__file__).resolve().parent / "fakes"
+
+
+def lsp_init():
+    import sys
+    return (f'(define-language-server! "rust-analyzer" (list "{sys.executable}" "{FAKES / "fake_lsp.py"}")\n'
+            '  (list (list "rust-mode" "rust")) (list "Cargo.toml"))\n')
+
+
+def lsp(base):
+    fx = project(base)
+    fx["init"] = lsp_init()
+    return fx
+
+
+def debugging(base):
+    import sys
+    fx = lsp(base)
+    fx["init"] += f'(define-debug-adapter! "lldb" (list "{sys.executable}" "{FAKES / "fake_dap.py"}") (list "rust-mode"))\n'
+    return fx
+
+
+def png(path, w=64, h=32):
+    """A small gradient picture, written with the standard library."""
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + b"".join(bytes((x * 4 % 256, y * 8 % 256, 160)) for x in range(w)) for y in range(h))
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def pictures(base):
+    fx = project(base)
+    png(fx["cwd"] / "pic.png")
+    fx["file"] = fx["cwd"] / "pic.png"
+    return fx
+
+
+def terminal(base):
+    fx = project(base)
+    fx["env"] = {"SHELL": "/bin/sh", "PS1": "$ ", "TERM": "xterm-256color"}
+    return fx
+
+
+def agent(prompts):
+    """The fake ACP agent started at launch, once for each prompt, in the project."""
+    def make(base):
+        fx = project(base)
+        program = Path(__file__).resolve().parents[2] / "target" / "debug" / "fake-acp-agent"
+        write(fx["cwd"] / "w.txt", "a\nb\nc\nd\ne\n")
+        init = f'(acp-define-agent! "fake" "{program}" (list "1") #t)\n'
+        for n, prompt in enumerate(prompts):
+            prompt = prompt.replace("{w}", str(fx["cwd"] / "w.txt"))
+            init += f'(define sid{n} (acp-start! "fake" "{fx["cwd"]}"))\n(acp-prompt! sid{n} "{prompt}" (list))\n'
+        fx["init"] = init
+        return fx
+    return make
+
+
+def forge(token=True, branch="feature", mode=""):
+    """A repository on `feature` whose origin is a GitHub, which is a small server of this machine."""
+    def make(base):
+        import sys
+        d = repo(base)
+        git(d, "checkout", "-q", "-b", branch)
+        git(d, "remote", "add", "origin", "git@github.com:acme/widgets.git")
+        git(d, "config", f"branch.{branch}.remote", "origin")
+        git(d, "config", f"branch.{branch}.merge", f"refs/heads/{branch}")
+        p = subprocess.Popen([sys.executable, str(FAKES / "fake_forge.py"), mode], stdout=subprocess.PIPE, text=True)
+        port = p.stdout.readline().strip()
+        # The vc package is loaded after the init file and sets vc-forge-base itself, so a command
+        # of the init file points it at the fake forge when the scenario's keys run it.
+        body = f'(set! vc-forge-base "http://127.0.0.1:{port}")'
+        if token:
+            body += ' (%forge-test-token! "gui-check-token")'
+        init = ('(define-command "gui-check-forge" "user" "Point the forge at the fake one." '
+                f'"M-x g u i - c h e c k - f o r g e RET" (lambda (cx) {body}))\n')
+        return {"file": d / "src" / "lib.rs", "cwd": d, "init": init, "procs": [p]}
+    return make
+
+
+def jj_env(base):
+    """Everything jj would make random or take from the clock, fixed."""
+    return {"JJ_USER": "Ada Lovelace", "JJ_EMAIL": "ada@example.org", "JJ_TIMESTAMP": "2026-11-20T12:00:00+00:00",
+            "JJ_OP_TIMESTAMP": "2026-11-20T12:00:00+00:00", "JJ_RANDOMNESS_SEED": "1", "JJ_OP_HOSTNAME": "host",
+            "JJ_OP_USERNAME": "ada", "JJ_CONFIG": str(Path(base) / "jj-config.toml")}
+
+
+def jj(d, *args, **kw):
+    # A seed of its own for each command, or every change would have the same id.
+    jj.count = getattr(jj, "count", 0) + 1
+    return run(["jj", *args], d, dict(jj_env(Path(d).parent), JJ_RANDOMNESS_SEED=str(jj.count)), **kw)
+
+
+def jj_repo(base):
+    home(base)
+    d = Path(base) / "vyne"
+    d.mkdir(parents=True)
+    write(Path(base) / "jj-config.toml", '[ui]\ndefault-command = "log"\npaginate = "never"\n')
+    jj(d, "git", "init", "--colocate")
+    write(d / "Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\n')
+    write(d / "src" / "main.rs", MAIN_RS)
+    jj(d, "describe", "-m", "feat: first change")
+    jj(d, "new", "-m", "feat: second change")
+    write(d / "src" / "lib.rs", LIB_RS)
+    jj(d, "bookmark", "create", "main", "-r", "@-")
+    jj(d, "new", "-m", "wip: working copy")
+    write(d / "src" / "main.rs", MAIN_RS + "// edited\n")
+    write(d / "notes.txt", "a new file\n")
+    return {"file": d / "src" / "main.rs", "cwd": d,
+            "env": jj_env(base)}
+
+
+def nofile(base):
+    fx = project(base)
+    fx["file"] = None
+    return fx
+
+
+FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
+            "agent-plan": agent(["plan"]), "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
+            "agent-many": agent(["plan", "ask", "loop", "hello"]), "pictures": pictures, "terminal": terminal, "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
+            "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
+            "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing}
+
+
+def make(name, base):
+    if name not in FIXTURES:
+        raise SystemExit(f"no fixture {name}")
+    return FIXTURES[name](base)
+
+
+def stop(fx):
+    for p in fx.get("procs", []):
+        p.terminate()
+        try:
+            p.wait(5)
+        except Exception:
+            p.kill()

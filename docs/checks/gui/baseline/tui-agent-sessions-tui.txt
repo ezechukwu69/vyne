@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×   *agents* ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+⏸ 1 agent needs you
+
+Agent    ACP    State        Project                               Files    Waiting for
+fake     v1     ○ idle       /tmp/vgc/tui-agent-sessions-tui/vyne  0
+fake     v1     ⏸ needs you  /tmp/vgc/tui-agent-sessions-tui/vyne  0        Run cargo test
+fake     v1     ● running    /tmp/vgc/tui-agent-sessions-tui/vyne  0
+fake     v1     ○ idle       /tmp/vgc/tui-agent-sessions-tui/vyne  0
+
+
+
+
+
+
+
+
+
+[ Open (RET) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
+
+RET opens the panel of a session; k asks before stopping it; x forgets an ended one; s starts another.
+
+
+
+
+
+
+
+
+
+
+
+
+
+ *agents*                                                             1:1  Agent  UTF-8 LF  ⏸ 1 agent needs you
+

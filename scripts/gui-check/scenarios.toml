@@ -1,0 +1,464 @@
+[[scenario]]
+name = "editing-mx"
+design = "Main.dc.html"
+about = "Editing a Rust file, with M-x completion open"
+fixture = "project"
+keys = "alt-x o p e"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "key-hints"
+design = "CurrentDay.dc.html"
+about = "A prefix pressed: the key hints that follow it (the design's Vyne Day)"
+fixture = "project"
+keys = "ctrl-x"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "find-file"
+about = "C-x C-f: the file prompt with its candidates"
+fixture = "project"
+keys = "ctrl-x ctrl-f"
+
+[[scenario]]
+name = "splits"
+about = "C-x 3 and C-x 2: three windows, each with its own status line"
+fixture = "project"
+keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
+
+[[scenario]]
+name = "dired"
+about = "Directory editor with a mark and a deletion flag"
+fixture = "project"
+keys = "ctrl-x d enter n m d"
+
+[[scenario]]
+name = "explorer"
+design = "Explorer.dc.html"
+about = "The explorer tree beside a buffer"
+fixture = "project"
+keys = "ctrl-x ctrl-j"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "isearch"
+about = "Incremental search with the match lit"
+fixture = "project"
+keys = "ctrl-s type(editor)"
+
+[[scenario]]
+name = "project-search"
+design = "Search.dc.html"
+about = "Project search results buffer: headers over stretches, gaps, lit matches"
+fixture = "project"
+keys = "ctrl-x p g type(editor) wait:800 ctrl-c e wait:1500"
+
+[[scenario]]
+name = "project-search-prompt"
+about = "Project search prompt: matches listed as typed"
+fixture = "project"
+keys = "ctrl-x p g type(editor) wait:1000"
+
+[[scenario]]
+name = "git-status"
+design = "VcStatus.dc.html"
+about = "vc-status: head, upstream, staged, unstaged and untracked sections, a hunk open"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "git-log"
+design = "VcLog.dc.html"
+about = "vc-log: the commit graph on the canvas"
+fixture = "git-log"
+keys = "ctrl-x g wait-for:Recent+commits l l wait-for:Log+of wait:400"
+mask = [[895, 115, 70, 200]]
+
+[[scenario]]
+name = "git-commit-menu"
+design = "VcMenu.dc.html"
+about = "The commit transient menu over status"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 c"
+
+[[scenario]]
+name = "git-status-hunk"
+design = "VcStatus.dc.html"
+about = "Status with a file's hunk opened (TAB) under the cursor"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n TAB"
+
+[[scenario]]
+name = "git-commit-compose"
+design = "VcCommit.dc.html"
+about = "Commit: the message buffer beside the staged diff"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 c c wait-for:COMMIT_EDITMSG wait:400"
+
+[[scenario]]
+name = "git-diff-menu"
+design = "VcDiffMenu.dc.html"
+about = "The diff transient menu (d) over status"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 d"
+
+[[scenario]]
+name = "git-branches"
+design = "VcBranches.dc.html"
+about = "Branches as a table"
+fixture = "git-worktrees"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 b B wait-for:vc-branches wait:1500"
+
+[[scenario]]
+name = "git-branch-menu"
+design = "VcBranches.dc.html"
+about = "The branch menu (b) over status"
+fixture = "git-worktrees"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 b"
+
+[[scenario]]
+name = "git-worktrees"
+design = "VcWorktrees.dc.html"
+about = "Worktrees as a table"
+fixture = "git-worktrees"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 Z l wait-for:vc-worktrees wait:1500"
+
+[[scenario]]
+name = "git-stashes"
+design = "Stashes.dc.html"
+about = "Stashes with a preview"
+fixture = "git-stash"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 z l wait-for:stashes wait:400"
+
+[[scenario]]
+name = "git-blame"
+design = "Blame.dc.html"
+about = "Blame in the margin"
+fixture = "git-blame"
+keys = "ctrl-x v g wait:3000 down down down"
+
+[[scenario]]
+name = "git-push-rejected"
+design = "VcProcess.dc.html"
+about = "A push the remote refuses, shown in *vc-process*"
+fixture = "git-pushing"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 P u wait-for:rejected wait:500"
+
+[[scenario]]
+name = "git-rebase-todo"
+design = "RebaseTodo.dc.html"
+about = "Interactive rebase: the todo list as an editable buffer"
+fixture = "git-rebase"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 n n n n alt-x type(vc-rebase-menu) enter i wait-for:Rebase+4+commits wait:400"
+
+[[scenario]]
+name = "git-bisect"
+design = "Bisect.dc.html"
+about = "Bisect from the log"
+fixture = "git-rebase"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 B b wait:1500 n n n n B g wait:2000 ctrl-x v b wait-for:Bisecting wait:600"
+
+[[scenario]]
+name = "git-conflicts"
+design = "VcMergeOther.dc.html"
+about = "The conflicts buffer: deleted, renamed and binary conflicts"
+fixture = "git-conflict-other"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:400"
+
+[[scenario]]
+name = "git-merge-editor"
+design = "VcMerge.dc.html"
+about = "The merge editor: ours, base, theirs and the result"
+fixture = "git-conflict"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:400 n enter wait-for:vc-merge wait:500"
+
+[[scenario]]
+name = "jj-status"
+design = "VcJj.dc.html"
+about = "Jujutsu status and log"
+fixture = "jj"
+keys = "ctrl-x g wait-for:Working: wait:600"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "diagnostics"
+design = "Diagnostics.dc.html"
+about = "A language server's errors and warnings: margin signs, marks, the message under the cursor, the status line counts"
+fixture = "lsp"
+keys = "wait:1500 alt-g n"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "inline-diagnostics-off"
+about = "Diagnostic text at the ends of lines is on by default; C-c c e turns it off"
+fixture = "lsp"
+keys = "wait:1500 ctrl-c c e"
+
+[[scenario]]
+name = "code-lenses"
+about = "Code lens rows above their lines: Run | Debug above main, clickable"
+fixture = "lsp"
+keys = "wait:2000"
+
+[[scenario]]
+name = "lens-click"
+about = "Clicking the Run lens runs it in *compilation*"
+fixture = "lsp"
+keys = "wait:2000 click:190,214 wait:2500"
+
+[[scenario]]
+name = "inlay-hints"
+about = "Inlay hints written at the ends of lines (C-c c h)"
+fixture = "lsp"
+keys = "wait:1500 ctrl-c c h wait:1500"
+
+[[scenario]]
+name = "hover"
+about = "What the language server says of the symbol under the cursor (C-c c k)"
+fixture = "lsp"
+keys = "wait:1500 down down down down down down down ctrl-c c k wait:1500"
+
+[[scenario]]
+name = "completion-popup"
+about = "The completion list at the cursor, from the buffer's words"
+fixture = "project"
+keys = "alt-> type(ed) wait:800"
+
+[[scenario]]
+name = "debug-stopped"
+design = "Debug.dc.html"
+about = "Debugging stopped at a breakpoint: debug panel with sessions, stack, variables; inline values"
+fixture = "debugging"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d d wait:800 enter wait:3500"
+
+[[scenario]]
+name = "debug-panel"
+design = "Debug.dc.html"
+about = "The debugging panel after a stop: sessions, call stack, variables, breakpoints"
+fixture = "debugging"
+keys = "down down down down down down down down ctrl-c d b ctrl-x 3 ctrl-c d p ctrl-x o ctrl-c d d wait:800 enter wait:4000"
+
+[[scenario]]
+name = "process-monitor"
+design = "Monitor.dc.html"
+about = "The process monitor: charts and the table of what Vyne started (figures vary, so the content is masked in the comparison)"
+fixture = "lsp"
+keys = "wait:1500 alt-x type(process-monitor) enter wait:4500"
+mask = [[0, 70, 1280, 660]]
+
+[[scenario]]
+name = "help-function"
+about = "C-h f: describing a command in the *help* popup"
+fixture = "project"
+keys = "ctrl-h f type(find-file) enter wait:800"
+
+[[scenario]]
+name = "help-keys"
+about = "C-h b: the keys in effect"
+fixture = "project"
+keys = "ctrl-h b wait:800"
+
+[[scenario]]
+name = "help-prefix"
+about = "C-h pressed alone: the help keys offered after a pause"
+fixture = "project"
+keys = "ctrl-h"
+
+[[scenario]]
+name = "packages"
+design = "Packages.dc.html"
+about = "package-list: every package, whether it is on, how it stands"
+fixture = "project"
+keys = "alt-x type(package-list) enter wait:1500"
+
+[[scenario]]
+name = "terminal"
+design = "Terminal.dc.html"
+about = "An embedded terminal window running a shell, with a command run"
+fixture = "terminal"
+keys = "alt-x type(terminal) enter wait:1500 type(echo hello from the shell) enter wait:1500"
+
+[[scenario]]
+name = "image-view"
+design = "Explorer.dc.html"
+about = "A picture opened in a window (the design shows the explorer beside the image view)"
+fixture = "pictures"
+keys = "wait:1500"
+
+[[scenario]]
+name = "help-link-click"
+about = "Clicking a command name in *help* describes that command"
+fixture = "project"
+keys = "ctrl-h b wait:800 click:260,526 wait:800"
+
+[[scenario]]
+name = "agent-sessions"
+design = "AgentSessions.dc.html"
+about = "All agent sessions: what each is doing and which wait for you"
+fixture = "agent-many"
+keys = "wait:3000 ctrl-c j wait:1500"
+
+[[scenario]]
+name = "agent-panel"
+design = "AgentPanel.dc.html"
+about = "An agent's panel beside a buffer: its plan and message"
+fixture = "agent-plan"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+
+[[scenario]]
+name = "agent-approval"
+design = "AgentApproval.dc.html"
+about = "An agent waits for permission to run a command"
+fixture = "agent-ask"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+
+[[scenario]]
+name = "agent-hunks"
+design = "AgentPlan.dc.html"
+about = "An agent proposes a write: the hunks to accept or reject"
+fixture = "agent-write"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "agent-picker"
+design = "AgentPicker.dc.html"
+about = "Starting an agent: which agent, in which project"
+fixture = "agent-plan"
+keys = "wait:1000 ctrl-c a s wait:1000"
+
+[[scenario]]
+name = "review-diff"
+design = "ReviewDiff.dc.html"
+about = "A pull request in the diff view: header, files, review threads, checks"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "review-checks"
+design = "PrChecks.dc.html"
+about = "Checks of the pull request in place: a failing one's log"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400"
+
+[[scenario]]
+name = "review-commits"
+design = "PrCommits.dc.html"
+about = "A pull request commit by commit"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 m wait-for:Showing+commit wait:400"
+
+[[scenario]]
+name = "review-signin"
+design = "ReviewSignIn.dc.html"
+about = "Reviewing with no token: how to sign in"
+fixture = "forge-signed-out"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Cannot+find wait:400"
+
+[[scenario]]
+name = "review-compose"
+design = "ReviewCompose.dc.html"
+about = "Commenting on a line of the pull request: the composer for the pending review"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(todo) enter c wait-for:New+comment wait:300"
+
+[[scenario]]
+name = "review-finish"
+design = "ReviewFinish.dc.html"
+about = "Submit review on GitHub: comment, approve, request changes"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-c ctrl-s wait-for:Pull+request: wait:300"
+
+[[scenario]]
+name = "review-details"
+design = "PrHeader.dc.html"
+about = "The pull request's details opened: reviewers, labels, why it cannot merge"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(details) enter ctrl-a enter wait:1500"
+
+[[scenario]]
+name = "review-since-last"
+design = "PrSinceLast.dc.html"
+about = "Only what changed since your last review (w)"
+fixture = "forge"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 w wait-for:since+your+last wait:400"
+
+[[scenario]]
+name = "review-suggest"
+design = "PrSuggest.dc.html"
+about = "Suggested changes in review threads: apply one or batch them"
+fixture = "forge-suggest"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(Use two) enter wait:800"
+
+[[scenario]]
+name = "file-history"
+design = "FileHistory.dc.html"
+about = "Step through a file's versions (the diff menu's f)"
+fixture = "git-changes"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n n d f wait-for:Author wait:400"
+
+[[scenario]]
+name = "start-screen"
+design = "BoardStart.dc.html"
+about = "The start screen when Vyne opens on no file"
+fixture = "nofile"
+keys = "wait:2000"
+
+# The terminal UI: `vyne tui` in a pseudo-terminal, read through an emulator. Keys are in Emacs
+# notation here. Compared as text.
+[[scenario]]
+name = "tui-editing"
+kind = "tui"
+design = "TuiEditing.dc.html"
+about = "TUI: editing a Rust file with M-x completion open"
+fixture = "project"
+size = "36x112"
+keys = "M-x type(ope)"
+
+[[scenario]]
+name = "tui-debug"
+kind = "tui"
+design = "TuiDebug.dc.html"
+about = "TUI: the debug panel beside a stopped program"
+fixture = "debugging"
+size = "36x112"
+keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-x 3 C-c d p C-x o C-c d d wait:800 RET wait:4000"
+
+[[scenario]]
+name = "tui-monitor"
+kind = "tui"
+design = "TuiMonitor.dc.html"
+about = "TUI: the process monitor with braille charts (figures vary, so the rows under the charts are not compared)"
+fixture = "project"
+size = "36x112"
+keys = "M-x type(process-monitor) RET wait:4000"
+ignore_rows = [[1, 35]]
+
+[[scenario]]
+name = "tui-agent"
+kind = "tui"
+design = "TuiAgent.dc.html"
+about = "TUI: the agent panel with a plan"
+fixture = "agent-plan"
+size = "36x112"
+keys = "wait:3000 C-c j wait:800 <down> RET wait:2000"
+
+[[scenario]]
+name = "tui-agent-approval"
+kind = "tui"
+design = "TuiAgentApproval.dc.html"
+about = "TUI: an agent waits for permission"
+fixture = "agent-ask"
+size = "36x112"
+keys = "wait:3000 C-c j wait:800 <down> RET wait:2000"
+
+[[scenario]]
+name = "tui-agent-sessions"
+kind = "tui"
+design = "TuiAgentSessions.dc.html"
+about = "TUI: all agent sessions"
+fixture = "agent-many"
+size = "36x112"
+keys = "wait:3000 C-c j wait:1500"

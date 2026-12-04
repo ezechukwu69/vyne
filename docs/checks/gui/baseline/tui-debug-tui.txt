@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×   *debug: vyne* ×             │ *scratch* ×   main.rs ×
+───────────────────────────────────────────────────────│────────────────────────────────────────────────────────
+Debugging vyne                                         │     1  //! The vyne editor.    editor = Editor
+                                                       │     2
+┌─ Sessions ──────────────────────────────────────────┐│     3  use std::collections::HashMap;
+│  ▶ lldb: default  (lldb)  stopped: breakpoint       ││     4  use vyne_core::Editor;
+│                                                     ││     5
+│                                                     ││     6  /// Where it starts.
+│                                                     ││     7  fn main() {  Run | Debug
+└─────────────────────────────────────────────────────┘│✖    8      let editor = Editor::new();    editor = Edit
+                                                       │     9      editor.open("PLAN.md", 42);    editor = Edit
+┌─ Stack ─────────────────────────────────────────────┐│    10      // the server keeps running
+│  Counter.increment  main.rs:9                       ││    11      run(editor);    editor = Editor
+│  _HomeState.onTap  main.rs:1                        ││    12  }
+│  GestureRecognizer.invoke  main.rs:1                ││    13
+│                                                     ││    14  fn run(editor: Editor) {  1 reference    editor
+│                                                     ││▲   15      let mut seen: HashMap<String, usize> = HashM
+│                                                     ││    16      for line in editor.lines() {    editor = Edi
+│                                                     ││▲   17          *seen.entry(line.to_string()).or_default
+│                                                     ││    18      }
+└─────────────────────────────────────────────────────┘│    19      println!("{} distinct lines", seen.len());
+                                                       │    20  }
+┌─ Variables ─────────────────────────────────────────┐│    21
+│▸ Locals                                             ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+│                                                     ││
+└─────────────────────────────────────────────────────┘│
+ *debug: vyne*              1:1  Fundamental  UTF-8 LF │ main.rs  vyne   main   9:1   ✖ 1  ▲ 2   Rust  rust-an…
+ Stopped: breakpoint

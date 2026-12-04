@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     1  //! The vyne editor.
+     2
+     3  use std::collections::HashMap;
+     4  use vyne_core::Editor;
+     5
+     6  /// Where it starts.
+     7  fn main() {
+     8      let editor = Editor::new();
+     9      editor.open("PLAN.md", 42);
+    10      // the server keeps running
+    11      run(editor);
+    12  }
+    13
+    14  fn run(editor: Editor) {
+    15      let mut seen: HashMap<String, usize> = HashMap::new();
+    16      for line in editor.lines() {
+    17          *seen.entry(line.to_string()).or_default() += 1;
+    18      }
+    19      println!("{} distinct lines", seen.len());
+    20  }
+    21
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▸ open-link                         browser: Ask whether to open the web address under the cursor, else C-c RETs
+  open-link-clicked                 browser: Ask where to open the web address a click in a read-only buffer lan
+  open-link-run                     browser: Open the link open-link asked about, where it was told.
+  agent-session-open                agents: Open the panel of the agent session of the row the cursor is on.
+  board-open                        start: Open the Vyne Board window, the same as running vyne board.    C-c v
+  bookmark-list-open                bookmarks: Go to the place of the bookmark on this line of the list.
+  bookmark-list-open-other-window   bookmarks: Show the place of the bookmark on this line in another window.
+  browse-url-open                   browser: Open the address chosen in the browse-url prompt.
+  debug--scopes                     debugging: Take the scopes of a frame.
+  evil-open-above                   evil: Start a line above this one and type on it.
+ 1/33 M-x ope

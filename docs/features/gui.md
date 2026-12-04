@@ -124,7 +124,8 @@ cargo run -p vyne-cli --features capture -- \
 ```
 
 `click:X,Y` presses the mouse button there, and `drag:X,Y:X,Y` presses at the first
-place, moves to the second and lets go.
+place, moves to the second and lets go. `wait:MS` waits, for what the server does in the
+background, and `wait-for:TEXT` (`+` is a space) waits until a window shows the text.
 
 Keys are in GPUI's notation and go through its key dispatch. They do not pass through
 macOS, so the system's translation of a physical key, and the input method, are not checked
@@ -133,6 +134,9 @@ path of its own, so that a test does not reach a server in use, and set `VYNE_CO
 `VYNE_STATE_DIR` and `VYNE_DATA_DIR` to scratch directories, so that it neither reads
 your init file or packages nor keeps recovery copies among yours; the path must be under about
 100 bytes. The server it starts quits when the window does.
+
+[The GUI check](../checks/gui.md) runs this for every feature built so far and compares the
+pictures with their baselines and with the design: `scripts/gui-check/run.py`.
 
 CI builds and lints the macOS client without `capture`, so check that feature by hand after
 changing `app.rs` or `app/`:

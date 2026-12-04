@@ -708,6 +708,10 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       simulated keys through GPUI's dispatch)
 - [x] Drawing to an image without showing a window, to check what is drawn (the
       `capture` feature, which CI does not build)
+- [x] An automated check of the features built so far, driven through the real window
+      with `capture` and compared with baselines and the design (2026-12-04,
+      [how](docs/checks/gui.md): `scripts/gui-check/run.py`; terminal screens through a
+      pseudo-terminal)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 
