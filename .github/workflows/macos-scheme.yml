@@ -1,0 +1,40 @@
+name: Scheme on macOS
+
+# vyne-script's tests, which are the same on both systems, run on Linux for each push
+# (ci.yml) and here on macOS each night, as a public repository runs only five macOS
+# jobs at once and each push's run should end within ten minutes.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: script, crates: "-p vyne-script -- --skip every_built_in_example_runs_its_command_without_complaint" }
+          - { name: built-ins 1, examples: 1/2, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+          - { name: built-ins 2, examples: 2/2, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+    name: test ${{ matrix.name }} (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      VYNE_EXAMPLES_SHARD: ${{ matrix.examples }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: script
+      - run: cargo test --locked ${{ matrix.crates }}

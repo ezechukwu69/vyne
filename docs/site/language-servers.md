@@ -34,7 +34,7 @@ Python's (Pyright 1.1.414), shell's (bash-language-server), HTML's and CSS's (th
 the others above that are installed here: each gave diagnostics or, for shell without
 ShellCheck, hover. Shell's server finds mistakes only through [ShellCheck](https://www.shellcheck.net),
 so install that too. HTML's and CSS's servers are given their settings as they ask,
-as they check nothing without them. `cargo test -p vyne-server --test language -- --ignored
+as they check nothing without them. `cargo test -p vyne-server --test all language:: -- --ignored
 the_servers_installed` runs this again for those installed (`ONLY=pyright-langserver` for one).
 
 ## Keys

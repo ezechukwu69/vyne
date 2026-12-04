@@ -1,7 +1,7 @@
 //! Loading a package into the engine, taking back what it declared, and making what
 //! is loaded agree with the lockfile while Vyne runs. See `docs/features/packages.md`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -37,11 +37,24 @@ pub(crate) struct Loaded {
 
 /// A binding's place: the keymap, and the keys written one way.
 pub(crate) fn place(binding: &Binding) -> (Option<String>, String) {
-    let keys = Key::sequence(&binding.keys).map(|keys| {
-        let written: Vec<String> = keys.iter().map(Key::to_string).collect();
-        written.join(" ")
+    thread_local! {
+        // Each key string is written one way once: places are asked for often.
+        static WRITTEN: std::cell::RefCell<HashMap<String, String>> = Default::default();
+    }
+    let keys = WRITTEN.with_borrow_mut(|written| {
+        let found = written.entry(binding.keys.clone()).or_insert_with(|| {
+            Key::sequence(&binding.keys).map_or_else(
+                |_| binding.keys.clone(),
+                |keys| {
+                    keys.iter()
+                        .map(Key::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                },
+            )
+        });
+        found.clone()
     });
-    let keys = keys.unwrap_or_else(|_| binding.keys.clone());
     (binding.keymap.clone(), keys)
 }
 
@@ -111,10 +124,18 @@ pub(crate) fn load(
             let before = command_at(&declared, at, &command.name);
             loaded.commands.push((command, before));
         }
-        for at in keys..declared.bindings.len() {
-            let binding = declared.bindings[at].clone();
-            let before = bound_at(&declared, at, &place(&binding));
-            loaded.keys.push((binding, before));
+        // One pass, not a search back for each key: Vyne's packages bind thousands.
+        let mut latest: HashMap<(Option<String>, String), &str> = HashMap::new();
+        for (at, binding) in declared.bindings.iter().enumerate() {
+            let here = place(binding);
+            if at >= keys {
+                let before = latest.get(&here).map(|command| (*command).to_owned());
+                let before = before.or_else(|| declared.told_keys.get(&here).cloned());
+                loaded
+                    .keys
+                    .push((binding.clone(), before.unwrap_or_default()));
+            }
+            latest.insert(here, &binding.command);
         }
         // Of the commands just named, those under its own name: as the engine
         // starts, Vyne's are named here too.

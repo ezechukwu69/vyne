@@ -1,6 +1,6 @@
 //! Workspaces: sets of windows and buffers for separate tasks.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

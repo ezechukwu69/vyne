@@ -1,7 +1,7 @@
 //! Evil, Vim's way of editing, through a running server: a script of keys and what
 //! they leave behind.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

@@ -2,7 +2,7 @@
 //! the panel shows it, and the keys decide it hunk by hunk. Needs
 //! `cargo build -p vyne-acp --bin fake-acp-agent` first; without it the test says so and ends.
 
-mod common;
+use crate::common;
 
 use common::*;
 use std::path::PathBuf;

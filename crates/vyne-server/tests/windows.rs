@@ -1,6 +1,6 @@
 //! Windows, as clients are sent them.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

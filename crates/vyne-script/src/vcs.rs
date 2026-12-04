@@ -359,8 +359,8 @@ const PLAIN_FILE_BYTES: u64 = 512 * 1024;
 /// file with a NUL, which are no text.
 fn shown_text(root: &Path, path: &str) -> Result<Option<String>, String> {
     let file = root.join(inside(path)?);
-    let kind = std::fs::symlink_metadata(&file)
-        .map_err(|error| format!("cannot read {path}: {error}"))?;
+    let kind =
+        std::fs::symlink_metadata(&file).map_err(|error| format!("cannot read {path}: {error}"))?;
     if !kind.is_file() {
         return Ok(None);
     }
@@ -494,7 +494,9 @@ fn git_numstat(root: &Path) -> Result<Vec<Vec<String>>, String> {
             arguments.push("-M");
         }
         let said = repository::query(root, &arguments)?;
-        let mut records = said.split(|&byte| byte == 0).filter(|record| !record.is_empty());
+        let mut records = said
+            .split(|&byte| byte == 0)
+            .filter(|record| !record.is_empty());
         while let Some(record) = records.next() {
             let text = String::from_utf8_lossy(record);
             let mut parts = text.splitn(3, '\t');
@@ -504,9 +506,9 @@ fn git_numstat(root: &Path) -> Result<Vec<Vec<String>>, String> {
                 // A rename has no path here: the old and the new name are the next two records.
                 let path = if path.is_empty() {
                     records.next();
-                    records
-                        .next()
-                        .map_or(String::new(), |new| String::from_utf8_lossy(new).into_owned())
+                    records.next().map_or(String::new(), |new| {
+                        String::from_utf8_lossy(new).into_owned()
+                    })
                 } else {
                     path.to_owned()
                 };
@@ -878,8 +880,8 @@ fn apply_hunk(
     // All of a new file unstaged, or all of a deletion staged, leaves an empty file in
     // the index, which is no longer wanted there: it goes, and the file is untracked or
     // deleted as Git shows it.
-    let finished = (action == "unstage" && file.old.is_none())
-        || (action == "stage" && file.new.is_none());
+    let finished =
+        (action == "unstage" && file.old.is_none()) || (action == "stage" && file.new.is_none());
     if finished && index_size(root, path) == Some(0) {
         on_paths(root, &["rm", "--cached", "-q", "-f"], &[path.to_owned()])?;
     }
@@ -949,8 +951,7 @@ fn discard_files(
     }
     let (mut known, mut new) = (Vec::new(), Vec::new());
     for path in paths_inside(paths)? {
-        let in_head =
-            repository::query(root, &["cat-file", "-e", &format!("HEAD:{path}")]).is_ok();
+        let in_head = repository::query(root, &["cat-file", "-e", &format!("HEAD:{path}")]).is_ok();
         if in_head { &mut known } else { &mut new }.push(path.to_owned());
     }
     if !known.is_empty() {
@@ -1302,7 +1303,12 @@ struct Budget {
 fn without_space_changes(before: &str, after: &str) -> String {
     let squeeze = |text: &str| -> String {
         text.split_inclusive('\n')
-            .map(|line| line.chars().filter(|c| !c.is_whitespace()).collect::<String>() + "\n")
+            .map(|line| {
+                line.chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+                    + "\n"
+            })
             .collect()
     };
     let old: Vec<&str> = before.split_inclusive('\n').collect();
@@ -1474,7 +1480,13 @@ fn git_diff_rows(
             let said = repository::query(
                 root,
                 &[
-                    "log", "--follow", "-M", "-20", "--name-status", "--format=%x01%H", "--",
+                    "log",
+                    "--follow",
+                    "-M",
+                    "-20",
+                    "--name-status",
+                    "--format=%x01%H",
+                    "--",
                     inside(spec)?,
                 ],
             )?;
@@ -1482,7 +1494,12 @@ fn git_diff_rows(
                 let mut lines = entry.lines();
                 let hash = lines.next().unwrap_or_default().trim();
                 let mut names: Vec<String> = lines
-                    .flat_map(|line| line.split('\t').skip(1).map(str::to_owned).collect::<Vec<_>>())
+                    .flat_map(|line| {
+                        line.split('\t')
+                            .skip(1)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
                     .collect();
                 if names.is_empty() {
                     names.push(spec.to_owned());
@@ -1610,7 +1627,12 @@ pub(crate) fn focus_line(text: &str, starts: &[usize], file: usize, new_line: us
     };
     let end = starts.get(file + 1).copied().unwrap_or(usize::MAX);
     let mut found = first;
-    for (at, line) in text.lines().enumerate().skip(first + 1).take(end.saturating_sub(first + 1)) {
+    for (at, line) in text
+        .lines()
+        .enumerate()
+        .skip(first + 1)
+        .take(end.saturating_sub(first + 1))
+    {
         let from = line.strip_prefix("▾ line").and_then(|rest| {
             let digits: String = rest
                 .trim_start_matches('s')
@@ -2012,7 +2034,10 @@ mod tests {
         let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n";
         // Only the + chosen: the - would be context that ends the file and has a line after
         // it, so the change that gives the line its break is taken along.
-        assert_eq!(cut(text, &[3], false).unwrap(), cut(text, &[1, 3], false).unwrap());
+        assert_eq!(
+            cut(text, &[3], false).unwrap(),
+            cut(text, &[1, 3], false).unwrap()
+        );
         assert_eq!(
             cut(text, &[1, 3], false).unwrap(),
             cut(text, &[1, 2, 3, 4], false).unwrap()

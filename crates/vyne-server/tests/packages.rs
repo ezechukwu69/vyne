@@ -2,7 +2,7 @@
 //! repositories, so no network is used. Those tests pass without doing anything where
 //! there is no `git`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

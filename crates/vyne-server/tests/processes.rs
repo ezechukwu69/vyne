@@ -1,6 +1,6 @@
 //! Programs run with their output in a buffer.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::thread;

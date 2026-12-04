@@ -130,7 +130,7 @@ Write a method on `Context`, then add its entry to the `helpers!` list in
 registers and documents it. Then write the reference:
 
 ```sh
-VYNE_BLESS=1 cargo test -p vyne-script --test reference
+VYNE_BLESS=1 cargo test -p vyne-script --test all reference::
 ```
 
 `every_documented_example_runs` runs each example inside a command, with `cx` bound,

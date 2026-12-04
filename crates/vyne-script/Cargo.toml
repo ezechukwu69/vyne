@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# The tests are one binary, tests/all.rs, rather than one per file.
+autotests = false
 
 [dependencies]
 # To rename files without ever replacing one.
@@ -34,3 +36,11 @@ log = "0.4"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "soak"
+path = "tests/soak.rs"

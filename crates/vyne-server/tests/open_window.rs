@@ -1,6 +1,6 @@
 //! A request for a window goes to a connected window process (M32).
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

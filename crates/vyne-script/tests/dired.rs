@@ -1,6 +1,6 @@
 //! The directory editor, against a directory of its own on the disk.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

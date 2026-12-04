@@ -60,7 +60,14 @@ fn line_of(code: &str, at: usize) -> usize {
     code[..at].matches('\n').count() + 1
 }
 
-fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Source)>) {
+/// `lines` holds where each newline of `code` is.
+fn visit(
+    code: &str,
+    lines: &[usize],
+    form: &ExprKind,
+    of: Code<'_>,
+    found: &mut Vec<(String, Source)>,
+) {
     let ExprKind::List(list) = form else { return };
     let text_of = |form: &ExprKind| {
         let span = form.span();
@@ -71,7 +78,7 @@ fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Sou
     };
     if head == "begin" {
         for inner in list.args.iter().skip(1) {
-            visit(code, inner, of, found);
+            visit(code, lines, inner, of, found);
         }
         return;
     }
@@ -94,7 +101,7 @@ fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Sou
     let Some(text) = code.get(start..end) else {
         return;
     };
-    let line = line_of(code, start);
+    let line = lines.partition_point(|&newline| newline < start) + 1;
     let (said, file) = match of {
         Code::Evaluated => ("your code".to_owned(), None),
         Code::User(path) => (path.to_owned(), Some((false, path))),
@@ -117,8 +124,10 @@ fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Sou
 pub(crate) fn definitions(code: &str, of: Code<'_>) -> Vec<(String, Source)> {
     let mut found = Vec::new();
     if let Ok(forms) = Parser::parse_without_lowering(code) {
+        // Lines are found from these, as counting from the start for each was slow.
+        let lines: Vec<usize> = code.match_indices('\n').map(|(at, _)| at).collect();
         for form in &forms {
-            visit(code, form, of, &mut found);
+            visit(code, &lines, form, of, &mut found);
         }
     }
     found

@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# The tests are one binary, tests/all.rs, and the terminal's.
+autotests = false
 
 [dependencies]
 # Follows the files of a project for the servers that ask to be told of them.
@@ -46,5 +48,10 @@ workspace = true
 
 # The program of a terminal is started by this binary again, so it has its own main.
 [[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
 name = "terminal"
+path = "tests/terminal.rs"
 harness = false

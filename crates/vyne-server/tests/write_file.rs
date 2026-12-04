@@ -1,6 +1,6 @@
 //! Writing a buffer to another file, on this machine's files.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::symlink;

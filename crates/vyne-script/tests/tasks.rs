@@ -1,6 +1,6 @@
 //! Tasks: Scheme that runs beside commands, as `docs/decisions/0011-tasks.md` says.
 
-mod common;
+use crate::common;
 
 use std::time::Instant;
 

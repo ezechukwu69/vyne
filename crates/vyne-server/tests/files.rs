@@ -1,6 +1,6 @@
 //! Reading and saving files on this machine.
 
-mod common;
+use crate::common;
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};

@@ -329,6 +329,7 @@ impl Editor {
                 self.decorations.fit(buffer, open.buffer.text().len());
             }
         }
+        self.decorations.settled();
     }
 
     /// What plugins draw on a buffer's text.

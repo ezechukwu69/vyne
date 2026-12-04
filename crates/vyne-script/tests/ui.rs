@@ -1,7 +1,7 @@
 //! Plugin surfaces: a component defined in Scheme, opened from a command, drawn again
 //! when its state is set, and gone with its buffer.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::ui::UiData;

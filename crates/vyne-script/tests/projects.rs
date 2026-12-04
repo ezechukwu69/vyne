@@ -1,6 +1,6 @@
 //! Projects: their prompts, commands and settings, in temporary directories.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::time::{Duration, Instant};

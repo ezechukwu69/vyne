@@ -1,6 +1,6 @@
 //! The hooks that follow typing, which run beside it.
 
-mod common;
+use crate::common;
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -166,9 +166,15 @@ fn a_slow_segment_delays_no_key_and_keeps_what_it_said() {
 #[test]
 fn the_wheel_runs_the_hook_for_movement_and_a_hook_may_start_a_task() {
     let mut s = Server::new();
-    s.send(Event::Viewport { session: A, rows: 10 });
+    s.send(Event::Viewport {
+        session: A,
+        rows: 10,
+    });
     s.open(A, "/f", &"line\n".repeat(30));
-    s.define("say", "(message! cx (string-append \"task \" (car (command-data cx))))");
+    s.define(
+        "say",
+        "(message! cx (string-append \"task \" (car (command-data cx))))",
+    );
     s.eval(
         "(add-hook! 'cursor-moved-hook 'wheel
            (lambda (cx)
@@ -190,7 +196,12 @@ fn the_wheel_runs_the_hook_for_movement_and_a_hook_may_start_a_task() {
     s.run("C-n");
     assert_eq!(heard(&mut s), ["top 0", "task done"]);
     // The wheel moves the window and not the cursor: the hook runs as well.
-    s.send(Event::Scroll { session: A, window: None, lines: 12, offset: 0 });
+    s.send(Event::Scroll {
+        session: A,
+        window: None,
+        lines: 12,
+        offset: 0,
+    });
     // (A command that then runs scrolls the view back to the cursor, and the hook is told again.)
     assert_eq!(heard(&mut s)[..2], ["top 12", "task done"]);
     assert!(s.editor.modes().is_hooked("cursor-moved-hook"));

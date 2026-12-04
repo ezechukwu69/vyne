@@ -55,12 +55,16 @@ pub struct Action {
 pub struct Decorations {
     by_buffer: BTreeMap<BufferId, Vec<Decoration>>,
     actions: BTreeMap<String, Action>,
+    /// Those added this round, by buffer, owner, key and line: placed on the text as it
+    /// is after the round's edits, they do not follow them again.
+    fresh: std::collections::BTreeSet<(BufferId, String, String, usize)>,
 }
 
 impl Decorations {
     /// Adds a decoration, in the place of one of the owner's with the same key and line
     /// and kind of place.
     pub fn add(&mut self, buffer: BufferId, one: Decoration) -> Result<(), String> {
+        let fresh = (buffer, one.owner.clone(), one.key.clone(), one.line);
         let all = self.by_buffer.entry(buffer).or_default();
         let same = |old: &Decoration| {
             old.owner == one.owner
@@ -77,6 +81,7 @@ impl Decorations {
             }
             None => all.push(one),
         }
+        self.fresh.insert(fresh);
         Ok(())
     }
 
@@ -90,8 +95,10 @@ impl Decorations {
             return;
         };
         let last = text.len();
+        let fresh = &self.fresh;
         all.retain_mut(|one| {
-            if one.owner == skip {
+            let placed = (buffer, one.owner.clone(), one.key.clone(), one.line);
+            if one.owner == skip || fresh.contains(&placed) {
                 return true;
             }
             if let Kind::Range { start, end } = &mut one.kind {
@@ -116,6 +123,11 @@ impl Decorations {
             );
             matches!(one.kind, Kind::Range { .. }) || seen.insert(place)
         });
+    }
+
+    /// Ends a round: what was added in it follows the edits of the next.
+    pub fn settled(&mut self) {
+        self.fresh.clear();
     }
 
     /// Keeps the ranges of a buffer within its text, once the changes of a round are
@@ -230,6 +242,16 @@ mod tests {
             ..gutter("user", "r", 0)
         };
         all.add(buffer, range).unwrap();
+        // Added in this round, they are on the text after its edits: they stay.
+        let unchanged = all.of(buffer).to_vec();
+        all.follow(
+            buffer,
+            &ChangeSet::insert(0, "y\n"),
+            &Text::from("y\na\nb\nc\n"),
+            "debug",
+        );
+        assert_eq!(all.of(buffer), unchanged.as_slice());
+        all.settled();
         let lines = |all: &Decorations| -> Vec<usize> {
             all.of(buffer).iter().map(|one| one.line).collect()
         };

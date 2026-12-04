@@ -2,7 +2,7 @@
 //! launched or reached over TCP, several at once in two projects, requests of any
 //! kind from Scheme and hooks, and breakpoints that follow edits.
 
-mod common;
+use crate::common;
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

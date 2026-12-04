@@ -1,6 +1,6 @@
 //! Help, as `help.scm` gives it.
 
-mod common;
+use crate::common;
 
 use common::*;
 

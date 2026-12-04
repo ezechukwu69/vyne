@@ -50,5 +50,5 @@ wait, refused actions, and tasks that make cyclic garbage and check their data w
 commands define globals. For a longer run of the last:
 
 ```sh
-VYNE_SOAK_SECONDS=600 cargo test -p vyne-script --test tasks tasks_keep -- --nocapture
+VYNE_SOAK_SECONDS=600 cargo test -p vyne-script --test all tasks::tasks_keep -- --nocapture
 ```

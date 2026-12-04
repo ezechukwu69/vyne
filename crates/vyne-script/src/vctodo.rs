@@ -113,7 +113,10 @@ pub(crate) fn squash_message(root: &Path) -> Option<String> {
     )
     .ok()?;
     let done = std::fs::read_to_string(String::from_utf8_lossy(&said).trim()).ok()?;
-    let lines: Vec<&str> = done.lines().filter(|line| !line.trim().is_empty()).collect();
+    let lines: Vec<&str> = done
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     if lines.last()?.trim() != "break" {
         return None;
     }
@@ -126,7 +129,14 @@ pub(crate) fn squash_message(root: &Path) -> Option<String> {
     let message = |name: &str| -> Option<String> {
         let said = repository::query(
             root,
-            &["log", "-1", "--no-show-signature", "--format=%B", "--end-of-options", name],
+            &[
+                "log",
+                "-1",
+                "--no-show-signature",
+                "--format=%B",
+                "--end-of-options",
+                name,
+            ],
         )
         .ok()?;
         Some(String::from_utf8_lossy(&said).trim().to_owned())
@@ -301,7 +311,10 @@ fn range(root: &Path, base: &str) -> Result<Range, String> {
         .filter_map(|line| {
             let mut parts = line.split('\0');
             let (name, hash, head) = (parts.next()?, parts.next()?, parts.next()?);
-            let inside = commits.iter().chain(&merges).any(|commit| commit[0] == hash);
+            let inside = commits
+                .iter()
+                .chain(&merges)
+                .any(|commit| commit[0] == hash);
             (inside && head != "*").then(|| name.to_owned())
         })
         .collect();
@@ -428,15 +441,20 @@ fn checked(text: &str, range: &Range) -> Result<(String, Vec<String>), String> {
                     names.push(word);
                 }
                 if names.is_empty() {
-                    return Err(format!("Line {at}: merge needs the label of a branch to merge"));
+                    return Err(format!(
+                        "Line {at}: merge needs the label of a branch to merge"
+                    ));
                 }
                 let mut line = String::from("merge");
                 if flag.is_some() {
-                    let wanted = hash.len() >= 4 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+                    let wanted =
+                        hash.len() >= 4 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
                     let matches: Vec<&[String; 3]> = range
                         .merges
                         .iter()
-                        .filter(|commit| wanted && commit[0].starts_with(&hash.to_ascii_lowercase()))
+                        .filter(|commit| {
+                            wanted && commit[0].starts_with(&hash.to_ascii_lowercase())
+                        })
                         .collect();
                     let [commit] = matches.as_slice() else {
                         return Err(format!(
@@ -444,7 +462,10 @@ fn checked(text: &str, range: &Range) -> Result<(String, Vec<String>), String> {
                         ));
                     };
                     if seen.contains(&commit[0].as_str()) {
-                        return Err(format!("Line {at}: {} is on a line above as well", commit[1]));
+                        return Err(format!(
+                            "Line {at}: {} is on a line above as well",
+                            commit[1]
+                        ));
                     }
                     seen.push(&commit[0]);
                     line = format!("merge -C {}", commit[0]);
@@ -619,7 +640,10 @@ fn git_todo(root: &Path, onto: &str, flags: &[String], file: &Path) -> Result<St
 fn begin(root: &Path, base: &str, flags: &[String]) -> Result<Vec<String>, String> {
     ready(root)?;
     for flag in flags {
-        if !matches!(flag.as_str(), "--rebase-merges" | "--update-refs" | "--autostash") {
+        if !matches!(
+            flag.as_str(),
+            "--rebase-merges" | "--update-refs" | "--autostash"
+        ) {
             return Err(format!("{flag} is not an argument of the rebase todo"));
         }
     }
@@ -718,9 +742,12 @@ pub(crate) fn register(engine: &mut Engine) {
         "vc-git-rebase-save",
         |root: String, base: String, text: String| save(full(&root)?, &base, &text),
     );
-    engine.register_fn("vc-git-squash-message", |root: String| -> Result<String, String> {
-        Ok(squash_message(full(&root)?).unwrap_or_default())
-    });
+    engine.register_fn(
+        "vc-git-squash-message",
+        |root: String| -> Result<String, String> {
+            Ok(squash_message(full(&root)?).unwrap_or_default())
+        },
+    );
     engine.register_fn(
         "vc-git-rebase-forget",
         |root: String| -> Result<bool, String> {
@@ -803,9 +830,18 @@ mod tests {
             ("pick aaaa111 a\nbreak\n", "break"),
             ("pick aaaa111 a\nbogus bbbb222\n", "not a command"),
             ("pick ffff999 a\n", "not one of the commits"),
-            ("pick aaaa111 a\nfixup -C ffff999\n", "not one of the commits"),
-            ("pick aaaa111 a\nsquash -C bbbb222\n", "not one of the commits"),
-            ("pick aaaa111 a\nfixup -x bbbb222\n", "not one of the commits"),
+            (
+                "pick aaaa111 a\nfixup -C ffff999\n",
+                "not one of the commits",
+            ),
+            (
+                "pick aaaa111 a\nsquash -C bbbb222\n",
+                "not one of the commits",
+            ),
+            (
+                "pick aaaa111 a\nfixup -x bbbb222\n",
+                "not one of the commits",
+            ),
             ("pick aaaa111 a\npick aaaa111 b\n", "above as well"),
             ("fixup aaaa111 a\n", "none above"),
             ("drop aaaa111 a\nsquash bbbb222 b\n", "none above"),
@@ -825,20 +861,34 @@ mod tests {
 
     #[test]
     fn a_fixup_may_take_the_message_of_the_commit_it_folds_in() {
-        let out = check("pick aaaa111 a\nfixup -C bbbb222 b\nf -c cccc333 c\n", &plain()).unwrap();
+        let out = check(
+            "pick aaaa111 a\nfixup -C bbbb222 b\nf -c cccc333 c\n",
+            &plain(),
+        )
+        .unwrap();
         assert!(out.contains("\nfixup -C bbbb2220000"), "{out}");
         assert!(out.contains("\nfixup -c cccc3330000"), "{out}");
-        assert!(check("fixup -C aaaa111 a\n", &plain()).unwrap_err().contains("none above"));
+        assert!(
+            check("fixup -C aaaa111 a\n", &plain())
+                .unwrap_err()
+                .contains("none above")
+        );
     }
 
     #[test]
     fn a_fixup_with_a_message_is_given_to_git_as_fixup_c_and_a_squash_chain_goes_on_from_it() {
         // -C needs no stop; it only forgets what the chain had joined.
         let (text, chains) = for_git("pick aaa a\nsquash bbb b\nfixup -C ccc c\nsquash ddd d\n");
-        assert_eq!(text, "pick aaa a\nfixup bbb b\nfixup -C ccc c\nfixup ddd d\nbreak");
+        assert_eq!(
+            text,
+            "pick aaa a\nfixup bbb b\nfixup -C ccc c\nfixup ddd d\nbreak"
+        );
         assert_eq!(chains, [vec!["ddd"]]);
         let (text, chains) = for_git("pick aaa a\nfixup -C ccc c\npick eee e\n");
-        assert_eq!((text.as_str(), chains.len()), ("pick aaa a\nfixup -C ccc c\npick eee e", 0));
+        assert_eq!(
+            (text.as_str(), chains.len()),
+            ("pick aaa a\nfixup -C ccc c\npick eee e", 0)
+        );
         // -c stops, as a squash does, to open the message; nothing was joined to it.
         let (text, chains) = for_git("pick aaa a\nfixup -c ccc c\npick eee e\n");
         assert_eq!(text, "pick aaa a\nfixup -C ccc c\nbreak\npick eee e");
@@ -862,14 +912,38 @@ mod tests {
             ("label x\nlabel x\npick aaaa111 a\n", "made above as well"),
             ("reset nowhere\npick aaaa111 a\n", "not a label made above"),
             ("reset aaaa111\npick aaaa111 a\n", "not a label made above"),
-            ("label x\npick aaaa111 a\nmerge -c dddd444 x\n", "open an editor"),
-            ("label x\npick aaaa111 a\nmerge -C bbbb222 x\n", "not one merge"),
-            ("label x\npick aaaa111 a\nmerge -C dddd444 y\n", "not a label made above"),
-            ("label x\npick aaaa111 a\nmerge -C dddd444\n", "needs the label"),
-            ("label x\npick aaaa111 a\nmerge -C dddd444 x\nmerge -C dddd444 x\n", "above as well"),
-            ("pick aaaa111 a\nupdate-ref refs/heads/main\n", "not a local branch"),
-            ("pick aaaa111 a\nupdate-ref refs/tags/x\n", "not a local branch"),
-            ("pick aaaa111 a\nlabel x\nreset x\nfixup bbbb222 b\n", "none above"),
+            (
+                "label x\npick aaaa111 a\nmerge -c dddd444 x\n",
+                "open an editor",
+            ),
+            (
+                "label x\npick aaaa111 a\nmerge -C bbbb222 x\n",
+                "not one merge",
+            ),
+            (
+                "label x\npick aaaa111 a\nmerge -C dddd444 y\n",
+                "not a label made above",
+            ),
+            (
+                "label x\npick aaaa111 a\nmerge -C dddd444\n",
+                "needs the label",
+            ),
+            (
+                "label x\npick aaaa111 a\nmerge -C dddd444 x\nmerge -C dddd444 x\n",
+                "above as well",
+            ),
+            (
+                "pick aaaa111 a\nupdate-ref refs/heads/main\n",
+                "not a local branch",
+            ),
+            (
+                "pick aaaa111 a\nupdate-ref refs/tags/x\n",
+                "not a local branch",
+            ),
+            (
+                "pick aaaa111 a\nlabel x\nreset x\nfixup bbbb222 b\n",
+                "none above",
+            ),
             ("pick dddd444 merge topic\n", "not one of the commits"),
         ] {
             let said = check(text, &range).unwrap_err();

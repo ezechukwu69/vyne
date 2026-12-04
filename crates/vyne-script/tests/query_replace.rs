@@ -1,6 +1,6 @@
 //! `M-%` and `C-M-%`: stepping through matches with a key's answer for each.
 
-mod common;
+use crate::common;
 
 use common::*;
 

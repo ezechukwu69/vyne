@@ -1,6 +1,6 @@
 //! What Scheme can do with an open prompt, as `docs/features/prompts.md` describes.
 
-mod common;
+use crate::common;
 
 use std::sync::mpsc;
 
@@ -875,9 +875,18 @@ fn a_matching_style_that_fails_gives_way_to_words() {
 fn a_secret_prompt_answers_the_command_and_is_kept_nowhere() {
     let mut s = server();
     s.define("used", r#"(message! cx (string-append "len " (number->string (string-length (prompt-answer cx)))))"#);
-    s.command("ask-secret", "C-s", r#"(prompt-secret! cx "Passphrase: " "used")"#);
+    s.command(
+        "ask-secret",
+        "C-s",
+        r#"(prompt-secret! cx "Passphrase: " "used")"#,
+    );
     s.run("C-s s e c r e t");
-    let open = s.editor.session(A).unwrap().prompt().expect("a prompt is open");
+    let open = s
+        .editor
+        .session(A)
+        .unwrap()
+        .prompt()
+        .expect("a prompt is open");
     assert!(open.is_secret());
     s.run("RET");
     assert_eq!(s.heard(), ["len 6"], "the command is run with the answer");

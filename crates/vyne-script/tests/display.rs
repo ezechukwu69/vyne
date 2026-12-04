@@ -1,6 +1,6 @@
 //! Display rules: where buffers are shown, whatever shows them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

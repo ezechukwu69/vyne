@@ -1,6 +1,6 @@
 //! Names, and values that are one of a few words, may be given as symbols.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

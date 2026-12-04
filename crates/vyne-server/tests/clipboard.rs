@@ -1,6 +1,6 @@
 //! Kills and yanks as they reach the clipboard of a client that has one.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_protocol::*;

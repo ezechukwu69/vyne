@@ -755,7 +755,9 @@ impl Surface {
                     let under: Vec<&Row> = shown
                         .iter()
                         .copied()
-                        .filter(|row| !row.children && row.parent.as_deref() == Some(head.key.as_str()))
+                        .filter(|row| {
+                            !row.children && row.parent.as_deref() == Some(head.key.as_str())
+                        })
                         .collect();
                     if under.is_empty() && filtered {
                         continue;

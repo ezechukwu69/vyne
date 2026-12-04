@@ -1,6 +1,6 @@
 //! The code shown to users to copy does what it says.
 
-mod common;
+use crate::common;
 
 use common::*;
 

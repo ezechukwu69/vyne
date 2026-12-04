@@ -343,7 +343,14 @@ fn branch_act(
             })?;
             run_git(
                 root,
-                &["switch", "--no-track", "-c", name, "--end-of-options", "HEAD"],
+                &[
+                    "switch",
+                    "--no-track",
+                    "-c",
+                    name,
+                    "--end-of-options",
+                    "HEAD",
+                ],
                 true,
             )?;
             run_git(
@@ -367,7 +374,11 @@ fn branch_act(
                 ));
             }
             let target = resolve(root, other)?;
-            run_git(root, &["branch", "-f", "--end-of-options", name, &target], false)?;
+            run_git(
+                root,
+                &["branch", "-f", "--end-of-options", name, &target],
+                false,
+            )?;
         }
         "rename" => {
             let to = branch_name(root, other)?;
@@ -514,7 +525,14 @@ fn tree_act(
             let commit = resolve(root, branch)?;
             run_git(
                 root,
-                &["worktree", "add", "--detach", "--end-of-options", &place, &commit],
+                &[
+                    "worktree",
+                    "add",
+                    "--detach",
+                    "--end-of-options",
+                    &place,
+                    &commit,
+                ],
                 true,
             )?;
             Ok(place)
@@ -523,7 +541,11 @@ fn tree_act(
             // `branch` is where it goes. The main worktree and the one this window is in stay.
             let from = existing_tree(root, path)?;
             let to = tree_path(root, branch)?.to_string_lossy().into_owned();
-            run_git(root, &["worktree", "move", "--end-of-options", &from, &to], false)?;
+            run_git(
+                root,
+                &["worktree", "move", "--end-of-options", &from, &to],
+                false,
+            )?;
             Ok(to)
         }
         "lock" | "unlock" => {
@@ -540,7 +562,11 @@ fn tree_act(
                 arguments.extend(["--end-of-options", &place]);
                 run_git(root, &arguments, false)?;
             } else {
-                run_git(root, &["worktree", "unlock", "--end-of-options", &place], false)?;
+                run_git(
+                    root,
+                    &["worktree", "unlock", "--end-of-options", &place],
+                    false,
+                )?;
             }
             Ok(place)
         }

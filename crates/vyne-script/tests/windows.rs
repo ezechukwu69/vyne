@@ -1,6 +1,6 @@
 //! Whatever is done to windows, in whatever order, they stay sound.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

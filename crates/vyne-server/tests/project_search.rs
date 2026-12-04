@@ -1,6 +1,6 @@
 //! Searching a project and replacing in what was found, from Scheme.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

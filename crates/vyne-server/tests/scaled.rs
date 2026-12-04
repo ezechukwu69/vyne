@@ -1,6 +1,6 @@
 //! Lines of a scaled face count for more rows, for a client that draws them so.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

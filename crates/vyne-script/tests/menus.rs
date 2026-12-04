@@ -1,6 +1,6 @@
 //! Transient menus, as `menus.scm` gives them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::{Answered, Effect, Event, Menu};

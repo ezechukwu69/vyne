@@ -536,5 +536,5 @@ with a mistake in it. On 2026-11-30 it passed with `rust-analyzer`, `gopls`, `cl
 tried in a window. Those for Python, shell, HTML and CSS have not been run.
 
 ```bash
-cargo test -p vyne-server --test language the_servers_installed_here -- --ignored --nocapture
+cargo test -p vyne-server --test all language::the_servers_installed_here -- --ignored --nocapture
 ```

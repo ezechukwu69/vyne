@@ -79,7 +79,9 @@ pub fn askpass(socket: &Path, prompt: &str, out: &mut impl Write) -> Result<(), 
         }
         let Some(secret) = text.strip_prefix("answer ") else {
             scrub(text);
-            return Err("the editor gave an answer that was not understood".to_owned().into());
+            return Err("the editor gave an answer that was not understood"
+                .to_owned()
+                .into());
         };
         let mut line = String::with_capacity(secret.len() + 1);
         line.push_str(secret);

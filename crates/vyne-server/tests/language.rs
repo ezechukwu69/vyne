@@ -1,6 +1,6 @@
 //! Language servers, with one written here in place of any real one.
 
-mod common;
+use crate::common;
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;

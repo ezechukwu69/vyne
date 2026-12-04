@@ -1,6 +1,6 @@
 //! Commands that ask for their arguments, as `interactive.scm` gives them.
 
-mod common;
+use crate::common;
 
 use common::*;
 

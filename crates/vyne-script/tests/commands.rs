@@ -1,6 +1,6 @@
 //! Commands written in Scheme, run for the core as a server would.
 
-mod common;
+use crate::common;
 
 use std::sync::mpsc;
 

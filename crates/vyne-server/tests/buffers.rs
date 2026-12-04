@@ -1,6 +1,6 @@
 //! Killing and saving buffers through a running server, with real files.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

@@ -61,6 +61,7 @@
 
 - [Commands and keys](keys.md)
 - [Scheme function reference](reference/index.md)
+  - [agents](reference/agents.md)
   - [bookmarks](reference/bookmarks.md)
   - [browser](reference/browser.md)
   - [buffers](reference/buffers.md)

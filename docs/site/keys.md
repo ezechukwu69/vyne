@@ -1078,6 +1078,7 @@ See [Git](git.md).
 | `debug--watch` |  | Take what a watch came to. |
 | `debug--console` |  | Put what an expression came to in the console, and ask for the next. |
 | `debug--threads` |  | Ask which of the threads a session listed to choose. |
+| `debug--values` |  | Show the values of the locals of a stop at the ends of the lines near it. |
 
 ## Packages
 

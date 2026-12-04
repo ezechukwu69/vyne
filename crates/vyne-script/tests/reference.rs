@@ -35,12 +35,12 @@ fn the_reference_pages_are_current() {
     assert_eq!(
         written.keys().collect::<Vec<_>>(),
         pages.keys().collect::<Vec<_>>(),
-        "run: VYNE_BLESS=1 cargo test -p vyne-script --test reference"
+        "run: VYNE_BLESS=1 cargo test -p vyne-script --test all reference::"
     );
     for (name, page) in &pages {
         assert_eq!(
             &written[name], page,
-            "{name}: run VYNE_BLESS=1 cargo test -p vyne-script --test reference"
+            "{name}: run VYNE_BLESS=1 cargo test -p vyne-script --test all reference::"
         );
     }
 }

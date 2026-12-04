@@ -77,7 +77,7 @@ cargo test -p vyne-script --lib packages
 ```
 
 ```sh
-cargo test -p vyne-server --test packages
+cargo test -p vyne-server --test all packages::
 ```
 
 Both make local repositories and reach them with `file://`, so they use no network, and

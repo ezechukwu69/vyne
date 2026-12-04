@@ -113,7 +113,7 @@ meanwhile: the core does not bring it back to the cursor (`finish_script`).
 ## Measured
 
 On one Mac on 2026-11-29, a debug build, a project of 50,000 files in 500 directories
-(`cargo test -p vyne-script --test projects -- --ignored --nocapture`):
+(`cargo test -p vyne-script --test all projects:: -- --ignored --nocapture`):
 
 | What | Time |
 |---|---|

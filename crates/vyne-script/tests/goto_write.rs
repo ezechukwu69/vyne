@@ -1,6 +1,6 @@
 //! `goto-line` and `write-file`, as their keys run them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

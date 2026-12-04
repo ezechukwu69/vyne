@@ -1,6 +1,6 @@
 //! The mark, killing and yanking, as the keys run them.
 
-mod common;
+use crate::common;
 
 use common::*;
 

@@ -461,11 +461,20 @@ fn command(
             }
             let remote = remote_name(root, remote)?;
             let branch = ref_name(root, branch)?;
-            rest.extend(["push".to_owned(), "--progress".to_owned(), "--delete".to_owned()]);
+            rest.extend([
+                "push".to_owned(),
+                "--progress".to_owned(),
+                "--delete".to_owned(),
+            ]);
             separate(&mut rest);
             rest.push(remote.to_owned());
             rest.push(format!("refs/heads/{branch}"));
-            shown.extend(["push".to_owned(), "--delete".to_owned(), remote.to_owned(), branch.to_owned()]);
+            shown.extend([
+                "push".to_owned(),
+                "--delete".to_owned(),
+                remote.to_owned(),
+                branch.to_owned(),
+            ]);
         }
         "merge" => {
             rest.extend(["merge".to_owned(), "--no-edit".to_owned()]);

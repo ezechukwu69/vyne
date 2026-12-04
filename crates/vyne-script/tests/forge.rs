@@ -3,7 +3,7 @@
 //! asked: a server on this machine is asked with a token the test gives. No test needs
 //! the internet.
 
-mod common;
+use crate::common;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

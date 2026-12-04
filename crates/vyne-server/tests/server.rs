@@ -1,6 +1,6 @@
 //! The server as its clients see it.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::io::Write;

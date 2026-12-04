@@ -1,6 +1,6 @@
 //! Modes, their keys and their hooks, as Scheme declares them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

@@ -11,9 +11,11 @@ env:
   # Official GPUI needs 1.100 or newer; see docs/decisions/0002-gpui.md.
   RUST_TOOLCHAIN: "1.100.0"
 
-# Every job has 30 minutes. The checks of scripts/check.sh are split across jobs so that
-# each fits: formatting and clippy in one, the tests in shards of crates. A shard that
-# grows past the limit is split again, not given longer.
+# The whole run should end within ten minutes. The checks of scripts/check.sh are split
+# across jobs: formatting and clippy in one, the tests in shards. A shard that grows past
+# ten minutes is split again, not given longer. A public repository runs five macOS jobs
+# at once, so macOS runs the platform's crates here, and the Scheme tests, which are the
+# same on both, each night (macos-scheme.yml).
 jobs:
   lint:
     strategy:
@@ -46,21 +48,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
-        shard:
-          # The examples of every built-in take about ten minutes, so they run alone.
-          - name: script
-            crates: -p vyne-script -- --skip every_built_in_example_runs_its_command_without_complaint
-          - name: built-ins
-            crates: -p vyne-script --test built_ins every_built_in_example_runs_its_command_without_complaint
-          - name: server
-            crates: -p vyne-server -p vyne-acp
-          - name: clients
-            crates: -p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client
-          - name: board
-            crates: -p board-core -p board-exec -p board-git -p board-import -p board-integrations -p board-ipc -p board-mcp -p board-orchestrator -p board-store -p board-sync -p board-tray -p board-ui
-          # Everything not named above, so that a new crate is tested without being listed.
+        include:
+          # vyne-script's tests are one binary; its modules are split three ways by name
+          # (libtest runs the tests that match any filter), and the rest takes the others.
+          - { name: script 1, os: ubuntu-latest, crates: "-p vyne-script --test all -- words:: windows:: display::" }
+          - { name: script 2, os: ubuntu-latest, crates: "-p vyne-script --test all -- vc:: forge:: prompts:: killing:: goto_write::" }
+          - { name: script 3, os: ubuntu-latest, also: "-p vyne-script --lib --test soak", crates: "-p vyne-script --test all -- --skip every_built_in_example_runs_its_command_without_complaint --skip words:: --skip windows:: --skip display:: --skip vc:: --skip forge:: --skip prompts:: --skip killing:: --skip goto_write::" }
+          # The example of every built-in, split four ways.
+          - { name: built-ins 1, os: ubuntu-latest, examples: 1/4, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+          - { name: built-ins 2, os: ubuntu-latest, examples: 2/4, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+          - { name: built-ins 3, os: ubuntu-latest, examples: 3/4, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+          - { name: built-ins 4, os: ubuntu-latest, examples: 4/4, crates: "-p vyne-script --test all every_built_in_example_runs_its_command_without_complaint" }
+          - { name: server, os: ubuntu-latest, crates: "-p vyne-server -p vyne-acp" }
+          - { name: server, os: macos-latest, crates: "-p vyne-server -p vyne-acp" }
+          - { name: clients, os: ubuntu-latest, crates: "-p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client" }
+          - { name: clients, os: macos-latest, crates: "-p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client" }
+          - { name: board, os: ubuntu-latest, crates: "-p board-core -p board-exec -p board-git -p board-import -p board-integrations -p board-ipc -p board-mcp -p board-orchestrator -p board-store -p board-sync -p board-tray -p board-ui" }
+          # Everything not named above, so that a new crate is tested without being listed;
+          # on macOS the board's crates too.
           - name: rest
+            os: ubuntu-latest
             crates: >-
               --workspace --exclude vyne-script --exclude vyne-server --exclude vyne-acp
               --exclude vyne-gui --exclude vyne-tui --exclude vyne-cli --exclude vyne-client
@@ -68,9 +75,16 @@ jobs:
               --exclude board-integrations --exclude board-ipc --exclude board-mcp
               --exclude board-orchestrator --exclude board-store --exclude board-sync
               --exclude board-tray --exclude board-ui
-    name: test ${{ matrix.shard.name }} (${{ matrix.os }})
+          - name: rest
+            os: macos-latest
+            crates: >-
+              --workspace --exclude vyne-script --exclude vyne-server --exclude vyne-acp
+              --exclude vyne-gui --exclude vyne-tui --exclude vyne-cli --exclude vyne-client
+    name: test ${{ matrix.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20
+    env:
+      VYNE_EXAMPLES_SHARD: ${{ matrix.examples }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -86,5 +100,9 @@ jobs:
             libfreetype-dev libssl-dev libzstd-dev clang cmake pkg-config
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.shard.name }}
-      - run: cargo test --locked ${{ matrix.shard.crates }}
+          # The shards of one crate build the same, so they share a cache.
+          key: ${{ startsWith(matrix.name, 'script') && 'script' || startsWith(matrix.name, 'built-ins') && 'script' || matrix.name }}
+          save-if: ${{ !startsWith(matrix.name, 'built-ins') && matrix.name != 'script 2' && matrix.name != 'script 3' }}
+      - run: cargo test --locked ${{ matrix.crates }}
+      - if: matrix.also
+        run: cargo test --locked ${{ matrix.also }}

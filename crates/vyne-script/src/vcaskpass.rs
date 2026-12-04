@@ -30,7 +30,9 @@ enum State {
     /// Not yet in a prompt.
     Waiting,
     /// In a prompt; `gone` is since when that prompt has not been there.
-    Shown { gone: Option<Instant> },
+    Shown {
+        gone: Option<Instant>,
+    },
     Answered(String),
 }
 
@@ -254,7 +256,10 @@ mod tests {
             "another prompt is open: wait"
         );
         let shown = next();
-        assert_eq!(shown, vec![ticket.to_string(), "Password for 'https://x@h':".to_owned()]);
+        assert_eq!(
+            shown,
+            vec![ticket.to_string(), "Password for 'https://x@h':".to_owned()]
+        );
         assert!(!answer("zz", "s".to_owned()));
         assert!(answer(&shown[0], "hunter2".to_owned()));
         assert!(!answer(&shown[0], "again".to_owned()), "only once");
@@ -288,7 +293,10 @@ mod tests {
         use std::os::unix::fs::DirBuilderExt;
         let base = std::env::temp_dir().join(format!("vyne-ask-set-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&base)
+            .unwrap();
         let socket = base.join("s.sock");
         let sets = settings("/usr/bin/vyne", &socket);
         assert!(sets.contains(&"SSH_ASKPASS_REQUIRE=force".to_owned()));

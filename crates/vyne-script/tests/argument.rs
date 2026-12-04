@@ -1,6 +1,6 @@
 //! `C-u` and the numbers after it, the marks kept to go back to, and `C-l`.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;

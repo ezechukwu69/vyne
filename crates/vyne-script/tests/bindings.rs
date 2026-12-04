@@ -1,6 +1,6 @@
 //! Binding keys to commands given as themselves, as `(bind-key "C-/" undo)` does.
 
-mod common;
+use crate::common;
 
 use common::{A, Server};
 

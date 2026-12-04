@@ -112,7 +112,6 @@ fn started(place: &Place) -> (Killed, Client) {
     (server, client)
 }
 
-
 /// What the fake caller of Git or ssh does: runs `vyne` with `VYNE_ASKPASS=1` and the
 /// question as its only argument, as they do.
 fn caller(place: &Place) -> Child {
@@ -146,9 +145,7 @@ fn holding(directory: &Path, needle: &str, found: &mut Vec<PathBuf>) {
         if kind.is_dir() {
             holding(&path, needle, found);
         } else if kind.is_file()
-            && fs::read(&path).is_ok_and(|bytes| {
-                String::from_utf8_lossy(&bytes).contains(needle)
-            })
+            && fs::read(&path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(needle))
         {
             found.push(path);
         }
@@ -179,14 +176,24 @@ fn the_secret_typed_in_the_dots_prompt_reaches_the_caller_and_nowhere_else() {
     let mut tool = caller(&place);
     let mut all = String::new();
     assert!(
-        seen_until(&mut client, "Password for", Duration::from_secs(30), &mut all),
+        seen_until(
+            &mut client,
+            "Password for",
+            Duration::from_secs(30),
+            &mut all
+        ),
         "the question was shown"
     );
     for letter in SECRET.chars() {
         keyed(&mut client, &[&letter.to_string()]);
     }
     assert!(
-        seen_until(&mut client, "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}", Duration::from_secs(10), &mut all),
+        seen_until(
+            &mut client,
+            "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}",
+            Duration::from_secs(10),
+            &mut all
+        ),
         "the input shows as dots"
     );
     keyed(&mut client, &["RET"]);
@@ -196,10 +203,21 @@ fn the_secret_typed_in_the_dots_prompt_reaches_the_caller_and_nowhere_else() {
         format!("{SECRET}\n"),
         "the secret is on the caller's standard output alone"
     );
-    assert_eq!(fs::read_to_string(place.directory.join("caller.err")).unwrap(), "");
+    assert_eq!(
+        fs::read_to_string(place.directory.join("caller.err")).unwrap(),
+        ""
+    );
     // Drain what the window was sent after the answer.
-    let _ = seen_until(&mut client, "never appears", Duration::from_secs(1), &mut all);
-    assert!(!all.contains(SECRET), "no view of the window held the secret");
+    let _ = seen_until(
+        &mut client,
+        "never appears",
+        Duration::from_secs(1),
+        &mut all,
+    );
+    assert!(
+        !all.contains(SECRET),
+        "no view of the window held the secret"
+    );
     let mut found = Vec::new();
     holding(&place.directory, SECRET, &mut found);
     found.retain(|path| path.file_name().is_none_or(|name| name != "caller.out"));
@@ -212,10 +230,18 @@ fn cancelling_the_prompt_fails_the_caller_and_prints_nothing() {
     let (_server, mut client) = started(&place);
     let mut tool = caller(&place);
     let mut all = String::new();
-    assert!(seen_until(&mut client, "Password for", Duration::from_secs(30), &mut all));
+    assert!(seen_until(
+        &mut client,
+        "Password for",
+        Duration::from_secs(30),
+        &mut all
+    ));
     keyed(&mut client, &["a", "b", "C-g"]);
     assert_eq!(finished(&mut tool), Some(1), "the caller failed");
-    assert_eq!(fs::read_to_string(place.directory.join("caller.out")).unwrap(), "");
+    assert_eq!(
+        fs::read_to_string(place.directory.join("caller.out")).unwrap(),
+        ""
+    );
     assert!(
         fs::read_to_string(place.directory.join("caller.err"))
             .unwrap()
@@ -228,5 +254,8 @@ fn with_no_server_the_caller_fails_at_once() {
     let place = Place::new("none");
     let mut tool = caller(&place);
     assert_eq!(finished(&mut tool), Some(1));
-    assert_eq!(fs::read_to_string(place.directory.join("caller.out")).unwrap(), "");
+    assert_eq!(
+        fs::read_to_string(place.directory.join("caller.out")).unwrap(),
+        ""
+    );
 }

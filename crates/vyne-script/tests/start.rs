@@ -1,7 +1,7 @@
 //! The start screen: it opens as a surface, lists the known projects, and its tiles and
 //! keys ask for the Board window.
 
-mod common;
+use crate::common;
 
 use common::*;
 

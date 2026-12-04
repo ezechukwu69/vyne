@@ -2,7 +2,7 @@
 //! `api/<version>.txt`; see `docs/decisions/0012-api-stability.md`. Run with
 //! `VYNE_BLESS=1` to add new names to it, which never takes one away.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -95,7 +95,7 @@ fn what_this_version_of_the_interface_promised_is_still_there() {
     let new: Vec<&String> = now.difference(&promised).collect();
     assert!(
         new.is_empty(),
-        "promise these too, with VYNE_BLESS=1 cargo test -p vyne-script --test stability: \
+        "promise these too, with VYNE_BLESS=1 cargo test -p vyne-script --test all stability::: \
          {new:#?}"
     );
 }

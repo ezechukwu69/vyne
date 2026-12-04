@@ -1,7 +1,7 @@
 //! `http-request` and `http-request!` (H1), against a small server on this machine.
 //! No test needs the internet.
 
-mod common;
+use crate::common;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

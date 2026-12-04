@@ -1,7 +1,7 @@
 //! The results buffer of the `search` package: drawn as headers over stretches of lines,
 //! edited in place, and replaced in, with one undo.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

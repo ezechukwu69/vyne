@@ -1,6 +1,6 @@
 //! Grammars as scripts connect them to buffers.
 
-mod common;
+use crate::common;
 
 use vyne_core::{ChangeSet, Event, Origin, Selection, SelectionRange, Transaction};
 

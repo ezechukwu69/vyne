@@ -341,7 +341,9 @@ fn switch_ok(switch: &str) -> Result<(), String> {
         .iter()
         .find_map(|name| switch.strip_prefix(name));
     match (switch, filter) {
-        ("--first-parent" | "--no-merges" | "--follow" | "--no-graph" | "--no-decorate", _) => Ok(()),
+        ("--first-parent" | "--no-merges" | "--follow" | "--no-graph" | "--no-decorate", _) => {
+            Ok(())
+        }
         _ if switch.starts_with("--max-count=") => switch["--max-count=".len()..]
             .parse::<usize>()
             .ok()
@@ -399,12 +401,18 @@ fn git_switches(switches: &[String]) -> Vec<String> {
         .iter()
         .any(|s| s.starts_with("--author=") || s.starts_with("--grep="))
     {
-        out.extend(["--fixed-strings".to_owned(), "--regexp-ignore-case".to_owned()]);
+        out.extend([
+            "--fixed-strings".to_owned(),
+            "--regexp-ignore-case".to_owned(),
+        ]);
     }
     out.extend(
         switches
             .iter()
-            .filter(|s| !matches!(s.as_str(), "--no-graph" | "--no-decorate") && !s.starts_with("--max-count="))
+            .filter(|s| {
+                !matches!(s.as_str(), "--no-graph" | "--no-decorate")
+                    && !s.starts_with("--max-count=")
+            })
             .cloned(),
     );
     out
@@ -415,7 +423,10 @@ fn selection(root: &Path, kind: &str, target: &str) -> Result<(Vec<String>, Vec<
     match kind {
         "current" => Ok((vec![], vec!["HEAD".to_owned()])),
         // The stash's commits are not history.
-        "all" => Ok((vec!["--exclude=refs/stash".to_owned(), "--all".to_owned()], vec![])),
+        "all" => Ok((
+            vec!["--exclude=refs/stash".to_owned(), "--all".to_owned()],
+            vec![],
+        )),
         "branches" => Ok((vec!["--branches".to_owned()], vec![])),
         "rev" => {
             let named = revision(target)?;
@@ -433,7 +444,12 @@ fn selection(root: &Path, kind: &str, target: &str) -> Result<(Vec<String>, Vec<
 
 /// How many commits the log holds in all (capped by `--max-count`), or "" if Git cannot
 /// say: `--follow` is a `git log` option that `rev-list` does not have.
-fn git_log_total(root: &Path, kind: &str, target: &str, options: &[String]) -> Result<String, String> {
+fn git_log_total(
+    root: &Path,
+    kind: &str,
+    target: &str,
+    options: &[String],
+) -> Result<String, String> {
     let (switches, paths) = split_options(options)?;
     // Neither `--follow` nor a pickaxe (`-S`, `-G`) is a thing `rev-list` counts.
     if switches
@@ -459,8 +475,13 @@ fn git_log_total(root: &Path, kind: &str, target: &str, options: &[String]) -> R
     }
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let said = repository::query(root, &arguments)?;
-    let total: usize = String::from_utf8_lossy(&said).trim().parse().map_err(|_| "Git gave no count".to_owned())?;
-    Ok(max_count(&switches).map_or(total, |max| total.min(max)).to_string())
+    let total: usize = String::from_utf8_lossy(&said)
+        .trim()
+        .parse()
+        .map_err(|_| "Git gave no count".to_owned())?;
+    Ok(max_count(&switches)
+        .map_or(total, |max| total.min(max))
+        .to_string())
 }
 
 /// One page of the log: `count` commits after `skip`, of the current branch ("current"),
@@ -483,7 +504,9 @@ fn git_log(
     if max.is_some_and(|max| skip >= max) {
         return Ok(vec![lanes.to_vec()]);
     }
-    let count = count.clamp(1, 1000).min(max.map_or(usize::MAX, |max| max - skip));
+    let count = count
+        .clamp(1, 1000)
+        .min(max.map_or(usize::MAX, |max| max - skip));
     let mut arguments: Vec<String> = [
         "log",
         "--no-color",
@@ -648,13 +671,12 @@ pub(crate) fn names_programs(root: &Path) -> Result<bool, String> {
 
 /// The full hashes of a commit's parents, first parent first.
 fn parent_hashes(root: &Path, hash: &str) -> Result<Vec<String>, String> {
-    let said = repository::query(root, &["rev-list", "--parents", "-n", "1", "--end-of-options", hash])?;
+    let said = repository::query(
+        root,
+        &["rev-list", "--parents", "-n", "1", "--end-of-options", hash],
+    )?;
     let said = String::from_utf8_lossy(&said);
-    Ok(said
-        .split_whitespace()
-        .skip(1)
-        .map(str::to_owned)
-        .collect())
+    Ok(said.split_whitespace().skip(1).map(str::to_owned).collect())
 }
 
 /// The parents of a commit, first parent first, each as its short hash and its subject:
@@ -666,7 +688,14 @@ fn parents(root: &Path, rev: &str) -> Result<Vec<String>, String> {
         .map(|parent| {
             let said = repository::query(
                 root,
-                &["log", "-1", "--no-show-signature", "--format=%h %s", "--end-of-options", parent],
+                &[
+                    "log",
+                    "-1",
+                    "--no-show-signature",
+                    "--format=%h %s",
+                    "--end-of-options",
+                    parent,
+                ],
             )?;
             Ok(String::from_utf8_lossy(&said).trim().to_owned())
         })
@@ -676,10 +705,17 @@ fn parents(root: &Path, rev: &str) -> Result<Vec<String>, String> {
 /// The `-m` of a cherry-pick or a revert of a commit with `count` parents: a merge needs
 /// `mainline`, the number from 1 of the parent that stays the mainline, and a commit that
 /// is not a merge takes none.
-fn mainline_for(action: &str, short: &str, count: usize, mainline: &str) -> Result<Option<String>, String> {
+fn mainline_for(
+    action: &str,
+    short: &str,
+    count: usize,
+    mainline: &str,
+) -> Result<Option<String>, String> {
     match (count > 1, mainline) {
         (false, "") => Ok(None),
-        (false, _) => Err(format!("{short} is not a merge, so it has no mainline to {action} by")),
+        (false, _) => Err(format!(
+            "{short} is not a merge, so it has no mainline to {action} by"
+        )),
         (true, "") => Err(format!(
             "{short} is a merge: say which of its {count} parents is the mainline, from 1 to {count}"
         )),
@@ -688,7 +724,9 @@ fn mainline_for(action: &str, short: &str, count: usize, mainline: &str) -> Resu
             .ok()
             .filter(|n| (1..=count).contains(n))
             .map(|n| Some(n.to_string()))
-            .ok_or_else(|| format!("The mainline of {short} is a number from 1 to {count}, not {number:?}")),
+            .ok_or_else(|| {
+                format!("The mainline of {short} is a number from 1 to {count}, not {number:?}")
+            }),
     }
 }
 

@@ -1,7 +1,7 @@
 //! What Git says of files, through a running server and real repositories. Passes
 //! without doing anything where there is no `git`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

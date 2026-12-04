@@ -1,6 +1,6 @@
 //! Reading views again: the registry of modes, reload-view and reload-all-views.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

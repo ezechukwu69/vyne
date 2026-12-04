@@ -1481,7 +1481,9 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-jj-conflict-labels", |root: String, path: String| {
         conflict_labels(absolute(&root)?, &path)
     });
-    engine.register_fn("vc-jj-take-snapshot", |root: String| snapshot(absolute(&root)?));
+    engine.register_fn("vc-jj-take-snapshot", |root: String| {
+        snapshot(absolute(&root)?)
+    });
     engine.register_fn("vc-jj-write-message", |root: String, text: String| {
         write_message(absolute(&root)?, &text)
     });
@@ -1696,10 +1698,15 @@ mod tests {
         );
         assert_eq!(found[1][4], "0");
         assert_eq!(
-            shorten_ids("create bookmark main pointing to commit 6c96a4308c4bd10c53a861af2c856e303bbb2999"),
+            shorten_ids(
+                "create bookmark main pointing to commit 6c96a4308c4bd10c53a861af2c856e303bbb2999"
+            ),
             "create bookmark main pointing to commit 6c96a4308c4b"
         );
-        assert_eq!(shorten_ids("snapshot working copy 3fa2"), "snapshot working copy 3fa2");
+        assert_eq!(
+            shorten_ids("snapshot working copy 3fa2"),
+            "snapshot working copy 3fa2"
+        );
         // The remote that Git keeps for itself, and a bookmark that is gone, are left out.
         let said = format!(
             "m9-git-jj{FIELD}{FIELD}0{FIELD}0{FIELD}{RECORD}\nm9-git-jj{FIELD}origin{FIELD}1{FIELD}1{FIELD}31101e59{RECORD}\nmain{FIELD}{FIELD}0{FIELD}1{FIELD}c9a705d4{RECORD}\nmain{FIELD}git{FIELD}1{FIELD}1{FIELD}c9a705d4{RECORD}\n"

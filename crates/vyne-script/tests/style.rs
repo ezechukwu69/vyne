@@ -1,7 +1,7 @@
 //! The themes and settings Vyne ships, which are the owner's design, and what a
 //! script may do with them.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 

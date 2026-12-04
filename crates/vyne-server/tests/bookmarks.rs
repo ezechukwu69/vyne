@@ -1,7 +1,7 @@
 //! Bookmarks through a running server: old files of them, places found again by their
 //! text, directory listings, and the list to read and change, with Evil's marks.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

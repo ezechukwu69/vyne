@@ -1,6 +1,6 @@
 //! Transposing characters and words and changing case, as the keys run them.
 
-mod common;
+use crate::common;
 
 use common::*;
 

@@ -1,6 +1,6 @@
 //! Vyne's own commands and keys, as `commands.scm` declares them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;
@@ -146,6 +146,26 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         .filter(|command| only.as_ref().is_none_or(|only| command.category == *only))
         // The % commands are for other commands to run; M-x does not offer them.
         .filter(|command| !command.name.starts_with('%'))
+        .collect();
+    // VYNE_EXAMPLES_SHARD=2/4 runs the second quarter, so CI can split them across jobs.
+    let shard = std::env::var("VYNE_EXAMPLES_SHARD")
+        .ok()
+        .filter(|shard| !shard.is_empty());
+    let shard = shard.map(|shard| {
+        let (one, of) = shard
+            .split_once('/')
+            .expect("VYNE_EXAMPLES_SHARD is like 2/4");
+        let number = |text: &str| {
+            text.parse::<usize>()
+                .expect("VYNE_EXAMPLES_SHARD is numbers")
+        };
+        (number(one) - 1, number(of))
+    });
+    let commands: Vec<Command> = commands
+        .into_iter()
+        .enumerate()
+        .filter(|(at, _)| shard.is_none_or(|(one, of)| at % of == one))
+        .map(|(_, command)| command)
         .collect();
     // Each example starts its own engine, so they run on every core at once.
     let next = std::sync::atomic::AtomicUsize::new(0);

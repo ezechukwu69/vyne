@@ -1,7 +1,7 @@
 //! The `vc` package over a throwaway Jujutsu repository (J1 and J2). They need `jj`, and
 //! do nothing where it is not installed (CI has none yet).
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 use vyne_core::{Effect, Event, ProcessEnd, ProcessJob};
@@ -882,7 +882,9 @@ fn rebase_moves_the_change_at_point_after_a_question_and_a_choice_from_the_log()
     );
     answer(&mut s, &first);
     assert!(
-        question(&s).is_some_and(|label| label.contains(" alone onto ") && label.contains("rewrites history")),
+        question(&s).is_some_and(
+            |label| label.contains(" alone onto ") && label.contains("rewrites history")
+        ),
         "{:?}",
         question(&s)
     );
@@ -893,7 +895,10 @@ fn rebase_moves_the_change_at_point_after_a_question_and_a_choice_from_the_log()
     answer(&mut s, "yes");
     until(&mut s, started);
     let command = run_process(&mut s);
-    assert!(command.iter().any(|part| part == "--source=@"), "{command:?}");
+    assert!(
+        command.iter().any(|part| part == "--source=@"),
+        "{command:?}"
+    );
     wait_for(&mut s, &process_name(&r), "✓ jj rebase");
     assert_eq!(change_id(&r, "@-"), first);
     // The side change is untouched, and a change cannot be rebased onto a bad name.

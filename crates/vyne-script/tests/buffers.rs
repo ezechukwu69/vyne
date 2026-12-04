@@ -1,6 +1,6 @@
 //! `kill-buffer` and `save-some-buffers`, as `commands.scm` writes them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use vyne_core::*;
