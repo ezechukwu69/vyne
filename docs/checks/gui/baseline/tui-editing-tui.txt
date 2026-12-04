@@ -26,7 +26,7 @@
 ▸ open-link                         browser: Ask whether to open the web address under the cursor, else C-c RETs
   open-link-clicked                 browser: Ask where to open the web address a click in a read-only buffer lan
   open-link-run                     browser: Open the link open-link asked about, where it was told.
-  agent-session-open                agents: Open the panel of the agent session of the row the cursor is on.
+  agent-session-open                agents: Open the panel of the agent session of the row the cursor is on; for
   board-open                        start: Open the Vyne Board window, the same as running vyne board.    C-c v
   bookmark-list-open                bookmarks: Go to the place of the bookmark on this line of the list.
   bookmark-list-open-other-window   bookmarks: Show the place of the bookmark on this line in another window.
