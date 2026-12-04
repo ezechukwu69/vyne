@@ -913,10 +913,16 @@ fn summarize_bisect(
             .find(|line| predicate(line))
             .map(|line| line.trim().to_owned())
     };
-    if let Some(line) = lines
-        .iter()
-        .find(|line| line.trim_end().ends_with("is the first bad commit"))
-    {
+    // "<hash> is the first bad commit"; Git 2.47 and later quote the term, which may be
+    // one the bisect was started with: "is the first 'new' commit".
+    if let Some(line) = lines.iter().find(|line| {
+        let line = line.trim_end();
+        let hash = line.split(' ').next().unwrap_or("");
+        hash.len() >= 7
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+            && line.contains(" is the first ")
+            && line.ends_with(" commit")
+    }) {
         let hash: String = line.trim().chars().take(7).collect();
         return done("ok", format!("found: {hash} is the first bad commit"), "");
     }
@@ -1042,6 +1048,30 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_bad_commit_is_found_in_old_and_new_words() {
+        let done = |state: &str, said: String, _: &str| vec![state.to_owned(), said];
+        let hash = "fd9a0a992575cc8b339a6cf8a6c13361725c714d";
+        for line in [
+            format!("{hash} is the first bad commit"),
+            format!("{hash} is the first 'bad' commit"),
+            format!("{hash} is the first 'new' commit"),
+        ] {
+            let lines = [
+                "Bisecting: 0 revisions left to test after this",
+                line.as_str(),
+            ];
+            let said = summarize_bisect("bisect-run", &lines, 0, done);
+            assert_eq!(said[1], "found: fd9a0a9 is the first bad commit", "{line}");
+        }
+        let lines = [
+            "running 'sh' '-c' 'test 1'",
+            "bisect found first 'bad' commit",
+        ];
+        let said = summarize_bisect("bisect-run", &lines, 0, done);
+        assert!(!said[1].starts_with("found"), "{said:?}");
+    }
 
     #[test]
     fn a_url_loses_its_user_and_password() {
