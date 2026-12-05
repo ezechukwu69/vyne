@@ -106,6 +106,22 @@ impl Editor {
                     text,
                     then,
                 } => self.agent_write(session, (agent, group), path, &text, &then, effects),
+                ProjectAction::Reformat {
+                    buffer,
+                    version,
+                    text,
+                    save,
+                    then,
+                } => self.reformat(session, buffer, version, &text, save, &then, effects),
+                ProjectAction::Linted {
+                    buffer,
+                    version,
+                    source,
+                    found,
+                } => self.linted(buffer, version, source, found),
+                ProjectAction::Diagnostics { then } => {
+                    self.list_diagnostics(session, &then, effects);
+                }
                 ProjectAction::AgentUndo { agent, group, then } => {
                     self.agent_undo(session, (agent, group), then, effects);
                 }

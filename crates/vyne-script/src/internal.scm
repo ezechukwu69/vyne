@@ -1988,6 +1988,24 @@
             "Go to a place, a list of a path, line and column, keeping where the cursor was for go-back."
             "(%go-to-place cx (list \"/etc/hosts\" 1 0))")
 
+(%document! "%run-tool"
+            "internal"
+            "words directory file input seconds"
+            "Run a program, without a shell, in a directory with the input given it, ending it and all it started after the seconds, and return its exit code, what it printed and the end of what it complained of, as strings. {file} in a word is the file and the word {edition} the Rust edition there. It waits, so call it in a task or beside typing."
+            "(lambda () (%run-tool (list \"cat\") \"/tmp\" \"/tmp/a\" \"text\" 5))")
+
+(%document! "%lint-lines"
+            "internal"
+            "pattern printed"
+            "Return, for each line of what a linter printed that a regular expression fits, the line of the output from zero and the expression's first four groups."
+            "(%lint-lines \"^(\\d+):(\\d+): (\\w+): (.*)$\" \"1:2: warning: odd\")")
+
+(%document! "%tool-found?"
+            "internal"
+            "program"
+            "Return whether a program is on the path, or for a name with a / is a file."
+            "(%tool-found? \"sh\")")
+
 (%document! "%tags"
             "internal"
             "directory name"

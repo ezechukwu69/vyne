@@ -329,7 +329,9 @@ pub enum Action {
     /// Have a server give what is at the cursor this name.
     Rename { name: String },
     /// Have a server lay out the buffer, or what is selected.
-    Format,
+    /// Have the language server lay out the buffer; with `save`, then write it without
+    /// the hooks of saving, which have run already.
+    Format { save: bool },
     /// Have a server carry out the code action of this key.
     RunAction { key: u64 },
     /// Do something about workspaces.

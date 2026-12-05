@@ -9,6 +9,7 @@ mod clipboard;
 mod debug;
 mod evil;
 mod files;
+mod formatting;
 mod git;
 mod language;
 mod open_window;

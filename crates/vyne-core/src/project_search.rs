@@ -3,6 +3,8 @@
 //! as a [`ProjectJob`], another thread runs it and hands the matches back in batches
 //! as [`ProjectReport`]s. See `docs/features/project-search.md`.
 
+use crate::editor::BufferId;
+use crate::language::Finding;
 use std::collections::BTreeMap;
 use std::fs;
 use std::ops::Range;
@@ -365,6 +367,24 @@ pub enum ProjectAction {
         text: String,
         then: String,
     },
+    /// Make the buffer hold `text`, made by a formatter of the text of `version`, as one
+    /// change, and with `save` then write it without the hooks of saving. Tells `formatted` and `done`, `unchanged`, `stale` or `refused`.
+    Reformat {
+        buffer: BufferId,
+        version: u64,
+        text: String,
+        save: bool,
+        then: String,
+    },
+    /// Keep what a linter of the name `source` found in the text of `version`.
+    Linted {
+        buffer: BufferId,
+        version: u64,
+        source: String,
+        found: Vec<Finding>,
+    },
+    /// Tell `diagnostics` and everything said to be wrong in the open buffers.
+    Diagnostics { then: String },
     /// Undo what the named agent's changes of one `group` did, in every buffer, or in none
     /// if one cannot be. Tells `agent-undone`, then `done` and how many buffers changed,
     /// or `blocked` and the name of the buffer in the way.

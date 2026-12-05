@@ -157,6 +157,12 @@ command describe-key
 command describe-mode
 command describe-symbol-at-point
 command describe-variable
+command diagnostics-fix
+command diagnostics-format
+command diagnostics-mode
+command diagnostics-next
+command diagnostics-open
+command diagnostics-previous
 command diff-mode
 command digit-argument
 command dired
@@ -180,6 +186,7 @@ command dired-unmark-backward
 command dired-up-directory
 command discard-recovery-data
 command discard-server-changes
+command distrust-project-tools
 command dock-popup
 command downcase-region
 command downcase-word
@@ -502,6 +509,9 @@ command kill-line
 command kill-region
 command kill-ring-save
 command kill-word
+command lint-buffer
+command lint-fix
+command list-diagnostics
 command load-theme
 command location-list-mode
 command lsp-restart
@@ -724,6 +734,7 @@ command toggle-relative-line-numbers
 command toml-mode
 command transpose-chars
 command transpose-words
+command trust-project-tools
 command tsx-mode
 command typescript-mode
 command ui-event
@@ -1265,6 +1276,8 @@ function (agent-undo! cx agent group command)
 function (agent-write! cx agent group path text command)
 function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
+function (apply-formatted! cx id version text save command)
+function (ask-all-diagnostics! cx command)
 function (ask-language-server! cx question command)
 function (ask-language-server-question! cx)
 function (ask-servers-before-files! cx changes command data)
@@ -1346,10 +1359,12 @@ function (define-debug-configuration! project name adapter request arguments)
 function (define-documented (name . arguments) category description example body ...)
 function (define-error-pattern! name pattern)
 function (define-face name . attributes)
+function (define-formatter! mode commands)
 function (define-helper-command name helper category description example interactive)
 function (define-interactive name category description example readers procedure)
 function (define-key-row! which keys)
 function (define-language-server! name command modes roots [files options])
+function (define-linter! mode name command pattern fix)
 function (define-major-mode name title description files)
 function (define-matching-style name procedure)
 function (define-menu name title description groups)
@@ -1407,6 +1422,7 @@ function (forge-suggestions kind line start body)
 function (forge-viewed root hosts base number path viewed)
 function (forget-project! root)
 function (format-with-server! cx)
+function (format-with-server-and-save! cx)
 function (forward-server-requests! name notification partner command reply)
 function (framed options-or-element . elements)
 function (function-documentation name)
@@ -1599,6 +1615,7 @@ function (set-history-order! cx on)
 function (set-key-row! cx keys)
 function (set-language-server-settings! name settings)
 function (set-language-server-trace! name level)
+function (set-linter-diagnostics! cx id version source findings)
 function (set-major-mode! cx name)
 function (set-mark! cx positions)
 function (set-mark-active! cx active)
@@ -1837,6 +1854,7 @@ mode compilation-mode major
 mode completion input
 mode css-mode major
 mode dart-mode major
+mode diagnostics-mode major
 mode diff-mode major
 mode dired-mode major
 mode env-mode major
@@ -1942,6 +1960,7 @@ setting font-size integer
 setting font-style string
 setting font-weight integer
 setting forge-hosts string
+setting format-on-save boolean
 setting format-on-type boolean
 setting git-indicators boolean
 setting grammar string
@@ -1960,6 +1979,8 @@ setting language-servers boolean
 setting ligatures boolean
 setting line-height integer
 setting line-numbers string
+setting lint-on-idle boolean
+setting lint-on-save boolean
 setting margin-width integer
 setting matching-style string
 setting menu-row-height integer
@@ -1991,6 +2012,7 @@ setting text-scale integer
 setting theme-dark string
 setting theme-light string
 setting title-bar boolean
+setting tool-seconds integer
 setting trim-trailing-whitespace boolean
 setting vc-trash string
 setting which-key boolean

@@ -83,7 +83,7 @@ pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
     keep_state_in, size_text, state_directory,
 };
-pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
+pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_groups, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use git::{
     COMPARED_BYTES, CompareJob, Comparison, GIT_SETTING, GitFile, GitState, change_mark,
@@ -96,10 +96,10 @@ pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
 pub use language::{
-    Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Forward,
-    InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated, ProjectSymbol,
-    Query, Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting, ServerSymbol,
-    Severity, SignatureHelp, TextEdit, Token,
+    Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Finding,
+    Forward, InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated,
+    ProjectSymbol, Query, Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting,
+    ServerSymbol, Severity, SignatureHelp, TextEdit, Token,
 };
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{

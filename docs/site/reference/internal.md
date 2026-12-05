@@ -2279,6 +2279,20 @@ Example:
 (%link "undo")
 ```
 
+## `%lint-lines`
+
+```scheme
+(%lint-lines pattern printed)
+```
+
+Return, for each line of what a linter printed that a regular expression fits, the line of the output from zero and the expression's first four groups.
+
+Example:
+
+```scheme
+(%lint-lines "^(\d+):(\d+): (\w+): (.*)$" "1:2: warning: odd")
+```
+
 ## `%load-built-grammar!`
 
 ```scheme
@@ -3819,6 +3833,20 @@ Example:
 (%run-hooks (list (list "buffer-killed-hook" "notes.txt" "")) cx)
 ```
 
+## `%run-tool`
+
+```scheme
+(%run-tool words directory file input seconds)
+```
+
+Run a program, without a shell, in a directory with the input given it, ending it and all it started after the seconds, and return its exit code, what it printed and the end of what it complained of, as strings. {file} in a word is the file and the word {edition} the Rust edition there. It waits, so call it in a task or beside typing.
+
+Example:
+
+```scheme
+(lambda () (%run-tool (list "cat") "/tmp" "/tmp/a" "text" 5))
+```
+
 ## `%runs`
 
 ```scheme
@@ -4826,6 +4854,20 @@ Example:
 
 ```scheme
 (%told-symbols (list "symbols" "a" "function" "0" "0" "1" "0"))
+```
+
+## `%tool-found?`
+
+```scheme
+(%tool-found? program)
+```
+
+Return whether a program is on the path, or for a name with a / is a file.
+
+Example:
+
+```scheme
+(%tool-found? "sh")
 ```
 
 ## `%transpose`

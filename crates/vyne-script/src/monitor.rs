@@ -133,6 +133,20 @@ pub(crate) fn list_git(pid: u32, arguments: &[String]) -> Listed {
     Listed(pid)
 }
 
+/// Lists a formatter or linter, which leads a group of its own, until the guard drops.
+pub(crate) fn list_tool(pid: u32, arguments: &[String]) -> Listed {
+    track(Tracked {
+        pid,
+        name: arguments.first().cloned().unwrap_or_default(),
+        kind: "formatter or linter".to_owned(),
+        started_by: "the editor, checking or laying out a file".to_owned(),
+        why: arguments.join(" "),
+        group: true,
+        stop: Stop::Allowed("The file is not formatted or linted this time.".to_owned()),
+    });
+    Listed(pid)
+}
+
 /// Lists an HTTP request that is running until the returned guard is dropped. It is a
 /// thread of the editor, not a process, so it has no number (0) and no figures; only the
 /// method and host are shown, never the path, query or headers.

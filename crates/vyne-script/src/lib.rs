@@ -29,6 +29,7 @@ mod syntax;
 mod tags;
 mod tasks;
 mod terminals;
+mod tools;
 mod ui;
 mod vcaskpass;
 mod vcbisect;

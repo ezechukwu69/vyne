@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::{Editor, Effect, SessionId, offered, report};
 use crate::BufferId;
+use crate::ProjectAction;
 use crate::buffer::{Origin, Transaction, Version};
 use crate::history::Author;
 use crate::modes::{
@@ -241,8 +242,15 @@ impl Editor {
                 for text in outcome.messages.clone() {
                     effects.push(Effect::Message { session, text });
                 }
-                let segments =
-                    |action| matches!(action, &Action::SetSegment { .. } | &Action::SetKeyRow(_));
+                // What linters found on a pause is kept too: it changes no text.
+                let segments = |action| {
+                    matches!(
+                        action,
+                        &Action::SetSegment { .. }
+                            | &Action::SetKeyRow(_)
+                            | &Action::Project(ProjectAction::Linted { .. })
+                    )
+                };
                 if outcome.actions.iter().all(segments) {
                     None
                 } else {
@@ -276,6 +284,20 @@ impl Editor {
                 _ => {}
             }
         }
+        for action in &outcome.actions {
+            if let Action::Project(ProjectAction::Linted {
+                buffer,
+                version,
+                source,
+                found,
+            }) = action
+            {
+                self.linted(*buffer, *version, source.clone(), found.clone());
+            }
+        }
+        let Some(open) = self.buffers.get_mut(&buffer) else {
+            return true;
+        };
         // The text has moved on, or is not the user's to change.
         if outcome.changes.is_empty() || open.read_only || open.buffer.version() != base {
             return true;

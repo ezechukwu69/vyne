@@ -21,6 +21,7 @@ use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{Command, CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::compare::Change;
+use crate::editorconfig;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
 use crate::format::{FileFormat, LineEnding};
@@ -87,6 +88,7 @@ mod rewrite;
 mod signature;
 mod surfaces;
 mod tabs;
+mod tools;
 pub use tabs::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 mod visit;
 mod windows;
@@ -1748,7 +1750,7 @@ fn takes_over(action: &Action) -> bool {
             | Action::RunLens { .. }
             | Action::AskWaiting
             | Action::Rename { .. }
-            | Action::Format
+            | Action::Format { .. }
             | Action::RunAction { .. }
             | Action::ShowSignature
             | Action::ShowAtCursor(_)
@@ -1913,6 +1915,8 @@ pub struct Editor {
     /// The answers given to each command's prompts.
     /// Whether what is being done was asked for by hooks.
     in_hooks: bool,
+    /// The buffer to write once its server has laid it out, for each session that asked.
+    save_after_format: BTreeMap<SessionId, BufferId>,
     answers: answers::Answers,
     defaults: answers::Defaults,
     next_group: u64,
@@ -1973,6 +1977,7 @@ impl Editor {
             next_window: 0,
             next_request: 0,
             in_hooks: false,
+            save_after_format: BTreeMap::new(),
             answers: answers::Answers::default(),
             defaults: answers::Defaults::default(),
             next_group: 0,
@@ -3735,7 +3740,7 @@ impl Editor {
                     at_cursor = Some(source);
                     continue;
                 }
-                action @ (Action::Rename { .. } | Action::Format) => {
+                action @ (Action::Rename { .. } | Action::Format { .. }) => {
                     rewriting = Some(action);
                     continue;
                 }
@@ -4078,7 +4083,7 @@ impl Editor {
                 | Action::AnswerServer { .. }
                 | Action::AskWaiting
                 | Action::Rename { .. }
-                | Action::Format
+                | Action::Format { .. }
                 | Action::RunAction { .. }
                 | Action::ShowSignature
                 | Action::ShowAtCursor(_)
@@ -6113,6 +6118,8 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
         open.recovery = recovery;
+        let format = editorconfig::formatted(open.buffer.format(), &settings);
+        open.buffer.set_format(format);
         open.file_settings = settings;
         open.owe(FILE_OPENED_HOOK.to_owned());
         effects.push(Effect::Opened {

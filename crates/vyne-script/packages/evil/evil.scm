@@ -40,7 +40,7 @@
 ;; and the others that no listing has a use of its own for.
 (define %evil-motion-modes
   (list "dired-mode" "help-mode" "server-changes-mode" "compilation-mode" "git-change-mode"
-        "bookmark-list-mode" "location-list-mode"
+        "bookmark-list-mode" "location-list-mode" "diagnostics-mode"
         "evil-command-window-mode" "vc-status-mode" "vc-diff-mode"))
 ;; Those whose keys are Vim's already, which are given no state.
 (define %evil-stateless-modes (list "explorer-mode"))
@@ -150,7 +150,7 @@
           (list "session-started-hook" "buffer-switched-hook" "file-opened-hook"
                 "wdired-mode-hook" "dired-mode-hook" "explorer-mode-hook" "help-mode-hook"
                 "server-changes-mode-hook" "git-change-mode-hook" "bookmark-list-mode-hook"
-                "evil-command-window-mode-hook"))
+                "evil-command-window-mode-hook" "diagnostics-mode-hook"))
 
 ;;; Places in the text
 

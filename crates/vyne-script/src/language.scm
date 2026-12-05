@@ -299,12 +299,6 @@
       [else (prompt-text! cx "Rename to: " "rename-symbol" (cadr data))])))
 (bind-key "C-c c r" "rename-symbol")
 
-(define-command "format-buffer" "languages"
-  "Have the language server lay out this buffer, or what is selected."
-  "C-c c f"
-  (lambda (cx) (format-with-server! cx)))
-(bind-key "C-c c f" "format-buffer")
-
 ;; What a server offers, in the strings an answer is given as: each a list of its
 ;; title, number, kind and note.
 (define (%offers strings)

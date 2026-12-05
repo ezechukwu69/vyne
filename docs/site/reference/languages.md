@@ -72,6 +72,34 @@ Example:
 (unless (null? (command-data cx)) (answer-language-server! cx (string->number (car (command-data cx))) "Reload"))
 ```
 
+## `apply-formatted!`
+
+```scheme
+(apply-formatted! cx id version text save command)
+```
+
+After the command ends, make the buffer of a number hold the text, as one change that keeps selections where their lines stay, if its text is still of the version given (see buffer-version). With save true, a buffer that changed is then written, without the hooks of saving. Then run the command, if its name is not empty, with the command-data "formatted" and "done", "unchanged", "stale" or "refused".
+
+Example:
+
+```scheme
+(apply-formatted! cx (buffer-id cx "*scratch*") (buffer-version cx (buffer-id cx "*scratch*")) "text\n" #f "")
+```
+
+## `ask-all-diagnostics!`
+
+```scheme
+(ask-all-diagnostics! cx command)
+```
+
+After the command ends, run the command with the command-data "diagnostics" and then, for each thing said to be wrong in the open buffers, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.
+
+Example:
+
+```scheme
+(ask-all-diagnostics! cx "show-diagnostics")
+```
+
 ## `ask-language-server!`
 
 ```scheme
@@ -142,6 +170,20 @@ Example:
 (message! cx (number->string (length (code-lenses cx))))
 ```
 
+## `define-formatter!`
+
+```scheme
+(define-formatter! mode commands)
+```
+
+Format buffers of a major mode with these programs, each a list of its name and arguments, run in order on the text, the one before's output being the next one's input. They run in the project's directory without a shell; {file} in a word is the buffer's file and the word {edition} its Rust edition. They are used instead of a language server's formatting. An empty list takes the mode's formatters away.
+
+Example:
+
+```scheme
+(define-formatter! "python-mode" (list (list "ruff" "check" "--fix-only" "--stdin-filename" "{file}" "-") (list "ruff" "format" "--stdin-filename" "{file}" "-")))
+```
+
 ## `define-language-server!`
 
 ```scheme
@@ -154,6 +196,20 @@ Example:
 
 ```scheme
 (define-language-server! "zls" (list "zls") (list (list "zig-mode" "zig")) (list "build.zig"))
+```
+
+## `define-linter!`
+
+```scheme
+(define-linter! mode name command pattern fix)
+```
+
+Check buffers of a major mode with a program that reads the text on its input, in place of a linter of this name. The pattern is a regular expression tried on each line it prints, whose four groups are the line and column from one, the severity, which may be empty for a warning, and the message. The fix, if not an empty list, is a program that prints the text mended, for lint-fix. What a linter finds are diagnostics, with the linter's name as their source.
+
+Example:
+
+```scheme
+(define-linter! "sh-mode" "shellcheck" (list "shellcheck" "-f" "gcc" "-") "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
 ```
 
 ## `diagnostics`
@@ -196,6 +252,20 @@ Example:
 
 ```scheme
 (when (language-server-buffer? cx) (format-with-server! cx))
+```
+
+## `format-with-server-and-save!`
+
+```scheme
+(format-with-server-and-save! cx)
+```
+
+As format-with-server!, and then, once the server's changes are made, write the buffer without the hooks of saving. For formatting from file-saved-hook.
+
+Example:
+
+```scheme
+(when (language-server-buffer? cx) (format-with-server-and-save! cx))
 ```
 
 ## `forward-server-requests!`
@@ -323,6 +393,20 @@ Example:
 
 ```scheme
 (set-language-server-trace! "gopls" "messages")
+```
+
+## `set-linter-diagnostics!`
+
+```scheme
+(set-linter-diagnostics! cx id version source findings)
+```
+
+After the command ends, put what a linter of the name source found in the buffer of a number in place of what it found before, if the text is still of the version given. Each finding is a list of strings: the line and the column in characters, both from one, the severity ("error", "warning", "information" or "hint"), the message and the code. They are diagnostics like a language server's.
+
+Example:
+
+```scheme
+(set-linter-diagnostics! cx (buffer-id cx "*scratch*") (buffer-version cx (buffer-id cx "*scratch*")) "mine" (list (list "1" "1" "warning" "unused" "")))
 ```
 
 ## `show-signature!`

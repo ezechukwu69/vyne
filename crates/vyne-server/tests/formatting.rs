@@ -1,0 +1,118 @@
+//! Formatting and linting with external tools, which here are shell scripts.
+
+use std::fs;
+use std::sync::Arc;
+
+use vyne_server::Options;
+
+use super::common::{self, Directory, Silent, TestClient};
+
+const TOOLS: &str = r#"
+(set-setting! 'format-on-save #t)
+(set-setting! 'tool-seconds 3)
+(define-formatter! "sh-mode" (list (list "sh" "-c" "sleep 1; tr a-z A-Z")))
+(define-linter! "sh-mode" "mine" (list "sh" "-c" "echo '-:2:3: warning: odd'; exit 1")
+  "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
+"#;
+
+const TRUST: &str = "M-x t r u s t - p r o j e c t - t o o l s RET";
+
+#[test]
+fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
+    let d = Directory::new();
+    let init = d.file("init.scm", TOOLS);
+    let server = common::isolated(Options {
+        spawn: Arc::new(Silent),
+        init: Some(init.into()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    let file = d.file("a.sh", "one\ntwo\n");
+    let read = || fs::read_to_string(&file).unwrap();
+    client.show(&file);
+
+    // Untrusted: saving runs nothing and says how to allow it.
+    client.run("x");
+    client.run("C-x C-s");
+    client.hear("trust-project-tools");
+    client.until(|_| read() == "xone\ntwo\n");
+    client.run(TRUST);
+    client.hear("Tools may run");
+
+    // The file is written at once, then formatted and written again.
+    client.run("y");
+    client.run("C-x C-s");
+    client.until(|_| read() == "xyone\ntwo\n");
+    client.hear("Formatted");
+    client.until(|_| read() == "XYONE\nTWO\n");
+    client.until(|client| client.text().starts_with("XYONE\nTWO"));
+
+    // What was typed while the formatter ran is kept, and its result is dropped.
+    client.run("z");
+    client.said.clear();
+    client.run("C-x C-s");
+    // The formatter starts once the file is written.
+    client.hear("Wrote");
+    client.run("q");
+    client.hear("the text changed while");
+    // Neither what was typed is lost nor the rest laid out.
+    let text = client.text();
+    assert!(text.contains('z') && text.contains('q'), "{text}");
+
+    // The linter's finding is a diagnostic like a server's.
+    client.run("M-x l i n t - b u f f e r RET");
+    client.run("C-p M-x n e x t - d i a g n o s t i c RET");
+    client.hear("odd");
+
+    // And in the list of them, whose keys go there and format.
+    client.run("C-c !");
+    client.until(|client| client.text().contains("a surface"));
+    client.said.clear();
+    client.run("RET");
+    client.hear("odd");
+    client.until(|client| client.text().contains("TWO"));
+    client.run("C-c !");
+    client.until(|client| client.text().contains("a surface"));
+    client.said.clear();
+    client.run("f");
+    client.hear("ormat");
+    client.until(|client| client.text().contains("TWO"));
+
+    // One that never ends is ended, and typing goes on meanwhile.
+    client.run("M-: ( d e f i n e - f o r m a t t e r ! SPC \" s h - m o d e \" SPC ( l i s t SPC ( l i s t SPC \" s l e e p \" SPC \" 3 0 \" ) ) ) RET");
+    client.run("C-c c f");
+    client.run("k");
+    assert!(client.text().contains('k'));
+    client.hear("took longer");
+    server.stop().unwrap();
+}
+
+#[test]
+fn a_pause_in_typing_lints_when_asked_to() {
+    let d = Directory::new();
+    let init = d.file(
+        "init.scm",
+        r#"
+(set-setting! 'lint-on-idle #t)
+(set-setting! 'lint-on-save #f)
+(define-linter! "sh-mode" "mine" (list "sh" "-c" "echo '-:1:1: warning: idle'; exit 1")
+  "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
+"#,
+    );
+    let server = common::isolated(Options {
+        spawn: Arc::new(Silent),
+        init: Some(init.into()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    client.show(&d.file("a.sh", "one\n"));
+    client.run(TRUST);
+    client.hear("Tools may run");
+    client.run("x");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    client.run("M-x n e x t - d i a g n o s t i c RET");
+    client.hear("idle");
+    server.stop().unwrap();
+}

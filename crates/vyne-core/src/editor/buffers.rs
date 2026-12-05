@@ -48,6 +48,19 @@ impl Editor {
     }
 
     /// Saves a buffer for a session, wherever it is shown, if it has changes.
+    /// Writes a buffer as a command that hooks asked for does: the hooks of saving do
+    /// not run again.
+    pub(super) fn save_quietly(
+        &mut self,
+        session: SessionId,
+        id: BufferId,
+        effects: &mut Vec<Effect>,
+    ) {
+        let was = std::mem::replace(&mut self.in_hooks, true);
+        self.save_buffer(session, id, false, effects);
+        self.in_hooks = was;
+    }
+
     pub(super) fn save_buffer(
         &mut self,
         session: SessionId,

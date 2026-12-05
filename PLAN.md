@@ -3130,20 +3130,25 @@ working defaults per language.
 **Risk:** a formatter can rewrite a buffer the user is still editing, and running
 tools configured by a project can execute that project's code.
 
-- [ ] Formatter and linter registry in Scheme, with default configs for common
-      languages, overridable and extendable
-- [ ] Format a buffer or selection, on demand or on save, using LSP or an external
-      tool, with several tools chained in order
-- [ ] Apply results as minimal edits that keep selections and undo as one step;
-      reject or rebase results computed from an old version
-- [ ] Run linters on workers on save, on idle or on demand
-- [ ] One diagnostics list for LSP and linters, showing each source, with
-      navigation and quick fixes where the tool offers them
-- [ ] Respect project configuration files, including EditorConfig (started 2026-11-30:
-      how a file is indented is read from its .editorconfig files; since 2026-12-03 the
-      final newline and trailing spaces too, on saving; not line endings or the charset,
-      nor other tools' files)
-- [ ] Ask before running tools from a project the user has not trusted
+- [x] Formatter and linter registry in Scheme, with default configs for common
+      languages, overridable and extendable (done 2026-12-05: `define-formatter!` and
+      `define-linter!`)
+- [x] Format a buffer or selection, on demand or on save, using LSP or an external
+      tool, with several tools chained in order (done 2026-12-05)
+- [x] Apply results as minimal edits that keep selections and undo as one step;
+      reject or rebase results computed from an old version (done 2026-12-05: line
+      edits in one transaction, an old result dropped)
+- [x] Run linters on workers on save, on idle or on demand (done 2026-12-05; idle
+      linting is off by default and gives each tool one second)
+- [x] One diagnostics list for LSP and linters, showing each source, with
+      navigation and quick fixes where the tool offers them (done 2026-12-05: `C-c !`,
+      over the open files; `lint-fix` for linters that mend)
+- [x] Respect project configuration files, including EditorConfig (done 2026-12-05:
+      tools run in the project and read their own files; `.editorconfig` gives
+      indentation, final newline, trailing spaces, LF or CRLF and the byte order mark;
+      not `latin1`, `utf-16` or `cr`)
+- [x] Ask before running tools from a project the user has not trusted (done
+      2026-12-05)
 
 **Done when:** Rust and at least two other languages lint and format from default
 configs; a slow or hung tool never blocks typing or saving; a result from an old

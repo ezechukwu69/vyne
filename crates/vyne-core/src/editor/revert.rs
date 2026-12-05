@@ -4,6 +4,7 @@
 use super::{BufferId, Editor, Effect, Loaded, RequestId, SessionId, report};
 use crate::buffer::{Origin, Transaction, Version};
 use crate::change::{ChangeSet, Edit};
+use crate::editorconfig::formatted;
 use crate::history::Author;
 use crate::selection::Selection;
 use crate::text::Text;
@@ -140,7 +141,8 @@ impl Editor {
                 }
             }
         }
-        open.buffer.set_format(file.format);
+        open.buffer
+            .set_format(formatted(file.format, &open.file_settings));
         open.buffer.mark_saved(&open.buffer.snapshot());
         open.stamp = Some(file.stamp);
         effects.push(said(format!("Reverted {name}")));

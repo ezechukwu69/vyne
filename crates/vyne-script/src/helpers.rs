@@ -718,6 +718,18 @@ helpers! {
     Context::agent_write => "agent-write!", "agents", "cx agent group path text command",
         "After the command ends, put text as the whole text of the open buffer of the file at the whole path, as a change of the named agent that undo takes back with the others of the same group number. Then run the command with the command-data \"agent-wrote\", the path, \"done\", \"not-open\" or \"refused\", and why. Nothing is saved.",
         "(agent-write! cx \"Claude\" 1 \"/home/ada/work/a.rs\" \"fn main() {}\" \"show-wrote\")";
+    Context::format_with_server_and_save => "format-with-server-and-save!", "languages", "cx",
+        "As format-with-server!, and then, once the server's changes are made, write the buffer without the hooks of saving. For formatting from file-saved-hook.",
+        "(when (language-server-buffer? cx) (format-with-server-and-save! cx))";
+    Context::apply_formatted => "apply-formatted!", "languages", "cx id version text save command",
+        "After the command ends, make the buffer of a number hold the text, as one change that keeps selections where their lines stay, if its text is still of the version given (see buffer-version). With save true, a buffer that changed is then written, without the hooks of saving. Then run the command, if its name is not empty, with the command-data \"formatted\" and \"done\", \"unchanged\", \"stale\" or \"refused\".",
+        "(apply-formatted! cx (buffer-id cx \"*scratch*\") (buffer-version cx (buffer-id cx \"*scratch*\")) \"text\\n\" #f \"\")";
+    Context::linted => "set-linter-diagnostics!", "languages", "cx id version source findings",
+        "After the command ends, put what a linter of the name source found in the buffer of a number in place of what it found before, if the text is still of the version given. Each finding is a list of strings: the line and the column in characters, both from one, the severity (\"error\", \"warning\", \"information\" or \"hint\"), the message and the code. They are diagnostics like a language server's.",
+        "(set-linter-diagnostics! cx (buffer-id cx \"*scratch*\") (buffer-version cx (buffer-id cx \"*scratch*\")) \"mine\" (list (list \"1\" \"1\" \"warning\" \"unused\" \"\")))";
+    Context::all_diagnostics => "ask-all-diagnostics!", "languages", "cx command",
+        "After the command ends, run the command with the command-data \"diagnostics\" and then, for each thing said to be wrong in the open buffers, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.",
+        "(ask-all-diagnostics! cx \"show-diagnostics\")";
     Context::agent_undo => "agent-undo!", "agents", "cx agent group command",
         "After the command ends, undo what agent-write! of the named agent did with the group number, in every buffer, or in none if a later change is in the way in one of them or it is read-only. Then run the command with the command-data \"agent-undone\" and either \"done\" and how many buffers changed, or \"blocked\" and the name of the buffer in the way.",
         "(agent-undo! cx \"Claude\" 1 \"show-undone\")";

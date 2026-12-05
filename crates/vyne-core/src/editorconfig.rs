@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
+use crate::format::{FileFormat, LineEnding};
 use crate::style::Setting;
 use crate::wrap::TAB_WIDTH_SETTING;
 
@@ -25,10 +26,10 @@ pub fn editorconfig_root(text: &str) -> bool {
 }
 
 /// The settings `.editorconfig` files give the file at `path`: `indent-unit`,
-/// `tab-width`, `insert-final-newline` and `trim-trailing-whitespace`. Each file comes
-/// with the directory it is in, the nearest first.
-// shortcut: line endings and the charset are not taken, as Vyne keeps a file's own
-// and writes UTF-8; take them when a file's format can be chosen. Without
+/// `tab-width`, `insert-final-newline`, `trim-trailing-whitespace`, `end-of-line` and
+/// `byte-order-mark`. Each file comes with the directory it is in, the nearest first.
+// shortcut: Vyne writes UTF-8 and LF or CRLF only, so `latin1`, `utf-16` and `cr` are
+// not taken. Without
 // `indent_style` the step is left as it is, so that a size for every file does not
 // turn tabs into spaces.
 pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Setting)> {
@@ -76,7 +77,39 @@ pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Se
             };
             Some((name.replace('_', "-"), Setting::Bool(on)))
         });
-    unit.into_iter().chain(tab).chain(switches).collect()
+    let ending = found.get("end_of_line");
+    let ending = ending.filter(|ending| matches!(ending.as_str(), "lf" | "crlf"));
+    let ending = ending.map(|e| ("end-of-line".to_owned(), Setting::Text(e.clone())));
+    let mark = match found.get("charset").map(String::as_str) {
+        Some("utf-8") => Some(false),
+        Some("utf-8-bom") => Some(true),
+        _ => None,
+    };
+    let mark = mark.map(|on| ("byte-order-mark".to_owned(), Setting::Bool(on)));
+    let format = ending.into_iter().chain(mark);
+    unit.into_iter()
+        .chain(tab)
+        .chain(switches)
+        .chain(format)
+        .collect()
+}
+
+/// A file's own format as `.editorconfig` would have it written. A file with both kinds
+/// of line break keeps its bytes.
+pub(crate) fn formatted(mut format: FileFormat, settings: &[(String, Setting)]) -> FileFormat {
+    for (name, value) in settings {
+        match (name.as_str(), value) {
+            ("byte-order-mark", Setting::Bool(on)) => format.byte_order_mark = *on,
+            ("end-of-line", Setting::Text(ending)) if format.line_ending != LineEnding::Mixed => {
+                format.line_ending = match ending.as_str() {
+                    "crlf" => LineEnding::CrLf,
+                    _ => LineEnding::Lf,
+                };
+            }
+            _ => {}
+        }
+    }
+    format
 }
 
 /// A line's name and value, both in small letters.
@@ -255,5 +288,19 @@ mod tests {
         );
         let sized = [(PathBuf::from("/p"), "[*]\nindent_size = 4\n".to_owned())];
         assert_eq!(editorconfig(&sized, Path::new("/p/a.go")), [wide(4)]);
+    }
+
+    #[test]
+    fn line_endings_and_the_mark_are_taken_but_mixed_files_are_left() {
+        let files = "[*]\nend_of_line = crlf\ncharset = utf-8-bom\n".to_owned();
+        let settings = editorconfig(&[(PathBuf::from("/p"), files)], Path::new("/p/a"));
+        let wanted = formatted(FileFormat::default(), &settings);
+        assert_eq!(wanted.line_ending, LineEnding::CrLf);
+        assert!(wanted.byte_order_mark);
+        let mixed = FileFormat {
+            line_ending: LineEnding::Mixed,
+            byte_order_mark: false,
+        };
+        assert_eq!(formatted(mixed, &settings).line_ending, LineEnding::Mixed);
     }
 }

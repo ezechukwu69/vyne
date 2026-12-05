@@ -854,7 +854,22 @@ list that `C-x r l` shows.
 | `answer-language-server` | `C-c c A` | Choose among what a language server offers with a question it asks. One asked while carrying out something of yours comes to you by itself; run this for one asked at another time, or one you left. |
 | `signature-help` | `C-c c s`, `C-s` | Show the signature of the function being called at the cursor. Again, where the name has several, show the next. |
 | `rename-symbol` | `C-c c r`, `SPC c r`, `g r n` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
-| `format-buffer` | `C-c c f`, `SPC c f` | Have the language server lay out this buffer, or what is selected. |
+| `%diagnostics-listed` |  | Show the list of diagnostics. |
+| `%format-answered` |  | Put what a formatter made in its buffer. |
+| `%format-applied` |  | Say what came of formatting. |
+| `%lint-answered` |  | Keep what linters found. |
+| `diagnostics-fix` | `.` | Go to the diagnostic of the row the cursor is on and choose from what the language server offers there. |
+| `diagnostics-format` | `f` | Go to the diagnostic of the row the cursor is on and format its buffer. |
+| `diagnostics-mode` |  | Show this buffer as the list of diagnostics. |
+| `diagnostics-next` | `n` | Move the cursor of the list of diagnostics to the next one. |
+| `diagnostics-open` |  | Go to the place of the diagnostic of the row the cursor is on, in another window. |
+| `diagnostics-previous` | `p` | Move the cursor of the list of diagnostics to the one before. |
+| `distrust-project-tools` |  | Run no formatter or linter in this project until it is trusted again. |
+| `format-buffer` | `C-c c f`, `SPC c f` | Lay out this buffer, or the lines selected, with the formatters of its mode, or else as its language server says, or with the mode's default formatter. |
+| `lint-buffer` |  | Run the linters of this buffer's mode over its text. |
+| `lint-fix` |  | Mend this buffer with what the linters of its mode can fix by themselves. |
+| `list-diagnostics` | `C-c !`, `g` | List everything language servers and linters say is wrong in the open buffers, to go to. |
+| `trust-project-tools` |  | Let formatters and linters run in this project, where their configuration may run the project's own code. Remembered between runs. |
 | `code-actions` | `C-c c a`, `SPC c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
 | `toggle-code-lenses` | `C-c c L` | Show what language servers offer beside this buffer's lines, or stop. |
 | `toggle-inlay-hints` | `C-c c h` | Write what the language server would say of this buffer's code at the ends of its lines, such as the types of names, or stop. |

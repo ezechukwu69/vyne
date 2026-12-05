@@ -32,6 +32,15 @@ const FOUND: usize = 10_000;
 /// for each the number of the line from zero, then what the first three groups of the
 /// pattern hold, empty for one that holds nothing.
 pub fn regexp_lines(patterns: &[String], text: &str) -> Result<Vec<Vec<String>>, String> {
+    regexp_groups(patterns, text, 3)
+}
+
+/// As [`regexp_lines`], with as many groups as asked for.
+pub fn regexp_groups(
+    patterns: &[String],
+    text: &str,
+    groups: usize,
+) -> Result<Vec<Vec<String>>, String> {
     let compiled = patterns.iter().map(|pattern| {
         if pattern.len() > PATTERN {
             return Err(format!("a pattern is longer than {PATTERN} bytes"));
@@ -45,7 +54,9 @@ pub fn regexp_lines(patterns: &[String], text: &str) -> Result<Vec<Vec<String>>,
     let found = lines.filter_map(|(number, line)| {
         let held = compiled.iter().find_map(|pattern| pattern.captures(line))?;
         let group = |at| held.get(at).map_or("", |found| found.as_str()).to_owned();
-        Some(vec![number.to_string(), group(1), group(2), group(3)])
+        let mut one = vec![number.to_string()];
+        one.extend((1..=groups).map(group));
+        Some(one)
     });
     Ok(found.take(FOUND).collect())
 }

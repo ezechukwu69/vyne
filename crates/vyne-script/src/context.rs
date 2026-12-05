@@ -1451,7 +1451,11 @@ impl Context {
     }
 
     pub(crate) fn format_with_server(self) -> Result<(), String> {
-        self.act(Action::Format)
+        self.act(Action::Format { save: false })
+    }
+
+    pub(crate) fn format_with_server_and_save(self) -> Result<(), String> {
+        self.act(Action::Format { save: true })
     }
 
     pub(crate) fn run_code_action(self, key: usize) -> Result<(), String> {
@@ -1722,6 +1726,59 @@ impl Context {
             group,
             then,
         }))
+    }
+
+    /// A formatter's result for the buffer of a number as it was at a version.
+    pub(crate) fn apply_formatted(
+        self,
+        id: isize,
+        version: isize,
+        text: String,
+        save: bool,
+        then: String,
+    ) -> Result<(), String> {
+        self.act(Action::Project(ProjectAction::Reformat {
+            buffer: BufferId(unsigned(id)? as u64),
+            version: unsigned(version)? as u64,
+            text,
+            save,
+            then,
+        }))
+    }
+
+    pub(crate) fn linted(
+        self,
+        id: isize,
+        version: isize,
+        source: String,
+        found: Vec<Vec<String>>,
+    ) -> Result<(), String> {
+        let found = found
+            .into_iter()
+            .map(|one| {
+                let Ok([line, column, severity, message, code]) = <[String; 5]>::try_from(one)
+                else {
+                    return Err("a finding is a line, column, severity, message and code");
+                };
+                Ok(vyne_core::Finding {
+                    line: line.parse().map_err(|_| "a line is a number from 1")?,
+                    column: column.parse().unwrap_or(1),
+                    severity,
+                    message,
+                    code,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.act(Action::Project(ProjectAction::Linted {
+            buffer: BufferId(unsigned(id)? as u64),
+            version: unsigned(version)? as u64,
+            source,
+            found,
+        }))
+    }
+
+    pub(crate) fn all_diagnostics(self, then: String) -> Result<(), String> {
+        self.act(Action::Project(ProjectAction::Diagnostics { then }))
     }
 
     pub(crate) fn project_search_end(self, id: isize) -> Result<(), String> {

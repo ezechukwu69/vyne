@@ -84,6 +84,10 @@ impl Editor {
         action: Action,
         effects: &mut Vec<Effect>,
     ) {
+        self.save_after_format.remove(&session);
+        if action == (Action::Format { save: true }) {
+            self.save_after_format.insert(session, buffer);
+        }
         let served = self.languages.is_document(buffer);
         let at = self.sessions.get(&session).and_then(|state| {
             let open = self.buffers.get(&buffer)?;
@@ -350,6 +354,11 @@ impl Editor {
         outcome: Result<String, String>,
         effects: &mut Vec<Effect>,
     ) {
+        if outcome.is_ok()
+            && let Some(buffer) = self.save_after_format.remove(&rewrite.session)
+        {
+            self.save_quietly(rewrite.session, buffer, effects);
+        }
         let operations = &rewrite.edit.operations;
         match outcome {
             Ok(said) if !operations.is_empty() => {

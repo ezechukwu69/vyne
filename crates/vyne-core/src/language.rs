@@ -172,6 +172,18 @@ pub struct Diagnostic {
     pub deprecated: bool,
 }
 
+/// What a linter says of a place, by line and by column in characters, both from one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub line: usize,
+    pub column: usize,
+    /// "error", "warning", "information" or "hint"; anything else is a warning.
+    pub severity: String,
+    pub message: String,
+    /// What the linter calls it. Empty without.
+    pub code: String,
+}
+
 /// What a language server says a stretch of a buffer is, counted in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
@@ -688,6 +700,9 @@ struct Document {
 
 #[derive(Debug, Default)]
 pub(crate) struct Languages {
+    /// What each linter found last in a buffer, in the text of a version. Kept apart
+    /// from the documents: a buffer needs no server to be linted.
+    linted: BTreeMap<BufferId, BTreeMap<String, (Version, Vec<Diagnostic>)>>,
     servers: BTreeMap<String, Arc<LanguageServer>>,
     /// Counts the declarations, so that buffers are decided on again after one.
     generation: u64,
@@ -744,6 +759,7 @@ impl Languages {
     /// Forgets the buffers that are no longer there.
     pub(crate) fn retain(&mut self, there: impl Fn(BufferId) -> bool) {
         self.documents.retain(|&buffer, _| there(buffer));
+        self.linted.retain(|&buffer, _| there(buffer));
     }
 
     /// Decides whether a buffer of a file is a document, if anything that counts has
@@ -882,6 +898,18 @@ impl Languages {
         document.diagnostics.insert(server, said);
     }
 
+    /// Takes in all that a linter found in the text a buffer now has.
+    pub(crate) fn lint(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        source: String,
+        found: Vec<Diagnostic>,
+    ) {
+        let said = (buffer.version(), found);
+        self.linted.entry(id).or_default().insert(source, said);
+    }
+
     /// Takes in all the lenses a server now offers for a buffer, found in the text
     /// of a version.
     pub(crate) fn report_lenses(
@@ -1010,6 +1038,8 @@ impl Languages {
     pub(crate) fn diagnostics(&self, id: BufferId, buffer: &Buffer) -> Vec<Cow<'_, Diagnostic>> {
         let said = self.documents.get(&id);
         let said = said.into_iter().flat_map(|one| one.diagnostics.values());
+        let linted = self.linted.get(&id).into_iter().flat_map(BTreeMap::values);
+        let said = said.chain(linted);
         let mut all: Vec<_> = said
             .flat_map(|(version, diagnostics)| current(buffer, *version, diagnostics, rebase))
             .collect();

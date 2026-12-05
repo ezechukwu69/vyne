@@ -197,6 +197,13 @@ keys = "wait:1500 alt-g n"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "diagnostics-list"
+design = "Diagnostics.dc.html"
+about = "C-c !: everything wrong in the open files, below the code, with its filters and keys"
+fixture = "lsp"
+keys = "wait:1500 ctrl-c type(!) wait:800"
+
+[[scenario]]
 name = "inline-diagnostics-off"
 about = "Diagnostic text at the ends of lines is on by default; C-c c e turns it off"
 fixture = "lsp"
