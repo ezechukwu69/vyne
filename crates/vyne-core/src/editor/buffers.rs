@@ -57,8 +57,15 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) {
         let was = std::mem::replace(&mut self.in_hooks, true);
+        let earlier = self.next_request;
         self.save_buffer(session, id, false, effects);
         self.in_hooks = was;
+        // No hooks of saving once written either, or format-on-save formats again.
+        // shortcut: a write already under way takes the next one with it, which then
+        // runs them once more.
+        for (request, write) in &mut self.writes {
+            write.quiet |= request.0 > earlier;
+        }
     }
 
     pub(super) fn save_buffer(

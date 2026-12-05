@@ -49,11 +49,16 @@ fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
     client.hear("Formatted");
     client.until(|_| read() == "XYONE\nTWO\n");
     client.until(|client| client.text().starts_with("XYONE\nTWO"));
+    // Saving what was formatted runs no formatter again, and it is linted anew.
+    let started = d.file("STARTED", "");
+    fs::remove_file(&started).unwrap();
+    client.run("C-p M-x n e x t - d i a g n o s t i c RET");
+    client.hear("odd");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!fs::exists(&started).unwrap(), "the formatter ran again");
 
     // What was typed while the formatter ran is kept, and its result is dropped.
-    let started = d.file("STARTED", "");
     client.run("z");
-    fs::remove_file(&started).unwrap();
     client.said.clear();
     client.run("C-x C-s");
     // Typed only once the formatter has read the text.

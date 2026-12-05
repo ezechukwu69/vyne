@@ -220,7 +220,10 @@
       [(equal? (cadr data) "stale")
        (message! cx "Not formatted: the text changed while the formatter ran")]
       [(equal? (cadr data) "refused") (message! cx "The buffer cannot be changed")]
-      [else (message! cx (if (equal? (cadr data) "done") "Formatted" "Already formatted"))])))
+      [else
+       (message! cx (if (equal? (cadr data) "done") "Formatted" "Already formatted"))
+       ;; The save of formatted text runs no hooks, and what was linted is gone.
+       (when (equal? (cadr data) "done") (%lint-on-save cx))])))
 
 (define-command "format-buffer" "languages"
   "Lay out this buffer, or the lines selected, with the formatters of its mode, or else as its language server says, or with the mode's default formatter."
@@ -234,6 +237,12 @@
       [else (message! cx "No formatter for this mode, and no language server")])))
 (bind-key "C-c c f" "format-buffer")
 
+(define (%lint-on-save cx)
+  (when (and (equal? (buffer-setting cx 'lint-on-save) #t)
+             (pair? (%linters-found (major-mode cx)))
+             (%tools-quietly cx))
+    (%lint-start cx)))
+
 (add-hook! "file-saved-hook" "formatting"
   (lambda (cx)
     (when (buffer-path cx)
@@ -243,10 +252,7 @@
           [(pair? commands) (when (%tools-quietly cx) (%format-run cx commands #t))]
           [(language-server-buffer? cx) (format-with-server-and-save! cx)]
           [else #f]))
-      (when (and (equal? (buffer-setting cx 'lint-on-save) #t)
-                 (pair? (%linters-found (major-mode cx)))
-                 (%tools-quietly cx))
-        (%lint-start cx)))))
+      (%lint-on-save cx))))
 
 ;;; Linting
 
