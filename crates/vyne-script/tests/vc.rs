@@ -4978,7 +4978,8 @@ fn the_wheel_that_reaches_the_end_of_the_log_reads_the_next_page() {
     });
     let text = log_text(&mut s, "main · 231 commits");
     assert!(!text.contains("more commits"), "{text}");
-    assert_eq!(first(&s), 180);
+    // 162: the wheel stops at the log's end, its last line at the window's foot.
+    assert_eq!(first(&s), 162);
 }
 
 #[test]

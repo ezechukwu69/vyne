@@ -294,7 +294,7 @@ fn a_script_can_define_themes_and_change_settings() {
     };
     let section = Face {
         bold: true,
-        ..sized(130)
+        ..Face::default()
     };
     let heading = Face {
         foreground: Some(0x74b8ff),
