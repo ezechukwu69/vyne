@@ -33,6 +33,7 @@
 - [Writing to another file](write-file.md)
 - [Directories](dired.md)
 - [The explorer](explorer.md)
+- [Files on other machines](remote.md)
 - [What can follow a key](which-key.md)
 - [Help](help.md)
 - [Menus](menus.md)

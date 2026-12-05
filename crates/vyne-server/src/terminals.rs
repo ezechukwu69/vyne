@@ -433,7 +433,17 @@ fn start(
     (buffer, process): (BufferId, u64),
     notify: &Notify,
 ) -> io::Result<Terminal> {
-    let (program, arguments) = command
+    // In a directory of another machine, the terminal is there (M23).
+    let there = vyne_core::remote::Name::of(directory)
+        .map(|name| vyne_core::remote::terminal(&name, command))
+        .transpose()
+        .map_err(io::Error::other)?;
+    let local = std::env::temp_dir();
+    let (runs, directory) = match &there {
+        Some(argv) => (argv.as_slice(), local.as_path()),
+        None => (command, directory),
+    };
+    let (program, arguments) = runs
         .split_first()
         .ok_or_else(|| io::Error::other("it has no command"))?;
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;

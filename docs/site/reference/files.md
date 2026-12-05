@@ -2,6 +2,20 @@
 
 # Scheme functions: files
 
+## `add-remote-method!`
+
+```scheme
+(add-remote-method! name argv)
+```
+
+Add a way to reach files by name, as /NAME:user@host:/path: argv is a command line of this machine that is given a POSIX script as one more argument, with {host} and {user} in its words replaced by the name's ({user} is root if the name has none). ssh and tailscale are built in.
+
+Example:
+
+```scheme
+(add-remote-method! "sudo" (list "sudo" "-n" "-u" "{user}" "sh" "-c"))
+```
+
 ## `apply-file-changes`
 
 ```scheme

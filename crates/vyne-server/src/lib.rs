@@ -19,6 +19,7 @@ mod processes;
 mod terminals;
 pub use terminals::{HELPER as TERMINAL_HELPER, helper as terminal_helper};
 mod recovery;
+mod remote_files;
 mod server;
 mod socket;
 mod surfaces;

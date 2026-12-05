@@ -34,6 +34,7 @@ use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::processes::Processes;
 use crate::recovery::{Copies, Recovery};
+use crate::remote_files::Routed;
 use crate::terminals::Terminals;
 use crate::view::{Wanted, fit, style, view};
 use crate::workspaces;
@@ -492,6 +493,7 @@ pub struct Server {
 impl Server {
     /// Starts the editor, with its commands defined and ready to be connected to.
     pub fn start(mut options: Options) -> io::Result<Self> {
+        vyne_core::remote::ask_through(vyne_script::ssh_askpass_variables);
         let (inputs, receiver) = mpsc::channel();
         let report = inputs.clone();
         let mut runtime = Runtime::spawn_with_packages(
@@ -608,6 +610,10 @@ struct Core {
     files: Arc<dyn FileStore>,
     readers: Pool,
     writers: Pool,
+    /// For files on other machines, so that one that does not answer holds up no
+    /// file here.
+    remote_readers: Pool,
+    remote_writers: Pool,
     copiers: Pool,
     parsers: Pool,
     /// For asking Git, and for comparing texts with what it says.
@@ -699,9 +705,11 @@ impl Core {
             processes,
             terminals,
             runtime,
-            files: options.files,
+            files: Arc::new(Routed(options.files)),
             readers: Pool::new("read", options.readers)?,
             writers: Pool::new("write", options.writers)?,
+            remote_readers: Pool::new("remote-read", 4)?,
+            remote_writers: Pool::new("remote-write", 2)?,
             // One thread, so that what is done to a copy is done in order, and apart
             // from the writers, so that copying never holds up saving.
             copiers: Pool::new("copy", 1)?,
@@ -1793,13 +1801,21 @@ impl Core {
         }
     }
 
+    fn readers_of(&self, path: &std::path::Path) -> &Pool {
+        match vyne_core::remote::Name::of(path) {
+            Some(_) => &self.remote_readers,
+            None => &self.readers,
+        }
+    }
+
     fn read(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let copies = self.copies.clone();
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -1858,11 +1874,12 @@ impl Core {
 
     /// Says what is at a path that is to be written to.
     fn find(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -1908,11 +1925,12 @@ impl Core {
     }
 
     fn list(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -1954,7 +1972,11 @@ impl Core {
     ) {
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.writers.submit(move || {
+        let writers = match vyne_core::remote::Name::of(&path) {
+            Some(_) => &self.remote_writers,
+            None => &self.writers,
+        };
+        writers.submit(move || {
             let result = guarded(|| {
                 let mut bytes = Vec::with_capacity(snapshot.text.len());
                 encode(&snapshot.text, format, &mut bytes)
@@ -1974,7 +1996,18 @@ impl Core {
     fn operate(&mut self, request: RequestId, operations: Vec<FileOperation>) {
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.writers.submit(move || {
+        let there = operations.iter().any(|operation| {
+            let path = match operation {
+                FileOperation::Create { path, .. } | FileOperation::Delete { path, .. } => path,
+                FileOperation::Rename { from, .. } => from,
+            };
+            vyne_core::remote::Name::of(path).is_some()
+        });
+        let writers = match there {
+            true => &self.remote_writers,
+            false => &self.writers,
+        };
+        writers.submit(move || {
             let mut done = Vec::new();
             let failed = operations.iter().find_map(|operation| {
                 let came = guarded(|| files.operate(operation));
@@ -2306,12 +2339,14 @@ impl Core {
         let stuck = self.editor.is_writing();
         let Self {
             writers,
+            remote_writers,
             copiers,
             connections,
             ..
         } = self;
         // Files being written are finished, so that none is left half done.
         writers.finish();
+        remote_writers.finish();
         // So are discards of recovery copies, which nothing reports back on.
         if !stuck {
             copiers.finish();
@@ -2372,6 +2407,11 @@ fn project_files(
     path: &std::path::Path,
     cancel: &Cancel,
 ) -> Vec<(PathBuf, String)> {
+    // shortcut: not asked of another machine, where it would be a connection for each
+    // directory above the file.
+    if vyne_core::remote::Name::of(path).is_some() {
+        return Vec::new();
+    }
     let mut found = Vec::new();
     for directory in path.ancestors().skip(1) {
         let Ok((_, Some(bytes))) = files.read(&directory.join(".editorconfig"), cancel) else {

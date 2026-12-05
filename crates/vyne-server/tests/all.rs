@@ -16,6 +16,7 @@ mod packages;
 mod processes;
 mod project_results;
 mod project_search;
+mod remote;
 mod scaled;
 mod server;
 mod windows;

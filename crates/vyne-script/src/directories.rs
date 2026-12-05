@@ -18,7 +18,10 @@ use rustix::io::Errno;
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
+use vyne_core::remote::Name;
 use vyne_core::{Pattern, age_text, size_text};
+
+use crate::remote_directories as there;
 
 use crate::repository;
 
@@ -30,7 +33,7 @@ const STATUSES: Duration = Duration::from_secs(1);
 const OUT_OF_DATE: &str = "the listing is out of date: list the directory again (g)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     File,
     Directory,
     Link,
@@ -63,11 +66,11 @@ impl Kind {
 
 /// What tells whether a file is still the one that was listed, and as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
+pub(crate) struct Stamp {
+    pub(crate) device: u64,
+    pub(crate) inode: u64,
+    pub(crate) size: u64,
+    pub(crate) modified: (i64, i64),
 }
 
 impl Stamp {
@@ -85,13 +88,13 @@ impl Stamp {
     }
 }
 
-struct Entry {
-    name: String,
-    kind: Kind,
-    mode: u32,
-    age: String,
-    link: String,
-    stamp: Stamp,
+pub(crate) struct Entry {
+    pub(crate) name: String,
+    pub(crate) kind: Kind,
+    pub(crate) mode: u32,
+    pub(crate) age: String,
+    pub(crate) link: String,
+    pub(crate) stamp: Stamp,
 }
 
 impl Entry {
@@ -394,6 +397,9 @@ fn temporary(path: &Path) -> PathBuf {
 
 /// Renames a file, never onto another.
 fn rename_new(from: &Path, to: &Path) -> Result<(), String> {
+    if Name::of(from).is_some() || Name::of(to).is_some() {
+        return there::rename_new(from, to);
+    }
     let error = match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Ok(()) => return Ok(()),
         Err(error) => error,
@@ -423,6 +429,9 @@ fn said(error: &io::Error, to: &Path) -> String {
 /// Copies a file, a link or a directory and what is in it to a name nothing has. Links
 /// are copied as links and never followed.
 fn copy_new(from: &Path, to: &Path) -> Result<(), String> {
+    if Name::of(from).is_some() || Name::of(to).is_some() {
+        return there::copy_new(from, to);
+    }
     let about = fs::symlink_metadata(from).map_err(|error| error.to_string())?;
     let failed = |error: io::Error| said(&error, to);
     match Kind::of(&about) {
@@ -475,6 +484,9 @@ fn copy_new(from: &Path, to: &Path) -> Result<(), String> {
 /// Makes an empty file, or for a name ending in `/` a directory, where nothing is.
 fn create_new(directory: &Path, name: &str) -> Result<(), String> {
     let path = directory.join(name.trim_end_matches('/'));
+    if Name::of(&path).is_some() {
+        return there::create_new(&path, name.ends_with('/'));
+    }
     let made = if name.ends_with('/') {
         fs::create_dir(&path)
     } else {
@@ -486,6 +498,9 @@ fn create_new(directory: &Path, name: &str) -> Result<(), String> {
 
 /// Removes what a listed name holds, a directory with everything in it.
 fn remove(path: &Path, kind: Kind) -> Result<(), String> {
+    if Name::of(path).is_some() {
+        return there::remove(path, kind == Kind::Directory);
+    }
     if kind == Kind::Directory {
         // Links inside are removed, not followed.
         fs::remove_dir_all(path).map_err(|error| format!("partly deleted: {error}"))
@@ -515,8 +530,7 @@ fn apply(listing: &Listing, current: bool, changes: &[Change]) -> Vec<(String, S
             continue;
         }
         let listed = listing.entry(&change.name).expect("there were no problems");
-        let now = fs::symlink_metadata(&paths[at]).map(|about| Stamp::of(&about));
-        outcomes[at] = match now {
+        outcomes[at] = match stamp_of(&paths[at]) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => "is gone".to_owned(),
             Err(error) => error.to_string(),
             Ok(now) if !now.same_file(listed.stamp) => {
@@ -607,8 +621,17 @@ fn made(directory: &Path, changes: &[Change], outcomes: &[(String, String)]) -> 
     .collect()
 }
 
+/// What is at a path now, on this machine or another, without following a link.
+fn stamp_of(path: &Path) -> io::Result<Stamp> {
+    if Name::of(path).is_none() {
+        return fs::symlink_metadata(path).map(|about| Stamp::of(&about));
+    }
+    let found = there::stamp(path).map_err(io::Error::other)?;
+    found.ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
 fn is_same_file(a: &Path, b: &Path) -> bool {
-    let stamp = |path| fs::symlink_metadata(path).map(|about| Stamp::of(&about));
+    let stamp = stamp_of;
     matches!((stamp(a), stamp(b)), (Ok(a), Ok(b)) if a.same_file(b))
 }
 
@@ -713,7 +736,11 @@ pub(crate) fn register(engine: &mut Engine) {
             listings.next += 1;
             listings.next
         };
-        let (entries, skipped) = read(&directory).map_err(|error| format!("{path}: {error}"))?;
+        let listed = match Name::of(&directory) {
+            Some(name) => there::read(&name),
+            None => read(&directory).map_err(|error| error.to_string()),
+        };
+        let (entries, skipped) = listed.map_err(|error| format!("{path}: {error}"))?;
         lock(&theirs).keep(number, Listing { directory, entries });
         let counts = [number, skipped as u64];
         Ok::<_, String>(counts.map(|count| count as isize).to_vec())
@@ -730,6 +757,10 @@ pub(crate) fn register(engine: &mut Engine) {
         let directory = PathBuf::from(&path);
         if !directory.is_absolute() {
             return Err(format!("{path} is not a full path"));
+        }
+        // shortcut: no marks of Git's in a listing of another machine.
+        if Name::of(&directory).is_some() {
+            return Ok(Vec::new());
         }
         let changed = repository::statuses(&directory, STATUSES, &crate::tasks::wanted);
         Ok(changed
@@ -859,6 +890,57 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_directory_of_another_machine_is_listed_and_changed() {
+        vyne_core::remote::add_test_method();
+        let top = std::env::temp_dir().join(format!("vyne-remote-dired-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&top);
+        fs::create_dir_all(top.join("sub")).unwrap();
+        fs::write(top.join("a"), "a").unwrap();
+        fs::write(top.join("b $(x)"), "bb").unwrap();
+        symlink("a", top.join("l")).unwrap();
+        let directory = PathBuf::from(format!("/fake:h:{}", top.display()));
+        let name = Name::of(&directory).unwrap();
+        let listing = || {
+            let (entries, skipped) = there::read(&name).unwrap();
+            assert_eq!(skipped, 0);
+            Listing {
+                directory: directory.clone(),
+                entries,
+            }
+        };
+        let first = listing();
+        let seen: Vec<_> = first.entries.iter().map(|e| (&*e.name, e.kind)).collect();
+        let (file, dir, link) = (Kind::File, Kind::Directory, Kind::Link);
+        let wanted = [("a", file), ("b $(x)", file), ("l", link), ("sub", dir)];
+        assert_eq!(seen, wanted);
+        assert_eq!(first.entry("b $(x)").unwrap().stamp.size, 2);
+        assert_eq!(first.entry("l").unwrap().link, "a");
+
+        let change = |op: &str, name: &str, to: &str| {
+            let to = match to {
+                "" => String::new(),
+                to => directory.join(to).display().to_string(),
+            };
+            vec![op.to_owned(), name.to_owned(), to]
+        };
+        let swap = parse(vec![
+            change("move", "a", "b $(x)"),
+            change("move", "b $(x)", "a"),
+        ]);
+        let done = apply(&first, true, &swap.unwrap());
+        assert!(done.iter().all(|(_, why)| why.is_empty()), "{done:?}");
+        assert_eq!(fs::read(top.join("a")).unwrap(), b"bb");
+
+        let second = listing();
+        fs::write(top.join("a"), "changed since").unwrap();
+        let delete = parse(vec![change("delete", "a", ""), change("delete", "sub", "")]);
+        let done = apply(&second, true, &delete.unwrap());
+        assert_eq!(done[0].1, "has changed since it was listed");
+        assert!(done[1].1.is_empty() && !top.join("sub").exists());
+        fs::remove_dir_all(&top).unwrap();
+    }
 
     #[test]
     fn ignore_patterns_match_as_git_reads_them() {
