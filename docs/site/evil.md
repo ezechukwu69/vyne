@@ -227,6 +227,12 @@ every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` give
 | `:help [command]` | `:h` | Describe a command |
 | `:make [args]` `:!command` | `:mak` | Run a command, as [compile](processes.md) does |
 | `:cnext` `:cprevious` `:copen` | `:cn` `:cp` `:cope` | The errors of the last run |
+| `:lgrep text` `:lvimgrep /text/` | `:lgr` `:lv` | A [location list](#location-lists) of where a text is in the project |
+| `:lbuffer` `:ldiagnostics` | `:lb` `:ldi` | A location list of the places this buffer's lines name, or of what is wrong in it |
+| `:lopen` `:lclose` | `:lop` `:lcl` | Show the location list, or close it |
+| `:lnext` `:lprevious` `:lfirst` `:llast` `:ll 3` | `:lne` `:lp` `:lfir` `:lla` | Go through it |
+| `:tag name` `:tselect name` | `:ta` `:ts` | Go to a [tag](#tags), or choose among its places |
+| `:tnext` `:tprevious` `:tfirst` `:tlast` `:pop` `:tags` | `:tn` `:tp` `:tf` `:tl` `:po` | Other places of the tag, go back, show the stack |
 | `:pwd` | `:pw` | Say which directory file names are read from |
 | `:nohlsearch` | `:noh` | Accepted; Vyne keeps no search lit |
 | `:marks` `:delmarks A B` | `:delm` | List the [capital marks](bookmarks.md#with-evil), or take some away |
@@ -301,7 +307,10 @@ last command line again. Macros are kept apart from the text registers. Recordin
 | `ZZ` `ZQ` | Close the window, saving or not |
 | `C-^` | The buffer shown before |
 | `gt` `gT` | The next and previous tabs |
-| `gd` `gD` `C-]` `C-t` | Definition, declaration, and back; without a server, the word's first place |
+| `gd` `gD` | Definition and declaration; without a server, the word's first place |
+| `C-]` `C-t` | Jump to a [tag](#tags), and back |
+| `[t` `]t` `[T` `]T` | Places that match the latest tag: before, after, first, last |
+| `[l` `]l` `[L` `]L` | [Location list](#location-lists): before, after, first, last |
 | `grr` `grn` `gra` `gri` `grt` `grx` | References, rename, code actions, implementation, type, code lens |
 | `K` | Say what is at the cursor |
 | `gO` `gx` `gf` | The buffer's symbols; the link or file at the cursor |
@@ -312,6 +321,25 @@ last command line again. Macros are kept apart from the text registers. Recordin
 | `[a` `]a` `[A` `]A` | Files of the argument list: before, after, first, last |
 | `[c` `]c` | [Changed lines](git.md#going-between-changes), or changed parts of a diff |
 | `za` `zo` `zc` `zR` `zM` | Fold and unfold |
+
+## Location lists
+
+A location list is a list of places that belongs to a window, as in Vim. `:lgrep` and
+`:lvimgrep` fill it with where a text is in the project and go to the first; `:lbuffer`
+with the places the lines of this buffer name, such as a compilation's output; and
+`:ldiagnostics` with what is wrong in this buffer. `:lopen` shows it in a popup, where
+`RET` or a click goes to a line's place and `q` closes it. `]l` and `[l` step through
+it. There is no `:lmake`: run `:make`, then `:lbuffer` in its output. `:lvimgrep` takes
+no file patterns, and its text is searched for as [project search](project-search.md) does.
+
+## Tags
+
+`C-]` goes to the definition of the word at the cursor and remembers where you were;
+`C-t` or `:pop` goes back. With a [language server](language-servers.md) the server answers.
+Without one, Vyne reads the nearest `tags` file at or above the file's directory, in
+the format `ctags` writes, and without that goes to the word's first place. When
+several places match, `]t` and `[t` go through them. `:tag name` looks a name up in the
+`tags` file. A tags file's search patterns are matched as plain text.
 
 ## The leader keys
 
@@ -388,7 +416,7 @@ listing's names (`C-x C-q`) gives normal state.
 
 ## What is not there, or differs
 
-- Spelling (`]s`, `z=` and the rest), location lists and the tag list.
+- Spelling (`]s`, `z=` and the rest).
 - `C-k` and `C-l` do nothing outside insert state.
 - `C-x` and `C-c` are Vyne's, so no number is taken one down, and `C-c` does not leave
   insert state. `C-h` outside insert state is help.

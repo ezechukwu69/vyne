@@ -874,7 +874,7 @@ list that `C-x r l` shows.
 | `follow-document-link` | `C-c c o` | Go to the file that the link at the cursor leads to, as the language server says. A link that leads elsewhere is only shown. |
 | `show-moniker` | `C-c c m` | Show the name that what is at the cursor goes by between projects, as the language server says. |
 | `select-linked-names` | `C-c c n` | Select the name at the cursor together with those the language server says are edited with it, such as the two tags of an element, so that typing changes them all. |
-| `go-back` | `C-t`, `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
+| `go-back` | `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
 | `view-language-server-log` | `C-c c g` | Show what language servers have logged, the latest at the end. |
 | `lsp-restart` | `C-c c R` | Stop the language servers of this buffer and start them again, as after one has been left stopped. |
 
@@ -1217,7 +1217,7 @@ names. `evil-mode` turns it on and off.
 | `evil-forward-sentence` | `)` | Move on to the start of the next sentence. |
 | `evil-forward-word` | `w` | Move to the start of the next word. |
 | `evil-go-to-declaration` | `g D` | Go to the declaration of what is at the cursor, or without a language server the first place the word is. |
-| `evil-go-to-definition` | `C-]`, `g d` | Go to the definition of what is at the cursor, or without a language server the first place the word is. |
+| `evil-go-to-definition` | `g d` | Go to the definition of what is at the cursor, or without a language server the first place the word is. |
 | `evil-goto-mark` | ``` | Go to the place of the mark named next; ` goes back to where the cursor jumped from. |
 | `evil-goto-mark-line` | `'` | Go to the line of the mark named next; ' goes back to where the cursor jumped from. |
 | `evil-half-page-down` | `C-d` | Move down half a window of lines. |
@@ -1251,6 +1251,11 @@ names. `evil-mode` turns it on and off.
 | `evil-line-to-bottom` | `z b` | Scroll so that the cursor's line is at the bottom. |
 | `evil-line-to-middle` | `z z` | Scroll so that the cursor's line is in the middle. |
 | `evil-line-to-top` | `z t` | Scroll so that the cursor's line is at the top. |
+| `evil-location-first` | `[ L` | Go to the first place of the window's location list. |
+| `evil-location-last` | `] L` | Go to the last place of the window's location list. |
+| `evil-location-next` | `] l` | Go to the next place of the window's location list. |
+| `evil-location-open` | `RET` | Go to the place the line of the location list names. |
+| `evil-location-previous` | `[ l` | Go to the place before in the window's location list. |
 | `evil-lowercase` | `g u`, `u` | Make what the motion after it covers small letters. |
 | `evil-matching-bracket` | `%` | Move to the bracket that matches the next one on the line, or as many hundredths down the file as a number says. |
 | `evil-mode` |  | Turn Vim's way of editing on everywhere, or off again for Emacs's keys. |
@@ -1322,6 +1327,14 @@ names. `evil-mode` turns it on and off.
 | `evil-substitute-everywhere` | `g &` | Replace on every line what was last replaced. |
 | `evil-substitute-line` | `S` | Delete the line's text and type in its place. |
 | `evil-switch-case` | `g ~`, `~` | Change the case of what the motion after it covers. |
+| `evil-tag-answered` |  | Go to what a language server answered C-] with. |
+| `evil-tag-choose` |  | Choose among the places that match a tag. |
+| `evil-tag-first` | `[ T` | Go to the first place that matches the latest tag. |
+| `evil-tag-jump` | `C-]` | Go to the definition of what is at the cursor, as the language server says or a tags file does, and keep where you were for C-t. |
+| `evil-tag-last` | `] T` | Go to the last place that matches the latest tag. |
+| `evil-tag-next` | `] t` | Go to the next place that matches the latest tag. |
+| `evil-tag-pop` | `C-t` | Go back to where the latest tag was jumped to from. |
+| `evil-tag-previous` | `[ t` | Go to the place before that matches the latest tag. |
 | `evil-take-key` |  | Take the key a command of Evil's asked for. |
 | `evil-till-char` | `t` | Move to just before a character further along the line. |
 | `evil-till-char-backward` | `T` | Move back to just after a character on the line. |
@@ -1352,6 +1365,7 @@ names. `evil-mode` turns it on and off.
 | `evil-yank-line` |  | Copy the line. |
 | `evil-yank-lines` | `Y` | Copy the lines that are selected. |
 | `evil-yank-to-end` | `Y` | Copy to the end of the line. |
+| `location-list-mode` |  | Show this buffer as a list of places, gone to with RET. |
 
 ## Panels from plugins
 

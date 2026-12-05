@@ -4478,6 +4478,20 @@ Example:
 (%syntax-symbols cx)
 ```
 
+## `%tags`
+
+```scheme
+(%tags directory name)
+```
+
+Return the places the nearest tags file at or above a directory gives a name, as lists of strings: the file, its line counted from one and what the line reads. None if there is no tags file.
+
+Example:
+
+```scheme
+(%tags "/tmp" "main")
+```
+
 ## `%task-cancel!`
 
 ```scheme

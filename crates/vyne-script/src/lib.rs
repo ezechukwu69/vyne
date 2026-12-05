@@ -26,6 +26,7 @@ mod sources;
 mod style;
 mod suggest;
 mod syntax;
+mod tags;
 mod tasks;
 mod terminals;
 mod ui;

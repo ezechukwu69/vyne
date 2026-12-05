@@ -1881,10 +1881,15 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       is in [the user page](docs/site/evil.md#what-is-not-there-or-differs); tested by a
       script of keys while a server runs and by the commands' examples, not tried by
       hand)
-- [ ] What is left of Neovim's keys: spelling (needs a dictionary dependency, which
-      waits for the owner's permission), location lists and the tag list (done
-      2026-12-03: [n and ]n in every state, and CTRL-W H, J, K and L move the window
-      you are in to that edge where no popup is up, and the popup where one is)
+- [x] Location lists and the tag list (done 2026-12-05: [a list a
+      window](docs/site/evil.md#location-lists) filled by :lgrep, :lbuffer and
+      :ldiagnostics with ]l and [l, and [a tag stack](docs/site/evil.md#tags) on C-] and
+      C-t over the language server or a ctags file; there is no :lmake; tested by a
+      script of keys while a server runs, not tried by hand or seen in a window)
+- [ ] Spelling, ]s, z= and the rest: needs a dictionary dependency, which waits for the
+      owner's permission (the rest of the old item, done 2026-12-03: [n and ]n in every state,
+      and CTRL-W H, J, K and L move the window you are in to that edge where no popup is
+      up, and the popup where one is)
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including
