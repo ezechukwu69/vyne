@@ -380,7 +380,8 @@ fn read_asked(effects: &[Effect]) -> Option<RequestId> {
 pub fn loaded(request: RequestId, path: &str, contents: &str, kept: Option<&str>) -> Event {
     let (text, format) = decode(contents.as_bytes()).unwrap();
     let result = Ok(Loaded {
-        settings: Vec::new(),
+        new_format: Default::default(),
+        settings: Default::default(),
         path: path.into(),
         recovery: kept.map(|kept| decode(kept.as_bytes()).unwrap().0),
         file: Some(LoadedFile {

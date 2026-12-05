@@ -113,7 +113,7 @@ impl Editor {
             let text = format!("{name} changed while its file was read; revert it again");
             return effects.push(said(text));
         }
-        open.file_settings = loaded.settings;
+        open.file_settings = loaded.settings.into();
         let old = open.buffer.text().clone();
         if let Some(edit) = difference(&old.to_string(), &file.text.to_string()) {
             let changes = ChangeSet::new(vec![edit]).expect("one change");

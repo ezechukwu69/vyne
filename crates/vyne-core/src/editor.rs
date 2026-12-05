@@ -6092,11 +6092,12 @@ impl Editor {
             file,
             recovery,
             settings,
+            new_format,
         } = loaded;
         let name = visit::file_name(&path);
         let (text, format, stamp, note) = match file {
             Some(file) => (file.text, file.format, Some(file.stamp), None),
-            None => (Text::new(), FileFormat::default(), None, Some("(New file)")),
+            None => (Text::new(), new_format, None, Some("(New file)")),
         };
         // A copy with nothing the file lacks is of no use.
         let stale = recovery.as_ref() == Some(&text);
@@ -6113,7 +6114,7 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
         open.recovery = recovery;
-        open.file_settings = settings;
+        open.file_settings = settings.into();
         open.owe(FILE_OPENED_HOOK.to_owned());
         effects.push(Effect::Opened {
             buffer: id,
@@ -7004,6 +7005,6 @@ fn start_write(
 pub fn as_stored(text: &str, format: FileFormat) -> String {
     match format.line_ending {
         LineEnding::Mixed => text.to_owned(),
-        LineEnding::Lf | LineEnding::CrLf => text.replace("\r\n", "\n"),
+        LineEnding::Lf | LineEnding::CrLf | LineEnding::Cr => text.replace("\r\n", "\n"),
     }
 }

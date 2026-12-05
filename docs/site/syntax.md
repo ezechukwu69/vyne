@@ -221,10 +221,23 @@ reverted, from its directory up to the first that says `root = true`:
 What they say counts before your settings and before those of a mode, and after a
 setting for that one buffer or for [a directory](themes.md#settings-for-some-buffers),
 a project's among them. The two that saving reads are settings like any other, so
-`set-setting-for!` can turn them on for a mode or a directory too. `end_of_line` and
-`charset` are not applied yet: a file keeps its own line endings, and is written as
-UTF-8. A changed `.editorconfig` applies once the file is reverted or opened
-again.
+`set-setting-for!` can turn them on for a mode or a directory too.
+
+Two properties say how the file is written:
+
+| Property | Gives |
+|---|---|
+| `end_of_line` | `lf`, `crlf` or `cr`: what every line break becomes |
+| `charset` | `utf-8` (no byte order mark), `utf-8-bom`, `latin1`, `utf-16le` or `utf-16be` |
+
+They apply to new files, and to a file already there from when it is next saved
+(opening alone writes nothing, and a buffer with no changes is not saved). A file is
+read by its byte order mark if it has one; one that cannot be UTF-16, having no zero
+byte, is read as UTF-8 and converted by saving. `latin1` reads every byte as a
+character. Saving a `latin1` file with a character Latin-1 lacks fails, saying which,
+and leaves the file as it was. Other values are ignored. Without these properties a
+file keeps its own line endings and is UTF-8 (a UTF-16 file then does not open).
+A changed `.editorconfig` applies once the file is reverted or opened again.
 
 ## Folding
 

@@ -54,6 +54,8 @@ pub struct Painted {
     pub measures: Vec<(u64, u32, u32)>,
     /// Whether a bar of workspaces takes the top row.
     pub bar: bool,
+    /// Whether windows have status lines, one of which takes a row of text.
+    pub status: bool,
     /// The pictures to put under the cells, where the terminal draws them.
     pub images: Vec<Image>,
 }
@@ -102,6 +104,7 @@ pub fn paint(
         images: Vec::new(),
     };
     painter.frame(frame);
+    let status = painter.metrics.status_line > 0.;
     let bar = !frame.workspaces.is_empty() || !frame.workspace_segments.is_empty();
     Painted {
         grid: painter.grid,
@@ -109,6 +112,7 @@ pub fn paint(
         cursor: painter.cursor,
         measures: painter.measures,
         bar,
+        status,
         images: painter.images,
     }
 }
@@ -406,11 +410,23 @@ impl Painter<'_> {
             );
             y += 2;
         }
-        let high = (room.y + room.height).saturating_sub(y + 1);
+        let status = self.metrics.status_line > 0.;
+        let left = (room.y + room.height).saturating_sub(y);
+        let high = match status {
+            true => left.saturating_sub(1),
+            false => left.min(pane.text.window.rows as usize),
+        };
         let text = self.rect(room.x, y, room.width, high);
         self.text_area(&pane.text, text);
         self.hits.windows.push((text, id));
-        self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+        if status {
+            self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+        } else if high < left {
+            // The server leaves a line between windows one above the other.
+            let (rule, style) = ("─".repeat(room.width), self.border());
+            self.grid
+                .put(room.x, y + high, &rule, style, 0, room.x + room.width);
+        }
     }
 
     fn tab_line(&mut self, tabs: &TabLine<'_>, window: u64, room: Rect) {
@@ -1743,6 +1759,7 @@ pub struct Screen<W: Write> {
     told: BTreeMap<u64, (u32, u32)>,
     told_width: u32,
     bar: bool,
+    status: bool,
     /// The pictures put on the screen now, so that they are sent again only when they
     /// change.
     images: Vec<Image>,
@@ -1767,6 +1784,7 @@ impl<W: Write> Screen<W> {
             told: BTreeMap::new(),
             told_width: 0,
             bar: false,
+            status: true,
             images: Vec::new(),
         }
     }
@@ -1819,9 +1837,10 @@ impl<W: Write> Renderer for Screen<W> {
         let painted = paint(frontend, &frame, size, &self.options);
         self.shared.set_hits(painted.hits);
         // Said to the loop, which sends it on, once; the bar takes a row of text.
-        if painted.bar != self.bar {
-            self.bar = painted.bar;
+        if (painted.bar, painted.status) != (self.bar, self.status) {
+            (self.bar, self.status) = (painted.bar, painted.status);
             self.shared.set_bar(painted.bar);
+            self.shared.set_status(painted.status);
             let _ = self.events.send(Event::Resize(self.shared.rows()));
         }
         for (window, columns, margin) in painted.measures {

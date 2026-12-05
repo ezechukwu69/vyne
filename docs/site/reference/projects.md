@@ -66,7 +66,7 @@ Example:
 (forget-project! root)
 ```
 
-Take a project out of those known, and out of those added with add-project!, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state.
+Take a project out of those known, and out of those added with add-project!, trust its settings file and tools no longer, take back the settings it gave and what was kept or held for it with project-data and project-state.
 
 Example:
 

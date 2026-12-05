@@ -1670,6 +1670,18 @@
             "Agree to the settings of a root for as long as its file holds this."
             "(lambda () (%trust-settings! \"/tmp/vyne\" \"/tmp\" \"line-numbers off\"))")
 
+(%document! "%tools-trusted?"
+            "internal"
+            "directory root"
+            "Whether the tools a project configures may be run."
+            "(%tools-trusted? \"\" \"/tmp\")")
+
+(%document! "%trust-tools!"
+            "internal"
+            "directory root trusted"
+            "Keep whether the tools a project configures may be run."
+            "(lambda () (%trust-tools! \"/tmp/vyne\" \"/tmp\" #t))")
+
 (%document! "%distrust-settings!"
             "internal"
             "directory root"

@@ -2144,7 +2144,12 @@ impl Core {
                     return Ok(());
                 };
                 match contents {
-                    Some((snapshot, format)) => {
+                    Some((snapshot, mut format)) => {
+                        // A copy is read back as UTF-8, which holds any text.
+                        format.charset = vyne_core::Charset::Utf8;
+                        if format.line_ending == vyne_core::LineEnding::Cr {
+                            format.line_ending = vyne_core::LineEnding::Lf;
+                        }
                         let mut bytes = Vec::with_capacity(snapshot.text.len());
                         encode(&snapshot.text, format, &mut bytes)
                             .map_err(|error| error.to_string())?;
@@ -2334,13 +2339,13 @@ const STATUSES: Duration = Duration::from_secs(10);
 /// The longest `.editorconfig` that is read.
 const EDITORCONFIG_BYTES: usize = 64 * 1024;
 
-/// What the `.editorconfig` files from a file's directory up, to the first that is
-/// the root, say of how it is indented. One that cannot be read says nothing.
-fn project_indentation(
+/// The `.editorconfig` files from a file's directory up, to the first that is the
+/// root, each with its directory. One that cannot be read says nothing.
+fn project_files(
     files: &dyn FileStore,
     path: &std::path::Path,
     cancel: &Cancel,
-) -> Vec<(String, vyne_core::Setting)> {
+) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     for directory in path.ancestors().skip(1) {
         let Ok((_, Some(bytes))) = files.read(&directory.join(".editorconfig"), cancel) else {
@@ -2356,7 +2361,7 @@ fn project_indentation(
             break;
         }
     }
-    vyne_core::editorconfig(&found, path)
+    found
 }
 
 fn load(
@@ -2380,10 +2385,13 @@ fn load(
             None
         })
     });
+    let project = project_files(files, &path, cancel);
+    let asked = vyne_core::editorconfig_format(&project, &path);
     let file = match contents {
         None => None,
         Some(bytes) => {
-            let (text, format) = decode(&bytes).map_err(|error| error.to_string())?;
+            let (text, format) =
+                vyne_core::decode_as(&bytes, asked).map_err(|error| error.to_string())?;
             Some(LoadedFile {
                 text,
                 format,
@@ -2391,9 +2399,10 @@ fn load(
             })
         }
     };
-    let settings = project_indentation(files, &path, cancel);
+    let settings = vyne_core::editorconfig(&project, &path).into();
     Ok(Loaded {
         settings,
+        new_format: asked.new_file(),
         path,
         file,
         recovery,

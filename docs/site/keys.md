@@ -363,6 +363,7 @@ list that `C-x r l` shows.
 | `project-add` | `C-x p a` | Make a directory a project, even one with no version control or marker in it, and keep it among those known. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
+| `project-revoke-trust` |  | Stop trusting the current project to run what it configures, so that the next time asks again. |
 | `project-find-regexp` |  | Search the files of the current project, once the search of projects is there. |
 | `project-results-abort` | `C-c C-k` | Give up the changes to the results and read them again. |
 | `project-results-applied` |  | Say what a replacement in the results made, and show the results as they are now. |
@@ -1104,6 +1105,7 @@ See [Git](git.md).
 | `debug-go-to-breakpoint` |  | In the debugging panel, go to the breakpoint of the row chosen. |
 | `debug-expand-variable` |  | In the debugging panel, ask the session in focus for the variables under the row opened. |
 | `debug--stack` |  | Take the stack of a session that stopped. |
+| `debug--trust` |  | Answer whether a project may run what it configures, then start the configuration. |
 | `debug--scopes` |  | Take the scopes of a frame. |
 | `debug--variables` |  | Take the variables under a row. |
 | `debug--watch` |  | Take what a watch came to. |
