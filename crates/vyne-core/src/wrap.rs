@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -121,13 +122,36 @@ fn parted(
     found
 }
 
-/// A part of a line drawn at a size other than the base one.
+/// A face's family with how its text is weighted and slanted: what one table of
+/// widths is of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FaceFont {
+    pub family: String,
+    pub bold: bool,
+    pub weight: Option<u16>,
+    pub italic: bool,
+}
+
+/// How wide a client draws the characters of a font other than the editor's.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Widths {
+    /// For space to `~`, in hundredths of a base cell at the base size; 0 for one
+    /// not measured.
+    pub advances: Vec<u16>,
+    /// The widest measured of the family, taken for what is not measured, so that a
+    /// row is parted early and does not run over.
+    pub widest: u16,
+}
+
+/// A part of a line drawn at a size other than the base one, or in another family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     /// In bytes of the line.
     pub bytes: Range<usize>,
     /// The size, in hundredths of the base one.
     pub scale: u16,
+    /// How wide its characters are, if its family is not the editor's.
+    pub widths: Option<Arc<Widths>>,
 }
 
 /// The parts of lines drawn larger, by line number: in order and apart. A line not
@@ -136,10 +160,23 @@ pub type Spans = BTreeMap<usize, Vec<Span>>;
 
 /// How wide a cluster is in hundredths of a base cell: its first character, at a byte
 /// of the line, counting as so many columns.
-pub fn advance(spans: &[Span], at: usize, _first: char, cells: usize) -> usize {
+// shortcut: characters are measured one by one, so kerning and ligatures of a
+// proportional family are not counted, and any not in ASCII counts as the widest.
+pub fn advance(spans: &[Span], at: usize, first: char, cells: usize) -> usize {
     let after = spans.partition_point(|span| span.bytes.end <= at);
-    let span = spans.get(after).filter(|span| span.bytes.start <= at);
-    cells * span.map_or(100, |span| usize::from(span.scale))
+    let Some(span) = spans.get(after).filter(|span| span.bytes.start <= at) else {
+        return cells * 100;
+    };
+    let scale = usize::from(span.scale);
+    let Some(widths) = &span.widths else {
+        return cells * scale;
+    };
+    let measured = (first as usize).checked_sub(32);
+    let measured = measured.and_then(|index| widths.advances.get(index));
+    match measured.filter(|&&width| width > 0) {
+        Some(&width) => usize::from(width) * scale / 100,
+        None => (cells * scale).max(usize::from(widths.widest) * scale / 100),
+    }
 }
 
 /// How tall a line is, in hundredths of a base line: see
@@ -373,6 +410,7 @@ mod tests {
         let spans = [Span {
             bytes: 0..4,
             scale: 200,
+            widths: None,
         }];
         // "ab c" counts two columns a character, so the word goes to the next row.
         assert_eq!(breaks_spanned("ab cdefghij", 10, 8, &spans), [3]);
@@ -388,6 +426,30 @@ mod tests {
         assert_eq!(at_along(&text, &[], 1, 300), 10);
         assert_eq!(at_along(&text, &spans, 0, 300), 1);
         assert_eq!(at_along(&text, &spans, 0, 9000), 6);
+    }
+
+    #[test]
+    fn a_family_goes_by_its_measured_widths() {
+        // "i" half a cell, "m" a cell and a half; nothing else measured.
+        let mut advances = vec![0; 95];
+        advances['i' as usize - 32] = 50;
+        advances['m' as usize - 32] = 150;
+        let widths = Arc::new(Widths {
+            advances,
+            widest: 150,
+        });
+        let spans = [Span {
+            bytes: 0..8,
+            scale: 200,
+            widths: Some(widths),
+        }];
+        assert_eq!(advance(&spans, 0, 'i', 1), 100);
+        assert_eq!(advance(&spans, 0, 'm', 1), 300);
+        assert_eq!(advance(&spans, 0, 'x', 1), 300);
+        assert_eq!(advance(&spans, 0, '日', 2), 400);
+        assert_eq!(advance(&spans, 8, 'm', 1), 100);
+        assert_eq!(breaks_spanned("iiiiiiii", 4, 8, &spans), [4]);
+        assert_eq!(breaks_spanned("mmmm", 6, 8, &spans), [2]);
     }
 
     #[test]

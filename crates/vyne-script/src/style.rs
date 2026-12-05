@@ -400,7 +400,8 @@ fn setting(name: &str, value: SteelVal) -> Result<Setting, String> {
 
 /// A theme from faces written as lists: a name, then `"foreground"` or
 /// `"background"` each followed by a colour, `"weight"` followed by a number, `"scale"` followed by a number from 1.0 to 3.0, and any
-/// of `"bold"`, `"italic"`, `"underline"` and `"strikethrough"`.
+/// of `"bold"`, `"italic"`, `"underline"` and `"strikethrough"`; and `"family"`
+/// followed by the name of a font family.
 fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Theme, String> {
     named("theme", &name)?;
     let dark = match appearance {
@@ -444,10 +445,20 @@ fn face(name: &str, parts: Vec<String>) -> Result<Face, String> {
             "strikethrough" => face.strikethrough = true,
             "weight" => face.weight = Some(weight(name, parts.next())?),
             "scale" => face.scale = Some(scale(name, parts.next())?),
+            "family" => face.family = Some(family(name, parts.next())?),
             other => return Err(format!("face {name} cannot have \"{other}\"")),
         }
     }
     Ok(face)
+}
+
+/// A font family's name.
+fn family(face: &str, written: Option<String>) -> Result<String, String> {
+    let written = written.unwrap_or_default();
+    let named = !written.trim().is_empty() && !written.chars().any(char::is_control);
+    (named && written.len() <= 200)
+        .then(|| written.clone())
+        .ok_or_else(|| format!("face {face} needs a font family, not \"{written}\""))
 }
 
 /// A weight written as a number from 100 to 900.

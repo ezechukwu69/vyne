@@ -422,6 +422,8 @@ struct Editor {
     fonts: HashSet<String>,
     /// How glyphs were last asked to be smoothed.
     rendering: Rendering,
+    /// The widths measured of faces' families.
+    advances: text::Advances,
     /// What waits for the client's next deadline, and when that is.
     timer: Option<(Instant, Task<()>)>,
     /// Times keys, if VYNE_KEY_TIMES names a file to write the times to.
@@ -527,6 +529,7 @@ impl Editor {
             socket,
             fonts: fonts.iter().map(|name| name.to_lowercase()).collect(),
             rendering: Rendering::default(),
+            advances: text::Advances::default(),
             timer: None,
             times: KeyTimes::wanted(),
             sized: unseen,

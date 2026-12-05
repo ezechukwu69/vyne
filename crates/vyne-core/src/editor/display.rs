@@ -52,7 +52,11 @@ fn apart(spans: &[Span]) -> Vec<Span> {
     if edges.is_empty() {
         let scale = spans.iter().map(|span| span.scale).max();
         return scale
-            .map(|scale| Span { bytes: 0..0, scale })
+            .map(|scale| Span {
+                bytes: 0..0,
+                scale,
+                widths: None,
+            })
             .into_iter()
             .collect();
     }
@@ -71,6 +75,7 @@ fn apart(spans: &[Span]) -> Vec<Span> {
                 _ => found.push(Span {
                     bytes: from..at,
                     scale: largest,
+                    widths: None,
                 }),
             }
         }
@@ -332,22 +337,61 @@ impl Editor {
     /// The weights of a run of lines, as [`line_weight`](Self::line_weight) gives
     /// each. A line past the end of the buffer weighs 100.
     pub fn line_weights(&self, id: BufferId, lines: Range<usize>) -> Vec<u16> {
-        let spans = self.line_spans(id, lines.clone());
+        let spans = self.line_spans(None, id, lines.clone());
         lines.map(|line| weight_of(&spans, line)).collect()
     }
 
-    /// What of a run of lines is drawn larger, with one question of syntax and of
-    /// language servers for the whole run: asking line by line made typing four to
-    /// twenty times slower (F1d). Where faces overlap, the largest counts.
-    pub fn line_spans(&self, id: BufferId, lines: Range<usize>) -> Spans {
-        let mut sized: BTreeMap<usize, Vec<Span>> = BTreeMap::new();
-        self.faced(id, lines, |line, bytes, face| {
-            if let Some(scale) = self.style.scale_of(face) {
-                sized.entry(line).or_default().push(Span { bytes, scale });
+    /// What of a run of lines is drawn larger or in another family, with one
+    /// question of syntax and of language servers for the whole run: asking line by
+    /// line made typing four to twenty times slower (F1d). Where faces overlap, the
+    /// largest counts. A family counts for a session whose client has said how wide
+    /// its characters are, or is about to.
+    pub fn line_spans(
+        &self,
+        session: Option<SessionId>,
+        id: BufferId,
+        lines: Range<usize>,
+    ) -> Spans {
+        // Weight and slant matter only where another family has other widths.
+        let fonts = session.and_then(|session| self.sessions.get(&session));
+        let fonts = fonts.filter(|_| self.style.has_families());
+        let mut over: BTreeMap<usize, Vec<(Range<usize>, &crate::Face)>> = BTreeMap::new();
+        self.faced(id, lines, fonts.is_some(), |line, bytes, name| {
+            let face = self.style.face_of(name);
+            let counts = |face: &&crate::Face| {
+                face.scale.is_some()
+                    || fonts.is_some()
+                        && (face.family.is_some()
+                            || face.bold
+                            || face.italic
+                            || face.weight.is_some())
+            };
+            if let Some(face) = face.filter(counts) {
+                over.entry(line).or_default().push((bytes, face));
             }
         });
-        sized.values_mut().for_each(|spans| *spans = apart(spans));
-        sized
+        let mut found = Spans::new();
+        for (line, faces) in over {
+            let spans = match fonts {
+                Some(state) if faces.iter().any(|(_, face)| face.family.is_some()) => {
+                    state.composed(&faces)
+                }
+                _ => {
+                    let sized = faces.iter().filter_map(|(bytes, face)| {
+                        Some(Span {
+                            bytes: bytes.clone(),
+                            scale: face.scale?,
+                            widths: None,
+                        })
+                    });
+                    apart(&sized.collect::<Vec<_>>())
+                }
+            };
+            if !spans.is_empty() {
+                found.insert(line, spans);
+            }
+        }
+        found
     }
 
     /// Calls `found` with each stretch of a line of a run that a face is on, in
@@ -356,6 +400,7 @@ impl Editor {
         &self,
         id: BufferId,
         lines: Range<usize>,
+        families: bool,
         mut found: impl FnMut(usize, Range<usize>, &str),
     ) {
         let Some(open) = self.buffers.get(&id) else {
@@ -421,8 +466,8 @@ impl Editor {
                 let own = text.line_range(line);
                 let said = text.slice(own.clone()).unwrap_or_default().to_string();
                 for lock in &locks {
-                    // One with no size or family changes no width.
-                    if !self.style.sizes(&lock.face) {
+                    // Asking what it matches is work: not for one that changes no width.
+                    if !families && self.style.scale_of(&lock.face).is_none() {
                         continue;
                     }
                     let asked = lock.asks().then(|| self.font_lock_said(&lock.name, &said));

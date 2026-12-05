@@ -45,6 +45,24 @@ pub struct ClientFrame {
     pub request: Request,
 }
 
+/// How wide the printable ASCII characters of one font are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontAdvances {
+    /// The family a face names.
+    pub family: String,
+    /// As [`Face::bold`], [`Face::weight`] and [`Face::italic`] of the faces over
+    /// the text come to.
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub weight: Option<u16>,
+    #[serde(default)]
+    pub italic: bool,
+    /// For the 95 characters from space to `~`, how far each goes at the editor's
+    /// size, in hundredths of the editor font's cell. 0 for one not measured.
+    pub advances: Vec<u16>,
+}
+
 /// What a client can ask for. There is no way to name a session, a user or a buffer
 /// here: the server knows whose connection a request came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +83,10 @@ pub enum Request {
     Open { path: String },
     /// The window shows this many lines of text.
     Resize { rows: u32 },
+    /// How wide text of other families than the editor's is drawn, replacing what
+    /// was said before. Only a client of [`Capabilities::scaled_faces`] says so, and
+    /// the server wraps and moves by it.
+    Advances { fonts: Vec<FontAdvances> },
     /// The window of this [`TextWindow::id`] has room for this many columns of text,
     /// which lines are wrapped at where that is asked for. Without it none are.
     Columns {
@@ -357,7 +379,7 @@ pub struct Theme {
 }
 
 /// How text in one face looks. What is absent is that of the text beneath.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Face {
     /// `0xRRGGBB`.
     #[serde(default)]
@@ -381,6 +403,10 @@ pub struct Face {
     /// does not declare `scaled_faces` ignores it.
     #[serde(default)]
     pub scale: Option<u16>,
+    /// A font family instead of the editor's. A client that does not declare
+    /// `scaled_faces` ignores it.
+    #[serde(default)]
+    pub family: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

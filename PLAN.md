@@ -1120,7 +1120,11 @@ terminal client, and a bad configuration can leave the editor unusable.
       and `gk` go by the width of each stretch of a line and by lines' heights, in a client
       that draws scaled faces; rectangles, tab stops, Evil's `|`, block selection and the
       columns Evil keeps count characters, and what is more than a few windows off is
-      reckoned at the editor's size. Not yet: steps 4 and 5.
+      reckoned at the editor's size. Step 4 (2026-12-05): a face has a `family`,
+      drawn by the window in buffers' text; the window measures each family's ASCII
+      characters and the server wraps and moves by them. Popups, the status line and
+      plugin panels keep their fonts, kerning is not counted and characters outside ASCII
+      count as the widest. Not yet: step 5.
       F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
       lines, scrolling through them (`latency -- scaled`, recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled

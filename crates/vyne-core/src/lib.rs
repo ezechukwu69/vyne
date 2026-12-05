@@ -144,6 +144,6 @@ pub use vim::{
 /// The syntax of a text, as [`ParseJob::run`] makes it.
 pub use vyne_syntax::Tree;
 pub use wrap::{
-    Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES, breaks,
-    breaks_spanned, columns,
+    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES,
+    Widths, breaks, breaks_spanned, columns,
 };

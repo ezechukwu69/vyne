@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 /// How text in one face looks. What is absent is that of the text beneath.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Face {
     /// `0xRRGGBB`.
     pub foreground: Option<u32>,
@@ -21,6 +21,8 @@ pub struct Face {
     pub weight: Option<u16>,
     /// Size relative to the editor's, in hundredths from 100 to 300: 130 is 1.3 times.
     pub scale: Option<u16>,
+    /// A font family instead of the editor's.
+    pub family: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +133,11 @@ impl Style {
         };
         let mut faces = self.defaults.clone();
         faces.append(&mut theme.faces);
-        faces.extend(self.faces.iter().map(|(name, face)| (name.clone(), *face)));
+        faces.extend(
+            self.faces
+                .iter()
+                .map(|(name, face)| (name.clone(), face.clone())),
+        );
         theme.faces = faces;
         let before = self.themes.insert(name.to_owned(), theme);
         before.as_ref() != self.themes.get(name)
@@ -168,16 +174,26 @@ impl Style {
         named.into_iter().cloned().collect()
     }
 
-    /// The scale some theme, or all, give a face, in hundredths.
-    pub fn scale_of(&self, name: &str) -> Option<u16> {
+    /// The look the user, the defaults or else some theme give a face.
+    // shortcut: the client's appearance is not known here, so of themes that differ
+    // in a face's size or family the first is taken.
+    pub fn face_of(&self, name: &str) -> Option<&Face> {
         let own = self.faces.get(name).or_else(|| self.defaults.get(name));
-        let themed = || self.themes.values().find_map(|theme| theme.faces.get(name));
-        own.or_else(themed).and_then(|face| face.scale)
+        own.or_else(|| self.themes.values().find_map(|theme| theme.faces.get(name)))
     }
 
-    /// Whether a face changes how wide text is.
-    pub fn sizes(&self, name: &str) -> bool {
-        self.scale_of(name).is_some()
+    /// The scale some theme, or all, give a face, in hundredths.
+    pub fn scale_of(&self, name: &str) -> Option<u16> {
+        self.face_of(name).and_then(|face| face.scale)
+    }
+
+    /// Whether any face is given a family of its own.
+    pub fn has_families(&self) -> bool {
+        let themed = self.themes.values().flat_map(|theme| theme.faces.values());
+        let mut all = themed
+            .chain(self.faces.values())
+            .chain(self.defaults.values());
+        all.any(|face| face.family.is_some())
     }
 
     /// Whether any theme gives a face of this name a look.

@@ -186,3 +186,48 @@ fn larger_text_is_wrapped_moved_over_and_paged_by_its_own_size() {
     }
     server.stop().unwrap();
 }
+
+/// A face's family is sent on, and rows are parted by the widths the client says.
+#[test]
+fn a_family_is_wrapped_by_the_widths_the_client_measured() {
+    let d = Directory::new();
+    let path = d.path("f.txt");
+    fs::write(&path, "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii").unwrap();
+    let server = common::isolated(Options {
+        scheme: Some(
+            "(define-face 'prose 'family \"Some Serif\")
+             (set-setting! 'wrap #t)
+             (font-lock! \"prose\" (list \"any\") \"^i+$\" 'prose)"
+                .to_owned(),
+        ),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut scaled = client(&server, true);
+    scaled.show(&path);
+    let window = scaled.window().id;
+    scaled.send(Request::Columns {
+        window,
+        columns: 20,
+        margin: 0,
+    });
+    scaled.until(|client| client.window().lines.len() == 2);
+    let font = |advances| FontAdvances {
+        family: "Some Serif".to_owned(),
+        bold: false,
+        weight: None,
+        italic: false,
+        advances,
+    };
+    // Half a cell each: thirty fit in a row of twenty.
+    scaled.send(Request::Advances {
+        fonts: vec![font(vec![50; 95])],
+    });
+    scaled.until(|client| client.window().lines.len() == 1);
+    // A table that is not whole is refused.
+    scaled.send(Request::Advances {
+        fonts: vec![font(vec![50; 3])],
+    });
+    scaled.hear("at most 64 fonts are measured, each by 95 widths of at most 1000");
+    server.stop().unwrap();
+}

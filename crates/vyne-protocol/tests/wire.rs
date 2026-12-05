@@ -44,6 +44,15 @@ fn requests() -> Vec<Request> {
             path: "/a b/c".into(),
         },
         Request::Resize { rows: u32::MAX },
+        Request::Advances {
+            fonts: vec![FontAdvances {
+                family: "Helvetica".into(),
+                bold: true,
+                weight: Some(300),
+                italic: false,
+                advances: vec![0, u16::MAX],
+            }],
+        },
         Request::Columns {
             window: u64::MAX,
             columns: u32::MAX,
@@ -165,6 +174,7 @@ fn messages() -> Vec<ServerMessage> {
         italic: true,
         weight: Some(300),
         scale: Some(130),
+        family: Some("Helvetica".into()),
         underline: true,
         strikethrough: true,
     };

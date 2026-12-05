@@ -73,6 +73,7 @@ pub fn style(editor: &Editor) -> Style {
                         italic: face.italic,
                         weight: face.weight,
                         scale: face.scale,
+                        family: face.family.clone(),
                         underline: face.underline,
                         strikethrough: face.strikethrough,
                     };
@@ -247,7 +248,7 @@ fn text_window(
     // Every line on show is among the window's rows and one more from the first.
     let spans = share
         .scaled
-        .then(|| editor.line_spans(window.buffer, first..first + window.rows + 2));
+        .then(|| editor.line_spans(Some(session), window.buffer, first..first + window.rows + 2));
     let (mut lines, mut whole) = match editor.wrapping(window) {
         Some(columns) => {
             let hidden = editor.hidden(window);

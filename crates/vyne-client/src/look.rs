@@ -27,6 +27,8 @@ pub struct Look {
     pub weight: Option<u16>,
     /// The largest scale of the faces, in hundredths of the editor's size, if any.
     pub scale: Option<u16>,
+    /// A family instead of the editor's: see [`Palette::family`].
+    pub family: Option<u8>,
 }
 
 /// The shape of the cursor.
@@ -245,7 +247,7 @@ impl<'a> Palette<'a> {
 
     fn face(&self, name: &str) -> Face {
         let theme = self.theme();
-        let named = |name: &str| theme.and_then(|theme| theme.faces.get(name)).copied();
+        let named = |name: &str| theme.and_then(|theme| theme.faces.get(name)).cloned();
         // The faces of plugin interfaces (`ui-*`) look as these faces of the theme do
         // until a theme says otherwise, so that every theme has them.
         let like = match name {
@@ -321,6 +323,7 @@ impl<'a> Palette<'a> {
             strikethrough: false,
             weight: None,
             scale: None,
+            family: None,
         };
         // Whether the text's colour was chosen to show on the one behind it.
         let mut paired = false;
@@ -349,8 +352,29 @@ impl<'a> Palette<'a> {
             look.underline |= face.underline;
             look.strikethrough |= face.strikethrough;
             look.scale = look.scale.max(face.scale);
+            if let Some(family) = &face.family {
+                let at = self.families().iter().position(|named| named == family);
+                look.family = at.and_then(|at| u8::try_from(at).ok());
+            }
         }
         look
+    }
+
+    /// The families the faces of the theme in force name, in order, each once.
+    pub fn families(&self) -> Vec<&'a str> {
+        let faces = self
+            .theme()
+            .into_iter()
+            .flat_map(|theme| theme.faces.values());
+        let mut named: Vec<&str> = faces.filter_map(|face| face.family.as_deref()).collect();
+        named.sort_unstable();
+        named.dedup();
+        named
+    }
+
+    /// The family a [`Look::family`] stands for.
+    pub fn family(&self, index: u8) -> Option<&'a str> {
+        self.families().get(usize::from(index)).copied()
     }
 
     /// A size setting held within bounds, or `otherwise` if there is none.

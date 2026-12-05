@@ -7,7 +7,8 @@ Vyne ships two themes of its own, **Vyne Night** (dark) and **Vyne Day** (light)
 ## Your own theme
 
 A theme names faces. Each face is a list: its name, then `"foreground"` or
-`"background"` with a colour, [`"weight"`](#weights) with a number, and any of `"bold"`,
+`"background"` with a colour, [`"weight"`](#weights) with a number,
+[`"scale"`](#sizes) with a number, [`"family"`](#families) with a name, and any of `"bold"`,
 `"italic"`, `"underline"` and `"strikethrough"`.
 
 ```scheme
@@ -286,8 +287,28 @@ A face can have a weight of its own, written as text from `"100"`, the thinnest,
 
 `"bold"` instead means heavier than `font-weight`, whatever that is. A face that says
 both goes by its weight. How many weights look different depends on the font: Menlo,
-the font on a Mac unless you choose another, has only regular and bold. A face has no
-font family of its own.
+the font on a Mac unless you choose another, has only regular and bold.
+
+## Families
+
+A face can name a font family of its own, for proportional text in prose or headings:
+
+```scheme
+(set-face! 'syntax.title.markup.h1 'bold 'scale "1.4" 'family "Helvetica")
+```
+
+Only the window of the app draws it, in the text of buffers; the terminal ignores it, and
+popups, the status line and plugin panels keep their own fonts. A family that is not
+installed is drawn in the editor's font. The window measures each family and tells the
+server how wide its characters are, and wrapping, `next-line` and `previous-line`,
+paging, `gj`, `gk`, the cursor, selections and mouse clicks go by those widths. Lines are
+no taller for another family: give the face a [size](#sizes) for that.
+
+What counts characters counts them in any family: rectangles, tab stops, Evil's `|`,
+block selection and the columns Evil keeps. Characters are measured one at a time, so
+rows are parted without kerning or ligatures; characters outside ASCII are taken to be
+as wide as the widest measured, so such rows part early; and where light and dark themes
+give a face different families, the server goes by one of them.
 
 ## Sizes
 

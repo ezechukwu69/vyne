@@ -59,7 +59,10 @@ use crate::status::{Segment, SegmentChange};
 use crate::style::{Setting, Style, StyleChange};
 use crate::syntax::{GRAMMAR_SETTING, ParseJob, Parsing};
 use crate::text::Text;
-use crate::wrap::{Hidden, Rows, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, weight_of};
+use crate::wrap::{
+    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, Widths,
+    weight_of,
+};
 
 /// Closing buffers, and saving one a command was not run in.
 mod answers;
@@ -586,6 +589,12 @@ pub enum Event {
     Scaled {
         session: SessionId,
         scaled: bool,
+    },
+    /// The session's client says how wide it draws the fonts of faces that name a
+    /// family, replacing what it said before.
+    Advances {
+        session: SessionId,
+        fonts: Vec<(FaceFont, Vec<u16>)>,
     },
     /// A script has a source of completions, which is to be asked about words.
     DeclareCompletionSources,
@@ -1279,6 +1288,8 @@ pub struct Session {
     tab_lines: bool,
     /// Whether its client draws lines as tall as their largest scaled face.
     scaled: bool,
+    /// How wide that client draws the fonts of faces that name a family.
+    fonts: BTreeMap<FaceFont, Arc<Widths>>,
     /// The workspace its windows are of.
     workspace: WorkspaceId,
     /// What windows are to show once files being read for their workspace are.
@@ -1370,6 +1381,62 @@ pub struct Session {
 }
 
 impl Session {
+    /// The spans of a line some of whose faces name a family: at each stretch what
+    /// the faces over it come to, as a client lays them over each other.
+    // shortcut: quadratic in the faces of a line, which only a family on a line of
+    // very many would make felt.
+    fn composed(&self, faces: &[(Range<usize>, &crate::Face)]) -> Vec<Span> {
+        let mut cuts: Vec<usize> = faces
+            .iter()
+            .flat_map(|(bytes, _)| [bytes.start, bytes.end])
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut found = Vec::new();
+        for pair in cuts.windows(2) {
+            let (mut scale, mut font) = (None, FaceFont::default());
+            for (_, face) in faces
+                .iter()
+                .filter(|(bytes, _)| bytes.start <= pair[0] && bytes.end >= pair[1])
+            {
+                scale = scale.max(face.scale);
+                if let Some(family) = &face.family {
+                    font.family.clone_from(family);
+                }
+                if face.bold {
+                    (font.bold, font.weight) = (true, None);
+                }
+                if face.weight.is_some() {
+                    (font.bold, font.weight) = (false, face.weight);
+                }
+                font.italic |= face.italic;
+            }
+            if scale.is_none() && font.family.is_empty() {
+                continue;
+            }
+            let widths = (!font.family.is_empty()).then(|| self.widths(font));
+            found.push(Span {
+                bytes: pair[0]..pair[1],
+                scale: scale.unwrap_or(100),
+                widths: widths.flatten(),
+            });
+        }
+        found
+    }
+
+    /// The widths of a font, or for one not measured the widest of its family.
+    fn widths(&self, font: FaceFont) -> Option<Arc<Widths>> {
+        if let Some(widths) = self.fonts.get(&font) {
+            return Some(Arc::clone(widths));
+        }
+        let family = self.fonts.iter().filter(|(of, _)| of.family == font.family);
+        let widest = family.map(|(_, widths)| widths.widest).max()?;
+        Some(Arc::new(Widths {
+            advances: Vec::new(),
+            widest,
+        }))
+    }
+
     /// Whether the client draws lines as tall as their scaled faces.
     pub fn scaled(&self) -> bool {
         self.scaled
@@ -1494,6 +1561,17 @@ fn held_above(room: usize, weights: impl Iterator<Item = u16>) -> usize {
         used <= room * 100
     });
     fits.count()
+}
+
+/// A client's tables of widths, by their fonts.
+fn measured(fonts: Vec<(FaceFont, Vec<u16>)>) -> BTreeMap<FaceFont, Arc<Widths>> {
+    fonts
+        .into_iter()
+        .map(|(font, advances)| {
+            let widest = advances.iter().copied().max().unwrap_or(0);
+            (font, Arc::new(Widths { advances, widest }))
+        })
+        .collect()
 }
 
 /// How many columns apart a buffer's tab stops are.
@@ -2755,6 +2833,12 @@ impl Editor {
                     && std::mem::replace(&mut state.scaled, scaled) != scaled
                 {
                     self.arrange(session);
+                }
+            }
+            Event::Advances { session, fonts } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.fonts = measured(fonts);
+                    self.follow(session);
                 }
             }
             Event::Completed { request, result } => self.completed(request, result, effects),
@@ -4586,6 +4670,7 @@ impl Editor {
                 floats: true,
                 tab_lines: false,
                 scaled: false,
+                fonts: BTreeMap::new(),
                 preview: false,
                 previewing: None,
                 others: Vec::new(),
@@ -5194,7 +5279,11 @@ impl Editor {
         let head = head.map_or(0, |selection| selection.primary().head);
         let line = open.buffer.text().line_of(head);
         let reach = window.rows;
-        self.line_spans(window.buffer, line.saturating_sub(reach)..line + reach + 1)
+        self.line_spans(
+            Some(session),
+            window.buffer,
+            line.saturating_sub(reach)..line + reach + 1,
+        )
     }
 
     /// What is drawn larger of the lines a command that moves by what is drawn may
@@ -5229,7 +5318,7 @@ impl Editor {
         for line in lines {
             let (from, to) = (line.saturating_sub(reach).max(done), line + reach + 1);
             if from < to {
-                spans.extend(self.line_spans(window.buffer, from..to));
+                spans.extend(self.line_spans(Some(session), window.buffer, from..to));
                 done = to;
             }
         }
@@ -5259,7 +5348,9 @@ impl Editor {
         let line = buffer.text().line_of(head);
         let low = line.saturating_sub(window.rows);
         let lines = low..line + window.rows + 1;
-        state.scaled.then(|| self.line_spans(window.buffer, lines))
+        state
+            .scaled
+            .then(|| self.line_spans(Some(session), window.buffer, lines))
     }
 
     /// Moves the top on until the cursor's line, with the lines before it, fits the
@@ -5462,8 +5553,13 @@ impl Editor {
         let reach = window.rows + by.min(1000);
         let top_line = self.first_line(session).unwrap_or(0);
         let scaled = columns.is_some() && self.sessions[&session].scaled;
-        let spans = scaled
-            .then(|| self.line_spans(id, top_line.saturating_sub(reach)..top_line + reach + 1));
+        let spans = scaled.then(|| {
+            self.line_spans(
+                Some(session),
+                id,
+                top_line.saturating_sub(reach)..top_line + reach + 1,
+            )
+        });
         if let Some(columns) = columns {
             // Where lines are wrapped or folded, it is rows that are moved by.
             let text = open.buffer.text();
