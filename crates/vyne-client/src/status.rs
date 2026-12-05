@@ -183,8 +183,9 @@ pub struct Shown {
     pub action: bool,
 }
 
-/// The segments drawn as labels, where a renderer has them.
-const LABELS: [&str; 2] = ["git", "diagnostics"];
+/// The segments drawn as labels, where a renderer has them, and those of the version control
+/// package, which are named `vc-...`.
+const LABELS: [&str; 3] = ["git", "diagnostics", "agents"];
 /// The columns a label's sides take.
 const LABEL: usize = 2;
 /// The columns left between two segments.
@@ -253,7 +254,7 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
                 text,
                 right,
                 modified,
-                label: LABELS.contains(&name),
+                label: LABELS.contains(&name) || name.starts_with("vc-"),
                 name: segment.name.clone(),
                 action: segment.action,
             };

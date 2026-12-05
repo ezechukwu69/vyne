@@ -10,7 +10,8 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 39] = [
+const ADDED: [(&str, &str); 40] = [
+    ("ui-heading", "text"),
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
@@ -147,7 +148,11 @@ fn the_themes_are_the_colours_of_the_design() {
             let face_name = face_name.as_str();
             let is_behind = behind.contains(&face_name);
             assert_eq!(face.background.is_some(), is_behind, "{face_name}");
-            assert_eq!(face.bold, face_name == "mention", "{face_name}");
+            assert_eq!(
+                face.bold,
+                face_name == "mention" || face_name == "ui-heading",
+                "{face_name}"
+            );
             // What colour alone must not be all that tells.
             let underlined = face_name.ends_with("-word")
                 || face_name.starts_with("diagnostic-")

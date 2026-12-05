@@ -93,6 +93,7 @@
           (%back "terminal-on-white" (c "terminal-on-white"))
           (list "terminal-bold" "bold")
           (%fore "mention" (c "mention") "bold")
+          (%fore "ui-heading" (c "text") "bold")
           (%fore "link" (c "info") "underline")
           (%fore "compile-place" (c "info") "underline")
           (%fore "diagnostic-error" (c "error") "underline")

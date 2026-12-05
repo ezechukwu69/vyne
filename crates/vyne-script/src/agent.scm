@@ -1020,16 +1020,17 @@
           (text "Agent sessions" 'face 'ui-heading)
           (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
      ;; As tall as its rows, so the cards are under the table, not past an empty part.
-     (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for")
-               'label "Agent sessions"
-               'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
-               'on-activate "agent-session-open")
+     (framed (list 'border 'rounded 'padding 1)
+             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for")
+                       'label "Agent sessions"
+                       'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
+                       'on-activate "agent-session-open"))
      (if (equal? (car (hash-ref state 'cards)) "")
          (spacer 0)
-         (framed (list 'title "Selected" 'border 'rounded) (text (car (hash-ref state 'cards)) 'wrap #t)))
+         (framed (list 'title "Selected" 'border 'rounded 'padding 1) (text (car (hash-ref state 'cards)) 'wrap #t)))
      (if (equal? (cadr (hash-ref state 'cards)) "")
          (spacer 0)
-         (framed (list 'title "Error" 'border 'rounded) (text (cadr (hash-ref state 'cards)) 'face 'ui-heading 'wrap #t)))
+         (framed (list 'title "Error" 'border 'rounded 'padding 1) (text (cadr (hash-ref state 'cards)) 'face 'ui-error 'wrap #t)))
      (row (list 'gap 1)
           (ui-button "Open (RET)" 'key "open")
           (ui-button "Start another (s)" 'key "start")

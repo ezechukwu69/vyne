@@ -721,10 +721,22 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       it, monitor charts filled from the right, a picture's size and format under it, the
       agent sessions' counts, project names and running time, the picker with the agents not
       on PATH folded, a plainer start screen, and vc headings at the size of the text
-- [ ] The rest of the design for these views, which needs what the elements cannot do yet:
-      table cells in faces of their own (state chips), flat rows with a mark and key caps
-      at the right (start screen, picker, menus), collapsible sections (package updates),
-      file icons in the explorer, and a picture's zoom keys (+, -, 0 fit, 1 actual size)
+- [x] The third comparison with the design (2026-12-05), by eye, side by side: the status line
+      draws the version control package's items (`vc-...` segments) and `agents` as chips,
+      with the repository as plain text beside the buffer name (rebase: "5 commits" and "1
+      dropped" each a chip), plugin headings (`ui-heading`) in bold text colour, not pink,
+      status headings in the vc blue and bold with their counts muted, not underlined,
+      rounded frames as cards (the surface colour behind them), the package, agent and
+      process tables in cards, state and mark cells in their colours (packages), file and
+      folder icons in the explorer, coloured by kind, its header without the parent path,
+      chart areas tinted under their line, and the monitor's memory chart in purple
+- [ ] The rest of the design, which needs what the elements cannot do yet: two cards
+      side by side (the monitor's CPU and memory charts are still in one), collapsible
+      sections in the package list (updates available, installed) and its action menu,
+      state chips with a border in the agent table, flat rows with a mark and key caps at
+      the right (start screen, picker, menus), a file's size at the right of an explorer
+      row, a taller line in the design than in the cell grid, and a picture's zoom keys
+      (+, -, 0 fit, 1 actual size)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

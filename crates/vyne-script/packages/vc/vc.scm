@@ -3680,15 +3680,17 @@
           (loop (cdr lines) (+ all 1) dropped)]
          [else (loop (cdr lines) all dropped)])])))
 
+(define (vc-rebase-chips cx)
+  (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
+       (vc-rebase-counts (buffer-substring cx 0 (buffer-size cx)))))
 (define-status-segment! "vc-rebase" 'right 3
   (lambda (cx)
-    (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
-         (let ([counts (vc-rebase-counts (buffer-substring cx 0 (buffer-size cx)))])
-           (string-join
-            (list (vc-repo-name (vc-rebase-get "root"))
-                  (string-append (number->string (car counts)) (if (= (car counts) 1) " commit" " commits")
-                                 (if (> (cadr counts) 0) (string-append ", " (number->string (cadr counts)) " dropped") "")))
-            "  ")))))
+    (define counts (vc-rebase-chips cx))
+    (and counts (string-append (number->string (car counts)) (if (= (car counts) 1) " commit" " commits")))))
+(define-status-segment! "vc-rebase-dropped" 'right 3
+  (lambda (cx)
+    (define counts (vc-rebase-chips cx))
+    (and counts (> (cadr counts) 0) (string-append (number->string (cadr counts)) " dropped"))))
 
 ;;; Stashes (G8b)
 
@@ -4020,8 +4022,7 @@
   (lambda (cx)
     (define view (vc-stash-view (buffer-name cx)))
     (and view (hash-try-get view "rows")
-         (string-append (vc-repo-name (hash-ref view "root")) "  "
-                        (let ([n (length (hash-ref view "rows"))]) (string-append (number->string n) (if (= n 1) " stash" " stashes")))))))
+         (let ([n (length (hash-ref view "rows"))]) (string-append (number->string n) (if (= n 1) " stash" " stashes"))))))
 (vc-stashes-colour "vc-stashes-file" "^(▾ .*|@@.*)$" 'link)
 (vc-stashes-colour "vc-stashes-added" "^\\+.*$" 'git-added)
 (vc-stashes-colour "vc-stashes-removed" "^-.*$" 'git-removed)
@@ -5063,13 +5064,12 @@
 (define-status-segment! "vc-conflicts" 'right 3
   (lambda (cx)
     (define view (vc-cf-view (buffer-name cx)))
-    (and view
-         (let ([left (length (hash-ref view "rows"))] [total (hash-ref view "total")])
-           (string-join
-            (list (vc-repo-name (hash-ref view "root"))
-                  (vc-cf-count-word left)
-                  (string-append (number->string (- total left)) " resolved"))
-            "  ")))))
+    (and view (vc-cf-count-word (length (hash-ref view "rows"))))))
+(define-status-segment! "vc-resolved" 'right 3
+  (lambda (cx)
+    (define view (vc-cf-view (buffer-name cx)))
+    (and view (string-append (number->string (- (hash-ref view "total") (length (hash-ref view "rows")))) " resolved"))))
+
 
 ;;; Code review on the forge (R1a, the reading half)
 
@@ -7738,7 +7738,8 @@
 (vc-colour "vc-operation" "^(Rebasing:|Merging:|Cherry-picking:|Reverting:|Bisecting:).*$" 'warning)
 (vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
 (vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
-(vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
+(vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'vc-heading)
+(vc-colour "vc-section-count" "^[▾▸] [A-Z].* (\\([0-9]+\\))$" 'muted 1)
 ;; Over the colour, the headings are bold, at the size of the text.
 (define-face 'vc-section 'bold)
 ;; For a theme that has none of its own: a key on the key bar is a cap, and a table's group a blue heading.
@@ -7777,34 +7778,47 @@
     [diff (hash-ref diff "root")]
     [(vc-blame-view name) (hash-ref (vc-blame-view name) "root")]
     [(vc-bisect-view name) (hash-ref (vc-bisect-view name) "root")]
+    [(vc-stash-view name) (hash-ref (vc-stash-view name) "root")]
+    [(vc-cf-view name) (hash-ref (vc-cf-view name) "root")]
+    [(and (equal? name vc-rebase-name) (vc-rebase-get "root")) (vc-rebase-get "root")]
     [(member name (list "COMMIT_EDITMSG" "*vc-diff: staged*")) (vc-commit-get "root")]
     [else #f]))
 
 ;; The status line's item: the repository, its branch and how far ahead, how many lines
 ;; are chosen while the region is in a hunk, and in a message the summary's length.
-(define-status-segment! "vc" 'right 3
+(define (vc-segment-parts cx)
+  (define root (vc-root-of cx))
+  (define name (buffer-name cx))
+  (define view (and root (vc-view (string-append "*vc: " (vc-repo-name root) "*"))))
+  (define head (and view (car (hash-ref view "status"))))
+  (define branch (and head (if (equal? (list-ref head 0) "") "detached" (list-ref head 0))))
+  (define ahead (and head (not (equal? (list-ref head 3) "0")) (list-ref head 3)))
+  (define region (and (vc-view name) (mark-active? cx) (vc-region-lines cx name)))
+  (define jj (and root (vc-jj-segment root)))
+  (and root
+       (list (vc-repo-name root)
+             (if jj (car jj) (and branch (string-append branch (if ahead (string-append " ↑" ahead) ""))))
+             (and jj (cadr jj))
+             (and (pair? region)
+                  (string-append (number->string (length (cadddr region))) " lines chosen"))
+             (and (equal? name "COMMIT_EDITMSG")
+                  (string-append
+                   (number->string (string-length (buffer-substring cx (line-start cx 0) (line-end cx 0))))
+                   " / 72")))))
+;; The repository is plain text, as the project is; what follows is a chip each (a segment named
+;; vc-... is drawn as one).
+(define-status-segment! "repo" 'left 4
   (lambda (cx)
-    (define root (vc-root-of cx))
-    (define name (buffer-name cx))
-    (define view (and root (vc-view (string-append "*vc: " (vc-repo-name root) "*"))))
-    (define head (and view (car (hash-ref view "status"))))
-    (define branch (and head (if (equal? (list-ref head 0) "") "detached" (list-ref head 0))))
-    (define ahead (and head (not (equal? (list-ref head 3) "0")) (list-ref head 3)))
-    (define region (and (vc-view name) (mark-active? cx) (vc-region-lines cx name)))
-    (define jj (and root (vc-jj-segment root)))
-    (and root
-         (string-join
-          (filter string?
-                  (list (vc-repo-name root)
-                        (if jj (car jj) (and branch (string-append branch (if ahead (string-append " ↑" ahead) ""))))
-                        (and jj (cadr jj))
-                        (and (pair? region)
-                             (string-append (number->string (length (cadddr region))) " lines chosen"))
-                        (and (equal? name "COMMIT_EDITMSG")
-                             (string-append
-                              (number->string (string-length (buffer-substring cx (line-start cx 0) (line-end cx 0))))
-                              " / 72"))))
-          "  "))))
+    (define parts (vc-segment-parts cx))
+    (define project (current-project cx))
+    (and parts (not (equal? (car parts) (and project (project-name project)))) (car parts))))
+(define (vc-chip-part cx n)
+  (define parts (vc-segment-parts cx))
+  (and parts (list-ref parts n)))
+(define-status-segment! "vc-branch" 'right 3 (lambda (cx) (vc-chip-part cx 1)))
+(define-status-segment! "vc-jj" 'right 3 (lambda (cx) (vc-chip-part cx 2)))
+(define-status-segment! "vc-chosen" 'right 3 (lambda (cx) (vc-chip-part cx 3)))
+(define-status-segment! "vc-length" 'right 3 (lambda (cx) (vc-chip-part cx 4)))
 
 ;;; Blame (G11)
 

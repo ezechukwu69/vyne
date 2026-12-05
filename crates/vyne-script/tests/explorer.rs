@@ -212,7 +212,7 @@ fn ignored_files_are_hidden_until_asked_for() {
     s.run("I");
     assert_eq!(tree(&s), ["  a.log", "  b", "  built"]);
     assert!(
-        header(&s).starts_with("  sub/  (ignored shown)  /"),
+        header(&s).starts_with("  sub/  (ignored shown)"),
         "{}",
         header(&s)
     );

@@ -72,18 +72,18 @@
      (column
       (list 'gap 1)
       (%monitor-head (hash-ref state 'totals))
-      (framed (list 'border 'rounded)
+      (framed (list 'border 'rounded 'padding 1)
               (row (list 'gap 3)
                    (%monitor-chart "CPU use of what Vyne started, over the last readings"
                                    (string-append "CPU " (number->string (%monitor-last cpu)) "%")
-                                   'ui-progress cpu (%monitor-peak cpu 100) 0)
+                                   'ui-button cpu (%monitor-peak cpu 100) 0)
                    (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
                                    (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
-                                   'ui-button mem (%monitor-peak mem 64) #f)))
+                                   'keyword mem (%monitor-peak mem 64) #f)))
       (row (list 'gap 3)
            (ui-field "Filter" (hash-ref state 'filter) 'width 24)
            (text "RET stops a process, asking first · S sorts" 'face 'ui-muted))
-      (framed (list 'border 'rounded)
+      (framed (list 'border 'rounded 'padding 1)
               (ui-table "procs"
                         (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
                         'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop"))

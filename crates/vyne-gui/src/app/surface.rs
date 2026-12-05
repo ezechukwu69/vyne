@@ -113,6 +113,7 @@ fn piece(
                 return div().into_any_element();
             }
             let colour = rgb(palette.foreground("border"));
+            let card = palette.background("surface");
             // The line runs along the middle of the top and bottom rows, so that the
             // title sits on it.
             let frame = spot()
@@ -121,12 +122,19 @@ fn piece(
                 .h((h - line).max(px(1.)))
                 .border_1()
                 .border_color(colour)
-                .when(border == Border::Rounded, |frame| frame.rounded(px(6.)));
+                // A rounded frame is a card, as the design has them: a little raised.
+                .when(border == Border::Rounded, |frame| {
+                    frame.rounded(px(6.)).bg(rgb(card))
+                });
             let title = (!title.is_empty()).then(|| {
                 spot()
                     .left(x + cell * 2.)
                     .px(px(4.))
-                    .bg(rgb(palette.base()))
+                    .bg(rgb(if border == Border::Rounded {
+                        card
+                    } else {
+                        palette.base()
+                    }))
                     // A title is read, so it is in muted text, not the faint border.
                     .text_color(rgb(palette.foreground("ui-muted")))
                     .child(SharedString::from(title))
@@ -361,6 +369,8 @@ fn piece(
                     format!("{} ", row.icon)
                 };
                 let cell = row.cells.first().cloned().unwrap_or_default();
+                let (row_icon, depth) = (row.icon.clone(), row.depth as usize);
+                let coloured = !table && !row_icon.is_empty();
                 let line = if table {
                     let cells: Vec<&str> =
                         row.cells.iter().map(|cell| cell.text.as_str()).collect();
@@ -408,7 +418,25 @@ fn piece(
                             .font_weight(FontWeight::BOLD)
                             .when(!focused, |row| row.opacity(0.7))
                     })
-                    .when(!by_cell, |row| row.child(SharedString::from(line)))
+                    .when(!by_cell && !coloured, |row| {
+                        row.child(SharedString::from(line.clone()))
+                    })
+                    // A tree's icon has the colour of its kind, as the design has it.
+                    .when(coloured, |row| {
+                        let look = drawing
+                            .palette
+                            .look(Some(surface::icon_face(&row_icon, &cell.text)));
+                        row.flex()
+                            .flex_row()
+                            .child(SharedString::from(format!("{}{mark}", "  ".repeat(depth))))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(rgb(look.foreground))
+                                    .child(SharedString::from(row_icon.clone())),
+                            )
+                            .child(SharedString::from(format!(" {}", cell.text)))
+                    })
             });
             spot()
                 .w(w)
@@ -556,8 +584,9 @@ fn paint(
             points.iter().map(to).for_each(|p| path.line_to(p));
             path.line_to(to(&(last.0, *base)));
             path.close();
+            // Tinted, so the line over it shows, as in the design.
             if let Ok(path) = path.build() {
-                window.paint_path(path, colour);
+                window.paint_path(path, gpui::Rgba { a: 0.28, ..colour });
             }
         }
         Shape::Axes(across, up) => {

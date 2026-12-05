@@ -2,21 +2,21 @@
 ──────────────────────────────────────────│
 Agent sessions   1 needs you              │YOU
                                           │ask
-State        Agent    Kind    Pro  F  R  W│
-⏸ needs you  fake     ACP v1  vyn  0  1  R│[ ▾ ] ○ execute Run cargo test
-                                          │
-╭─ Selected ─────────────────────────────╮│FAKE is waiting for you
-│fake, vyne: wants to Run cargo test. Ans││╭─────────────────────────────────────────────────╮
-│wer it in its panel (RET).              │││Run cargo test                                   │
-╰────────────────────────────────────────╯││cargo test                                       │
-                                          ││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
-[ Open (RET) ] [ Start another (s) ] [ St…│╰─────────────────────────────────────────────────╯
-                                          │
-                                          │╭───────────────────────────────────────────────────────────────────╮
-                                          ││[Tell fake something…                                        ]     │
-                                          ││Mode: ‹ Ask ›                                                      │
+╭────────────────────────────────────────╮│
+│                                        ││[ ▾ ] ○ execute Run cargo test
+│ State        Agent    Kind  P  F  R  W ││
+│ ⏸ needs you  fake     ACP   v  0  1  R ││FAKE is waiting for you
+│                                        ││╭─────────────────────────────────────────────────╮
+╰────────────────────────────────────────╯││Run cargo test                                   │
+                                          ││cargo test                                       │
+╭─ Selected ─────────────────────────────╮││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
+│                                        ││╰─────────────────────────────────────────────────╯
+│ fake, vyne: wants to Run cargo test. A ││
+│ nswer it in its panel (RET).           ││╭───────────────────────────────────────────────────────────────────╮
+│                                        │││[Tell fake something…                                        ]     │
+╰────────────────────────────────────────╯││Mode: ‹ Ask ›                                                      │
                                           ││ @  mention    RET  send    C-c m  model                           │
-                                          │╰───────────────────────────────────────────────────────────────────╯
+[ Open (RET) ] [ Start another (s) ] [ St…│╰───────────────────────────────────────────────────────────────────╯
                                           │
                                           │
                                           │
@@ -32,5 +32,5 @@ State        Agent    Kind    Pro  F  R  W│
                                           │
                                           │
                                           │
- *agents* 1:1  Agent  ⏸ 1 agent needs you │ *agent*                   1:1  Agent  UTF-8 LF  ⏸ 1 agent needs you
+ *agents* 1:1  Agent   ⏸ 1 agent needs …  │ *agent*                 1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you
   RET    send        C-c C-k    stop        C-c a f    fold a step        C-c a p    pause        C-c a u    und

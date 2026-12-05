@@ -131,7 +131,7 @@
                                (if folder? "/" "")
                                (if (equal? link "") "" (string-append " -> " link))
                                (if letter (string-append "  " letter) ""))
-                "" folder? (%explorer-letter-face letter))
+                (if folder? "▣" "■") folder? (%explorer-letter-face letter))
           (list-ref entry 1)))
   (if (or (not (%explorer-filtering?))
           (%explorer-matches? (car entry))
@@ -139,8 +139,7 @@
       (cons line kept)
       (list)))
 
-;; The folder's own name and what changes the tree come first, and the folder it is in
-;; last, since a panel is too narrow for most whole paths.
+;; The folder's own name and what changes the tree: a panel is too narrow for the whole path.
 (define (%explorer-header)
   (define bare (and (not (equal? %explorer-root "/")) (%explorer-bare %explorer-root)))
   (%dired-shown
@@ -148,8 +147,7 @@
     "  " (if bare (%explorer-base bare) "") "/"
     (if (%explorer-filtering?) (string-append "  filter: " %explorer-filter) "")
     (if %explorer-hidden "  (hidden shown)" "")
-    (if %explorer-ignored "  (ignored shown)" "")
-    (if bare (string-append "  " (%explorer-parent bare)) ""))))
+    (if %explorer-ignored "  (ignored shown)" ""))))
 
 ;; The folders shown as open under the root.
 (define (%explorer-folders)

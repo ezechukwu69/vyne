@@ -390,9 +390,9 @@
      (list 'gap 1)
      (row (list 'gap 2)
           (text "Packages" 'face 'ui-heading)
-          (text (string-append (number->string (length rows)) " packages, "
+          (text (string-append (number->string (length rows)) " installed · "
                                (number->string (length (filter (lambda (r) (equal? (%package-row-state r) "on")) rows)))
-                               " on, "
+                               " on · "
                                (number->string (length (%packages-loaded))) " loaded")
                 'face 'ui-muted))
      (if (%package-safe?)
@@ -401,8 +401,9 @@
      (if (null? rows)
          (text "No packages." 'face 'ui-muted)
          ;; As tall as its rows, so the buttons are under the table, not past an empty part.
-         (ui-table "packages" (list "" "Name" "Version" "Source" "Standing" "State")
-                   'label "Packages" 'rows (max 1 (min 16 (length rows)))))
+         (framed (list 'border 'rounded 'padding 1)
+                 (ui-table "packages" (list "" "Name" "Version" "Source" "Standing" "State")
+                           'label "Packages" 'rows (max 1 (min 16 (length rows))))))
      (row (list 'gap 1)
           (ui-button "Install" 'key "install")
           (ui-button "Update" 'key "update")
@@ -425,15 +426,16 @@
   (define on (equal? (%package-row-state row) "on"))
   (define url (%package-row-url row))
   (define commit (%package-row-commit row))
-  (ui-table-row name
-                (if on "✓" "○")
-                name
-                (if (equal? commit "-") "—" (%package-short commit))
-                (if (equal? url "-") "built in" (%package-url-short url))
-                (list-ref row 5)
-                (cond [(not on) "disabled"]
+  (define state (cond [(not on) "disabled"]
                       [(member name loaded) "enabled"]
-                      [else "enabled, not loaded"])))
+                      [else "enabled, not loaded"]))
+  ;; The mark and the state are in the colours of the design: green when it runs, quiet when off.
+  (list name "" (if on "✓" "○") "" #f (if on "success" "muted")
+        name
+        (if (equal? commit "-") "—" (%package-short commit))
+        (if (equal? url "-") "built in" (%package-url-short url))
+        (list-ref row 5)
+        (list state (cond [(not on) "muted"] [(member name loaded) "success"] [else "warning"]))))
 
 ;; An address without its scheme, as the list shows it.
 (define (%package-url-short url)

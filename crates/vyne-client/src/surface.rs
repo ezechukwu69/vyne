@@ -131,6 +131,15 @@ pub fn line(cells: &[&str], widths: &[usize]) -> String {
     parts.join("  ")
 }
 
+/// The face of a tree row's icon: a folder's is the warm one, a file's that of its kind, by its name.
+#[must_use]
+pub fn icon_face(icon: &str, name: &str) -> &'static str {
+    match icon {
+        "▣" => crate::icons::Icon::Directory.face(),
+        _ => crate::icons::Icon::of("file", name).face(),
+    }
+}
+
 /// One line of a table as runs of text, each in the face of its cell: the cells cut or padded to
 /// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's).
 #[must_use]
