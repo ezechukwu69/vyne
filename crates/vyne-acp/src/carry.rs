@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::remote::{Remote, folder, login, quote};
 
@@ -24,8 +25,18 @@ pub struct Plan {
     pub worktree: Option<(String, String)>,
 }
 
+static RUNS: AtomicU64 = AtomicU64::new(0);
+
+/// A name for one run's temporary files and ref: up to three tasks run at once.
+fn run_name() -> String {
+    let n = RUNS.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{n}", std::process::id())
+}
+
 /// The ref the bundle carries, here and there; taken away when done.
-const REF: &str = "refs/vyne/carry";
+fn reference(run: &str) -> String {
+    format!("refs/vyne/carry-{run}")
+}
 
 fn git(local: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
     let out = Command::new("git")
@@ -48,8 +59,8 @@ fn git(local: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, Stri
 
 /// The snapshot of the uncommitted work, a commit whose parent is HEAD; HEAD itself when
 /// there is nothing uncommitted.
-fn snapshot(local: &Path, head: &str) -> Result<String, String> {
-    let index = std::env::temp_dir().join(format!("vyne-carry-{}.index", std::process::id()));
+fn snapshot(local: &Path, head: &str, run: &str) -> Result<String, String> {
+    let index = std::env::temp_dir().join(format!("vyne-carry-{run}.index"));
     let index_text = index.display().to_string();
     let env = [("GIT_INDEX_FILE", index_text.as_str())];
     let made = (|| {
@@ -89,20 +100,28 @@ fn bundle(
     top: &str,
     whole: bool,
     has: Option<&str>,
+    run: &str,
 ) -> Result<Option<Vec<u8>>, String> {
     if has == Some(top) {
         return Ok(None);
     }
-    git(local, &["update-ref", REF, top], &[])?;
-    let file = std::env::temp_dir().join(format!("vyne-carry-{}.bundle", std::process::id()));
+    let name = reference(run);
+    let refname = name.as_str();
+    git(local, &["update-ref", refname, top], &[])?;
+    let file = std::env::temp_dir().join(format!("vyne-carry-{run}.bundle"));
     let path = file.display().to_string();
     let made = if let Some(has) = has {
-        git(local, &["bundle", "create", &path, REF, "--not", has], &[]).map(|_| true)
+        git(
+            local,
+            &["bundle", "create", &path, refname, "--not", has],
+            &[],
+        )
+        .map(|_| true)
     } else if whole {
-        git(local, &["bundle", "create", &path, REF], &[]).map(|_| true)
+        git(local, &["bundle", "create", &path, refname], &[]).map(|_| true)
     } else if git(
         local,
-        &["rev-list", "--count", REF, "--not", "--remotes"],
+        &["rev-list", "--count", refname, "--not", "--remotes"],
         &[],
     )? == "0"
     {
@@ -110,12 +129,12 @@ fn bundle(
     } else {
         git(
             local,
-            &["bundle", "create", &path, REF, "--not", "--remotes"],
+            &["bundle", "create", &path, refname, "--not", "--remotes"],
             &[],
         )
         .map(|_| true)
     };
-    let _ = git(local, &["update-ref", "-d", REF], &[]);
+    let _ = git(local, &["update-ref", "-d", refname], &[]);
     let bytes = match made {
         Ok(true) => std::fs::read(&file).map(Some).map_err(|e| e.to_string()),
         Ok(false) => Ok(None),
@@ -142,11 +161,12 @@ pub fn prepare(remote: &Remote, local: &Path, dir: &str, plan: &Plan) -> Result<
     }
     // What is needed of this machine's project: only when cloning or carrying.
     let local_needed = !there || plan.carry;
+    let run = run_name();
     let (head, top, origin) = if local_needed {
         let head = git(local, &["rev-parse", "HEAD"], &[])
             .map_err(|_| format!("{} has no commit to start from", local.display()))?;
         let top = if plan.carry {
-            snapshot(local, &head)?
+            snapshot(local, &head, &run)?
         } else {
             head.clone()
         };
@@ -156,12 +176,20 @@ pub fn prepare(remote: &Remote, local: &Path, dir: &str, plan: &Plan) -> Result<
         (String::new(), String::new(), None)
     };
     let quiet = |args: &[&str]| remote.git(dir, args, b"");
+    // With no origin, or one the host cannot clone (no credentials there for a private
+    // forge), the whole history goes in the bundle.
+    let mut whole = origin.is_none();
     if !there {
-        let script = match &origin {
-            Some(url) => format!("git clone -q --no-checkout {} {}", quote(url), folder(dir)),
-            None => format!("git init -q {}", folder(dir)),
-        };
-        remote.run(&login(&script), b"")?;
+        let cloned = origin.as_ref().map(|url| {
+            let script = format!("git clone -q --no-checkout {} {}", quote(url), folder(dir));
+            remote.run(&login(&script), b"")
+        });
+        if !matches!(cloned, Some(Ok(_))) {
+            whole = true;
+            // A clone that failed half way may have left the folder.
+            let script = format!("rm -rf {0} && git init -q {0}", folder(dir));
+            remote.run(&login(&script), b"")?;
+        }
     } else if local_needed {
         // The commits the bundle leaves out are those of origin: have them.
         let _ = quiet(&["fetch", "-q"]);
@@ -170,11 +198,12 @@ pub fn prepare(remote: &Remote, local: &Path, dir: &str, plan: &Plan) -> Result<
         // A folder that has this commit already needs only what is newer.
         let has = (there && quiet(&["cat-file", "-e", &format!("{head}^{{commit}}")]).is_ok())
             .then_some(head.as_str());
-        if let Some(bytes) = bundle(local, &top, origin.is_none(), has)? {
-            let file = ".git/vyne-carry.bundle";
+        if let Some(bytes) = bundle(local, &top, whole, has, &run)? {
+            let file = format!(".git/vyne-carry-{run}.bundle");
             let script = format!("cd {} && cat > {file}", folder(dir));
             remote.run(&script, &bytes)?;
-            let fetched = quiet(&["fetch", "-q", file, &format!("{REF}:{REF}")]);
+            let refname = reference(&run);
+            let fetched = quiet(&["fetch", "-q", &file, &format!("{refname}:{refname}")]);
             let _ = remote.run(&format!("cd {} && rm -f {file}", folder(dir)), b"");
             fetched?;
         }
@@ -200,7 +229,7 @@ pub fn prepare(remote: &Remote, local: &Path, dir: &str, plan: &Plan) -> Result<
         remote.git(&work, &["reset", "-q"], b"")?;
     }
     if local_needed {
-        let _ = quiet(&["update-ref", "-d", REF]);
+        let _ = quiet(&["update-ref", "-d", &reference(&run)]);
     }
     Ok(work)
 }

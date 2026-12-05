@@ -230,6 +230,23 @@ fn the_project_is_cloned_there_with_unpushed_commits_and_uncommitted_work() {
         ..Plan::default()
     };
     prepare(&remote, &local, &at, &clean).unwrap();
-    assert!(!read(log.clone()).contains("vyne-carry.bundle"));
+    assert!(!read(log.clone()).contains("vyne-carry-"));
+
+    // An origin the host cannot clone: the whole history is sent instead.
+    git(&local, &["stash", "pop", "-q"]);
+    git(
+        &local,
+        &["remote", "set-url", "origin", "/nowhere/at/all.git"],
+    );
+    let elsewhere = dir.join("elsewhere").display().to_string();
+    let fresh = Plan {
+        clone: true,
+        carry: true,
+        worktree: None,
+    };
+    prepare(&remote, &local, &elsewhere, &fresh).unwrap();
+    let elsewhere = PathBuf::from(elsewhere);
+    assert_eq!(read(elsewhere.join("b.txt")), "unpushed\n");
+    assert_eq!(read(elsewhere.join("a.txt")), "changed\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }

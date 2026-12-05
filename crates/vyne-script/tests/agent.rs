@@ -501,3 +501,34 @@ fn a_host_that_cannot_be_reached_is_said_in_the_picker() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn a_terminal_agent_a_task_readied_on_a_host_is_started_by_agent_started() {
+    let mut s = Server::new();
+    // As the picker's task answers once the folder there is ready; the .invalid host keeps it
+    // offline, and ssh fails inside the terminal after the tab is made.
+    s.command(
+        "t-ready",
+        "C-c 1",
+        r#"(ui-open! cx "agent-picker" %agent-picker)
+           (start-task! cx "t" "agent-started"
+             (lambda () (list "terminal" "Claude Code" "claude" "/tmp" "ssh:vyne-test.invalid")))"#,
+    );
+    s.run("C-c 1");
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        s.settle();
+        let heard = s.heard();
+        if heard
+            .iter()
+            .any(|said| said.contains("Started Claude Code on ssh:vyne-test.invalid"))
+        {
+            break;
+        }
+        assert!(Instant::now() < end, "{heard:?}");
+        s.take_reports();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s.eval(r#"(unless (pair? (filter (lambda (t) (equal? (list-ref t 2) "vyne-test.invalid")) (agent-terminals))) (error "not started"))"#)
+        .unwrap();
+}

@@ -131,9 +131,10 @@ impl Remote {
     #[must_use]
     pub fn argv(&self, tty: bool, batch: bool, extra: &[&str], script: &str) -> Vec<String> {
         // Short: a socket path is at most about 104 bytes on macOS. %C is a hash of the host.
+        // In ~/.ssh, not /tmp, where another user could leave a socket of theirs.
         let mut options: Vec<String> = [
             "-o",
-            "ControlPath=/tmp/vyne-ssh-%C",
+            "ControlPath=~/.ssh/vyne-%C",
             "-o",
             "ConnectTimeout=10",
             "-o",
@@ -183,6 +184,27 @@ impl Remote {
 
     /// Brings up the shared connection to the host, or says why it cannot.
     pub fn open(&self) -> Result<(), String> {
+        let check = self.argv(false, true, &["-O", "check"], "");
+        let up = Command::new(&check[0])
+            .args(&check[1..])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if up.is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let dir = PathBuf::from(home).join(".ssh");
+            if !dir.exists() {
+                let _ = std::fs::create_dir(&dir);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+                }
+            }
+        }
         let argv = self.argv(
             false,
             true,
@@ -290,10 +312,14 @@ impl Remote {
             .map_err(std::io::Error::other)
     }
 
-    /// Writes a file there, through a temporary name so a broken write never replaces it.
+    /// Writes a file there. The text arrives in a temporary file first, so a broken
+    /// connection never leaves the file half written; it is then copied in, so the file keeps
+    /// its mode, owner and links as a write here does.
     pub fn write(&self, path: &str, text: &str) -> std::io::Result<()> {
         let file = quote(path);
-        let script = format!("cat > {file}.vyne-part && mv -f {file}.vyne-part {file}");
+        let script = format!(
+            "cat > {file}.vyne-part && cat {file}.vyne-part > {file} && rm -f {file}.vyne-part"
+        );
         self.run(&script, text.as_bytes())
             .map(drop)
             .map_err(std::io::Error::other)
