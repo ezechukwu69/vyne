@@ -146,6 +146,17 @@ requires lists https://example.com/lists.git
 - The same API version means nothing you use was removed. A name added later is not
   there in an older Vyne, and the package then fails to load.
 
+## What Vyne's packages use
+
+Each package that comes with Vyne says the [API version](stability.md) it needs in the
+`api` line of its `vyne-package`, and lists the functions of that API it calls in
+`api-used.txt` beside it: browse-url,
+Evil, search and vc, each in its directory under `crates/vyne-script/packages`. A test
+fails when a list is not what the code calls, or names a function the API does not
+have; it writes them again with `VYNE_BLESS=1`. The lists cover functions only: not
+the commands, settings, faces and hooks a package names, nor the internal functions
+(those that begin with `%`, or are outside the promise) that Vyne's own packages may call.
+
 ## Limits
 
 - A package may hold no symbolic links and no submodules, at most 2,000 files, 4 MiB a

@@ -3076,7 +3076,10 @@ process API, and will find what those lack.
 
 - [ ] Each part is installed, updated and removed as a package, and the editor works
       without it
-- [ ] Each part documents the API it uses and the API version it needs
+- [x] Each part documents the API it uses and the API version it needs (done
+      2026-12-05 for the packages there are, browse-url, Evil, search and vc:
+      [`api` in the manifest and `api-used.txt`](docs/site/packages.md#what-vynes-packages-use),
+      kept by a test which holds parts packaged later to the same)
 
 Suggested order: M6, M15, M9, M21 (which follows M9), M16, M11. Org's folding and
 editing of outlines needs M4 and M7, as before.
