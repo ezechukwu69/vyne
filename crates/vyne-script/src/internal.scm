@@ -2010,7 +2010,7 @@
             "internal"
             "pattern printed"
             "Return, for each line of what a linter printed that a regular expression fits, the line of the output from zero and the expression's first four groups."
-            "(%lint-lines \"^(\\d+):(\\d+): (\\w+): (.*)$\" \"1:2: warning: odd\")")
+            "(%lint-lines \"^(\\\\d+):(\\\\d+): (\\\\w+): (.*)$\" \"1:2: warning: odd\")")
 
 (%document! "%tool-found?"
             "internal"

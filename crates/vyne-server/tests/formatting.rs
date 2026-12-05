@@ -10,6 +10,8 @@ use super::common::{self, Directory, Silent, TestClient};
 const TOOLS: &str = r#"
 (set-setting! 'format-on-save #t)
 (set-setting! 'tool-seconds 3)
+;; The runner may have shellcheck, whose findings would come first.
+(define-linter! "sh-mode" "shellcheck" (list) "" (list))
 (define-formatter! "sh-mode" (list (list "sh" "-c" "sleep 1; tr a-z A-Z")))
 (define-linter! "sh-mode" "mine" (list "sh" "-c" "echo '-:2:3: warning: odd'; exit 1")
   "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
@@ -96,6 +98,8 @@ fn a_pause_in_typing_lints_when_asked_to() {
         r#"
 (set-setting! 'lint-on-idle #t)
 (set-setting! 'lint-on-save #f)
+;; The runner may have shellcheck, whose findings would come first.
+(define-linter! "sh-mode" "shellcheck" (list) "" (list))
 (define-linter! "sh-mode" "mine" (list "sh" "-c" "echo '-:1:1: warning: idle'; exit 1")
   "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
 "#,
