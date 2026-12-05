@@ -18,7 +18,7 @@ fn a_file_there_is_opened_saved_listed_and_worked_on() {
     let scheme = format!(
         "(add-remote-method! \"fake\" (list \"/bin/sh\" \"-c\"))
          (define-command \"there\" \"processes\" \"Run there.\" \"M-x t h e r e RET\"
-           (lambda (cx) (run-compilation! cx \"ls; echo ran-$((6*7))\" \"{there}\")))
+           (lambda (cx) (run-compilation! cx \"ls; echo notes.txt:1:1: x; echo ran-$((6*7))\" \"{there}\")))
          (bind-key \"C-c z t\" \"there\")"
     );
     let server = common::isolated(Options {
@@ -40,6 +40,10 @@ fn a_file_there_is_opened_saved_listed_and_worked_on() {
     a.run("C-c z t");
     a.run("C-x b * c o m p i l a t i o n * RET");
     a.until(|client| client.text().contains("ran-42") && client.text().contains("notes.txt"));
+
+    // A place in the output is a file over there.
+    a.run("M-g e");
+    a.until(|client| client.window().name == "notes.txt" && client.text().contains("!text"));
 
     a.open(&there);
     a.until(|client| client.text().contains("-rw") && client.text().contains("notes.txt"));

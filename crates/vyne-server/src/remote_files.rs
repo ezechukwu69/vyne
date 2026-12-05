@@ -216,10 +216,21 @@ done"#,
             return self.0.directory(path);
         };
         // A failure is said by the read that comes next.
-        match look(&name, &|| false) {
-            Ok((path, At::Directory)) => Some(path),
-            _ => None,
+        if remote::is_forge(&name.method) {
+            return match remote_forge::read(&name) {
+                Ok((path, At::Directory)) => Some(path),
+                _ => None,
+            };
         }
+        // Without what a file holds, which the read that follows fetches.
+        let script = format!(
+            "p={}\n{RESOLVE}[ -d \"$p\" ] && printf %s \"$p\"",
+            name.shell_path()
+        );
+        let out = remote::run(&name, &script, Vec::new(), &|| false, PATIENCE).ok()?;
+        let at = String::from_utf8(out.stdout).ok()?;
+        let fine = out.code == 0 && at.starts_with('/') && !at.chars().any(char::is_control);
+        fine.then(|| name.at(&at))
     }
 
     // Nothing is watched on another machine: it would be a connection every few moments.
@@ -421,9 +432,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a real machine: VYNE_TEST_HOST=/ssh:vps: cargo test -- --ignored"]
+    #[ignore = "needs a real machine: VYNE_TEST_HOST=/ssh:root@vps: cargo test -- --ignored"]
     fn a_real_machine_is_read_written_and_listed() {
-        let host = std::env::var("VYNE_TEST_HOST").unwrap_or_else(|_| "/ssh:vps:".to_owned());
+        let host = std::env::var("VYNE_TEST_HOST").unwrap_or_else(|_| "/ssh:root@vps:".to_owned());
         let (files, cancel) = (files(), Cancel::default());
         let directory = format!("{host}/tmp/vyne-m23-{}", std::process::id());
         let file = PathBuf::from(format!("{directory}/it's a file"));

@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(600);
 /// handed the secret over.
 const GRACE: Duration = Duration::from_millis(1500);
 /// The longest prompt text that is shown.
-const SHOWN: usize = 200;
+const SHOWN: usize = 400;
 
 enum State {
     /// Not yet in a prompt.
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn a_prompt_text_has_no_escapes_and_is_short() {
         assert_eq!(clean("a\u{1b}[31mb\n\tc"), "a [31mb c");
-        assert!(clean(&"x".repeat(1000)).chars().count() < 210);
+        assert!(clean(&"x".repeat(1000)).chars().count() < 410);
     }
 
     #[test]

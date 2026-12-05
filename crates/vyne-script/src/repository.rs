@@ -227,7 +227,7 @@ pub(crate) fn there(command: &Command) -> Option<(Name, String)> {
 pub(crate) fn run_full(
     mut command: Command,
     most: usize,
-    patience: Duration,
+    mut patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<(Vec<u8>, String), String> {
     let said: Vec<String> = command
@@ -241,7 +241,14 @@ pub(crate) fn run_full(
         _ => "Git",
     };
     if let Some((machine, script)) = there(&command) {
-        remote::open(&machine, &|| !wanted())?;
+        // Off a task, the editor's scripts wait: no login there, and not for long.
+        if crate::tasks::on_task() {
+            remote::open(&machine, &|| !wanted())?;
+        } else if !remote::connected(&machine) {
+            return Err(format!("there is no connection to {} yet", machine.host));
+        } else {
+            patience = patience.min(crate::remote_directories::SHORT);
+        }
         let script = format!("exec /bin/sh -c {}", remote::quote(&script));
         let argv = remote::argv(&machine, false, &script)?;
         command = Command::new(&argv[0]);

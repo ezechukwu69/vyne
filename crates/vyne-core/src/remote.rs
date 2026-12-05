@@ -402,14 +402,7 @@ pub fn open(name: &Name, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         }
     };
     let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-    let check = ssh_argv(name, &["-O", "check"], "");
-    let up = Command::new(&check[0])
-        .args(&check[1..])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if up.is_ok_and(|status| status.success()) {
+    if connected(name) {
         return Ok(());
     }
     make_ssh_directory();
@@ -573,6 +566,46 @@ pub fn run(
     patience: Duration,
 ) -> Result<Output, String> {
     open(name, cancelled)?;
+    execute(name, script, input, cancelled, patience)
+}
+
+/// As [`run`] for what must not wait for a login: only over a shared connection that is
+/// already there, which is looked for on this machine alone.
+pub fn run_connected(
+    name: &Name,
+    script: &str,
+    cancelled: &dyn Fn() -> bool,
+    patience: Duration,
+) -> Result<Output, String> {
+    if !connected(name) {
+        return Err(format!("there is no connection to {} yet", name.host));
+    }
+    execute(name, script, Vec::new(), cancelled, patience)
+}
+
+/// Whether nothing needs to log in before a script is run there.
+#[must_use]
+pub fn connected(name: &Name) -> bool {
+    if !is_ssh(&name.method) {
+        return true;
+    }
+    let check = ssh_argv(name, &["-O", "check"], "");
+    Command::new(&check[0])
+        .args(&check[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn execute(
+    name: &Name,
+    script: &str,
+    input: Vec<u8>,
+    cancelled: &dyn Fn() -> bool,
+    patience: Duration,
+) -> Result<Output, String> {
     // Not the login shell: scripts of our own want a plain `sh`, with nothing a profile
     // prints in what they answer.
     let argv = argv(name, false, &format!("exec /bin/sh -c {}", quote(script)))?;
@@ -762,6 +795,15 @@ mod tests {
         drop(held);
         assert_eq!(out.status.code(), Some(4));
         assert_eq!(out.stdout, b"/\n");
+    }
+
+    #[test]
+    fn a_terminal_there_starts_in_its_directory() {
+        add_test_method();
+        let name = Name::parse("/fake:h:/").unwrap();
+        let argv = terminal(&name, &["pwd".into()]).unwrap();
+        let out = Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
+        assert!(out.stdout.ends_with(b"/\n"), "{out:?}");
     }
 
     #[test]

@@ -3029,10 +3029,12 @@ destroy a file; credentials must not leak; some features expect a local filesyst
 - [x] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
       jump hosts apply; share one connection per host; ask for passwords and unknown
       host keys in the minibuffer; store no passwords and never weaken host key checks
-      (done: through the version control askpass; the prompt itself has not been tried
+      (done: through the version control askpass; `ssh` was seen to ask about an unknown
+      host through such a program, but the editor's prompt has not been tried by hand
       against a host that asks)
 - [x] All remote work runs on workers with timeouts and cancellation (done: threads of
-      their own in the server; finding a repository's root waits on the script thread)
+      their own in the server; a command not on a task never logs in and waits at most
+      2 s over a connection already there)
 - [x] Safe saving: replace atomically, keep permissions and ownership, notice changes
       made on the other machine, and keep the buffer when the connection drops
 - [x] Directory editor (M3) on remote directories (done: within one machine)

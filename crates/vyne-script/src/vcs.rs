@@ -276,8 +276,7 @@ fn find_there(path: &Path, name: &Name) -> Option<(String, &'static str)> {
 cd "$p" && git rev-parse --show-toplevel"#,
                 name.shell_path()
             );
-            let cancelled = || !crate::tasks::wanted();
-            let out = remote::run(name, &script, Vec::new(), &cancelled, remote::PATIENCE).ok()?;
+            let out = crate::remote_directories::reach(name, &script).ok()?;
             let said = String::from_utf8(out.stdout).ok()?;
             let said = said.trim_end_matches(['\n', '\r']);
             let root = (out.code == 0 && said.starts_with('/'))
@@ -935,6 +934,10 @@ fn apply_there(root: &Path, patch: &str, flags: &[&str], check: bool) -> Result<
     }
     git.arg("-");
     let (machine, script) = repository::there(&git).ok_or("not on another machine")?;
+    // Off a task, no login is waited for.
+    if !crate::tasks::on_task() && !remote::connected(&machine) {
+        return Err(format!("there is no connection to {} yet", machine.host));
+    }
     let cancelled = || !crate::tasks::wanted();
     let patch = patch.as_bytes().to_vec();
     let out = remote::run(&machine, &script, patch, &cancelled, remote::PATIENCE)?;

@@ -17,15 +17,21 @@ const STAT: &str = r#"st() { stat -c '%f %s %Y %i %d' "$1" 2>/dev/null || stat -
 there() { [ -e "$1" ] || [ -L "$1" ]; }
 "#;
 
+/// The longest the script thread waits for another machine, outside a task.
+pub(crate) const SHORT: Duration = Duration::from_secs(2);
+
+/// Runs a script there. On a task it may log in and take its time; the script thread,
+/// which keys wait behind, only uses a connection there is and gives up soon.
+pub(crate) fn reach(name: &Name, script: &str) -> Result<remote::Output, String> {
+    let cancelled = || !crate::tasks::wanted();
+    match crate::tasks::on_task() {
+        true => remote::run(name, script, Vec::new(), &cancelled, PATIENCE),
+        false => remote::run_connected(name, script, &cancelled, SHORT),
+    }
+}
+
 fn run(name: &Name, script: &str) -> Result<Vec<u8>, String> {
-    let script = format!("{STAT}{script}");
-    let out = remote::run(
-        name,
-        &script,
-        Vec::new(),
-        &|| !crate::tasks::wanted(),
-        PATIENCE,
-    )?;
+    let out = reach(name, &format!("{STAT}{script}"))?;
     match out.code {
         0 => Ok(out.stdout),
         _ => Err(out.problem()),
