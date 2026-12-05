@@ -2227,10 +2227,10 @@
                       (lambda (cx arguments) (run-command! cx "vc-branch-spin-off"))))
    (list "Do"
          (menu-action "m" "rename..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "rename")))
-         (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset")))
+         (menu-destructive (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset"))))
          (menu-action "u" "set upstream..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "upstream")))
-         (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete")))
-         (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force"))))
+         (menu-destructive (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete"))))
+         (menu-destructive (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force")))))
    (list "Show"
          (menu-action "B" "branch list"
                       (lambda (cx arguments)
@@ -2591,14 +2591,14 @@
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root (vc-g7-with-tree! cx root "unlock"))))
-         (menu-action "k" "remove..."
+         (menu-destructive (menu-action "k" "remove..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-with-tree! cx root "remove"))))
-         (menu-action "K" "remove, even with changes..."
+                        (when root (vc-g7-with-tree! cx root "remove")))))
+         (menu-destructive (menu-action "K" "remove, even with changes..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-with-tree! cx root "remove-force"))))
+                        (when root (vc-g7-with-tree! cx root "remove-force")))))
          (menu-action "P" "prune stale"
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
@@ -3091,14 +3091,14 @@
                         (define root (vc-g7-root cx))
                         (when root (vc-g8-sync! cx root "push" arguments "elsewhere")))))
    (list "Replace what is there"
-         (menu-action "f" "force with lease, to the upstream..."
+         (menu-destructive (menu-action "f" "force with lease, to the upstream..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (define upstream (and root (vc-g8-upstream root)))
                         (cond
                           [(not root) #f]
                           [upstream (vc-g8-force! cx root (car upstream) (cadr upstream))]
-                          [else (message! cx "This branch has no upstream to replace commits on")]))))))
+                          [else (message! cx "This branch has no upstream to replace commits on")])))))))
 
 (define-menu 'vc-merge-menu "Merge" "Bring another branch into this one, or go on with a merge that stopped."
   (list
@@ -3117,8 +3117,8 @@
    (list "When it stopped"
          (menu-action "c" "continue, once the conflicts are staged"
                       (lambda (cx arguments) (vc-g8-operation! cx "continue")))
-         (menu-action "a" "abort..."
-                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+         (menu-destructive (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort")))))))
 
 (define-menu 'vc-rebase-menu "Rebase" "Move this branch's commits onto another, or go on with a rebase that stopped."
   (list
@@ -3148,8 +3148,8 @@
                       (lambda (cx arguments) (vc-g8-operation! cx "continue")))
          (menu-action "s" "skip this commit..."
                       (lambda (cx arguments) (vc-g8-operation! cx "skip")))
-         (menu-action "a" "abort..."
-                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+         (menu-destructive (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort")))))))
 
 (define-command "vc-g8-target-chosen" "vc" "Merge or rebase onto the branch that was chosen."
   "M-x v c - g 8 - t a r g e t - c h o s e n RET"
@@ -3995,7 +3995,7 @@
    (list "A stash"
          (menu-action "a" "apply" (lambda (cx arguments) (vc-stash-act! cx "apply")))
          (menu-action "p" "pop" (lambda (cx arguments) (vc-stash-act! cx "pop")))
-         (menu-action "k" "drop..." (lambda (cx arguments) (vc-stash-act! cx "drop")))
+         (menu-destructive (menu-action "k" "drop..." (lambda (cx arguments) (vc-stash-act! cx "drop"))))
          (menu-action "b" "branch from..." (lambda (cx arguments) (vc-stash-act! cx "branch"))))))
 
 (bind-key-in "vc-status-mode" "z" "vc-stash-menu")
@@ -4429,7 +4429,7 @@
    (list "Rebase"
          (menu-action "c" "mark resolved, then continue" (lambda (cx arguments) (vc-mg-finish! cx)))
          (menu-action "S" "skip commit..." (lambda (cx arguments) (vc-g8-operation! cx "skip")))
-         (menu-action "A" "abort..." (lambda (cx arguments) (vc-g8-operation! cx "abort")))
+         (menu-destructive (menu-action "A" "abort..." (lambda (cx arguments) (vc-g8-operation! cx "abort"))))
          (menu-action "u" "undo choice" (lambda (cx arguments) (feed-keys! cx "C-/"))))))
 
 ;; Marking resolved: the markers left are said first, and asked about.
@@ -7889,8 +7889,10 @@
 (define (vc-blame-pad-left text width)
   (if (>= (string-length text) width) text (vc-blame-pad-left (string-append " " text) width)))
 
-(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted)
-  (decorate-line! cx name key line 'margin (substring margin from-column to-column) (if uncommitted 'warning face)))
+(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted tint)
+  (define which (if uncommitted "new" face))
+  (decorate-line! cx name key line 'margin (substring margin from-column to-column)
+                  (string->symbol (string-append "vc-blame-" which "-" tint))))
 
 (define (vc-blame-margins! cx name center)
   (define view (vc-blame-view name))
@@ -7901,8 +7903,11 @@
   (define digits (max 3 (string-length (number->string total))))
   (define blank (hash-ref view "blank"))
   (for-each (lambda (key) (undecorate! cx name key)) vc-blame-keys)
+  (define parity 0)
   (for-each
    (lambda (group)
+     (set! parity (- 3 parity))
+     (define tint (if (= parity 3) "1" "2"))
      (define start (string->number (car group)))
      (define end (+ start (string->number (cadr group))))
      (define margin (list-ref group 11))
@@ -7913,11 +7918,12 @@
        (when (and (< line end) (< line to))
          (if (= line start)
              (begin
-               (vc-blame-piece! cx name "blame-hash" line margin 0 8 'number uncommitted)
-               (vc-blame-piece! cx name "blame-who" line margin 8 author 'text uncommitted)
-               (vc-blame-piece! cx name "blame-age" line margin author age 'subtle uncommitted)
-               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) 'function uncommitted))
-             (decorate-line! cx name "blame-hash" line 'margin blank 'muted))
+               (vc-blame-piece! cx name "blame-hash" line margin 0 8 "hash" uncommitted tint)
+               (vc-blame-piece! cx name "blame-who" line margin 8 author "who" uncommitted tint)
+               (vc-blame-piece! cx name "blame-age" line margin author age "age" uncommitted tint)
+               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) "pr" uncommitted tint))
+             (decorate-line! cx name "blame-hash" line 'margin blank
+                             (string->symbol (string-append "vc-blame-who-" tint))))
          (decorate-line! cx name "blame-num" line 'margin
                          (string-append (vc-blame-pad-left (number->string (+ line 1)) digits) "  ") 'subtle)
          (loop (+ line 1)))))
@@ -7957,12 +7963,17 @@
   (undecorate! cx name "blame-subject")
   (undecorate! cx name "blame-hints")
   (when group
-    (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)
+    ;; The card stands right of the margin and the number, as a box of rows in one fill.
+    (define pad (vc-blame-pad-left "" (+ (string-length (hash-ref view "blank"))
+                                         (max 3 (string-length (number->string (hash-ref view "lines"))))
+                                         2)))
+    (decorate-line! cx name "blame-detail" line 'below (string-append pad (vc-blame-detail-text group)) 'vc-card-info)
     (unless (vc-blame-uncommitted? group)
-      (decorate-line! cx name "blame-subject" line 'below (string-append "  " (list-ref group 7)) 'text)
-      (let ([hints (vc-blame-hints group (or (window-width cx (current-window cx)) 100))])
+      (decorate-line! cx name "blame-subject" line 'below (string-append pad "  " (list-ref group 7)) 'vc-card-bold)
+      (let ([hints (vc-blame-hints group (max 20 (- (or (window-width cx (current-window cx)) 100)
+                                                    (string-length pad))))])
         (unless (equal? hints "")
-          (decorate-line! cx name "blame-hints" line 'below hints 'muted))))))
+          (decorate-line! cx name "blame-hints" line 'below (string-append pad hints) 'vc-card-muted))))))
 
 ;; From the key bar's tick: the detail follows the cursor, and the margins go with it when
 ;; it nears the end of those drawn.
@@ -10509,7 +10520,7 @@
          (menu-action "I" "squash by lines, hunks, syntax items or files (jj squash -i)" (lambda (cx arguments) (run-command! cx "vc-jj-squash-interactive")))
          (menu-action "e" "edit the change" (lambda (cx arguments) (run-command! cx "vc-jj-edit")))
          (menu-action "r" "rebase it: onto, after or before a chosen change..." (lambda (cx arguments) (run-command! cx "vc-jj-rebase-menu")))
-         (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon"))))
+         (menu-destructive (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon")))))
    (list "Bookmarks and remotes"
          (menu-action "b" "bookmarks: create, move, delete, follow..." (lambda (cx arguments) (run-command! cx "vc-jj-bookmark-menu")))
          (menu-action "f" "git fetch" (lambda (cx arguments) (run-command! cx "vc-jj-fetch")))

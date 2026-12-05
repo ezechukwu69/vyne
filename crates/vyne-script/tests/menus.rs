@@ -261,3 +261,45 @@ fn what_actions_were_given_is_recalled() {
     assert_eq!(s.heard().last().unwrap(), "M-p: Used before");
     assert!(!entry(&s, "Name").1);
 }
+
+#[test]
+fn a_menu_has_a_chosen_row_that_the_arrows_move_and_ret_runs() {
+    let mut s = Server::new();
+    s.eval(
+        "(define-menu \"pick-menu\" \"Pick\" \"Choose.\"
+  (list (list \"Do\"
+              (menu-action \"a\" \"First\" (lambda (cx arguments) (message! cx \"first\")))
+              (menu-destructive (menu-action \"b\" \"Second\" (lambda (cx arguments) (message! cx \"second\"))))
+              (menu-destructive (menu-action \"c\" \"Third\" (lambda (cx arguments) (message! cx \"third\")) ) \"cannot be undone\"))))
+(bind-key \"C-c p\" \"pick-menu\")",
+    )
+    .unwrap();
+    s.run("C-c p");
+    let danger = |s: &Server| -> Vec<String> {
+        menu(s)
+            .entries
+            .iter()
+            .map(|entry| entry.danger.clone())
+            .collect()
+    };
+    // The first action is chosen, as the arguments and the menu's own keys are not actions.
+    assert_eq!(menu(&s).entries[menu(&s).selected].description, "First");
+    assert_eq!(&danger(&s)[..3], ["", "asks first", "cannot be undone"]);
+    s.run("C-n");
+    assert_eq!(menu(&s).entries[menu(&s).selected].description, "Second");
+    s.run("<down> C-p");
+    assert_eq!(menu(&s).entries[menu(&s).selected].description, "Second");
+    s.heard();
+    s.run("RET");
+    assert!(closed(&s));
+    assert_eq!(s.heard().last().unwrap(), "second");
+    // An entry keyed by RET itself keeps the key.
+    s.eval(
+        "(define-menu \"ret-menu\" \"Ret\" \"Choose.\"
+  (list (list \"Do\" (menu-action \"RET\" \"Go\" (lambda (cx arguments) (message! cx \"gone\"))))))
+(bind-key \"C-c r\" \"ret-menu\")",
+    )
+    .unwrap();
+    s.run("C-c r RET");
+    assert_eq!(s.heard().last().unwrap(), "gone");
+}

@@ -452,6 +452,20 @@ Example:
 (%binding-line (list "C-x C-s" "save-buffer"))
 ```
 
+## `%blame`
+
+```scheme
+(%blame tints hash who age pr new card muted info mark)
+```
+
+Return the faces of the blame margin (each piece of it over the tint of its group, 1 and 2), of the card under a line, and of the start screen's title, from the colours of a theme.
+
+Example:
+
+```scheme
+(%blame (list "#151821" "#1a1f2b") "#ffab7a" "#e4e7ee" "#6f788a" "#74b8ff" "#f2c97d" "#151821" "#6f788a" "#74b8ff" "#6ee7a8")
+```
+
 ## `%blank?`
 
 ```scheme
@@ -2733,12 +2747,12 @@ Example:
 (%open-menu! cx command title entries data)
 ```
 
-Show a menu when the command ends: see define-menu. Each entry is a list of five strings: the heading it is under, its keys, its description, a value shown after that, and anything if it is set or an empty string. Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.
+Show a menu when the command ends: see define-menu. Each entry is a list of six strings: the heading it is under, its keys, its description, a value shown after that, anything if it is set or an empty string, and the note of an entry that destroys something (empty for the others). Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.
 
 Example:
 
 ```scheme
-(%open-menu! cx "help-menu" "Title" (list (list "Group" "a" "An entry" "" "")) (list))
+(%open-menu! cx "help-menu" "Title" (list (list "Group" "a" "An entry" "" "" "")) (list))
 ```
 
 ## `%open-place!`

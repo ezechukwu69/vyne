@@ -89,13 +89,19 @@ impl Row {
 /// The faces whose background goes on across the window where they cover a line.
 const LINE_FACES: [&str; 3] = ["diff-added", "diff-removed", "diff-heading"];
 
+/// Whether a face is the fill of a card: rows of such faces next to each other are one card,
+/// which a client with room draws as a box of its own.
+pub fn is_card(face: &str) -> bool {
+    face.starts_with("vc-card")
+}
+
 impl Row {
     /// The face to have behind all of the row, past its text too, if it has one.
     pub fn filled(&self) -> Option<&str> {
         let whole = |mark: &&Mark| {
             mark.range.start == 0
                 && mark.range.end >= self.text.len()
-                && LINE_FACES.contains(&mark.face.as_str())
+                && (LINE_FACES.contains(&mark.face.as_str()) || is_card(&mark.face))
         };
         let found = self.marks.iter().rev().find(whole);
         found.map(|mark| mark.face.as_str())

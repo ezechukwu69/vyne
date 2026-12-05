@@ -5,8 +5,8 @@ use std::time::Instant;
 use gpui::{
     App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
     GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, Point,
-    ShapedLine, SharedString, TextAlign, TextRun, Window, fill, outline, point, px, relative, rgb,
-    size,
+    ShapedLine, SharedString, TextAlign, TextRun, Window, fill, outline, point, px, quad, relative,
+    rgb, size,
 };
 
 use vyne_client::Event;
@@ -422,6 +422,49 @@ impl Element for TextArea {
             next += drawn.height;
             top
         });
+        let tops: Vec<Pixels> = tops.collect();
+        // Rows of a card, next to each other, are one box with a border and rounded corners,
+        // from the first text to a cell past the longest row.
+        let carded = |drawn: &Drawn| drawn.row.filled().is_some_and(layout::is_card);
+        let mut cards: Vec<(Bounds<Pixels>, u32)> = Vec::new();
+        let mut index = 0;
+        while index < prepared.rows.len() {
+            if !carded(&prepared.rows[index]) {
+                index += 1;
+                continue;
+            }
+            let mut end = index;
+            while end < prepared.rows.len() && carded(&prepared.rows[end]) {
+                end += 1;
+            }
+            let run = &prepared.rows[index..end];
+            let lead = |drawn: &Drawn| drawn.row.text.len() - drawn.row.text.trim_start().len();
+            let indent = run.iter().map(lead).min().unwrap_or(0).saturating_sub(1);
+            let right = run
+                .iter()
+                .map(|drawn| drawn.text.x_for_index(drawn.row.text.len()))
+                .fold(px(0.), |a, b| if b > a { b } else { a });
+            let from = left - prepared.shift + cell * indent as f32;
+            let top = tops[index] + px(2.);
+            let bottom = tops[end - 1] + run[run.len() - 1].height - px(2.);
+            let fill = run[0].behind.unwrap_or(0);
+            let width = (left - prepared.shift + right + cell - from).max(cell);
+            cards.push((
+                Bounds::new(point(from, top), size(width, bottom - top)),
+                fill,
+            ));
+            index = end;
+        }
+        for (card, fill) in cards {
+            window.paint_quad(quad(
+                card,
+                px(6.),
+                rgb(fill),
+                px(1.),
+                rgb(prepared.guide),
+                BorderStyle::Solid,
+            ));
+        }
         let drawn_rows = prepared.rows.iter().zip(&prepared.marks).zip(tops);
         for (index, ((drawn, marks), top)) in drawn_rows.enumerate() {
             let height = drawn.height;
@@ -437,7 +480,7 @@ impl Element for TextArea {
                 let line = Bounds::new(point(from, top), size(to - from, height));
                 window.paint_quad(fill(line, rgb(prepared.current_line)));
             }
-            if let Some(behind) = drawn.behind {
+            if let Some(behind) = drawn.behind.filter(|_| !carded(drawn)) {
                 let across =
                     Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
                 window.paint_quad(fill(across, rgb(behind)));

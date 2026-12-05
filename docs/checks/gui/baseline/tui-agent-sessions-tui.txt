@@ -4,24 +4,24 @@ Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │State          Agent    Kind    Project    Files    Running    Waiting for     Card    Actions                │
-│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link  RET open  k stop       │
-│ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test  ▭ link  RET open  k stop       │
-│ ● running     fake     ACP v1  vyne       0        9 s                        ▭ link  RET open  k stop       │
-│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link  RET open  k stop       │
-│ ✕ ended       fake     ACP v1  vyne       0        ended      end of output   ▭ link  RET open  k stop       │
+│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
+│ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test  ▭ link   RET  open   k  stop   │
+│ ● running     fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
+│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
+│ ✕ ended       fake     ACP v1  vyne       0        ended      end of output   ▭ link   RET  open   x  close  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│fake, vyne: end of output. Close it with x.                                                                   │
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│✖ ERROR · fake, vyne                                                                                          │
+│end of output                                                                                                 │
+│ x  close it   RET  open its panel                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│Mode line shows it from any buffer:   ⏸ 1 agent needs you    C-c   j    opens this list                       │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 [ Open (RET) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
-
-
-
-
-
-
 
 
 

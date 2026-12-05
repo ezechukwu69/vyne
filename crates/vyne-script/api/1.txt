@@ -17,6 +17,21 @@ command agent-model-chosen
 command agent-no
 command agent-panel
 command agent-pause
+command agent-picker-approval
+command agent-picker-install
+command agent-picker-mode
+command agent-picker-pick-1
+command agent-picker-pick-2
+command agent-picker-pick-3
+command agent-picker-pick-4
+command agent-picker-pick-5
+command agent-picker-pick-6
+command agent-picker-pick-7
+command agent-picker-pick-8
+command agent-picker-pick-9
+command agent-picker-project
+command agent-picker-prompt
+command agent-picker-worktree
 command agent-plan-edited
 command agent-reject-all
 command agent-resume
@@ -1164,9 +1179,25 @@ face terminal-yellow
 face text
 face type
 face ui-heading
+face vc-blame-age-1
+face vc-blame-age-2
+face vc-blame-hash-1
+face vc-blame-hash-2
+face vc-blame-new-1
+face vc-blame-new-2
+face vc-blame-pr-1
+face vc-blame-pr-2
+face vc-blame-who-1
+face vc-blame-who-2
+face vc-card
+face vc-card-bold
+face vc-card-info
+face vc-card-muted
 face vc-heading
 face vc-keycap
 face vc-section
+face vc-title
+face vc-title-mark
 face warning
 function (accept-any-input! cx)
 function (accept-candidate! cx)
@@ -1403,6 +1434,7 @@ function (marker-position cx name)
 function (matching-style cx)
 function (maximize-window! cx side)
 function (menu-action keys description procedure)
+function (menu-destructive entry . note)
 function (menu-option keys description argument)
 function (menu-submenu keys description name)
 function (menu-switch keys description argument)
@@ -1768,6 +1800,7 @@ hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
 mode agent-mode major
+mode agent-picker-mode major
 mode bookmark-list-mode major
 mode c++-mode major
 mode c-mode major

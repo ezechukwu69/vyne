@@ -224,6 +224,34 @@ fn a_table_sorts_and_filters_in_rust_and_a_timer_is_due_while_shown() {
 }
 
 #[test]
+fn a_table_cell_may_be_several_spans_in_faces_of_their_own() {
+    let mut s = Server::new();
+    s.eval(TABLE).unwrap();
+    s.command(
+        "open-procs",
+        "C-c 1",
+        r#"(ui-open! cx "procs" "*procs*")
+           (ui-model-set! cx "*procs*" "procs"
+             (list (ui-table-row "1" "vyne"
+                     (list (list "RET" "vc-keycap") (list " open" "ui-muted")))))"#,
+    );
+    s.run("C-c 1");
+    let surface = s.editor.surfaces().by_name("*procs*").unwrap();
+    let shown = surface.shown("table", "procs");
+    let row = shown[0].row;
+    // The text of the cell is its spans' joined, and each span keeps its face.
+    assert_eq!(row.cells, ["RET open"]);
+    assert_eq!(row.cell_faces, ["vc-keycap"]);
+    assert_eq!(
+        row.cell_spans[0],
+        [
+            ("RET".to_owned(), "vc-keycap".to_owned()),
+            (" open".to_owned(), "ui-muted".to_owned())
+        ]
+    );
+}
+
+#[test]
 fn marks_on_text_and_clickable_status_items_belong_to_their_owner() {
     let mut s = Server::new();
     s.command(

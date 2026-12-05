@@ -760,12 +760,24 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       and rule; the agent picker's header, numbered caps, descriptions and a Start row that
       names the agent; the package list's API column, Updates available listing a package
       once, and its actions as a card; the chip faces are given to every theme
-- [ ] The rest of the design: the transient menu's highlighted row, the which-key list's
-      caps beside each other in four columns, flat rows of exactly 30 pixels, the agent
-      picker's Where block (a project's branch, approval mode choices, single-key caps and
-      `i` for how to install), the agent sessions' caps in the Actions column and the
-      Selected and Error cards, a blame margin in columns and its card, the terminal UI's
-      menu card, and a picture's zoom keys (+, -, 0 fit, 1 actual size)
+- [x] The sixth comparison with the design (2026-12-05): the agent picker as a card with its Where block (the project and its branch, a new
+      worktree and its branch field, the approval mode of an agent that takes one on its
+      command line, the first prompt; `p w m t i` and `1`-`9` are bound while it is open, and
+      `i` says how to install an agent that is not found), the agent sessions' Actions
+      column (key caps in a table cell of several spans), their Selected and Error cards side
+      by side and the mode-line card, the transient menu's chosen row (arrows, `C-n` `C-p`,
+      `RET`) and destructive entries (`menu-destructive`: label in the error colour with
+      "asks first"), the terminal UI's menu as a card, a blame margin in tinted columns with
+      the commit as a card under the line (a `vc-card` row fill drawn as a bordered box), and
+      a start screen heading in a larger face (`'rows` and a face's `scale` on a surface's text)
+- [ ] The rest of the design: the which-key list's caps beside each other in four columns,
+      flat rows of exactly 30 pixels, a picture's zoom keys (+, -, 0 fit, 1 actual size: the
+      image surface has no zoom state yet), the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
+      the design pass has not yet been through: every review-*, debug-*, diagnostics,
+      explorer, project-search, image-view, terminal, agent-panel, agent-approval,
+      agent-hunks, agent-terminal, file-history, git-stashes, git-worktrees, git-conflicts,
+      git-merge-editor, git-push-rejected and the tui-* captures
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

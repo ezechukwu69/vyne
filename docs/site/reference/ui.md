@@ -195,7 +195,7 @@ Example:
 (framed options-or-element . elements)
 ```
 
-Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border, 'width n for how many columns it takes (all there are if not given), which a column with 'align 'center centres.
+Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border, 'face for the face whose colour the border is drawn in (the border colour if not given), 'grow #t to take a share of the width the others of its row leave (cards side by side), 'width n for how many columns it takes (all there are if not given), which a column with 'align 'center centres.
 
 Example:
 
@@ -755,7 +755,7 @@ Example:
 (ui-table-row key . cells)
 ```
 
-Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row.
+Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row. A cell after it is text, a list of its text and a face, or a list of such lists, which is spans in their own faces (key caps beside their labels); the text of that cell is the spans' joined.
 
 Example:
 

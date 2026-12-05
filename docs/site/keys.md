@@ -26,6 +26,21 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-model-chosen` |  | Set the model the user chose. |
 | `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
 | `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
+| `agent-picker-approval` | `m` | Choose the approval mode the agent starts in, where it takes one at its start. |
+| `agent-picker-install` | `i` | Say how to install the agent chosen, when it is not on the PATH. |
+| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent. |
+| `agent-picker-pick-1` | `1` | Choose agent 1 of the picker's list. |
+| `agent-picker-pick-2` | `2` | Choose agent 2 of the picker's list. |
+| `agent-picker-pick-3` | `3` | Choose agent 3 of the picker's list. |
+| `agent-picker-pick-4` | `4` | Choose agent 4 of the picker's list. |
+| `agent-picker-pick-5` | `5` | Choose agent 5 of the picker's list. |
+| `agent-picker-pick-6` | `6` | Choose agent 6 of the picker's list. |
+| `agent-picker-pick-7` | `7` | Choose agent 7 of the picker's list. |
+| `agent-picker-pick-8` | `8` | Choose agent 8 of the picker's list. |
+| `agent-picker-pick-9` | `9` | Choose agent 9 of the picker's list. |
+| `agent-picker-project` | `p` | Edit the project the picker starts the agent in. |
+| `agent-picker-prompt` | `t` | Edit the first prompt of an agent in the panel. |
+| `agent-picker-worktree` | `w` | Turn on or off a new worktree for the agent, and name its branch. |
 | `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |

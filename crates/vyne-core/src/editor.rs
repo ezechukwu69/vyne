@@ -4224,6 +4224,20 @@ impl Editor {
         if menu.is_some()
             && let Some(state) = self.sessions.get_mut(&session)
         {
+            let mut menu = menu;
+            if let Some(shown) = menu.as_mut() {
+                // Shown again after a switch was set, the menu keeps its chosen row; shown
+                // first, it begins on the first of the actions, below the arguments.
+                let last = shown.entries.len().saturating_sub(1);
+                shown.selected = match state.menu.as_ref().filter(|old| old.title == shown.title) {
+                    Some(old) => old.selected.min(last),
+                    None => shown
+                        .entries
+                        .iter()
+                        .position(|entry| !matches!(entry.group.as_str(), "Arguments" | "Menu"))
+                        .unwrap_or(0),
+                };
+            }
             state.menu = menu;
             state.pending.clear();
         }
@@ -5568,10 +5582,36 @@ impl Editor {
             });
             return;
         }
-        state.pending.push(key);
-        let Some(menu) = &state.menu else {
+        let Some(menu) = &mut state.menu else {
             return;
         };
+        // The arrow keys and C-n and C-p choose a row, and RET runs it, unless an entry
+        // is keyed by that key itself.
+        let free = state.pending.is_empty()
+            && !menu
+                .entries
+                .iter()
+                .any(|entry| entry.keys.first() == Some(&key));
+        let (up, down) = (
+            key == Key::new(KeyCode::Up) || key == Key::new(KeyCode::Char('p')).control(),
+            key == Key::new(KeyCode::Down) || key == Key::new(KeyCode::Char('n')).control(),
+        );
+        if free && (up || down) && !menu.entries.is_empty() {
+            let count = menu.entries.len();
+            menu.selected = if down {
+                (menu.selected + 1) % count
+            } else {
+                (menu.selected + count - 1) % count
+            };
+            return;
+        }
+        if free && key == Key::new(KeyCode::Enter) {
+            if let Some(entry) = menu.entries.get(menu.selected) {
+                state.pending = entry.keys.clone();
+            }
+        } else {
+            state.pending.push(key);
+        }
         let typed = state.pending.as_slice();
         if let Some(entry) = menu.entries.iter().find(|entry| entry.keys == typed) {
             let keys: Vec<String> = entry.keys.iter().map(Key::to_string).collect();

@@ -956,6 +956,12 @@
             "Return a setting's value in the command's buffer: see buffer-setting."
             "(%buffer-setting cx \"font-size\")")
 
+(%document! "%blame"
+            "internal"
+            "tints hash who age pr new card muted info mark"
+            "Return the faces of the blame margin (each piece of it over the tint of its group, 1 and 2), of the card under a line, and of the start screen's title, from the colours of a theme."
+            "(%blame (list \"#151821\" \"#1a1f2b\") \"#ffab7a\" \"#e4e7ee\" \"#6f788a\" \"#74b8ff\" \"#f2c97d\" \"#151821\" \"#6f788a\" \"#74b8ff\" \"#6ee7a8\")")
+
 (%document! "%fore"
             "internal"
             "name colour attribute ..."

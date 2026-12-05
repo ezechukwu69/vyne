@@ -124,6 +124,8 @@ struct Edges {
     top: bool,
     /// Whether the status line at their bottom is the bottom of that room.
     bottom: bool,
+    /// Whether the window is a card: a surface in a float, which has no status line.
+    card: bool,
 }
 
 /// How wide a scrollbar's mark is.
@@ -132,6 +134,7 @@ const SCROLLBAR: f32 = 4.;
 const TOP_AND_BOTTOM: Edges = Edges {
     top: true,
     bottom: true,
+    card: false,
 };
 
 /// Room left of the title for the window's buttons, and as much right of it.
@@ -421,9 +424,13 @@ impl Painter<'_> {
         let inset = (metrics.popup_radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil();
         let text = metrics.padding + lines * metrics.line_height;
         let high = text + 2. * (metrics.border + inset);
+        // A surface floats as a card, as the design draws one: no status line, a border in the
+        // colour of borders and a surface behind it.
+        let card = float.pane.text.window.surface.is_some();
         let inside = Edges {
             top: true,
             bottom: false,
+            card,
         };
         let part = f32::from(float.wide) / 10_000.;
         let window = float.pane.text.window.id;
@@ -465,9 +472,17 @@ impl Painter<'_> {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .bg(rgb(palette.base()))
+                    .bg(rgb(if card {
+                        palette.either_background("menu", "surface")
+                    } else {
+                        palette.base()
+                    }))
                     .border(px(metrics.border.max(1.)))
-                    .border_color(rgb(palette.foreground("accent")))
+                    .border_color(rgb(palette.foreground(if card {
+                        "border"
+                    } else {
+                        "accent"
+                    })))
                     .rounded(px(metrics.popup_radius))
                     .p(px(inset))
                     .shadow_lg()
@@ -766,11 +781,12 @@ impl Painter<'_> {
                     )
                     .children(mark),
             )
-            .children(match metrics.status_line > 0. {
-                true => Some(self.drawing.status_line(pane.status, high, &self.editor)),
+            .children(match (edges.card, metrics.status_line > 0.) {
+                (true, _) => None,
+                (false, true) => Some(self.drawing.status_line(pane.status, high, &self.editor)),
                 // The server leaves a line between windows one above the other,
                 // which is left empty but for the division.
-                false => (!edges.bottom).then(|| {
+                (false, false) => (!edges.bottom).then(|| {
                     div()
                         .flex_none()
                         .h(px(high))
@@ -1146,12 +1162,17 @@ impl Drawing<'_> {
                 .text_color(rgb(palette.foreground("muted")))
                 .child(one_line(text))
         };
+        let mut before = 0;
         let groups = menu
             .entries
             .chunk_by(|a, b| a.group == b.group)
             .map(|group| {
                 let arguments = group[0].group == "Arguments";
-                let entries = group.iter().map(|entry| {
+                let first = before;
+                before += group.len();
+                let entries = group.iter().enumerate().map(|(n, entry)| {
+                    let chosen = (first + n) as u64 == menu.selected;
+                    let danger = !entry.danger.is_empty();
                     let value = (!entry.value.is_empty()).then(|| {
                         div()
                             .pl(self.cell)
@@ -1171,16 +1192,34 @@ impl Drawing<'_> {
                         };
                         div().pl(self.cell).text_color(rgb(colour)).child(text)
                     });
+                    let note = danger.then(|| {
+                        div()
+                            .pl(self.cell)
+                            .text_color(rgb(palette.foreground("subtle")))
+                            .child(one_line(&entry.danger))
+                    });
                     div()
                         .flex()
                         .items_center()
                         .h(px(row))
                         .whitespace_nowrap()
                         .overflow_hidden()
+                        .rounded(px(spacing))
                         .when(!arguments, |one| one.w(relative(0.5)))
+                        .when(chosen, |one| {
+                            one.bg(rgb(palette.either_background("menu-selected", "selection")))
+                        })
                         .child(cap(&keys))
                         .children(switch)
-                        .child(div().pl(self.cell).child(one_line(&entry.description)))
+                        .child(
+                            div()
+                                .pl(self.cell)
+                                .when(danger, |one| {
+                                    one.text_color(rgb(palette.foreground("error")))
+                                })
+                                .child(one_line(&entry.description)),
+                        )
+                        .children(note)
                         .children(value)
                 });
                 div()

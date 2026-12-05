@@ -232,7 +232,9 @@ fn messages() -> Vec<ServerMessage> {
                     description: "Commands only".into(),
                     value: "é".into(),
                     active: true,
+                    danger: "asks first".into(),
                 }],
+                selected: 3,
             }),
             hints: vec![KeyHint {
                 key: "C-s".into(),
@@ -830,8 +832,12 @@ fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
                 open: false,
                 icon: "▸".into(),
                 cells: vec![Cell {
-                    text: "x".into(),
+                    text: "xy".into(),
                     face: "ui-text".into(),
+                    spans: vec![
+                        ("x".into(), "vc-keycap".into()),
+                        ("y".into(), "ui-text".into()),
+                    ],
                 }],
             }],
         }],

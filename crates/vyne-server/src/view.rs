@@ -716,9 +716,11 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
                     description: cut(&entry.description),
                     value: cut(&entry.value),
                     active: entry.active,
+                    danger: cut(&entry.danger),
                 }
             })
             .collect(),
+        selected: menu.selected as u64,
     }
 }
 

@@ -6,7 +6,7 @@
 ;; its entries.
 (define %menus (hash))
 
-(struct %entry (kind keys description what))
+(struct %entry (kind keys description what danger))
 
 (define (%make-entry kind keys description what)
   (define written (%check-keys keys))
@@ -14,7 +14,7 @@
   (cond [(equal? (trim description) "") (error "a menu entry needs a description:" keys)]
         [(or (member (car parts) (list "?" "DEL" "C-x" "M-p" "M-n")) (member "C-g" parts))
          (error "a menu keeps a first ?, DEL, C-x, M-p or M-n, and C-g, for itself:" keys)]
-        [else (%entry kind written description what)]))
+        [else (%entry kind written description what "")]))
 
 ;; Of two entries whose keys are the same, or start the same way, one could not be
 ;; chosen.
@@ -61,6 +61,16 @@
   (if (function? procedure)
       (%make-entry "action" keys description procedure)
       (error "menu-action needs a procedure for" keys)))
+
+(%document! "menu-destructive"
+            "menus"
+            "entry . note"
+            "Return the menu entry marked as one that destroys something, which a menu shows with its label in the error colour and the note beside it (\"asks first\" if none is given). Say \"asks first\" only of an action that asks before it does anything."
+            "(menu-destructive (menu-action \"k\" \"Drop\" (lambda (cx arguments) (message! cx \"dropped\"))))")
+
+(define (menu-destructive entry . note)
+  (%entry (%entry-kind entry) (%entry-keys entry) (%entry-description entry) (%entry-what entry)
+          (if (null? note) "asks first" (car note))))
 
 (%document! "menu-submenu"
             "menus"
@@ -156,7 +166,8 @@
         (cond [set set]
               [(or (equal? kind "switch") (equal? kind "option")) (%entry-what entry)]
               [else ""])
-        (if set "set" "")))
+        (if set "set" "")
+        (%entry-danger entry)))
 
 ;; Menus' saved defaults: each name to lists of keys and a value, joined by tabs.
 (define %menu-defaults (hash))
@@ -264,10 +275,10 @@
 ;; The core takes a string where a menu's own entries have a boolean.
 (define (%flag entry)
   (if (equal? (list-ref entry 4) #t)
-      (append (take entry 4) (list "set"))
+      (append (take entry 4) (list "set" ""))
       (if (equal? (list-ref entry 4) #f)
-          (append (take entry 4) (list ""))
-          entry)))
+          (append (take entry 4) (list "" ""))
+          (if (= (length entry) 5) (append entry (list "")) entry))))
 
 (define (%entry-help entry)
   (define kind (%entry-kind entry))

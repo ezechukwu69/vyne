@@ -127,6 +127,7 @@ fn piece(
             .h(h)
             .overflow_hidden()
             .flex()
+            .items_center()
             .when(one.height <= 1, |text| text.whitespace_nowrap())
             // With rows to wrap into, a span may be no wider than the box, so its words wrap.
             .when(one.height > 1, |text| text.flex_wrap())
@@ -137,11 +138,15 @@ fn piece(
                     .child(words(drawing, span))
             }))
             .into_any_element(),
-        Paint::Frame { title, border } => {
+        Paint::Frame {
+            title,
+            border,
+            face,
+        } => {
             if border == Border::None {
                 return div().into_any_element();
             }
-            let colour = rgb(palette.foreground("border"));
+            let colour = rgb(palette.foreground(if face.is_empty() { "border" } else { &face }));
             let card = palette.background("surface");
             // The line runs along the middle of the top and bottom rows, so that the
             // title sits on it.
@@ -473,10 +478,16 @@ fn piece(
                             // A cell in a face with a colour behind it is a chip.
                             .when_some(look.background, |cell, back| {
                                 // Bordered in its own colour, a state's chip.
+                                // A key cap's border is the usual one.
+                                let edge = if face.starts_with("chip-") {
+                                    look.foreground
+                                } else {
+                                    drawing.palette.foreground("border")
+                                };
                                 cell.bg(rgb(back))
                                     .rounded(px(4.))
                                     .border_1()
-                                    .border_color(rgb(look.foreground))
+                                    .border_color(rgb(edge))
                             })
                             .child(SharedString::from(text))
                     }))
@@ -558,6 +569,10 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
         })
         .when(look.bold, |text| text.font_weight(FontWeight::BOLD))
         .when(look.italic, |text| text.italic())
+        // A face of a larger size, such as a title's, is drawn at it.
+        .when_some(look.scale, |text, scale| {
+            text.text_size(px(drawing.metrics.font_size * f32::from(scale) / 100.))
+        })
         .child(SharedString::from(span.text))
         .into_any_element()
 }

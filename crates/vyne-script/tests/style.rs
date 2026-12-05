@@ -318,8 +318,15 @@ fn a_script_can_define_themes_and_change_settings() {
         background: Some(background),
         ..Face::default()
     };
+    // The blame margin's, the card's and the start screen title's faces are given to every theme too.
+    let mut faces = theme.faces.clone();
+    let own = |name: &String| {
+        name.starts_with("vc-blame-") || name.starts_with("vc-card") || name.starts_with("vc-title")
+    };
+    assert_eq!(faces.keys().filter(|name| own(name)).count(), 16);
+    faces.retain(|name, _| !own(name));
     assert_eq!(
-        theme.faces,
+        faces,
         BTreeMap::from([
             ("chip-warning".to_owned(), chip(0xf2c97d, 0x1c2029)),
             ("chip-info".to_owned(), chip(0x74b8ff, 0x142439)),

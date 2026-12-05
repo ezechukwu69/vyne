@@ -4,20 +4,20 @@ Agent sessions   1 needs you              │YOU
                                           │ask
 ╭────────────────────────────────────────╮│
 │State          Agen  K  P  F  R  W  C  A││[ ▾ ] ○ execute Run cargo test
-│ ⏸ needs you   fake  A  v  0  1  R  ▭  R││
+│ ⏸ needs you   fake  A  v  0  1  R  ▭   ││
 ╰────────────────────────────────────────╯│FAKE is waiting for you
                                           │╭─────────────────────────────────────────────────╮
-╭─ Selected ─────────────────────────────╮││Run cargo test                                   │
-│fake, vyne: wants to Run cargo test. Ans│││cargo test                                       │
-│wer it in its panel (RET).              │││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
-╰────────────────────────────────────────╯│╰─────────────────────────────────────────────────╯
-                                          │
-[ Open (RET) ] [ Start another (s) ] [ St…│╭───────────────────────────────────────────────────────────────────╮
-                                          ││[Tell fake something…                                        ]     │
-                                          ││Mode: ‹ Ask ›                                                      │
-                                          ││ @  mention    RET  send    C-c m  model                           │
+╭────────────────────────────────────────╮││Run cargo test                                   │
+│SELECTED · fake, vyne                   │││cargo test                                       │
+│Wants to Run cargo test.                │││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
+│ RET  answer it in its panel            ││╰─────────────────────────────────────────────────╯
+╰────────────────────────────────────────╯│
+                                          │╭───────────────────────────────────────────────────────────────────╮
+╭────────────────────────────────────────╮││[Tell fake something…                                        ]     │
+│Mode line shows it from any buffer:   ⏸ …││Mode: ‹ Ask ›                                                      │
+╰────────────────────────────────────────╯││ @  mention    RET  send    C-c m  model                           │
                                           │╰───────────────────────────────────────────────────────────────────╯
-                                          │
+[ Open (RET) ] [ Start another (s) ] [ St…│
                                           │
                                           │
                                           │

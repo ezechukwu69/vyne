@@ -442,6 +442,8 @@ pub struct Menu {
     pub command: String,
     pub entries: Vec<MenuEntry>,
     pub data: Vec<String>,
+    /// The entry the arrow keys have chosen, which RET runs; an index of `entries`.
+    pub selected: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -455,6 +457,9 @@ pub struct MenuEntry {
     pub value: String,
     /// Whether it is set, such as a switch that is on.
     pub active: bool,
+    /// What a menu says of an entry that destroys something, such as "asks first": empty for
+    /// one that does not.
+    pub danger: String,
 }
 
 /// A command as a script declares it.
