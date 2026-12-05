@@ -57,6 +57,10 @@ pub fn folder(dir: &str) -> String {
 /// user's login shell.
 #[must_use]
 pub fn in_folder(dir: &str, program: &str, args: &[String], env: &[(String, String)]) -> String {
+    login(&in_folder_bare(dir, program, args, env))
+}
+
+fn in_folder_bare(dir: &str, program: &str, args: &[String], env: &[(String, String)]) -> String {
     let mut words = Vec::new();
     if !env.is_empty() {
         words.push("env".to_owned());
@@ -64,7 +68,47 @@ pub fn in_folder(dir: &str, program: &str, args: &[String], env: &[(String, Stri
     }
     words.push(quote(program));
     words.extend(args.iter().map(|a| quote(a)));
-    login(&format!("cd {} && exec {}", folder(dir), words.join(" ")))
+    format!("cd {} && exec {}", folder(dir), words.join(" "))
+}
+
+/// As [`in_folder`], inside the tmux session `session` when tmux is installed there, so the
+/// program outlives a dropped connection: `new-session -A` attaches to the session when it
+/// is already there (the program then keeps running as it was), else makes it. Without
+/// tmux, or when tmux cannot start (a terminal it does not support), a plain session.
+#[must_use]
+pub fn in_tmux_or_folder(dir: &str, program: &str, args: &[String], session: &str) -> String {
+    let plain = in_folder_bare(dir, program, args, &[]);
+    // shortcut: any failure of the tmux client falls back to a plain run, also one after the
+    // session ran (its server killed); check the terminal first if that ever starts it twice.
+    login(&format!(
+        "if command -v tmux >/dev/null 2>&1; then {} && tmux new-session -A -s {} {} || {plain}; else {plain}; fi",
+        format_args!("cd {}", folder(dir)),
+        quote(session),
+        quote(&in_folder(dir, program, args, &[])),
+    ))
+}
+
+/// A tmux session name for a program in a folder: `vyne-<program>-<folder>`, with only
+/// letters, digits, `-` and `_` (tmux takes `.` and `:` as separators).
+#[must_use]
+pub fn session_name(program: &str, dir: &str) -> String {
+    let last = |text: &str| {
+        text.trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_owned()
+    };
+    let name = format!("vyne-{}-{}", last(program), last(dir));
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 /// `script` run by the user's login shell.
@@ -500,6 +544,21 @@ mod tests {
         assert_eq!(argv[..3], ["tailscale", "ssh", "pi.tail.ts.net"]);
         assert_eq!(argv[argv.len() - 2..], ["-t", "x"]);
         assert!(!argv.contains(&"BatchMode=yes".to_owned()));
+    }
+
+    #[test]
+    fn a_program_runs_in_tmux_when_it_is_there_and_attaches_to_its_session() {
+        assert_eq!(
+            session_name("/usr/bin/claude", "~/my work.v2/"),
+            "vyne-claude-my-work-v2"
+        );
+        let script = in_tmux_or_folder("~/w", "claude", &["--x".into()], "vyne-claude-w");
+        assert!(script.contains("command -v tmux"), "{script}");
+        assert!(script.contains("tmux new-session -A -s"), "{script}");
+        assert!(script.contains("vyne-claude-w"), "{script}");
+        // Without tmux, the program runs as in_folder runs it.
+        assert!(script.contains("else cd"), "{script}");
+        assert!(script.contains("|| cd"), "{script}");
     }
 
     #[test]

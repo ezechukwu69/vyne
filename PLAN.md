@@ -2823,7 +2823,10 @@ needs its interface. Depends on M7 and M22.
       a host when Settings' Agents run on (`agent_host`) is set, in a clone of the project in
       Projects there (`agent_root`), asked for on 2026-12-05; the wake starts stay here.
       The Board's connect and clone ask a password through `vyne askpass` too (asked for on
-      2026-12-05). **Not as planned:** work is carried only to a new clone or worktree
+      2026-12-05). A remote terminal agent runs in a tmux session there when tmux is
+      installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
+      else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
+      the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
 - [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
       reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
       `Session` (the `vyne` build installed there, the engine's socket tunnelled with

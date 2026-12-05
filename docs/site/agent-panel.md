@@ -125,7 +125,14 @@ on this machine only, as the files, edits and commands it asks of the panel woul
 all have to be served over ssh. The agent runs in a Vyne terminal as `ssh -t host`, in your
 login shell there, so the files it reads and writes and the commands it runs are all of that
 machine. It rides the shared connection (`ControlMaster`, kept 10 minutes) when one is open,
-else asks for its password in the terminal itself. The sessions list (`C-c j`) shows the host beside the project, and the
+else asks for its password in the terminal itself.
+
+**Surviving a dropped connection.** When `tmux` is installed there, the agent runs in a tmux
+session named `vyne-<program>-<folder>`, so a dropped connection, a closed tab or a sleeping
+laptop leaves it running. Starting the same agent in the same folder again attaches to that
+session, with the agent as it was, rather than starting a second one. Without tmux, or when
+tmux cannot open your terminal, it runs in a plain session, which ends with the connection.
+To stop it for good, quit the agent, or run `tmux kill-session -t vyne-…` there. The sessions list (`C-c j`) shows the host beside the project, and the
 terminal's tab is named `*Agent @ host*`.
 
 Vyne does not copy your project to the machine on each start: it uses the folder there, and

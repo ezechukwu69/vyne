@@ -202,7 +202,10 @@ pub(crate) fn agent_terminal_launch_on(
     let Some(remote) = vyne_acp::remote::Remote::parse(&host)? else {
         return agent_terminal_launch(title, program, args, directory);
     };
-    let script = vyne_acp::remote::in_folder(&directory, &program, &args, &[]);
+    // In tmux there when it is installed: the agent outlives a dropped connection, and the
+    // same agent started again in the same folder attaches to it.
+    let session = vyne_acp::remote::session_name(&program, &directory);
+    let script = vyne_acp::remote::in_tmux_or_folder(&directory, &program, &args, &session);
     // A terminal can ask for a password, so no BatchMode.
     let argv = remote.argv(true, false, &["-o", "ControlMaster=no"], &script);
     let here = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
