@@ -135,20 +135,27 @@ impl Remote {
     /// `batch` stops ssh from asking for a password nobody could type.
     #[must_use]
     pub fn argv(&self, tty: bool, batch: bool, extra: &[&str], script: &str) -> Vec<String> {
-        // Short: a socket path is at most about 104 bytes on macOS. %C is a hash of the host.
-        // In ~/.ssh, not /tmp, where another user could leave a socket of theirs.
-        let mut options: Vec<String> = [
-            "-o",
-            "ControlPath=~/.ssh/vyne-%C",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=3",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        // The user's own shared connections when their config has them, so one they opened
+        // (with a password, say) is used. Else ours: short, as a socket path is at most about
+        // 104 bytes on macOS (%C is a hash of the host), and in ~/.ssh, not /tmp, where
+        // another user could leave a socket of theirs.
+        let control = if self.users_control_path() {
+            Vec::new()
+        } else {
+            vec!["-o".to_owned(), "ControlPath=~/.ssh/vyne-%C".to_owned()]
+        };
+        let mut options: Vec<String> = control;
+        options.extend(
+            [
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+            ]
+            .map(str::to_owned),
+        );
         if batch {
             options.extend(["-o".to_owned(), "BatchMode=yes".to_owned()]);
         }
@@ -176,6 +183,35 @@ impl Remote {
             argv.push(script.to_owned());
         }
         argv
+    }
+
+    /// Whether the user's ssh config gives this host a ControlPath of its own (`ssh -G`, which
+    /// reads the config and connects nowhere). Asked once per host.
+    fn users_control_path(&self) -> bool {
+        static SEEN: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+        // A stand-in program (tests), or tailscale, which names the host its own way.
+        if self.program.is_some() || self.via == Via::Tailscale {
+            return false;
+        }
+        let mut seen = SEEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, has)) = seen.iter().find(|(h, _)| *h == self.host) {
+            return *has;
+        }
+        let has = Command::new("ssh")
+            .args(["-G", "--", &self.host])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|out| {
+                String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+                    line.strip_prefix("controlpath ")
+                        .is_some_and(|path| path.trim() != "none")
+                })
+            });
+        seen.push((self.host.clone(), has));
+        has
     }
 
     /// A client call: uses the master if there is one.
@@ -210,19 +246,19 @@ impl Remote {
                 }
             }
         }
-        let argv = self.argv(
-            false,
-            self.askpass.is_empty(),
-            &[
-                "-o",
-                "ControlMaster=auto",
-                "-o",
-                "ControlPersist=600",
-                "-f",
-                "-N",
-            ],
-            "",
-        );
+        let mut extra = vec![
+            "-o",
+            "ControlMaster=auto",
+            "-o",
+            "ControlPersist=600",
+            "-f",
+            "-N",
+        ];
+        // Asked once: a prompt cancelled would otherwise be asked again, twice.
+        if !self.askpass.is_empty() {
+            extra.extend(["-o", "NumberOfPasswordPrompts=1"]);
+        }
+        let argv = self.argv(false, self.askpass.is_empty(), &extra, "");
         // Its error goes to a file: a pipe would be held open by the master it leaves behind.
         let log = std::env::temp_dir().join(format!(
             "vyne-ssh-{}-{}.log",

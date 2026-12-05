@@ -135,6 +135,7 @@ fn an_acp_agent_runs_through_ssh_and_its_files_and_commands_are_served_there() {
     let login = calls.lines().find(|l| l.contains(" -N ")).unwrap();
     assert!(login.contains("ControlMaster=auto") && login.ends_with("askpass=/bin/echo"));
     assert!(!login.contains("BatchMode"), "{login}");
+    assert!(login.contains("NumberOfPasswordPrompts=1"), "{login}");
     assert!(calls.contains("fake-acp-agent'\\'' '\\''1'\\''"), "{calls}");
     assert!(
         calls.contains(&format!("cat -- {}", quoted(&file))),
