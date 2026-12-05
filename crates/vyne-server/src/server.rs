@@ -1776,9 +1776,12 @@ impl Core {
     }
 
     fn readers_of(&self, path: &std::path::Path) -> &Pool {
-        match vyne_core::remote::Name::of(path) {
-            Some(_) => &self.remote_readers,
-            None => &self.readers,
+        let text = path.to_str().unwrap_or_default();
+        // Listing `/` and a forge's owner run programs to complete names.
+        let asks = text == "/" || text.starts_with("/github:") || text.starts_with("/gitlab:");
+        match asks || vyne_core::remote::Name::of(path).is_some() {
+            true => &self.remote_readers,
+            false => &self.readers,
         }
     }
 

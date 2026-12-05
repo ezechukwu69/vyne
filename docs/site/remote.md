@@ -15,6 +15,14 @@ it starts with and the input starts again from there.
 
 Nothing needs to be installed on the other machine but a POSIX shell and the usual tools.
 
+## Completing names
+
+In the file prompt, `/` also offers the hosts of `~/.ssh/config` as `ssh:host:/`, the
+machines of your tailnet as `tailscale:host:/`, and `github:you/` for the account `gh` is
+logged in to. After `/github:owner/` or `/gitlab:group/` the repositories there are listed.
+User names are not completed: add `user@` yourself where a machine needs one. Other `gh`
+hosts, your GitLab account and methods added from Scheme are typed by hand.
+
 ## Connecting
 
 Vyne runs your system's `ssh`, so your `~/.ssh/config` applies: aliases, keys, your agent,

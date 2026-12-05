@@ -1177,10 +1177,6 @@ impl Servers {
                 snapshot,
                 servers,
             } => {
-                // A server here cannot read another machine's files: it is told of none.
-                if vyne_core::remote::Name::of(&path).is_some() {
-                    return Vec::new();
-                }
                 self.last += 1;
                 let ticket = self.last;
                 let markers: Vec<_> = servers

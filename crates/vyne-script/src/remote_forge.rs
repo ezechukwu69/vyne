@@ -188,6 +188,117 @@ pub fn list(name: &Name) -> Result<Vec<Entry>, String> {
     }
 }
 
+/// What the file prompt offers at `/`: the hosts of the user's ssh config, the machines
+/// of their tailnet and their GitHub login. Each is a directory's name, without the `/`.
+pub fn machines() -> Vec<String> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let text = |path: &str| std::fs::read_to_string(home.join(path)).unwrap_or_default();
+    let mut status = Command::new("tailscale");
+    status.args(["status", "--json"]);
+    // No tailscale, or one that does not answer, is no machines of its.
+    let status = repository::run(status, MOST, Duration::from_secs(2)).unwrap_or_default();
+    offered(&text(".ssh/config"), &status, &text(".config/gh/hosts.yml"))
+}
+
+fn offered(ssh: &str, tailscale: &[u8], gh: &str) -> Vec<String> {
+    let hosts = ssh.lines().filter_map(|line| {
+        let (key, rest) = line.trim().split_once([' ', '\t', '='])?;
+        key.eq_ignore_ascii_case("host").then_some(rest)
+    });
+    let hosts = hosts
+        .flat_map(str::split_whitespace)
+        .filter(|host| !host.contains(['*', '?', '!']))
+        .map(|host| format!("ssh:{host}:"));
+    let status: Value = serde_json::from_slice(tailscale).unwrap_or(Value::Null);
+    let peers = status["Peer"]
+        .as_object()
+        .into_iter()
+        .flat_map(|all| all.values());
+    // Phones and televisions take no shell.
+    let peers =
+        peers.filter(|peer| !matches!(peer["OS"].as_str(), Some("iOS" | "android" | "tvOS")));
+    let peers = peers.filter_map(|peer| {
+        let host = peer["DNSName"].as_str()?.split('.').next()?;
+        Some(format!("tailscale:{host}:"))
+    });
+    let mut found: Vec<String> = hosts.chain(peers).collect();
+    // A name from a file or a program is offered only if it reads as one.
+    found.retain(|name| Name::parse(&format!("/{name}")).is_some());
+    let github = gh.lines().skip_while(|line| *line != "github.com:").skip(1);
+    let login = github
+        .take_while(|line| line.starts_with(' '))
+        .find_map(|line| line.trim().strip_prefix("user: "));
+    found.extend(login.map(|login| format!("github:{login}")));
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The repositories (`name:`) and subgroups (`name`) after `/github:owner/` or
+/// `/gitlab:group/`, none if `directory` is not such a beginning of a name.
+pub fn repositories(directory: &str) -> Option<Result<Vec<String>, String>> {
+    owned(directory, &tool)
+}
+
+fn owned(directory: &str, ask: Ask) -> Option<Result<Vec<String>, String>> {
+    let (method, owner) = directory
+        .strip_prefix('/')?
+        .strip_suffix('/')?
+        .split_once(':')?;
+    // Not an option to the tool, not a climb, and no repository named yet.
+    let owner_like = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+    if !matches!(method, "github" | "gitlab")
+        || owner.is_empty()
+        || owner.starts_with(['-', '.', '/'])
+        || owner.contains("..")
+        || !owner.chars().all(owner_like)
+    {
+        return None;
+    }
+    let named = |said: &[u8], key: &str, end: &str| -> Result<Vec<String>, String> {
+        let mut found = Vec::new();
+        // One array for each page.
+        for page in serde_json::Deserializer::from_slice(said).into_iter::<Vec<Value>>() {
+            let page = page.map_err(|why| why.to_string())?;
+            let names = page.iter().filter_map(|one| one[key].as_str());
+            let fine =
+                |name: &&str| !name.is_empty() && name.chars().all(|c| owner_like(c) && c != '/');
+            found.extend(names.filter(fine).map(|name| format!("{name}{end}")));
+        }
+        Ok(found)
+    };
+    Some((|| {
+        if method == "github" {
+            let said = ask(
+                "gh",
+                &["repo", "list", owner, "--limit", "1000", "--json", "name"].map(str::to_owned),
+            )?;
+            return named(&said, "name", ":");
+        }
+        let (host, group) = match owner.split_once('/') {
+            Some((host, group)) if host.contains('.') => (Some(host), group),
+            _ => (None, owner),
+        };
+        let group = encoded(group, false);
+        let api = |what: String| ask("glab", &arguments(host, &["--paginate"], &what));
+        match api(format!("groups/{group}/projects?per_page=100")) {
+            Ok(said) => {
+                let mut found = named(&said, "path", ":")?;
+                let groups = api(format!("groups/{group}/subgroups?per_page=100"))?;
+                found.extend(named(&groups, "path", "")?);
+                Ok(found)
+            }
+            // Not a group: a person.
+            Err(why) if missing(&why) => named(
+                &api(format!("users/{group}/projects?per_page=100"))?,
+                "path",
+                ":",
+            ),
+            Err(why) => Err(why),
+        }
+    })())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +333,43 @@ mod tests {
         assert!(listed[0].directory && listed[0].name == "src");
         let climbing = Name::parse("/github:o/r:/../x").unwrap();
         assert!(find(&climbing, &gone).is_err());
+    }
+
+    #[test]
+    fn machines_logins_and_repositories_are_offered() {
+        let ssh = "Host *\n  User x\nHost web db\nhost=box\nHost -o !no\n";
+        let tailnet = br#"{"Peer":{"k":{"DNSName":"vps.tail1.ts.net."},"p":{"DNSName":"phone.t.ts.net.","OS":"iOS"}}}"#;
+        let gh = "other.host:\n    user: no\ngithub.com:\n    users:\n    user: me\n";
+        assert_eq!(
+            offered(ssh, tailnet, gh),
+            [
+                "github:me",
+                "ssh:box:",
+                "ssh:db:",
+                "ssh:web:",
+                "tailscale:vps:"
+            ]
+        );
+
+        let ask = |_: &str, arguments: &[String]| {
+            assert_eq!(arguments[2], "me");
+            Ok(br#"[{"name":"vyne"},{"name":"a/b"}]"#.to_vec())
+        };
+        assert_eq!(
+            owned("/github:me/", &ask),
+            Some(Ok(vec!["vyne:".to_owned()]))
+        );
+        let person = |_: &str, arguments: &[String]| match arguments.last().unwrap() {
+            url if url.starts_with("groups/") => Err("404 Not Found".to_owned()),
+            _ => Ok(br#"[{"path":"tool"}]"#.to_vec()),
+        };
+        assert_eq!(
+            owned("/gitlab:me/", &person),
+            Some(Ok(vec!["tool:".to_owned()]))
+        );
+        for not in ["/", "/github:", "/github:-x/", "/github:o/r:/", "/tmp/"] {
+            assert!(owned(not, &ask).is_none(), "{not}");
+        }
     }
 
     #[test]
