@@ -730,13 +730,19 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       process tables in cards, state and mark cells in their colours (packages), file and
       folder icons in the explorer, coloured by kind, its header without the parent path,
       chart areas tinted under their line, and the monitor's memory chart in purple
-- [ ] The rest of the design, which needs what the elements cannot do yet: two cards
-      side by side (the monitor's CPU and memory charts are still in one), collapsible
-      sections in the package list (updates available, installed) and its action menu,
-      state chips with a border in the agent table, flat rows with a mark and key caps at
-      the right (start screen, picker, menus), a file's size at the right of an explorer
-      row, a taller line in the design than in the cell grid, and a picture's zoom keys
-      (+, -, 0 fit, 1 actual size)
+- [x] The fourth comparison with the design (2026-12-05): one status segment says several
+      chips (a gap character the client splits), so the version control items take one
+      segment each and the segment cap keeps its room; a row of cards lays out side by
+      side (the monitor's CPU and memory); the package list has collapsible Installed and
+      Off sections in the vc heading style over cards, and an actions card; agent states
+      are chips with a colour behind them, with an Actions column; start screen keys as
+      key caps; explorer files with their size at the right; the debug panel's sections
+      as headed blocks with rules, not boxes; search file headings in the heading style;
+      branch and worktree counts as chips; the rebase scenario shows fixup, reword and drop
+- [ ] The rest of the design: updates available and blocked packages (the package system
+      has no notion of an update to show), the agent table's Card column, flat picker and
+      menu rows with caps at the right, a blame margin in columns, and a picture's zoom
+      keys (+, -, 0 fit, 1 actual size); a taller line than the cell grid has is left out
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

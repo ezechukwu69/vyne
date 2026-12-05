@@ -297,20 +297,28 @@
 ;; Beside the code, as the design draws it, not in place of it.
 (display-rule! 'debug-panel (list 'pattern "^\\*debug: ") (list 'panel-right) 38 #t)
 
+;; A section of the panel as the design draws it: a bold heading with a mark, a rule over it,
+;; no box.
+(define (%debug-section title . children)
+  (apply framed (list 'border 'none)
+         (separator)
+         (text (string-append "▾ " title) 'face 'ui-heading)
+         children))
+
 ;; The rows of each list are few, so that all five sections fit a window of thirty rows.
 (define-component "debug"
   (lambda (state)
     (column (list 'gap 0)
       (text (hash-ref state 'title) 'face 'ui-heading)
-      (framed (list 'title "Sessions")
+      (%debug-section "Sessions"
         (ui-list "sessions" 'label "Debug sessions" 'rows 2 'on-activate "debug-focus-session"))
-      (framed (list 'title "Call stack")
+      (%debug-section "Call stack"
         (ui-list "stack" 'label "Call stack" 'rows 4 'on-activate "debug-go-to-frame"))
-      (framed (list 'title "Variables")
+      (%debug-section "Variables"
         (ui-tree "variables" 'label "Variables" 'rows 6 'on-expand "debug-expand-variable"))
-      (framed (list 'title "Watches")
+      (%debug-section "Watches"
         (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 3))
-      (framed (list 'title "Breakpoints")
+      (%debug-section "Breakpoints"
         (ui-list "breakpoints" 'label "Breakpoints" 'rows 3 'on-activate "debug-go-to-breakpoint"))))
   #f
   (hash 'title "Debugging"))

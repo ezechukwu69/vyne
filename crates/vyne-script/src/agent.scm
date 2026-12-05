@@ -827,7 +827,8 @@
     (framed
      (list 'title "Start an agent" 'border 'rounded 'padding 1 'width 80)
      (column
-     (list 'gap 1)
+     (list 'gap 0)
+     (text "Agent" 'face 'ui-muted)
      (if (null? agents)
          (text "No agent is set up." 'face 'ui-muted)
          ;; Agents not found on PATH are folded under one row until it is pressed, or one
@@ -851,6 +852,8 @@
           (text (string-append (list-ref chosen 4) " " (list-ref chosen 6)) 'face 'ui-muted 'wrap #t)
           (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
                      (list-ref chosen 7) 'key "v2")))
+     (spacer 1)
+     (text "Where" 'face 'ui-muted)
      ;; Labels padded to one width, so the fields start in the same column.
      (ui-field "Project      " (hash-ref state 'project) 'key "project" 'width 50)
      (ui-toggle "Use a new worktree: its edits stay off the branch you are on" (hash-ref state 'worktree) 'key "worktree")
@@ -858,10 +861,12 @@
          (ui-field "Branch name  " (hash-ref state 'branch) 'key "branch" 'width 50)
          (spacer 0))
      (ui-field "First message" (hash-ref state 'prompt) 'key "prompt" 'width 50)
+     (spacer 1)
      (row (list 'gap 1)
           (ui-button "Start (RET)" 'key "start")
           (ui-button "Cancel (C-g)" 'key "cancel"))
      (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
+     (spacer 1)
      (text "Approval mode is the agent's own: an ACP agent's is chosen in its panel once it is open (Mode), a terminal agent's in the agent."
            'face 'ui-muted 'wrap #t)
      )))
@@ -1020,17 +1025,17 @@
           (text "Agent sessions" 'face 'ui-heading)
           (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
      ;; As tall as its rows, so the cards are under the table, not past an empty part.
-     (framed (list 'border 'rounded 'padding 1)
-             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for")
+     (framed (list 'border 'rounded)
+             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for" "Actions")
                        'label "Agent sessions"
                        'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
                        'on-activate "agent-session-open"))
      (if (equal? (car (hash-ref state 'cards)) "")
          (spacer 0)
-         (framed (list 'title "Selected" 'border 'rounded 'padding 1) (text (car (hash-ref state 'cards)) 'wrap #t)))
+         (framed (list 'title "Selected" 'border 'rounded) (text (car (hash-ref state 'cards)) 'wrap #t)))
      (if (equal? (cadr (hash-ref state 'cards)) "")
          (spacer 0)
-         (framed (list 'title "Error" 'border 'rounded 'padding 1) (text (cadr (hash-ref state 'cards)) 'face 'ui-error 'wrap #t)))
+         (framed (list 'title "Error" 'border 'rounded) (text (cadr (hash-ref state 'cards)) 'face 'ui-error 'wrap #t)))
      (row (list 'gap 1)
           (ui-button "Open (RET)" 'key "open")
           (ui-button "Start another (s)" 'key "start")
@@ -1059,20 +1064,32 @@
   (define parts (filter (lambda (part) (not (equal? part ""))) (split-many path "/")))
   (if (null? parts) path (list-ref parts (- (length parts) 1))))
 
+;; The state as a chip: the theme's colour behind it, as the design draws it.
+(define (%agent-state-cell word)
+  (list (string-append " " (%agent-chip word) " ")
+        (cond [(equal? word "needs-you") "terminal-on-yellow"]
+              [(equal? word "running") "terminal-on-blue"]
+              [(equal? word "ended") "terminal-on-red"]
+              [else "terminal-on-black"])))
+
 (define (%agent-session-row cells)
-  (ui-table-row (list-ref cells 0) (%agent-chip (list-ref cells 3))
-                (list-ref cells 1)
-                (string-append "ACP v" (list-ref cells 2))
-                (%agent-folder-name (list-ref cells 4)) (list-ref cells 5)
-                (if (equal? (list-ref cells 3) "ended")
-                    "ended"
-                    (%agent-age (or (string->number (list-ref cells 8)) 0)))
-                (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7))))
+  (define state (%agent-state-cell (list-ref cells 3)))
+  ;; Each cell names its face, or it takes the chip's from the first.
+  (define (plain text) (list text "ui-text"))
+  (list (list-ref cells 0) "" (car state) "" #f (cadr state)
+        (plain (list-ref cells 1))
+        (plain (string-append "ACP v" (list-ref cells 2)))
+        (plain (%agent-folder-name (list-ref cells 4))) (plain (list-ref cells 5))
+        (plain (if (equal? (list-ref cells 3) "ended")
+                   "ended"
+                   (%agent-age (or (string->number (list-ref cells 8)) 0))))
+        (plain (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7)))
+        (list "RET open  k stop" "ui-muted")))
 
 (define (%agent-terminal-row t)
   (ui-table-row (string-append "t:" (car t))
                 (if (equal? (cadr t) "running") "● running" "✕ ended")
-                (car t) "terminal" "" "" "" ""))
+                (car t) "terminal" "" "" "" "" (list "RET open  k stop" "ui-muted")))
 
 ;; Cards for what the cursor is on and for the first session that failed, from the rows.
 (define (%agent-session-cards cx rows)

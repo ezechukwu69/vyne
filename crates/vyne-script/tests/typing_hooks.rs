@@ -122,8 +122,13 @@ fn a_hook_after_commands_is_told_the_last_one() {
     s.next_report();
     assert_eq!(s.heard(), ["self-insert-command"]);
     s.run("C-t");
-    s.next_report();
-    assert_eq!(s.heard(), ["go"]);
+    // Its report may come while the command settles, or after.
+    let mut heard = s.heard();
+    while heard.is_empty() {
+        s.next_report();
+        heard = s.heard();
+    }
+    assert_eq!(heard, ["go"]);
 }
 
 #[test]

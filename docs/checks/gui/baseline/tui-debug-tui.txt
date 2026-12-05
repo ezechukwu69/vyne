@@ -1,33 +1,33 @@
  *scratch* ×   main.rs ×                                             │Debugging vyne
-─────────────────────────────────────────────────────────────────────│┌─ Sessions ─────────────────────────────┐
-     1  //! The vyne editor.                                         ││  ▶ lldb: default  (lldb)  stopped: bre…│
-     2                                                               ││                                        │
-     3  use std::collections::HashMap;                               │└────────────────────────────────────────┘
-     4  use vyne_core::Editor;                                       │┌─ Call stack ───────────────────────────┐
-     5                                                               ││  Counter.increment  main.rs:9          │
-     6  /// Where it starts.                                         ││  _HomeState.onTap  main.rs:1           │
-        Run | Debug                                                  ││  GestureRecognizer.invoke  main.rs:1   │
-     7  fn main() {                                                  ││                                        │
-✖    8      let editor = Editor::new();    editor = Editor  mismatche│└────────────────────────────────────────┘
-     9      editor.open("PLAN.md", 42);    editor = Editor           │┌─ Variables ────────────────────────────┐
-    10      // the server keeps running                              ││▸ Locals                                │
-    11      run(editor);                                             ││                                        │
-    12  }                                                            ││                                        │
-    13                                                               ││                                        │
-        1 reference                                                  ││                                        │
-    14  fn run(editor: Editor) {                                     ││                                        │
-▲   15      let mut seen: HashMap<String, usize> = HashMap::new();  u│└────────────────────────────────────────┘
-    16      for line in editor.lines() {                             │┌─ Watches ──────────────────────────────┐
-▲   17          *seen.entry(line.to_string()).or_default() += 1;  red││Expression    Value                     │
-    18      }                                                        ││(empty)                                 │
-    19      println!("{} distinct lines", seen.len());  prefer const ││                                        │
-    20  }                                                            ││                                        │
-    21                                                               │└────────────────────────────────────────┘
-                                                                     │┌─ Breakpoints ──────────────────────────┐
-                                                                     ││  main.rs:9                             │
-                                                                     ││                                        │
-                                                                     ││                                        │
-                                                                     │└────────────────────────────────────────┘
+─────────────────────────────────────────────────────────────────────│──────────────────────────────────────────
+     1  //! The vyne editor.                                         │▾ Sessions
+     2                                                               │  ▶ lldb: default  (lldb)  stopped: break…
+     3  use std::collections::HashMap;                               │
+     4  use vyne_core::Editor;                                       │──────────────────────────────────────────
+     5                                                               │▾ Call stack
+     6  /// Where it starts.                                         │  Counter.increment  main.rs:9
+        Run | Debug                                                  │  _HomeState.onTap  main.rs:1
+     7  fn main() {                                                  │  GestureRecognizer.invoke  main.rs:1
+✖    8      let editor = Editor::new();    editor = Editor  mismatche│
+     9      editor.open("PLAN.md", 42);    editor = Editor           │──────────────────────────────────────────
+    10      // the server keeps running                              │▾ Variables
+    11      run(editor);                                             │▸ Locals
+    12  }                                                            │
+    13                                                               │
+        1 reference                                                  │
+    14  fn run(editor: Editor) {                                     │
+▲   15      let mut seen: HashMap<String, usize> = HashMap::new();  u│
+    16      for line in editor.lines() {                             │──────────────────────────────────────────
+▲   17          *seen.entry(line.to_string()).or_default() += 1;  red│▾ Watches
+    18      }                                                        │Expression    Value
+    19      println!("{} distinct lines", seen.len());  prefer const │(empty)
+    20  }                                                            │
+    21                                                               │
+                                                                     │──────────────────────────────────────────
+                                                                     │▾ Breakpoints
+                                                                     │  main.rs:9
+                                                                     │
+                                                                     │
                                                                      │
                                                                      │
                                                                      │

@@ -188,6 +188,8 @@ pub struct Shown {
 const LABELS: [&str; 3] = ["git", "diagnostics", "agents"];
 /// The columns a label's sides take.
 const LABEL: usize = 2;
+/// What a segment puts between chips it says in one text.
+const CHIP_GAP: char = '\u{2063}';
 /// The columns left between two segments.
 const BETWEEN: usize = 2;
 /// The columns the mark of unsaved changes takes after a segment.
@@ -280,7 +282,17 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
         one.text = start.chain(['…']).collect();
         break;
     }
-    shown.into_iter().map(|(_, one)| one).collect()
+    // A segment that says several chips has the gap between them: one of each.
+    shown
+        .into_iter()
+        .flat_map(|(_, one)| {
+            let parts: Vec<String> = one.text.split(CHIP_GAP).map(str::to_owned).collect();
+            parts.into_iter().map(move |text| Shown {
+                text,
+                ..one.clone()
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

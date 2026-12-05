@@ -5329,6 +5329,20 @@ fn the_rebase_menu_has_the_switches_and_the_todo_shows_the_shape_of_the_merges()
         ),
         "(2 0)"
     );
+    // The drop key changes the text, so the count is said again with no pause after it.
+    s.status = true;
+    s.run("M-< C-s p i c k SPC RET d");
+    let said = |s: &Server| {
+        let buffer = s.editor.session(A).unwrap().window().buffer;
+        s.editor
+            .buffer(buffer)
+            .unwrap()
+            .segment("vc-rebase")
+            .map(str::to_owned)
+    };
+    while !said(&s).is_some_and(|said| said.contains("1 dropped")) {
+        s.next_report();
+    }
     s.run("C-c C-k");
     drop(r);
 }

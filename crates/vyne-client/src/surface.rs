@@ -361,7 +361,7 @@ fn fills(node: &Node) -> bool {
     matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
         // A box takes the width unless it is told its own.
         || (node.kind == "box" && number(node, "width", 0) == 0)
-        || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table")))
+        || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0)))
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -653,12 +653,15 @@ fn place(
                 .iter()
                 .map(|child| natural(child, width, true, measure))
                 .collect();
-            // A canvas in a row takes the width that the others leave, shared.
+            // A canvas in a row takes the width that the others leave, shared, and so does
+            // a box with nothing in it that has a width of its own (a card of a chart).
             let stretches = |child: &Node| {
                 matches!(
                     child.kind.as_str(),
                     "canvas" | "image" | "browser" | "list" | "tree" | "table"
-                )
+                ) || (child.kind == "box"
+                    && number(child, "width", 0) == 0
+                    && natural(child, width, true, measure).0 <= 2 * edge(child))
             };
             let fixed: u32 = children
                 .iter()

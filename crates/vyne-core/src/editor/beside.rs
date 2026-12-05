@@ -59,7 +59,8 @@ impl Editor {
     /// was last looked at.
     pub(super) fn note_typing(&mut self, session: SessionId) {
         let wanted = |hook| self.modes.is_hooked(hook);
-        let (text, cursor) = (wanted(TEXT_CHANGED_HOOK), wanted(CURSOR_MOVED_HOOK));
+        let (changed, status) = (wanted(TEXT_CHANGED_HOOK), wanted(STATUS_HOOK));
+        let (text, cursor) = (changed || status, wanted(CURSOR_MOVED_HOOK));
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -71,7 +72,13 @@ impl Editor {
         if text {
             let version = open.buffer.version();
             if open.seen.replace(version).is_some_and(|was| was != version) {
-                owed.push(TEXT_CHANGED_HOOK);
+                if changed {
+                    owed.push(TEXT_CHANGED_HOOK);
+                }
+                // What the status line says of the text is said again too, not only at a pause.
+                if status {
+                    owed.push(STATUS_HOOK);
+                }
             }
         }
         if cursor && let Some(selection) = open.buffer.selection(state.window.view) {

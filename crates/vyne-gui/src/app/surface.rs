@@ -371,6 +371,11 @@ fn piece(
                 let cell = row.cells.first().cloned().unwrap_or_default();
                 let (row_icon, depth) = (row.icon.clone(), row.depth as usize);
                 let coloured = !table && !row_icon.is_empty();
+                let note_text = row
+                    .cells
+                    .get(1)
+                    .map(|cell| cell.text.clone())
+                    .filter(|text| !text.is_empty());
                 let line = if table {
                     let cells: Vec<&str> =
                         row.cells.iter().map(|cell| cell.text.as_str()).collect();
@@ -409,6 +414,10 @@ fn piece(
                         div()
                             .flex_none()
                             .text_color(rgb(look.foreground))
+                            // A cell in a face with a colour behind it is a chip.
+                            .when_some(look.background, |cell, back| {
+                                cell.bg(rgb(back)).rounded(px(3.))
+                            })
                             .child(SharedString::from(text))
                     }))
                     .when(cursor == Some(n), |row| {
@@ -426,16 +435,34 @@ fn piece(
                         let look = drawing
                             .palette
                             .look(Some(surface::icon_face(&row_icon, &cell.text)));
+                        let note = drawing.palette.look(Some("ui-muted"));
                         row.flex()
                             .flex_row()
-                            .child(SharedString::from(format!("{}{mark}", "  ".repeat(depth))))
+                            .justify_between()
                             .child(
                                 div()
-                                    .flex_none()
-                                    .text_color(rgb(look.foreground))
-                                    .child(SharedString::from(row_icon.clone())),
+                                    .flex()
+                                    .flex_row()
+                                    .child(SharedString::from(format!(
+                                        "{}{mark}",
+                                        "  ".repeat(depth)
+                                    )))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .text_color(rgb(look.foreground))
+                                            .child(SharedString::from(row_icon.clone())),
+                                    )
+                                    .child(SharedString::from(format!(" {}", cell.text))),
                             )
-                            .child(SharedString::from(format!(" {}", cell.text)))
+                            // What a row says at its right end, such as a file's size.
+                            .children(note_text.clone().map(|note_text| {
+                                div()
+                                    .flex_none()
+                                    .px(px(8.))
+                                    .text_color(rgb(note.foreground))
+                                    .child(SharedString::from(note_text))
+                            }))
                     })
             });
             spot()

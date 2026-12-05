@@ -3,19 +3,19 @@
 Agent sessions   1 idle                   │Plan  1 done · 1 in progress · 1 to go
                                           │Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
 ╭────────────────────────────────────────╮│✓ Read it
-│                                        ││◐ Change it
-│ State    Agent    Kind    Pro  F  R  W ││○ Test it
-│ ○ idle   fake     ACP v1  vyn  0  1    ││[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
-│                                        ││
-╰────────────────────────────────────────╯│YOU
-                                          │plan
-╭─ Selected ─────────────────────────────╮│
-│                                        ││FAKE
-│ fake, vyne: ○ idle                     ││planned
-│                                        ││
-╰────────────────────────────────────────╯│╭───────────────────────────────────────────────────────────────────╮
+│State     Agent    Kind    P  F  R  W  A││◐ Change it
+│ ○ idle   fake     ACP v1  v  0  1     R││○ Test it
+╰────────────────────────────────────────╯│[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
+                                          │
+╭─ Selected ─────────────────────────────╮│YOU
+│fake, vyne: ○ idle                      ││plan
+╰────────────────────────────────────────╯│
+                                          │FAKE
+[ Open (RET) ] [ Start another (s) ] [ St…│planned
+                                          │
+                                          │╭───────────────────────────────────────────────────────────────────╮
                                           ││[Tell fake something…                                        ]     │
-[ Open (RET) ] [ Start another (s) ] [ St…││Mode: ‹ Ask ›                                                      │
+                                          ││Mode: ‹ Ask ›                                                      │
                                           ││ @  mention    RET  send    C-c m  model                           │
                                           │╰───────────────────────────────────────────────────────────────────╯
                                           │

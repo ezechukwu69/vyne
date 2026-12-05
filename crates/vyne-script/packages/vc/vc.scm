@@ -23,6 +23,13 @@
 (define (vc-put! name key value)
   (set! vc-views (hash-insert vc-views name (hash-insert (hash-ref vc-views name) key value))))
 
+;; A status segment that draws several chips says them as one text with this between them (the
+;; client splits it): the segments of a line are few.
+(define vc-chip-gap (string (integer->char 8291)))
+(define (vc-chips parts)
+  (define found (filter string? parts))
+  (and (pair? found) (string-join found vc-chip-gap)))
+
 (define vc-sections
   (list (list "untracked" "Untracked files")
         (list "unstaged" "Unstaged changes")
@@ -3452,6 +3459,31 @@
                (+ from (string-length (car words)) (if flagged (+ gap (string-length (cadr words))) 0))
                word)]))
 
+;; The mode line: the commits, and how many are dropped.
+;; Counted from the lines of the buffer itself, so that it is right whenever the line is
+;; worked out (beside typing, not at the command that read the todo), and as typed.
+(define (vc-rebase-counts text)
+  (let loop ([lines (split-many text "\n")] [all 0] [dropped 0])
+    (cond
+      [(null? lines) (list all dropped)]
+      [else
+       (define words (vc-rebase-words (car lines)))
+       (define verb (if (and (pair? words) (not (starts-with? (car lines) "#"))) (car words) ""))
+       (cond
+         [(member verb (list "drop" "d")) (loop (cdr lines) (+ all 1) (+ dropped 1))]
+         [(and (pair? words) (> (length words) 1) (member verb (list "pick" "p" "reword" "r" "edit" "e" "squash" "s" "fixup" "f" "merge" "m")))
+          (loop (cdr lines) (+ all 1) dropped)]
+         [else (loop (cdr lines) all dropped)])])))
+
+(define (vc-rebase-chips cx)
+  (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
+       (vc-rebase-counts (buffer-substring cx 0 (buffer-size cx)))))
+(define (vc-rebase-segment cx)
+  (define counts (vc-rebase-chips cx))
+  (and counts
+       (vc-chips (list (string-append (number->string (car counts)) (if (= (car counts) 1) " commit" " commits"))
+                       (and (> (cadr counts) 0) (string-append (number->string (cadr counts)) " dropped"))))))
+
 (define (vc-rebase-key! cx word)
   (if (equal? (buffer-name cx) vc-rebase-name)
       (vc-rebase-choose! cx word)
@@ -3664,33 +3696,7 @@
 ;; The todo takes the window, as the merge editor's files do, and the keyboard with it.
 (display-rule! "vc-rebase-todo" (list "pattern" "^git-rebase-todo$") (list "this-window") #f #t)
 
-;; The mode line: the commits, and how many are dropped.
-;; Counted from the lines of the buffer itself, so that it is right whenever the line is
-;; worked out (beside typing, not at the command that read the todo), and as typed.
-(define (vc-rebase-counts text)
-  (let loop ([lines (split-many text "\n")] [all 0] [dropped 0])
-    (cond
-      [(null? lines) (list all dropped)]
-      [else
-       (define words (vc-rebase-words (car lines)))
-       (define verb (if (and (pair? words) (not (starts-with? (car lines) "#"))) (car words) ""))
-       (cond
-         [(member verb (list "drop" "d")) (loop (cdr lines) (+ all 1) (+ dropped 1))]
-         [(and (pair? words) (> (length words) 1) (member verb (list "pick" "p" "reword" "r" "edit" "e" "squash" "s" "fixup" "f" "merge" "m")))
-          (loop (cdr lines) (+ all 1) dropped)]
-         [else (loop (cdr lines) all dropped)])])))
-
-(define (vc-rebase-chips cx)
-  (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
-       (vc-rebase-counts (buffer-substring cx 0 (buffer-size cx)))))
-(define-status-segment! "vc-rebase" 'right 3
-  (lambda (cx)
-    (define counts (vc-rebase-chips cx))
-    (and counts (string-append (number->string (car counts)) (if (= (car counts) 1) " commit" " commits")))))
-(define-status-segment! "vc-rebase-dropped" 'right 3
-  (lambda (cx)
-    (define counts (vc-rebase-chips cx))
-    (and counts (> (cadr counts) 0) (string-append (number->string (cadr counts)) " dropped"))))
+(define-status-segment! "vc-rebase" 'right 3 vc-rebase-segment)
 
 ;;; Stashes (G8b)
 
@@ -5064,11 +5070,10 @@
 (define-status-segment! "vc-conflicts" 'right 3
   (lambda (cx)
     (define view (vc-cf-view (buffer-name cx)))
-    (and view (vc-cf-count-word (length (hash-ref view "rows"))))))
-(define-status-segment! "vc-resolved" 'right 3
-  (lambda (cx)
-    (define view (vc-cf-view (buffer-name cx)))
-    (and view (string-append (number->string (- (hash-ref view "total") (length (hash-ref view "rows")))) " resolved"))))
+    (and view
+         (let ([left (length (hash-ref view "rows"))])
+           (vc-chips (list (vc-cf-count-word left)
+                           (string-append (number->string (- (hash-ref view "total") left)) " resolved")))))))
 
 
 ;;; Code review on the forge (R1a, the reading half)
@@ -7812,13 +7817,17 @@
     (define parts (vc-segment-parts cx))
     (define project (current-project cx))
     (and parts (not (equal? (car parts) (and project (project-name project)))) (car parts))))
-(define (vc-chip-part cx n)
-  (define parts (vc-segment-parts cx))
-  (and parts (list-ref parts n)))
-(define-status-segment! "vc-branch" 'right 3 (lambda (cx) (vc-chip-part cx 1)))
-(define-status-segment! "vc-jj" 'right 3 (lambda (cx) (vc-chip-part cx 2)))
-(define-status-segment! "vc-chosen" 'right 3 (lambda (cx) (vc-chip-part cx 3)))
-(define-status-segment! "vc-length" 'right 3 (lambda (cx) (vc-chip-part cx 4)))
+(define (vc-listed-count cx what one many)
+  (define state (ui-state (buffer-name cx)))
+  (and state (equal? (hash-try-get state 'what) what)
+       (let ([n (length (hash-ref state 'rows))])
+         (and (> n 0) (string-append (number->string n) " " (if (= n 1) one many))))))
+(define-status-segment! "vc-chips" 'right 3
+  (lambda (cx)
+    (define parts (vc-segment-parts cx))
+    (vc-chips (append (if parts (cdr parts) (list))
+                      (list (vc-listed-count cx "branches" "branch" "branches")
+                            (vc-listed-count cx "worktrees" "worktree" "worktrees"))))))
 
 ;;; Blame (G11)
 

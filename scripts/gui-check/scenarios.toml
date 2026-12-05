@@ -157,7 +157,7 @@ name = "git-rebase-todo"
 design = "RebaseTodo.dc.html"
 about = "Interactive rebase: the todo list as an editable buffer"
 fixture = "git-rebase"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 n n n n alt-x type(vc-rebase-menu) enter i wait-for:Rebase+4+commits wait:400"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 n n n n alt-x type(vc-rebase-menu) enter i wait-for:Rebase+4+commits wait:400 down f down r down d wait:400"
 
 [[scenario]]
 name = "git-bisect"
@@ -277,7 +277,7 @@ name = "packages"
 design = "Packages.dc.html"
 about = "package-list: every package, whether it is on, how it stands"
 fixture = "project"
-keys = "alt-x type(package-list) enter wait:1500"
+keys = "alt-x type(package-disable) enter wait:600 type(browse-url) enter wait:800 alt-x type(package-list) enter wait:1500"
 
 [[scenario]]
 name = "terminal"

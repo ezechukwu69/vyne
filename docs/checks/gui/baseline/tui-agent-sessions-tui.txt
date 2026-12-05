@@ -3,23 +3,23 @@
 Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                              │
-│ State        Agent    Kind    Project    Files    Running    Waiting for                                     │
-│ ○ idle       fake     ACP v1  vyne       0        9 s                                                        │
-│ ⏸ needs you  fake     ACP v1  vyne       0        9 s        Run cargo test                                  │
-│ ● running    fake     ACP v1  vyne       0        9 s                                                        │
-│ ○ idle       fake     ACP v1  vyne       0        9 s                                                        │
-│ ✕ ended      fake     ACP v1  vyne       0        ended      end of output                                   │
-│                                                                                                              │
+│State          Agent    Kind    Project    Files    Running    Waiting for     Actions                        │
+│ ○ idle        fake     ACP v1  vyne       0        9 s                        RET open  k stop               │
+│ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test  RET open  k stop               │
+│ ● running     fake     ACP v1  vyne       0        9 s                        RET open  k stop               │
+│ ○ idle        fake     ACP v1  vyne       0        9 s                        RET open  k stop               │
+│ ✕ ended       fake     ACP v1  vyne       0        ended      end of output   RET open  k stop               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 ╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                              │
-│ fake, vyne: end of output. Close it with x.                                                                  │
-│                                                                                                              │
+│fake, vyne: end of output. Close it with x.                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 [ Open (RET) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
+
+
+
+
 
 
 

@@ -72,11 +72,12 @@
      (column
       (list 'gap 1)
       (%monitor-head (hash-ref state 'totals))
-      (framed (list 'border 'rounded 'padding 1)
-              (row (list 'gap 3)
+      (row (list 'gap 2)
+           (framed (list 'border 'rounded)
                    (%monitor-chart "CPU use of what Vyne started, over the last readings"
                                    (string-append "CPU " (number->string (%monitor-last cpu)) "%")
-                                   'ui-button cpu (%monitor-peak cpu 100) 0)
+                                   'ui-button cpu (%monitor-peak cpu 100) 0))
+           (framed (list 'border 'rounded)
                    (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
                                    (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
                                    'keyword mem (%monitor-peak mem 64) #f)))

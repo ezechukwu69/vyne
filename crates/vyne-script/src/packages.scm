@@ -383,43 +383,74 @@
       [else (message! cx "There is nothing to roll back")])))
 
 ;; The list is a table, as the other lists are: one row to a package, its name the key.
+(define %package-columns (list "" "Name" "Version" "Source" "Standing" "State"))
+
+;; A section's heading, as the version control package draws its own: a blue bold line that
+;; opens and closes the table under it.
+(define (%package-section name open count)
+  (ui-link (string-append (if open "▾ " "▸ ") name " (" (number->string count) ")")
+           (string-append "section:" name)))
+
+(define (%package-section-table model open rows)
+  (if (and open (> rows 0))
+      (framed (list 'border 'rounded)
+              (ui-table model %package-columns 'label model 'rows (max 1 (min 16 rows))))
+      (spacer 0)))
+
 (define-component "package-list"
   (lambda (state)
     (define rows (hash-ref state 'rows))
+    (define closed (hash-ref state 'closed))
+    (define on (filter (lambda (r) (equal? (%package-row-state r) "on")) rows))
+    (define off (filter (lambda (r) (not (equal? (%package-row-state r) "on"))) rows))
+    (define (open? name) (not (member name closed)))
     (column
-     (list 'gap 1)
+     (list 'gap 0)
      (row (list 'gap 2)
           (text "Packages" 'face 'ui-heading)
           (text (string-append (number->string (length rows)) " installed · "
-                               (number->string (length (filter (lambda (r) (equal? (%package-row-state r) "on")) rows)))
+                               (number->string (length on))
                                " on · "
                                (number->string (length (%packages-loaded))) " loaded")
                 'face 'ui-muted))
+     (spacer 1)
      (if (%package-safe?)
          (text "Safe start: no package is loaded." 'face 'ui-heading)
          (spacer 0))
-     (if (null? rows)
-         (text "No packages." 'face 'ui-muted)
-         ;; As tall as its rows, so the buttons are under the table, not past an empty part.
-         (framed (list 'border 'rounded 'padding 1)
-                 (ui-table "packages" (list "" "Name" "Version" "Source" "Standing" "State")
-                           'label "Packages" 'rows (max 1 (min 16 (length rows))))))
-     (row (list 'gap 1)
-          (ui-button "Install" 'key "install")
-          (ui-button "Update" 'key "update")
-          (ui-button "Enable" 'key "enable")
-          (ui-button "Disable" 'key "disable")
-          (ui-button "Remove" 'key "remove")
-          (ui-button "Roll back" 'key "rollback"))))
+     (if (null? rows) (text "No packages." 'face 'ui-muted) (%package-section "Installed" (open? "Installed") (length on)))
+     (%package-section-table "packages" (open? "Installed") (length on))
+     (if (null? off) (spacer 0) (%package-section "Off" (open? "Off") (length off)))
+     (%package-section-table "packages-off" (open? "Off") (length off))
+     (spacer 1)
+     ;; The actions, as the design's menu has them: the key, what it does.
+     (framed (list 'title "Packages" 'border 'rounded 'padding 1 'width 48)
+             (column
+              (list 'gap 0)
+              (text "Actions" 'face 'ui-muted)
+              (ui-button "i  install a package" 'key "install")
+              (ui-button "u  update the package at point" 'key "update")
+              (ui-button "e  enable one" 'key "enable")
+              (ui-button "d  disable one" 'key "disable")
+              (ui-button "x  remove one, asking first" 'key "remove")
+              (ui-button "z  roll packages.lock back" 'key "rollback")))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define commands
       (hash "install" "package-install" "update" "package-update" "enable" "package-enable"
             "disable" "package-disable" "remove" "package-remove" "rollback" "package-rollback"))
-    (if (and (equal? (ui-event-name event) "activate") (hash-try-get commands (ui-event-key event)))
-        (begin (run-command! cx (hash-ref commands (ui-event-key event))) state)
-        state))
-  (hash 'rows (list)))
+    (define key (let ([k (ui-event-key event)]) (if (equal? k "") (ui-event-value event) k)))
+    (cond
+      [(not (equal? (ui-event-name event) "activate")) state]
+      [(hash-try-get commands key) (run-command! cx (hash-ref commands key)) state]
+      [(starts-with? key "section:")
+       (define name (substring key 8 (string-length key)))
+       (define closed (hash-ref state 'closed))
+       (hash-insert state 'closed
+                    (if (member name closed)
+                        (filter (lambda (n) (not (equal? n name))) closed)
+                        (cons name closed)))]
+      [else state]))
+  (hash 'rows (list) 'closed (list)))
 
 (define (%package-table-row row loaded)
   (define name (%package-row-name row))
@@ -449,9 +480,12 @@
   (lambda (cx)
     (define rows (%package-status))
     (ui-open! cx "package-list" %package-buffer)
-    (ui-set-state! cx %package-buffer (hash 'rows rows))
-    (ui-model-set! cx %package-buffer "packages"
-                   (map (lambda (row) (%package-table-row row (%packages-loaded))) rows))
+    (ui-set-state! cx %package-buffer (hash 'rows rows 'closed (list)))
+    (define (listed on?)
+      (map (lambda (row) (%package-table-row row (%packages-loaded)))
+           (filter (lambda (row) (eq? on? (equal? (%package-row-state row) "on"))) rows)))
+    (ui-model-set! cx %package-buffer "packages" (listed #t))
+    (ui-model-set! cx %package-buffer "packages-off" (listed #f))
     (display-buffer cx %package-buffer)))
 
 (%document! "loaded-packages"

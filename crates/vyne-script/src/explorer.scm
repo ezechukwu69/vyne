@@ -131,7 +131,9 @@
                                (if folder? "/" "")
                                (if (equal? link "") "" (string-append " -> " link))
                                (if letter (string-append "  " letter) ""))
-                (if folder? "▣" "■") folder? (%explorer-letter-face letter))
+                (if folder? "▣" "■") folder? (%explorer-letter-face letter)
+                ;; A file's size at the right of its row.
+                (if folder? "" (list-ref entry 4)))
           (list-ref entry 1)))
   (if (or (not (%explorer-filtering?))
           (%explorer-matches? (car entry))

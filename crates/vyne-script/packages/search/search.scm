@@ -737,11 +737,11 @@
        (list "q" "quit-window")))
 
 (font-lock! "project-results-title" (list "mode" "project-results-mode") "^  Search.*$" 'muted)
-(font-lock! "project-results-header" (list "mode" "project-results-mode") "^[^ ].*$" 'link)
+(font-lock! "project-results-header" (list "mode" "project-results-mode") "^[^ ].*$" 'vc-heading)
 (font-lock! "project-results-match" (list "mode" "project-results-mode") "^ +[0-9]+: " 'accent)
 (font-lock! "project-results-context" (list "mode" "project-results-mode") "^ +[0-9]+  " 'muted)
 (font-lock! "project-results-gap" (list "mode" "project-results-mode") "^ +⋯$" 'muted)
-(font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[^ ].*$" 'link)
+(font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[^ ].*$" 'vc-heading)
 (font-lock! "project-results-edit-match" (list "mode" "project-results-edit-mode") "^ +[0-9]+: " 'accent)
 (font-lock! "project-results-edit-context" (list "mode" "project-results-edit-mode") "^ +[0-9]+  " 'muted)
 

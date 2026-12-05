@@ -1157,6 +1157,7 @@ face terminal-white
 face terminal-yellow
 face text
 face type
+face ui-heading
 face vc-heading
 face vc-keycap
 face vc-section

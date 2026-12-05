@@ -40,7 +40,13 @@
 (define (%start-tile mark label key keys)
   (row (list 'gap 3)
        (ui-button (%start-pad (string-append mark "  " label)) 'key key 'on-activate "start-activate")
-       (text keys 'face 'key)))
+       (text (%start-keycaps keys))))
+
+;; "C-x C-f" as one cap for each key, as the design has them.
+(define (%start-keycaps keys)
+  (apply append
+         (map (lambda (key) (list (list (string-append " " key " ") "vc-keycap") (list " " "ui-text")))
+              (split-many keys " "))))
 
 ;; The end of a path, cut at the left to at most `most` characters, so the row fits.
 (define (%start-fit path most)
