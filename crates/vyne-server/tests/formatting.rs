@@ -10,7 +10,7 @@ use super::common::{self, Directory, Silent, TestClient};
 const TOOLS: &str = r#"
 (set-setting! 'format-on-save #t)
 (set-setting! 'tool-seconds 3)
-(define-formatter! "sh-mode" (list (list "sh" "-c" "sleep 1; tr a-z A-Z")))
+(define-formatter! "sh-mode" (list (list "sh" "-c" "text=$(cat); : > STARTED; sleep 2; printf '%s\\n' \"$text\" | tr a-z A-Z")))
 (define-linter! "sh-mode" "mine" (list "sh" "-c" "echo '-:2:3: warning: odd'; exit 1")
   "^-:(\\d+):(\\d+): (\\w+): (.*)$" (list))
 "#;
@@ -49,11 +49,13 @@ fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
     client.until(|client| client.text().starts_with("XYONE\nTWO"));
 
     // What was typed while the formatter ran is kept, and its result is dropped.
+    let started = d.file("STARTED", "");
     client.run("z");
+    fs::remove_file(&started).unwrap();
     client.said.clear();
     client.run("C-x C-s");
-    // The formatter starts once the file is written.
-    client.hear("Wrote");
+    // Typed only once the formatter has read the text.
+    client.until(|_| fs::exists(&started).unwrap());
     client.run("q");
     client.hear("the text changed while");
     // Neither what was typed is lost nor the rest laid out.

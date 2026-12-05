@@ -115,7 +115,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
 - **`vyne integrations install|uninstall|status [--scope user|project] [--dry-run]`**
   prints the diff, then writes. Files keep their order, indentation and final newline;
   a moved `vyne` is found by its hooks and its path rewritten; a file that is not JSON is
-  never written.
+  never written. With `--editor` it writes the editor's own MCP entry instead, with no
+  hooks ([Other programs](../site/outside.md#setting-up-agents)).
 - **`vyne hook EVENT`** reads the event on stdin, sends `board.hook` to the engine (started
   if none runs, except for `SessionEnd`) and prints the answer. It exits 0 even when the
   board cannot be reached, so it never shows Claude Code an error.

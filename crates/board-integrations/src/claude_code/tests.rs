@@ -226,3 +226,39 @@ fn a_file_that_is_not_json_is_refused_and_not_written() {
         Err(Error::Path(_))
     ));
 }
+
+#[test]
+fn the_editors_entry_sits_beside_the_boards_and_goes_alone() {
+    let sandbox = Fixture::new("editor-beside-board");
+    let board = sandbox.adapter("/opt/vyne");
+    let mut editor = sandbox.adapter("/opt/vyne");
+    editor.server = crate::Server::Editor;
+    // The desktop app's file is only written if it exists.
+    let desktop = editor.desktop_config();
+    fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+    fs::write(&desktop, "{}\n").unwrap();
+    board.install(Scope::User).unwrap();
+    let paths: Vec<_> = board.config_diff(Scope::User, true).unwrap();
+    let read = || -> Vec<String> {
+        let paths = paths.iter();
+        paths
+            .map(|c| fs::read_to_string(&c.path).unwrap())
+            .collect()
+    };
+    let alone = read();
+    assert_eq!(editor.status(Scope::User).unwrap(), Status::NotInstalled);
+    assert_eq!(
+        editor.install(Scope::User).unwrap().len(),
+        2,
+        "no hooks file"
+    );
+    assert_eq!(editor.status(Scope::User).unwrap(), Status::Installed);
+    assert_eq!(board.status(Scope::User).unwrap(), Status::Installed);
+    assert!(
+        fs::read_to_string(&desktop)
+            .unwrap()
+            .contains("vyne-editor")
+    );
+    editor.uninstall(Scope::User).unwrap();
+    assert_eq!(read(), alone);
+}
