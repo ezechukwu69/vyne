@@ -449,6 +449,8 @@ fn run_example(command: &Command) {
             "Not on a stash",
             "No more stashes",
             "No stash chosen",
+            // The file history, run in a buffer of no file.
+            "The history is of a file",
             // The merge editor's commands, run outside a merge.
             "Choose in the Result of a merge",
             "Not in a merge",

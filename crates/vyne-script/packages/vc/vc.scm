@@ -3949,9 +3949,11 @@
   "M-x v c - f i l e - h i s t o r y - r e s t o r e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (if (equal? (car data) "ok")
-        (message! cx (string-append (cadr data) " is back to its version at " (caddr data)))
-        (message! cx (string-append "Cannot put the file back: " (cadr data))))))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "ok")
+       (message! cx (string-append (cadr data) " is back to its version at " (caddr data)))]
+      [else (message! cx (string-append "Cannot put the file back: " (cadr data)))])))
 
 (for-each
  (lambda (binding) (bind-key-in "vc-file-history-mode" (car binding) (cadr binding)))

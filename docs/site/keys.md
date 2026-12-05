@@ -505,6 +505,16 @@ list that `C-x r l` shows.
 | `vc-diffedit-start` |  | Open the diff editor on the trees that `vyne diffedit` asked for. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is moved to the system's Trash (or, where there is none to use, deleted after asking twice). A staged section is discarded whole too: its new files leave with it. |
 | `vc-fetch-menu` | `f` | Get the commits of a remote, changing none of your branches. |
+| `vc-file-history` | `C-x v h` | Step through the versions of the file of this buffer, or of the row of a status buffer: each version's changes to the file, or the whole file, with the commits as a timeline. n and p go to a newer and an older, d shows the changes or the whole file, RET the commit and r puts the file back to the version. |
+| `vc-file-history-commit` | `RET` | Show the commit of this version. |
+| `vc-file-history-lines` |  | Show the lines of a version a task has read. |
+| `vc-file-history-listed` |  | Show the versions of a file a task has read. |
+| `vc-file-history-mode` |  | Step through the versions of a file, newest from: n shows a newer one and p an older, d switches between what the version changed and the whole file, RET shows the commit, r puts the file back to this version and q leaves. |
+| `vc-file-history-newer` | `n` | Show the version of the file after this one. |
+| `vc-file-history-older` | `p` | Show the version of the file before this one. |
+| `vc-file-history-restore` | `r` | Put the file back to the version shown, in the working tree, after asking. Nothing is staged or committed, and a buffer that visits the file reads it again. |
+| `vc-file-history-restored` |  | Say that a file was put back. |
+| `vc-file-history-whole` | `d` | Switch between what the version changed in the file and the whole file as it was. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
 | `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
 | `vc-g7-named` |  | Ask what the new branch starts from. |
@@ -724,6 +734,7 @@ list that `C-x r l` shows.
 | `vc-stash-chosen` |  | Go on with the stash that was chosen. |
 | `vc-stash-drop` | `k` | Drop the stash at point, after asking; it cannot be undone. |
 | `vc-stash-menu` | `z` | Put changes away for later, and bring them back. |
+| `vc-stash-pane-mode` |  | Read what a stash holds. |
 | `vc-stash-pop` | `p` | Apply the stash at point and drop it; if it conflicts it is kept. |
 | `vc-stash-pushed` |  | Stash the changes, with the message that was typed. |
 | `vc-stashes` |  | Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch. |
