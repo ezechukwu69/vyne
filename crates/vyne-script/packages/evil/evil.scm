@@ -40,7 +40,8 @@
 ;; and the others that no listing has a use of its own for.
 (define %evil-motion-modes
   (list "dired-mode" "help-mode" "server-changes-mode" "compilation-mode" "git-change-mode"
-        "bookmark-list-mode" "evil-command-window-mode" "vc-status-mode" "vc-diff-mode"))
+        "bookmark-list-mode" "location-list-mode"
+        "evil-command-window-mode" "vc-status-mode" "vc-diff-mode"))
 ;; Those whose keys are Vim's already, which are given no state.
 (define %evil-stateless-modes (list "explorer-mode"))
 
@@ -3297,6 +3298,25 @@
         (list "cnext" "cn" #f "Go to the next error.")
         (list "cprevious" "cp" #f "Go to the error before.")
         (list "copen" "cope" #f "Show the output of the last compilation.")
+        (list "lopen" "lop" #f "Show the window's location list.")
+        (list "lclose" "lcl" #f "Close the location list.")
+        (list "lnext" "lne" #f "Go to the next place of the location list.")
+        (list "lprevious" "lp" #f "Go to the place before.")
+        (list "lfirst" "lfir" #f "Go to the first place.")
+        (list "llast" "lla" #f "Go to the last place.")
+        (list "ll" "ll" #f "Go to the place of a number: ll 3.")
+        (list "lgrep" "lgr" #f "List where a text is in the project.")
+        (list "lvimgrep" "lv" #f "As lgrep, with /text/.")
+        (list "lbuffer" "lb" #f "List the places this buffer's lines name.")
+        (list "ldiagnostics" "ldi" #f "List what is wrong in this buffer.")
+        (list "tag" "ta" #f "Go to a tag of the tags file.")
+        (list "tselect" "ts" #f "Choose among the places of a tag.")
+        (list "tags" "tags" #f "Show the tag stack.")
+        (list "tnext" "tn" #f "Go to the next matching tag.")
+        (list "tprevious" "tp" #f "Go to the matching tag before.")
+        (list "tfirst" "tf" #f "Go to the first matching tag.")
+        (list "tlast" "tl" #f "Go to the last matching tag.")
+        (list "pop" "po" #f "Go back from the latest tag.")
         (list "pwd" "pw" #f "Say which directory file names are asked in.")
         (list "nohlsearch" "noh" #f "Stop showing what was searched for.")
         (list "marks" "marks" #f "List the capital marks, to go to, rename or take away.")
@@ -3662,6 +3682,324 @@
     (open-file! cx (%evil-path cx argument))))
 
 ;; Does what a command of the table says.
+;;; Location lists and the tag stack
+
+;; Vim keeps one list a window: window number -> (list items index). An item is a place
+;; as a language server's answers give one: file, line from one, column, text.
+(define %evil-loclists (hash))
+;; The window whose list the buffer of the list shows.
+(define %evil-loclist-owner #f)
+(define %evil-loclist-buffer "*location list*")
+
+(define-major-mode "location-list-mode" "Locations"
+  "Show this buffer as a list of places, gone to with RET."
+  (list "*location list*"))
+
+(define (%evil-loclist-window cx)
+  (if (and (equal? (buffer-name cx) %evil-loclist-buffer) %evil-loclist-owner)
+      %evil-loclist-owner
+      (current-window cx)))
+
+(define (%evil-loclist cx) (hash-try-get %evil-loclists (%evil-loclist-window cx)))
+
+(define (%evil-loclist-show cx)
+  (define kept (%evil-loclist cx))
+  (cond
+    [(not kept) (message! cx "No location list")]
+    [else
+     (set! %evil-loclist-owner (%evil-loclist-window cx))
+     (set! %line-clicks (hash-insert %line-clicks %evil-loclist-buffer %evil-loclist-click))
+     (set-buffer-text! cx %evil-loclist-buffer
+                       (string-join (map (lambda (item) (%place-label cx item)) (car kept)) "\n"))
+     (display-buffer cx %evil-loclist-buffer)]))
+
+;; Goes to the item of an index, which the list then counts from.
+(define (%evil-loclist-go cx index)
+  (define kept (%evil-loclist cx))
+  (cond
+    [(not kept) (message! cx "No location list")]
+    [(or (< index 0) (>= index (length (car kept)))) (message! cx "No more items")]
+    [else
+     (define items (car kept))
+     (define item (list-ref items index))
+     (set! %evil-loclists
+           (hash-insert %evil-loclists (%evil-loclist-window cx) (list items index)))
+     (%evil-leaving cx)
+     (when (equal? (buffer-name cx) %evil-loclist-buffer) (use-other-window! cx))
+     (%go-to-found cx item)
+     (message! cx (string-append "(" (number->string (+ index 1)) " of "
+                                 (number->string (length items)) ") " (list-ref item 3)))]))
+
+(define (%evil-loclist-step cx by)
+  (define kept (%evil-loclist cx))
+  (if kept
+      (%evil-loclist-go cx (+ (cadr kept) by))
+      (message! cx "No location list")))
+
+(define (%evil-loclist-last cx)
+  (define kept (%evil-loclist cx))
+  (%evil-loclist-go cx (if kept (- (length (car kept)) 1) 0)))
+
+;; A list for this window; then goes to its first item, or shows it.
+(define (%evil-loclist-fill cx items show)
+  (cond
+    [(null? items) (message! cx "Nothing found")]
+    [else
+     (set! %evil-loclists
+           (hash-insert %evil-loclists (%evil-loclist-window cx) (list items -1)))
+     (if show (%evil-loclist-show cx) (%evil-loclist-go cx 0))]))
+
+(define (%evil-loclist-click cx data)
+  (%evil-loclist-go cx (if (null? data)
+                           (line-at cx (%evil-point cx))
+                           (string->number (car data)))))
+
+(define-command "evil-location-open" "evil"
+  "Go to the place the line of the location list names." "M-x e v i l - l o c a t i o n - o p e n RET"
+  (lambda (cx)
+    (if (equal? (buffer-name cx) %evil-loclist-buffer)
+        (%evil-loclist-click cx (list))
+        (message! cx "This is for the location list"))))
+
+(define-command "evil-location-next" "evil" "Go to the next place of the window's location list."
+  "] l"
+  (lambda (cx) (%evil-loclist-step cx (%evil-count cx))))
+(define-command "evil-location-previous" "evil"
+  "Go to the place before in the window's location list." "[ l"
+  (lambda (cx) (%evil-loclist-step cx (- (%evil-count cx)))))
+(define-command "evil-location-first" "evil" "Go to the first place of the window's location list."
+  "[ L"
+  (lambda (cx) (%evil-loclist-go cx 0)))
+(define-command "evil-location-last" "evil" "Go to the last place of the window's location list."
+  "] L"
+  (lambda (cx) (%evil-loclist-last cx)))
+
+(define (%evil-loclist-close cx)
+  (define shown
+    (filter (lambda (window) (equal? (window-buffer cx window) %evil-loclist-buffer))
+            (window-ids cx)))
+  (cond
+    [(null? shown) (message! cx "The location list is not shown")]
+    [else (select-window! cx (car shown)) (run-command! cx "quit-window")]))
+
+;; The places a search of the project finds, as :lgrep's list.
+(define (%evil-loclist-grep cx text)
+  (define root (project-directory cx))
+  (define root/ (if (ends-with? root "/") root (string-append root "/")))
+  (%evil-loclist-fill
+   cx
+   (map (lambda (hit)
+          (list (string-append root/ (list-ref hit 0))
+                (string->number (list-ref hit 1))
+                (string->number (list-ref hit 2))
+                (trim-start (list-ref hit 4))))
+        (%project-grep root text (list) 1000))
+   #f))
+
+;; The places the lines of this buffer name, as a compilation's output does.
+(define (%evil-loclist-from-buffer cx)
+  (define name (buffer-name cx))
+  (define ran (%compiled-in name))
+  (define directory (if ran (cadr ran) (buffer-directory cx)))
+  (%evil-loclist-fill
+   cx
+   (map (lambda (place)
+          (define within
+            (%compile-join directory (if (> (length place) 4) (list-ref place 4) "")))
+          (define column (string->number (list-ref place 3)))
+          (list (%compile-join within (cadr place))
+                (string->number (list-ref place 2))
+                (if column (max 0 (- column 1)) 0)
+                (string-append (cadr place) ":" (list-ref place 2))))
+        (%compile-places-of cx name))
+   #t))
+
+(define (%evil-loclist-diagnostics cx)
+  (define file (buffer-path cx))
+  (if file
+      (%evil-loclist-fill
+       cx
+       (map (lambda (one)
+              (define line (line-at cx (car one)))
+              (list file (+ line 1) (- (car one) (line-start cx line)) (%diagnostic-line one)))
+            (diagnostics cx))
+       #t)
+      (message! cx "This buffer has no file")))
+
+;; The tag stack: (list name place) for each jump, the latest first; and the matches of
+;; the name last looked up, with which of them is shown.
+(define %evil-tag-stack (list))
+(define %evil-tag-matches (list))
+(define %evil-tag-at 0)
+(define %evil-tag-asked "")
+
+;; The word the cursor is on, or #f.
+(define (%evil-word-here cx)
+  (define point (%evil-point cx))
+  (and (< point (buffer-size cx))
+       (%evil-word-char? (%evil-char cx point))
+       (let ([run (%evil-run cx point #f)])
+         (buffer-substring cx (car run) (cadr run)))))
+
+(define (%evil-tags-of cx name)
+  (map (lambda (one) (list (car one) (string->number (cadr one)) 0 (caddr one)))
+       (%tags (buffer-directory cx) name)))
+
+(define (%evil-tag-show cx at)
+  (cond
+    [(null? %evil-tag-matches) (message! cx "No tag has been looked up")]
+    [(< at 0) (message! cx "At the first matching tag")]
+    [(>= at (length %evil-tag-matches)) (message! cx "There is no further matching tag")]
+    [else
+     (set! %evil-tag-at at)
+     (%go-to-found cx (list-ref %evil-tag-matches at))
+     (when (> (length %evil-tag-matches) 1)
+       (message! cx (string-append "Tag " (number->string (+ at 1)) " of "
+                                   (number->string (length %evil-tag-matches)))))]))
+
+;; Remembers where the cursor is for C-t, then shows the first of a name's places.
+(define (%evil-tag-take cx name places)
+  (cond
+    [(null? places) (message! cx (string-append "Tag not found: " name))]
+    [else
+     (%evil-leaving cx)
+     (set! %evil-tag-stack (%first-of (cons (list name (%evil-here cx)) %evil-tag-stack) 100))
+     (set! %evil-tag-matches places)
+     (%evil-tag-show cx 0)]))
+
+(define-command "evil-tag-jump" "evil"
+  "Go to the definition of what is at the cursor, as the language server says or a tags file does, and keep where you were for C-t."
+  "i a ESC C-]"
+  (lambda (cx)
+    (define name (or (%evil-word-here cx) ""))
+    (cond
+      [(language-server-buffer? cx)
+       (set! %evil-tag-asked name)
+       (ask-language-server! cx "definition" "evil-tag-answered")]
+      [(equal? name "") (message! cx "No word at the cursor")]
+      [else
+       (define places (%evil-tags-of cx name))
+       (cond
+         [(pair? places) (%evil-tag-take cx name places)]
+         [else
+          (set! %evil-tag-stack (cons (list name (%evil-here cx)) %evil-tag-stack))
+          (%evil-definition cx "go-to-definition")])])))
+
+(define-command "evil-tag-answered" "evil" "Go to what a language server answered C-] with."
+  "M-x e v i l - t a g - a n s w e r e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (null? data)
+        (message! cx "This is for C-]")
+        (%evil-tag-take cx %evil-tag-asked (%places (cdr data))))))
+
+(define-command "evil-tag-pop" "evil" "Go back to where the latest tag was jumped to from."
+  "i a ESC C-t"
+  (lambda (cx)
+    (cond
+      [(null? %evil-tag-stack) (message! cx "At bottom of tag stack")]
+      [else
+       (define place (cadr (car %evil-tag-stack)))
+       (set! %evil-tag-stack (cdr %evil-tag-stack))
+       (%evil-go-place cx place)])))
+
+(define-command "evil-tag-next" "evil" "Go to the next place that matches the latest tag." "] t"
+  (lambda (cx) (%evil-tag-show cx (+ %evil-tag-at (%evil-count cx)))))
+(define-command "evil-tag-previous" "evil" "Go to the place before that matches the latest tag."
+  "[ t"
+  (lambda (cx) (%evil-tag-show cx (- %evil-tag-at (%evil-count cx)))))
+(define-command "evil-tag-first" "evil" "Go to the first place that matches the latest tag." "[ T"
+  (lambda (cx) (%evil-tag-show cx 0)))
+(define-command "evil-tag-last" "evil" "Go to the last place that matches the latest tag." "] T"
+  (lambda (cx) (%evil-tag-show cx (- (length %evil-tag-matches) 1))))
+
+(define-command "evil-tag-choose" "evil" "Choose among the places that match a tag." ": t s RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define places (%places (command-data cx)))
+    (define chosen
+      (filter (lambda (place) (equal? (%place-label cx place) answer)) places))
+    (if (null? chosen)
+        (message! cx "Give a tag's name, as in :tselect main")
+        (%evil-tag-take cx %evil-tag-asked (cons (car chosen)
+                                  (filter (lambda (one) (not (equal? one (car chosen)))) places))))))
+
+(define (%evil-tag-select cx name)
+  (define places (%evil-tags-of cx name))
+  (cond
+    [(null? places) (message! cx (string-append "Tag not found: " name))]
+    [else
+     (set! %evil-tag-asked name)
+     (prompt-with-data!
+      cx "Tag: " "evil-tag-choose"
+      (map (lambda (place) (%place-label cx place)) places)
+      (let loop ([left places])
+        (if (null? left)
+            (list)
+            (append (list (list-ref (car left) 0)
+                          (number->string (list-ref (car left) 1))
+                          "0"
+                          (list-ref (car left) 3))
+                    (loop (cdr left))))))]))
+
+(define (%evil-tag-list cx)
+  (cond
+    [(null? %evil-tag-stack) (message! cx "The tag stack is empty")]
+    [else
+     (set-buffer-text!
+      cx "*tags*"
+      (string-join
+       (let loop ([left (reverse %evil-tag-stack)] [number 1])
+         (if (null? left)
+             (list)
+             (cons (string-append (number->string number) "  " (car (car left))
+                                  "  from " (car (cadr (car left))))
+                   (loop (cdr left) (+ number 1)))))
+       "\n"))
+     (display-buffer cx "*tags*")]))
+
+;; The text between the slashes of :lvimgrep /text/, or the argument as it is.
+(define (%evil-unslashed text)
+  (if (and (> (string-length text) 2) (starts-with? text "/") (ends-with? text "/"))
+      (substring text 1 (- (string-length text) 1))
+      text))
+
+(define (%evil-ex-places cx name argument)
+  (define (wanted run)
+    (if (equal? argument "")
+        (message! cx (string-append "Give it something, as in :" name " main"))
+        (run)))
+  (cond
+    [(equal? name "lopen") (%evil-loclist-show cx)]
+    [(equal? name "lclose") (%evil-loclist-close cx)]
+    [(equal? name "lnext") (%evil-loclist-step cx 1)]
+    [(equal? name "lprevious") (%evil-loclist-step cx -1)]
+    [(equal? name "lfirst") (%evil-loclist-go cx 0)]
+    [(equal? name "llast") (%evil-loclist-last cx)]
+    [(equal? name "ll")
+     (define number (string->number argument))
+     (define kept (%evil-loclist cx))
+     (%evil-loclist-go cx (cond [number (- number 1)]
+                                [kept (max 0 (cadr kept))]
+                                [else 0]))]
+    [(member name (list "lgrep" "lvimgrep"))
+     (wanted (lambda () (%evil-loclist-grep cx (%evil-unslashed argument))))]
+    [(equal? name "lbuffer") (%evil-loclist-from-buffer cx)]
+    [(equal? name "ldiagnostics") (%evil-loclist-diagnostics cx)]
+    [(equal? name "tag")
+     (wanted (lambda () (%evil-tag-take cx argument (%evil-tags-of cx argument))))]
+    [(equal? name "tselect") (wanted (lambda () (%evil-tag-select cx argument)))]
+    [(equal? name "tags") (%evil-tag-list cx)]
+    [(equal? name "tnext") (%evil-tag-show cx (+ %evil-tag-at 1))]
+    [(equal? name "tprevious") (%evil-tag-show cx (- %evil-tag-at 1))]
+    [(equal? name "tfirst") (%evil-tag-show cx 0)]
+    [(equal? name "tlast") (%evil-tag-show cx (- (length %evil-tag-matches) 1))]
+    [(equal? name "pop") (run-command! cx "evil-tag-pop")]))
+
+(define %evil-place-commands
+  (list "lopen" "lclose" "lnext" "lprevious" "lfirst" "llast" "ll" "lgrep" "lvimgrep" "lbuffer"
+        "ldiagnostics" "tag" "tselect" "tags" "tnext" "tprevious" "tfirst" "tlast" "pop"))
+
 (define (%evil-ex-do cx name range forced argument)
   (define (lines) (%evil-ex-lines cx range (%evil-here-lines cx)))
   (cond
@@ -3689,6 +4027,7 @@
     [(equal? name "marks") (%show-bookmark-list! cx "evil-marks")]
     [(equal? name "delmarks") (%evil-ex-delete-marks cx argument)]
     [(equal? name "bookmarks") (%show-bookmark-list! cx "bookmarks")]
+    [(member name %evil-place-commands) (%evil-ex-places cx name argument)]
     [(equal? name "copen")
      (if (buffer-id cx %compile-last)
          (display-buffer cx %compile-last)
@@ -4283,6 +4622,10 @@
        (list "[ B" "evil-first-buffer") (list "] B" "evil-final-buffer")
        (list "[ a" "evil-previous-file") (list "] a" "evil-next-file")
        (list "[ A" "evil-first-file") (list "] A" "evil-final-file")
+       (list "[ l" "evil-location-previous") (list "] l" "evil-location-next")
+       (list "[ L" "evil-location-first") (list "] L" "evil-location-last")
+       (list "[ t" "evil-tag-previous") (list "] t" "evil-tag-next")
+       (list "[ T" "evil-tag-first") (list "] T" "evil-tag-last")
        ;; These keep Emacs's own meaning from editing by surprise.
        (list "C-k" "evil-escape") (list "C-l" "evil-escape")))
 
@@ -4303,7 +4646,7 @@
        (list "g i" "evil-insert-resume") (list "g I" "evil-insert-start")
        (list "K" "describe-at-cursor")
        (list "C-a" "evil-increment")
-       (list "C-]" "evil-go-to-definition") (list "C-t" "go-back")
+       (list "C-]" "evil-tag-jump") (list "C-t" "evil-tag-pop")
        (list "C-i" "evil-jump-newer") (list "TAB" "evil-jump-newer")
        (list "C-^" "evil-last-buffer")
        (list "u" "undo") (list "C-r" "undo-redo") (list "U" "evil-undo-line")
@@ -4372,6 +4715,9 @@
 
 (bind-key-in "evil-visual-mode" "C-g" "evil-escape")
 (bind-key-in "evil-motion-mode" "g r" "evil-refresh")
+(bind-key-in "location-list-mode" "RET" "evil-location-open")
+(bind-key-in "location-list-mode" "q" "quit-window")
+(display-rule! 'location-list (list "name" "*location list*") (list "popup-bottom") 30 #t)
 (bind-key-in "evil-motion-mode" "C-z" "evil-use-emacs-keys")
 (bind-key-in "evil-emacs-mode" "C-z" "evil-use-emacs-keys")
 (%evil-bind %evil-commanding "C-z" "evil-use-emacs-keys")

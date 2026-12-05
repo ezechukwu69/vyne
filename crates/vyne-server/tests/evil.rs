@@ -410,6 +410,45 @@ fn lines_go_through_commands_and_the_argument_list_opens_files() {
 }
 
 #[test]
+fn location_lists_and_the_tag_stack_go_to_places() {
+    let d = Directory::new();
+    let server = common::isolated(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    d.file("code.c", "int x;\nint go(void)\n{}\n");
+    d.file(
+        "tags",
+        "go\tcode.c\t/^int go(void)$/;\"\tf\ngo\tcode.c\t1\n",
+    );
+    client.show(&d.file("use", "go here\n"));
+    client.run("C-]");
+    client.until(|client| shown(client) == "int x;\n|int go(void)\n{}\n");
+    client.run("] t");
+    client.until(|client| shown(client) == "|int x;\nint go(void)\n{}\n");
+    client.run("] t");
+    client.hear("There is no further matching tag");
+    client.run("C-t");
+    client.until(|client| shown(client) == "|go here\n");
+    client.run("C-t");
+    client.hear("At bottom of tag stack");
+
+    d.file("out", "code.c:2:5: one\ncode.c:3: two\n");
+    client.show(&d.path("out"));
+    client.run(": l b u f f e r RET");
+    client.until(|client| client.text().contains("code.c:2:5"));
+    client.run("RET");
+    client.until(|client| shown(client) == "int x;\nint |go(void)\n{}\n");
+    client.run("] l");
+    client.until(|client| shown(client) == "int x;\nint go(void)\n|{}\n");
+    client.run("] l");
+    client.hear("No more items");
+    client.run("[ L");
+    client.until(|client| shown(client) == "int x;\nint |go(void)\n{}\n");
+    server.stop().unwrap();
+}
+
+#[test]
 fn writing_and_quitting_waits_for_the_file() {
     let d = Directory::new();
     let server = common::isolated(Default::default()).unwrap();

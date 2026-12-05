@@ -1988,6 +1988,12 @@
             "Go to a place, a list of a path, line and column, keeping where the cursor was for go-back."
             "(%go-to-place cx (list \"/etc/hosts\" 1 0))")
 
+(%document! "%tags"
+            "internal"
+            "directory name"
+            "Return the places the nearest tags file at or above a directory gives a name, as lists of strings: the file, its line counted from one and what the line reads. None if there is no tags file."
+            "(%tags \"/tmp\" \"main\")")
+
 (%document! "%show-place"
             "internal"
             "cx place"

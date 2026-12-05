@@ -299,6 +299,11 @@ command evil-line-start
 command evil-line-to-bottom
 command evil-line-to-middle
 command evil-line-to-top
+command evil-location-first
+command evil-location-last
+command evil-location-next
+command evil-location-open
+command evil-location-previous
 command evil-lowercase
 command evil-matching-bracket
 command evil-mode
@@ -370,6 +375,14 @@ command evil-substitute-again
 command evil-substitute-everywhere
 command evil-substitute-line
 command evil-switch-case
+command evil-tag-answered
+command evil-tag-choose
+command evil-tag-first
+command evil-tag-jump
+command evil-tag-last
+command evil-tag-next
+command evil-tag-pop
+command evil-tag-previous
 command evil-take-key
 command evil-till-char
 command evil-till-char-backward
@@ -490,6 +503,7 @@ command kill-region
 command kill-ring-save
 command kill-word
 command load-theme
+command location-list-mode
 command lsp-restart
 command mark-whole-buffer
 command markdown-mode
@@ -1848,6 +1862,7 @@ mode javascript-mode major
 mode jsdoc-mode major
 mode json-mode major
 mode jsonc-mode major
+mode location-list-mode major
 mode markdown-mode major
 mode minibuffer input
 mode project-results-edit-mode major
