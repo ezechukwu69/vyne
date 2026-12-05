@@ -1202,16 +1202,13 @@ terminal client, and a bad configuration can leave the editor unusable.
       [only parting one line was measured](docs/features/windows.md#wrapping). Blanks
       and indentation were seen in a drawn image; blinking and wrapping in a window on
       one Mac on 2026-11-29)
-- [ ] Frame and widgets: mode line and header line contents and layout, minibuffer
+- [x] Frame and widgets: mode line and header line contents and layout, minibuffer
       and command palette placement, completion popups, tabs, split dividers,
-      scrollbars, spacing and padding, showing or hiding each element (done: space
-      around the text, showing or hiding which-key, and, seen in a drawn image on
-      2026-11-29, [a scrollbar that marks the lines shown, prompts above or below the
-      windows, and the width and colour of
-      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
-      which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts, and so is
-      left to its own change to the protocol)
+      scrollbars, spacing and padding, showing or hiding each element (done 2026-12-05:
+      [status and tab line segments](docs/site/status-line.md), the tab line serving as
+      header line; `prompt-position`; dividers, scrollbars, spacing and the show-or-hide
+      settings; `message-area-height` 0 gives the message area no room, seen in a
+      gui-check image)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its

@@ -15,6 +15,12 @@ keys = "ctrl-x"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "no-message-area"
+about = "message-area-height 0: no row at the foot, and a message lies over the last line while there is one"
+fixture = "project"
+keys = "wait:1500 alt-x type(eval-expression) enter type((begin) space type((set-setting!) space type('message-area-height) space type(0)) space type((message!) space type(cx) space type(\"said\"))) enter wait:800"
+
+[[scenario]]
 name = "find-file"
 about = "C-x C-f: the file prompt with its candidates"
 fixture = "project"

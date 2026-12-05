@@ -1276,11 +1276,25 @@ impl Drawing<'_> {
         // A row of keys spaces itself, and draws each key as a cap.
         let keys = words.iter().any(|words| words.face == "key");
         let gap = if keys { 0. } else { 4. * metrics.spacing };
+        // A height of 0 takes no room: what there is to say lies over the last line,
+        // and with nothing to say there is nothing.
+        let hidden = metrics.message_area == 0.;
+        if hidden && words.is_empty() {
+            return div().into_any_element();
+        }
+        let height = match hidden {
+            true => metrics.line_height,
+            false => metrics.message_area,
+        };
+        let over = self.palette.either_background("popup", "raised");
         div()
             .flex_none()
             .flex()
             .items_center()
-            .h(px(metrics.message_area + metrics.border))
+            .when(hidden, |area| {
+                area.absolute().bottom_0().left_0().w_full().bg(rgb(over))
+            })
+            .h(px(height + metrics.border))
             .border_t(px(metrics.border))
             .border_color(rgb(self.palette.foreground("border")))
             .px(px(2. * metrics.spacing))

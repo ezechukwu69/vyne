@@ -453,6 +453,12 @@ such as text for a number, stops the file as any error does.
 | `status-line-height`, `message-area-height`, `menu-row-height` | `32`, `30`, `28` | In pixels |
 | `candidate-rows` | `10` | How many choices a prompt shows at a time, from 1 to 100 |
 
+With `message-area-height` at 0 the message area takes no room: a message lies over the
+last line while there is one. `status-line`, `tab-line`, `workspace-line`, `title-bar`,
+`scrollbar` and `which-key` show or hide the other parts, and each window's
+[tab line](tabs.md), with [segments](status-line.md) of your own, serves as its header
+line.
+
 The window draws with all of these; `popup-radius` rounds the corners of [floating
 popups](display-rules.md#popups). In the command-line client only `candidate-rows` has an
 effect. Put changes you want to keep in
