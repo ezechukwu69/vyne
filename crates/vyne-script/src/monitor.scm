@@ -26,17 +26,26 @@
         (cons x (cons (car rest) (go (cdr rest) (+ x 1))))))
   (go history 0))
 
-(define (%monitor-chart label caption face history top)
-  (define points (%monitor-points history))
-  ;; An area and a line need two points; a first reading is one.
-  (define shown (if (< (length history) 2) (list 0 0 1 0) points))
-  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) top) 'label label 'rows 6)
+;; A history as wide as the chart: the newest reading at the right, and before the first
+;; reading `before` (#f: the first one again), so a new view is not a spike at the left.
+(define (%monitor-filled history before)
+  (define missing (- %monitor-history (length history)))
+  (if (or (null? history) (<= missing 0))
+      history
+      (append (map (lambda (n) (or before (car history))) (range 0 missing)) history)))
+
+(define (%monitor-chart label caption face history top before)
+  (define points (%monitor-points (%monitor-filled history before)))
+  ;; An area and a line need two points; before any reading there are none.
+  (define shown (if (null? history) (list 0 0 1 0) points))
+  ;; Headroom above the highest reading, so a level line is not drawn at the very top.
+  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) (+ top (quotient top 4))) 'label label 'rows 6)
           (canvas-axes 'ui-border 0 2)
           (apply canvas-area face 0 shown)
           (apply canvas-line face shown)
           ;; What it is and its last reading, in its top corner, as btop has it. Text
           ;; stands above its point, so it goes a row (a sixth of the height) down.
-          (canvas-text 'ui-text 1 (quotient (* top 5) 6) caption)))
+          (canvas-text 'ui-text 1 (quotient (* (+ top (quotient top 4)) 5) 6) caption)))
 
 (define (%monitor-last history)
   (if (null? history) 0 (list-ref history (- (length history) 1))))
@@ -67,10 +76,10 @@
               (row (list 'gap 3)
                    (%monitor-chart "CPU use of what Vyne started, over the last readings"
                                    (string-append "CPU " (number->string (%monitor-last cpu)) "%")
-                                   'ui-progress cpu (%monitor-peak cpu 100))
+                                   'ui-progress cpu (%monitor-peak cpu 100) 0)
                    (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
                                    (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
-                                   'ui-button mem (%monitor-peak mem 64))))
+                                   'ui-button mem (%monitor-peak mem 64) #f)))
       (row (list 'gap 3)
            (ui-field "Filter" (hash-ref state 'filter) 'width 24)
            (text "RET stops a process, asking first · S sorts" 'face 'ui-muted))
@@ -214,3 +223,6 @@
          (process-stop! (string->number pid) #t)
          (message! cx (string-append "Forced process " pid " to end"))
          (ui-update! cx %monitor-surface (lambda (state) (hash-insert state 'asked ""))))))))
+
+(define-key-row! %monitor-surface
+  (list (list "RET" "stop…") (list "S" "sort") (list "TAB" "next control")))

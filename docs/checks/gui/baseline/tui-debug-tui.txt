@@ -1,36 +1,36 @@
- *scratch* ×   main.rs ×          │ *scratch* ×   main.rs ×          │Debugging vyne
-──────────────────────────────────│──────────────────────────────────│┌─ Sessions ─────────────────────────────┐
-     1  //! The vyne editor.    ed│     1  //! The vyne editor.    ed││  ▶ lldb: default  (lldb)  stopped: bre…│
-     2                            │     2                            ││                                        │
-     3  use std::collections::Hash│     3  use std::collections::Hash│└────────────────────────────────────────┘
-     4  use vyne_core::Editor;    │     4  use vyne_core::Editor;    │┌─ Call stack ───────────────────────────┐
-     5                            │     5                            ││  Counter.increment  main.rs:9          │
-     6  /// Where it starts.      │     6  /// Where it starts.      ││  _HomeState.onTap  main.rs:1           │
-        Run | Debug               │        Run | Debug               ││  GestureRecognizer.invoke  main.rs:1   │
-     7  fn main() {               │     7  fn main() {               ││                                        │
-✖    8      let editor = Editor::n│✖    8      let editor = Editor::n│└────────────────────────────────────────┘
-     9      editor.open("PLAN.md",│     9      editor.open("PLAN.md",│┌─ Variables ────────────────────────────┐
-    10      // the server keeps ru│    10      // the server keeps ru││▸ Locals                                │
-    11      run(editor);    editor│    11      run(editor);    editor││                                        │
-    12  }                         │    12  }                         ││                                        │
-    13                            │    13                            ││                                        │
-        1 reference               │        1 reference               ││                                        │
-    14  fn run(editor: Editor) {  │    14  fn run(editor: Editor) {  ││                                        │
-▲   15      let mut seen: HashMap<│▲   15      let mut seen: HashMap<│└────────────────────────────────────────┘
-    16      for line in editor.lin│    16      for line in editor.lin│┌─ Watches ──────────────────────────────┐
-▲   17          *seen.entry(line.t│▲   17          *seen.entry(line.t││Expression    Value                     │
-    18      }                     │    18      }                     ││(empty)                                 │
-    19      println!("{} distinct │    19      println!("{} distinct ││                                        │
-    20  }                         │    20  }                         ││                                        │
-    21                            │    21                            │└────────────────────────────────────────┘
-                                  │                                  │┌─ Breakpoints ──────────────────────────┐
-                                  │                                  ││  main.rs:9                             │
-                                  │                                  ││                                        │
-                                  │                                  ││                                        │
-                                  │                                  │└────────────────────────────────────────┘
-                                  │                                  │
-                                  │                                  │
-                                  │                                  │
-                                  │                                  │
- main.rs   main   9:1   ✖ 1  ▲ 2  │ main.rs   main   9:1   ✖ 1  ▲ 2  │ *debug: vyne*  1:1  Fundamental  UTF-8 …
+ *scratch* ×   main.rs ×                                             │Debugging vyne
+─────────────────────────────────────────────────────────────────────│┌─ Sessions ─────────────────────────────┐
+     1  //! The vyne editor.                                         ││  ▶ lldb: default  (lldb)  stopped: bre…│
+     2                                                               ││                                        │
+     3  use std::collections::HashMap;                               │└────────────────────────────────────────┘
+     4  use vyne_core::Editor;                                       │┌─ Call stack ───────────────────────────┐
+     5                                                               ││  Counter.increment  main.rs:9          │
+     6  /// Where it starts.                                         ││  _HomeState.onTap  main.rs:1           │
+        Run | Debug                                                  ││  GestureRecognizer.invoke  main.rs:1   │
+     7  fn main() {                                                  ││                                        │
+✖    8      let editor = Editor::new();    editor = Editor  mismatche│└────────────────────────────────────────┘
+     9      editor.open("PLAN.md", 42);    editor = Editor           │┌─ Variables ────────────────────────────┐
+    10      // the server keeps running                              ││▸ Locals                                │
+    11      run(editor);                                             ││                                        │
+    12  }                                                            ││                                        │
+    13                                                               ││                                        │
+        1 reference                                                  ││                                        │
+    14  fn run(editor: Editor) {                                     ││                                        │
+▲   15      let mut seen: HashMap<String, usize> = HashMap::new();  u│└────────────────────────────────────────┘
+    16      for line in editor.lines() {                             │┌─ Watches ──────────────────────────────┐
+▲   17          *seen.entry(line.to_string()).or_default() += 1;  red││Expression    Value                     │
+    18      }                                                        ││(empty)                                 │
+    19      println!("{} distinct lines", seen.len());  prefer const ││                                        │
+    20  }                                                            ││                                        │
+    21                                                               │└────────────────────────────────────────┘
+                                                                     │┌─ Breakpoints ──────────────────────────┐
+                                                                     ││  main.rs:9                             │
+                                                                     ││                                        │
+                                                                     ││                                        │
+                                                                     │└────────────────────────────────────────┘
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+ main.rs  vyne   main  9:1   ✖ 1  ▲ 2   Rust  rust-analyzer  UTF-8 … │ *debug: vyne*  1:1  Fundamental  UTF-8 …
  Stopped: breakpoint

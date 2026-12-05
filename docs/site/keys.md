@@ -259,7 +259,7 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `explorer` | `C-x C-j`, `SPC e` | Show a folder as a tree in a panel at the side, with the file you are on in it. |
+| `explorer` | `C-x C-j`, `SPC e` | Show a folder as a tree in a panel at the side, with the file you are on in it: the project's folder, or the file's own outside a project. |
 | `find-directory` |  | Show a directory, as a listing or in the explorer, as the setting directory-view says. Vyne runs it when a directory is opened; a command of this name of your own takes its place. |
 | `explorer-open` | `RET`, `l` | Open the file on this line in the main window, or open or close the folder. |
 | `explorer-close-folder` | `h` | Close the folder on this line, or else the one this line is in. |
@@ -565,6 +565,7 @@ list that `C-x r l` shows.
 | `vc-log-confirm` |  | Do what was asked of a commit, once the answer is yes. |
 | `vc-log-done` |  | Show the commits a task has read, in the log buffer that asked. |
 | `vc-log-file` |  | Log the file that was typed, a path in the repository. |
+| `vc-log-commit-follow` |  | Show the commit the cursor moved onto in the pane beside the log. |
 | `vc-log-follow` |  | Read the next page of the log, as the cursor or the wheel brought the window near its end. |
 | `vc-log-mainline` |  | Take the parent chosen as the mainline of a merge, and ask once more before cherry-picking or reverting it. |
 | `vc-log-menu` | `l` | Read the history of the repository with its commit graph. |

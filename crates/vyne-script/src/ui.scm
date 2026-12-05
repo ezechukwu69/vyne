@@ -64,6 +64,16 @@
             "(ui-open! cx \"clock\" \"*clock*\")")
 
 (define (ui-open! cx component name)
+  (ui-open-hidden! cx component name)
+  (display-buffer cx name))
+
+(%document! "ui-open-hidden!"
+            "ui"
+            "cx component name"
+            "Open a surface as ui-open! does, but show it in no window: for one whose timer (ui-every-hidden!) does work in the background. ui-close! ends it."
+            "(ui-open-hidden! cx \"clock\" \"*clock*\")")
+
+(define (ui-open-hidden! cx component name)
   (define made (%ui-component (%name component)))
   (define state (car (cdr (cdr made))))
   (define tree (%ui-render made state))
@@ -73,8 +83,7 @@
   (set! %ui-states (hash-insert %ui-states name state))
   ;; The line a client that cannot draw surfaces shows in its place.
   (set-buffer-text! cx name (string-append name ": a surface, which this client cannot draw"))
-  (%ui-open! cx name owner (%name component) state tree)
-  (display-buffer cx name))
+  (%ui-open! cx name owner (%name component) state tree))
 
 (%document! "ui-set-state!"
             "ui"
@@ -457,6 +466,15 @@
 
 (define (ui-every! cx surface seconds event)
   (%ui-every! cx surface seconds event))
+
+(%document! "ui-every-hidden!"
+            "ui"
+            "cx surface seconds event"
+            "As ui-every!, but the event comes while no window shows the surface too, in the first session then: for a surface opened with ui-open-hidden!."
+            "(ui-every-hidden! cx \"*clock*\" 1 \"tick\")")
+
+(define (ui-every-hidden! cx surface seconds event)
+  (%ui-every-hidden! cx surface seconds event))
 
 (%document! "ui-task!"
             "ui"

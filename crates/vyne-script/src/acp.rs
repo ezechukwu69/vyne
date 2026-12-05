@@ -406,6 +406,7 @@ pub(crate) fn acp_sessions() -> Vec<Vec<String>> {
                         Turn::Ended(why) => why.clone(),
                         _ => String::new(),
                     },
+                    a.started.elapsed().as_secs().to_string(),
                 ]
             })
         })

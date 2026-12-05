@@ -1,31 +1,31 @@
  *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ○ idle   C-c C-k  stop
 ──────────────────────────────────────────│
-Agents                                    │Plan  1 done · 1 in progress · 1 to go
+Agent sessions   1 idle                   │Plan  1 done · 1 in progress · 1 to go
                                           │Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
-State    Agent    Kind    Project     F  W│✓ Read it
-○ idle   fake     ACP v1  /tmp/vgc/t  0   │◐ Change it
+State    Agent    Kind    Project  F  R  W│✓ Read it
+○ idle   fake     ACP v1  vyne     0  1   │◐ Change it
                                           │○ Test it
-                                          │[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
-                                          │
-                                          │YOU
+╭─ Selected ─────────────────────────────╮│[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
+│fake, vyne: ○ idle                      ││
+╰────────────────────────────────────────╯│YOU
                                           │plan
-                                          │
+[ Open (RET) ] [ Start another (s) ] [ St…│
                                           │FAKE
                                           │planned
                                           │
                                           │╭───────────────────────────────────────────────────────────────────╮
                                           ││[Tell fake something…                                        ]     │
                                           ││Mode: ‹ Ask ›                                                      │
-╭─ Selected ─────────────────────────────╮││ @  mention    RET  send    C-c m  model                           │
-│fake, /tmp/vgc/tui-agent-tui/vyne: ○ idl││╰───────────────────────────────────────────────────────────────────╯
-│e                                       ││
-╰────────────────────────────────────────╯│
+                                          ││ @  mention    RET  send    C-c m  model                           │
+                                          │╰───────────────────────────────────────────────────────────────────╯
                                           │
-[ Open (RET) ] [ Start another (s) ] [ St…│
                                           │
-RET opens the panel of a session; k asks b│
-efore stopping it; x forgets an ended one;│
- s starts another.                        │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
+                                          │
                                           │
                                           │
                                           │
@@ -33,4 +33,4 @@ efore stopping it; x forgets an ended one;│
                                           │
                                           │
  *agents*            1:1  Agent  UTF-8 LF │ *agent*                                        1:1  Agent  UTF-8 LF
-
+  RET    send        C-c C-k    stop        C-c a f    fold a step        C-c a p    pause        C-c a u    und

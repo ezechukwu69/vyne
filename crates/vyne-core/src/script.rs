@@ -337,6 +337,10 @@ pub enum Action {
     /// Make a [segment](crate::Segment) of the status line read this for the
     /// command's buffer. Nothing takes it off the line.
     SetSegment { name: String, text: String },
+    /// Give the command's buffer the keys to show, with what each does, at the foot of
+    /// the frame while a window on it has the focus and there is nothing else to say.
+    /// None takes the row away.
+    SetKeyRow(Vec<(String, String)>),
     /// Open, change or end a [surface](crate::ui::Surface), once the command ends.
     Ui(crate::ui::UiAction),
     /// Let the user type in the command's buffer, or not. Before any

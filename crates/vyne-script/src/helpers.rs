@@ -647,7 +647,7 @@ helpers! {
         "Return all that the panel of an agent session shows as rows of text whose first cell says what the row is: meta, msg, tool, change, note, plan, ask, hunk, config, choice or auth. See agent.scm for the cells of each.",
         "(length (acp-snapshot 1))";
     crate::acp::acp_sessions => "acp-sessions", "agents", "",
-        "Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, and why it ended.",
+        "Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, and how many seconds ago it was started.",
         "(length (acp-sessions))";
     crate::acp::acp_prompt => "acp-prompt!", "agents", "session text attachments",
         "Send the agent a prompt. Attachments are lists of a file's path and its text. Returns at once; the answer arrives in the session's state.",
@@ -796,6 +796,9 @@ helpers! {
     Context::set_segment => "set-segment!", "status", "cx name text",
         "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
+    Context::set_key_row => "set-key-row!", "status", "cx keys",
+        "Give the command's buffer a row of keys, each a list of a key as it is typed and what it does, once the command ends. The row is drawn at the foot of the frame while a window on the buffer has the focus and the message area has nothing else to say. An empty list takes it away. A hook of status-hook may set it, as it sets segments.",
+        "(set-key-row! cx (list (list \"RET\" \"open\") (list \"q\" \"leave\")))";
     Context::ui_popup => "%ui-popup!", "internal", "cx name",
         "Show the surface of a name at the cursor, once the command ends; an empty name takes it away.",
         "(%ui-popup! cx \"hover\")";
@@ -832,6 +835,9 @@ helpers! {
     Context::ui_every => "%ui-every!", "internal", "cx name seconds event",
         "Give the component's handler this event every so many seconds, at least one, while a window shows the surface; zero or less ends it.",
         "(%ui-every! cx \"clock\" 1 \"tick\")";
+    Context::ui_every_hidden => "%ui-every-hidden!", "internal", "cx name seconds event",
+        "As %ui-every!, but also while no window shows the surface, in the first session then.",
+        "(%ui-every-hidden! cx \"clock\" 1 \"tick\")";
     Context::ui_decorate => "%ui-decorate!", "internal", "cx buffer owner key kind line start end text face command",
         "Draw on a buffer's text, once the command ends: kind is gutter, end, above or range; line counts from zero (not used by range), start and end are byte offsets of a range.",
         "(%ui-decorate! cx \"a.rs\" \"user\" \"mark\" \"gutter\" 3 0 0 \"●\" \"warning\" \"\")";

@@ -2,6 +2,20 @@
 
 # Scheme functions: status
 
+## `define-key-row!`
+
+```scheme
+(define-key-row! which keys)
+```
+
+Give the buffers which picks out a row of keys at the foot of the frame, set when you come to one: which is a buffer's name or a procedure of a command's context. Each of keys is a list of a key as typed and what it does. A later row for the same which takes the place of the first.
+
+Example:
+
+```scheme
+(define-key-row! "*notes*" (list (list "RET" "open") (list "q" "leave")))
+```
+
 ## `define-status-segment!`
 
 ```scheme
@@ -88,6 +102,20 @@ Example:
 
 ```scheme
 (segment-action! cx "clock" "Clock" "show-clock")
+```
+
+## `set-key-row!`
+
+```scheme
+(set-key-row! cx keys)
+```
+
+Give the command's buffer a row of keys, each a list of a key as it is typed and what it does, once the command ends. The row is drawn at the foot of the frame while a window on the buffer has the focus and the message area has nothing else to say. An empty list takes it away. A hook of status-hook may set it, as it sets segments.
+
+Example:
+
+```scheme
+(set-key-row! cx (list (list "RET" "open") (list "q" "leave")))
 ```
 
 ## `set-segment!`

@@ -1,8 +1,9 @@
 # What can follow a key
 
 Press the start of a key sequence, such as `C-x`, and pause. The
-[window](gui.md) shows at the bottom every key that can come next and the command it runs.
-A key marked `+prefix` starts a longer sequence: press it to see what follows it.
+[window](gui.md) shows at the bottom every key that can come next, in a key cap, with the
+command it runs in words (`find-file` reads "find file"). A key followed by "more keys…"
+starts a longer sequence: press it to see what follows it.
 
 Press one of the keys to run its command, or `C-g` to give up.
 

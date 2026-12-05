@@ -474,6 +474,18 @@ pub struct View {
     /// The segments of the bar of workspaces, those of each end in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspace_status: Vec<Segment>,
+    /// The keys of the focused window's buffer, with what each does, which a client
+    /// shows in the message area when it has nothing else to say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_row: Vec<KeyAction>,
+}
+
+/// A key and what it does, as a row of keys shows them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyAction {
+    /// Written as it is typed, such as `C-c C-c`.
+    pub key: String,
+    pub label: String,
 }
 
 /// A set of windows and buffers kept for a task.

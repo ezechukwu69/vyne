@@ -114,3 +114,30 @@
       [else (string-append (number->string (length tasks)) " tasks…")])))
 (define-status-segment! "progress" 'right 9)
 (define-status-segment! "encoding" 'right 8)
+
+;;; The row of keys at the foot of the frame (set-key-row!), for views that have no mode
+;;; of their own to set it: each is found by its buffer's name or a test of the buffer.
+
+(define %key-rows (list))
+
+(%document! "define-key-row!"
+            "status"
+            "which keys"
+            "Give the buffers which picks out a row of keys at the foot of the frame, set when you come to one: which is a buffer's name or a procedure of a command's context. Each of keys is a list of a key as typed and what it does. A later row for the same which takes the place of the first."
+            "(define-key-row! \"*notes*\" (list (list \"RET\" \"open\") (list \"q\" \"leave\")))")
+
+(define (define-key-row! which keys)
+  (set! %key-rows (append (filter (lambda (row) (not (equal? (car row) which))) %key-rows)
+                          (list (list which keys)))))
+
+(define (%key-row-matches? cx which)
+  (if (procedure? which) (which cx) (equal? (buffer-name cx) which)))
+
+(define (%key-row-set! cx)
+  (define found (filter (lambda (row) (%key-row-matches? cx (car row))) %key-rows))
+  (when (pair? found) (set-key-row! cx (cadr (car found)))))
+
+(add-hook! "buffer-switched-hook" "key-row" %key-row-set!)
+
+(define-key-row! (lambda (cx) (member (buffer-name cx) %terminal-names))
+  (list (list "C-]" "editor key next") (list "C-] [" "copy mode") (list "C-] C-y" "paste") (list "C-] k" "end process")))

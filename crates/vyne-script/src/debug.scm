@@ -450,7 +450,7 @@
 (%document! "debug-inline-values!"
             "debugging"
             "on"
-            "Say whether a stop shows the values of the local variables of the frame shown at the end of the lines near the stop where their names are, as x = 3, until the program runs on: #t, as at first, or #f."
+            "Say whether a stop shows the values of the local variables of the frame shown at the end of the lines up to the stop where their names are in the code, not its comments or strings, as x = 3, until the program runs on: #t, as at first, or #f."
             "(debug-inline-values! #f)")
 
 (define (debug-inline-values! on) (set! %debug-inline-values on))
@@ -496,6 +496,21 @@
            #t]
           [else (loop (+ at 1))])))
 
+;; The code of a line without what it says: strings blanked, and cut at a comment (// or #).
+(define (%debug-code-of text)
+  (define end (string-length text))
+  (let loop ([at 0] [quoted #f] [kept (list)])
+    (if (>= at end)
+        (list->string (reverse kept))
+        (let ([character (string-ref text at)])
+          (cond [(and quoted (char=? character #\\)) (loop (+ at 2) #t (cons #\space kept))]
+                [(char=? character #\") (loop (+ at 1) (not quoted) (cons #\space kept))]
+                [quoted (loop (+ at 1) #t (cons #\space kept))]
+                [(or (char=? character #\#)
+                     (and (char=? character #\/) (< (+ at 1) end) (char=? (string-ref text (+ at 1)) #\/)))
+                 (list->string (reverse kept))]
+                [else (loop (+ at 1) #f (cons character kept))])))))
+
 (define (%debug-short text limit)
   (if (> (string-length text) limit) (string-append (substring text 0 limit) "…") text))
 
@@ -513,12 +528,14 @@
                           (map pair-of (%dap-list (%dap-get (%fourth answer) "variables")))))
       (define stop (max 0 (- (string->number (%number-text (cadr place))) 1)))
       (define first (max 0 (- stop %debug-inline-around)))
-      (define last (min (- (line-count cx) 1) (+ stop %debug-inline-around)))
+      ;; Only lines that have run: below the stop, a value is not yet the line's.
+      (define last (min (- (line-count cx) 1) stop))
       (define name (buffer-name cx))
       (for-each
         (lambda (line)
-          (define text (%debug-short (buffer-substring cx (line-start cx line) (line-end cx line))
-                                     %debug-inline-scan))
+          (define text (%debug-code-of
+                         (%debug-short (buffer-substring cx (line-start cx line) (line-end cx line))
+                                       %debug-inline-scan)))
           (define here (filter (lambda (one) (%debug-mentions? text (car one))) all))
           (when (pair? here)
             (decorate-line! cx name 'debug-value line 'end
@@ -1023,3 +1040,7 @@
                 (list "C-c d w" "debug-add-watch") (list "C-c d :" "debug-evaluate")
                 (list "C-c d p" "debug-panel") (list "C-c d o" "debug-output")
                 (list "C-c d r" "flutter-hot-reload") (list "C-c d S" "flutter-hot-restart")))
+
+(define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*debug: "))
+  (list (list "C-c d SPC" "continue") (list "C-c d n" "over") (list "C-c d i" "into") (list "C-c d u" "out")
+        (list "C-c d R" "restart") (list "C-c d q" "stop") (list "C-c d w" "watch")))

@@ -388,14 +388,14 @@
 ;;; Commands that move and open.
 
 (define-command "explorer" "files"
-  "Show a folder as a tree in a panel at the side, with the file you are on in it."
+  "Show a folder as a tree in a panel at the side, with the file you are on in it: the project's folder, or the file's own outside a project."
   "C-x C-j q"
   (lambda (cx)
     (define file
       (and (not (equal? (buffer-name cx) %explorer-name)) (buffer-path cx)))
     (define keep
       (and %explorer-root (or (not file) (starts-with? file %explorer-root))))
-    (%explorer-show! cx (if keep %explorer-root (default-directory cx)) file)))
+    (%explorer-show! cx (if keep %explorer-root (or (current-project cx) (default-directory cx))) file)))
 (bind-key "C-x C-j" "explorer")
 
 (define-command "find-directory" "files"
@@ -830,3 +830,7 @@
 (bind-key-in "explorer-mode" "q" "quit-window")
 
 (define-reload! "explorer-mode" "explorer-revert")
+
+(define-key-row! "*explorer*"
+  (list (list "RET" "open") (list "h" "close folder") (list "n p" "move") (list "a" "new") (list "r" "rename")
+        (list "d" "delete…") (list "/" "filter") (list "." "root here") (list "q" "leave")))

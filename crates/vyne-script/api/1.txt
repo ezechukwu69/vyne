@@ -883,6 +883,7 @@ command vc-keys-refresh
 command vc-log-acted
 command vc-log-checkout
 command vc-log-cherry-pick
+command vc-log-commit-follow
 command vc-log-confirm
 command vc-log-done
 command vc-log-file
@@ -1283,6 +1284,7 @@ function (define-error-pattern! name pattern)
 function (define-face name . attributes)
 function (define-helper-command name helper category description example interactive)
 function (define-interactive name category description example readers procedure)
+function (define-key-row! which keys)
 function (define-language-server! name command modes roots [files options])
 function (define-major-mode name title description files)
 function (define-matching-style name procedure)
@@ -1529,6 +1531,7 @@ function (set-display-buffer-function! procedure)
 function (set-face! name . attributes)
 function (set-folds! cx folds)
 function (set-history-order! cx on)
+function (set-key-row! cx keys)
 function (set-language-server-settings! name settings)
 function (set-language-server-trace! name level)
 function (set-major-mode! cx name)
@@ -1588,6 +1591,7 @@ function (ui-event-name event)
 function (ui-event-surface event)
 function (ui-event-value event)
 function (ui-every! cx surface seconds event)
+function (ui-every-hidden! cx surface seconds event)
 function (ui-field label value . options)
 function (ui-grid columns . elements)
 function (ui-link label target . options)
@@ -1600,6 +1604,7 @@ function (ui-model-set! cx surface model rows)
 function (ui-model-sort! cx surface model column descending)
 function (ui-model-view! cx surface model cursor open)
 function (ui-open! cx component name)
+function (ui-open-hidden! cx component name)
 function (ui-popup! cx component name)
 function (ui-popup-close! cx)
 function (ui-progress done . options)

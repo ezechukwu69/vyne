@@ -796,7 +796,10 @@
 (define vc-diff-focus-next 0)
 
 (define (vc-diff-start! cx root kind spec paths what)
-  (define name (string-append "*vc-diff: " what "*"))
+  (vc-diff-start-in! cx (string-append "*vc-diff: " what "*") root kind spec paths what))
+
+;; Reads changes into the diff buffer of a name and shows it.
+(define (vc-diff-start-in! cx name root kind spec paths what)
   (define options (filter (lambda (switch) (equal? switch "-w")) vc-diff-switches))
   (define focus vc-diff-focus-next)
   (set! vc-diff-switches (list))
@@ -1174,6 +1177,13 @@
        (vc-log-put! name "done" (< (length fresh) vc-log-page))
        (vc-log-put! name "loading" #f)
        (vc-log-draw! cx name (hash-ref view "keep"))
+       ;; A log opened afresh shows its first commit beside it; one read again (after a
+       ;; Git command) only redraws the pane if it is still on screen.
+       ;; `view` is as it was before this page: no rows before means the first page.
+       (when (and (null? (hash-ref view "rows"))
+                  (or (hash-try-get view "fresh") (vc-log-detail-shown? cx)))
+         (vc-log-put! name "fresh" #f)
+         (vc-log-detail-of! cx name))
        ;; A page the wheel asked for is drawn with the cursor where the window had its top.
        (let ([offset (hash-try-get (vc-log-view name) "offset")])
          (when offset
@@ -1191,6 +1201,7 @@
                            "rows" (list) "total" "" "meta" (if before (hash-ref before "meta") (list)) "lanes" (list) "done" #f "loading" #f
                            "keep" #f "generation" (if before (+ 1 (hash-ref before "generation")) 1))))
   (when show?
+    (vc-log-put! name "fresh" #t)
     (%declare-mode-files! name "vc-log-mode")
     (set-buffer-text! cx name "Reading the log...\n")
     (display-buffer cx name))
@@ -1252,6 +1263,42 @@
                        (hash-ref view "options") (hash-ref view "label")
                        (and row (equal? (car row) "commit") (cadr row)) #f)
         (message! cx "Not a log buffer"))))
+
+;; The commit at the log's cursor, shown in a pane beside the log that follows the cursor.
+(define vc-log-detail-name "*vc-commit*")
+(define vc-log-detail-shown #f)
+(display-rule! "vc-log-commit" (list "name" vc-log-detail-name) (list "reuse-window" "split-right") 45 #f)
+
+;; Whether the pane is on screen: it follows the cursor only then, and never takes back a
+;; window something else was shown in.
+(define (vc-log-detail-shown? cx)
+  (member vc-log-detail-name (map (lambda (window) (window-buffer cx window)) (window-ids cx))))
+
+(define (vc-log-detail-row! cx view row)
+  (when (and row (equal? (car row) "commit"))
+    (set! vc-log-detail-shown (cadr row))
+    (vc-diff-start-in! cx vc-log-detail-name (hash-ref view "root") "commit" (cadr row) (list) (caddr row))))
+
+;; The commit at the cursor of the log in front.
+(define (vc-log-detail! cx)
+  (define view (vc-log-view (buffer-name cx)))
+  (vc-log-detail-row! cx view (and view (vc-log-row cx))))
+
+;; The first commit of a log, wherever it is: a task's result may come in another buffer.
+(define (vc-log-detail-of! cx name)
+  (define view (vc-log-view name))
+  (define commits (filter (lambda (row) (equal? (car row) "commit")) (hash-ref view "meta")))
+  (vc-log-detail-row! cx view (and (pair? commits) (car commits))))
+
+(define-command "vc-log-commit-follow" "vc"
+  "Show the commit the cursor moved onto in the pane beside the log."
+  "M-x v c - l o g - c o m m i t - f o l l o w RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define row (and (pair? data) (equal? (car data) (buffer-name cx)) (vc-log-row cx)))
+    (when (and row (equal? (cadr row) (cadr data)) (not (equal? (cadr row) vc-log-detail-shown))
+               (vc-log-detail-shown? cx))
+      (vc-log-detail! cx))))
 
 (define-command "vc-log-show" "vc"
   "Show the commit on this line in a diff buffer, or read more of the log on the last line."
@@ -1607,7 +1654,10 @@
      (define height (window-height cx window))
      (when (and (>= (max cursor (+ first height)) (- last 12)) (string-contains? (vc-follow-text cx last) "more commits"))
        (start-task! cx "vc log follow" "vc-log-follow"
-                    (lambda () (list name (number->string cursor) (number->string first) (number->string height)))))]
+                    (lambda () (list name (number->string cursor) (number->string first) (number->string height)))))
+     (define row (vc-log-row cx))
+     (when (and row (equal? (car row) "commit") (not (equal? (cadr row) vc-log-detail-shown)))
+       (start-task! cx "vc log commit" "vc-log-commit-follow" (lambda () (list name (cadr row)))))]
     [(null? (filter (lambda (buffer) (or (starts-with? buffer "*vc-log: ") (starts-with? buffer "*vc-stashes: ")))
                    (buffer-names cx)))
      ;; No log or stash list is left to follow: other buffers' moves run nothing.
@@ -4524,9 +4574,7 @@
   (define jj (>= (length ticket) 10))
   ;; What the task makes is shown by the key bar's tick, which runs only while the bar is
   ;; open: so that it is, even when the window is on a buffer that is not of the status.
-  (unless (ui-state vc-keys-name)
-    (ui-open! cx "vc-keys" vc-keys-name)
-    (ui-every! cx vc-keys-name 1 "tick"))
+  (vc-ticker! cx)
   (message! cx (string-append "Reading the conflict in " (vc-base-name merged) "..."))
   (start-task! cx "vc mergetool open" "vc-mg-opened"
                (lambda ()
@@ -7691,8 +7739,8 @@
 (vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
 (vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
-;; Over the colour, the headings are a little larger and bold.
-(define-face 'vc-section 'bold 'scale "1.3")
+;; Over the colour, the headings are bold, at the size of the text.
+(define-face 'vc-section 'bold)
 ;; For a theme that has none of its own: a key on the key bar is a cap, and a table's group a blue heading.
 (define-face 'vc-keycap 'foreground "#ffab7a" 'background "#1c2029")
 (define-face 'vc-heading 'foreground "#74b8ff" 'bold)
@@ -8524,9 +8572,19 @@
                  [(equal? (car head) "waiting") "bisecting: waiting for marks"]
                  [else (string-append "bisecting ~" (list-ref head 4) " steps")])))))
 
-;;; The key bar: one bottom panel for every vc buffer
+;;; The key bar: the row of keys at the foot of the frame (set-key-row!), and a surface
+;;; no window shows whose tick, once a second, keeps the row and vc's waiting work up to date.
 
 (define vc-keys-name "*vc-keys*")
+
+(define (vc-ticker! cx)
+  (unless (ui-state vc-keys-name)
+    (ui-open-hidden! cx "vc-keys" vc-keys-name)
+    (ui-every-hidden! cx vc-keys-name 1 "tick")))
+
+(define (vc-key-row! cx)
+  (define keys (vc-keys cx))
+  (set-key-row! cx (append (car keys) (cadr keys))))
 (define vc-keys-last #f)
 
 ;; The keys of a row as caps and their words, six to a line as the design has them.
@@ -8562,7 +8620,7 @@
     (cond
       [(not (equal? (ui-event-name event) "tick")) state]
       [(begin (vc-mg-ready! cx) (vc-jj-follow! cx) #f) state]
-      [(vc-buffer? cx) (vc-keys-state cx)]
+      [(vc-buffer? cx) (vc-key-row! cx) (vc-keys-state cx)]
       [else state]))
   (hash 'here (list) 'menus (list)))
 
@@ -8732,13 +8790,10 @@
   (cond
     [(equal? (buffer-name cx) vc-keys-name) (void)]
     [(vc-buffer? cx)
-     (unless (ui-state vc-keys-name)
-       (ui-open! cx "vc-keys" vc-keys-name)
-       (ui-every! cx vc-keys-name 1 "tick"))
+     (vc-ticker! cx)
+     (vc-key-row! cx)
      (ui-set-state! cx vc-keys-name (vc-keys-state cx))]
     [(ui-state vc-keys-name) (ui-close! cx vc-keys-name)]))
-
-(display-rule! "vc-keys" (list "name" vc-keys-name) (list "panel-bottom") (list 'lines 3) #f)
 (add-hook! "buffer-switched-hook" "vc-keys" vc-keys-update!)
 
 (define-command "vc-keys-refresh" "vc"

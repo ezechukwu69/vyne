@@ -190,7 +190,7 @@ Example:
 (acp-sessions)
 ```
 
-Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, and why it ended.
+Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, and how many seconds ago it was started.
 
 Example:
 

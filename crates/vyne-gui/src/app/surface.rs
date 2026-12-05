@@ -152,19 +152,47 @@ fn piece(
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
-        Paint::Image { path, label } => {
+        Paint::Image {
+            path,
+            label,
+            caption,
+        } => {
             match vyne_client::image::probe(std::path::Path::new(&path)) {
                 // GPUI decodes the file; it was checked against the limits first.
-                Ok(_) => spot()
-                    .w(w)
-                    .h(h)
-                    .child(
-                        gpui::img(std::path::PathBuf::from(path))
-                            .w(w)
-                            .h(h)
-                            .object_fit(gpui::ObjectFit::Contain),
-                    )
-                    .into_any_element(),
+                Ok(info) => {
+                    // A picture file's size and format, on a line under it.
+                    let line = px(drawing.metrics.line_height);
+                    let below = if caption { line * 2. } else { px(0.) };
+                    let picture = gpui::img(std::path::PathBuf::from(path))
+                        .w(w)
+                        .h(h - below)
+                        .object_fit(gpui::ObjectFit::Contain);
+                    let words = format!(
+                        "{} × {} px · {} · {}",
+                        info.width,
+                        info.height,
+                        info.format.name(),
+                        vyne_client::image::size(info.bytes)
+                    );
+                    spot()
+                        .w(w)
+                        .h(h)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(picture)
+                        .when(caption, |shown| {
+                            shown.child(
+                                div()
+                                    .h(below)
+                                    .flex()
+                                    .items_center()
+                                    .text_color(rgb(palette.foreground("ui-muted")))
+                                    .child(SharedString::from(words)),
+                            )
+                        })
+                        .into_any_element()
+                }
                 Err(why) => spot()
                     .w(w)
                     .h(h)

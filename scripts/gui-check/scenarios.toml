@@ -439,7 +439,7 @@ design = "TuiDebug.dc.html"
 about = "TUI: the debug panel beside a stopped program"
 fixture = "debugging"
 size = "36x112"
-keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-x 3 C-c d p C-x o C-c d d wait:800 RET wait:4000"
+keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-c d p C-x o C-c d d wait:800 RET wait:4000"
 
 [[scenario]]
 name = "tui-monitor"

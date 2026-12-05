@@ -114,6 +114,22 @@ pub fn message_area(view: &View, error: Option<&str>, composing: &str, slow: boo
         let documentation = view.documentation.as_deref();
         shown.extend(documentation.map(|line| words(line.replace(['\r', '\n'], " "), "muted")));
     }
+    if shown.is_empty() {
+        shown.extend(key_row(view));
+    }
+    shown
+}
+
+/// The buffer's keys as the design draws them: each key a cap, then what it does.
+fn key_row(view: &View) -> Vec<Words> {
+    let mut shown = Vec::new();
+    for (n, key) in view.key_row.iter().enumerate() {
+        if n > 0 {
+            shown.push(words("   ", "text"));
+        }
+        shown.push(words(format!(" {} ", one_line(&key.key)), "key"));
+        shown.push(words(format!(" {}", one_line(&key.label)), "text"));
+    }
     shown
 }
 
@@ -404,8 +420,18 @@ mod tests {
             documentation: None,
             workspaces: Vec::new(),
             workspace_status: Vec::new(),
+            key_row: Vec::new(),
         };
         assert_eq!(message_area(&view, None, "", false), []);
+        // With nothing to say, the buffer's keys are shown.
+        view.key_row = vec![vyne_protocol::KeyAction {
+            key: "g".to_owned(),
+            label: "refresh".to_owned(),
+        }];
+        assert_eq!(
+            message_area(&view, None, "", false),
+            [words(" g ", "key"), words(" refresh", "text")]
+        );
         view.documentation = Some("(f x): Do.".to_owned());
         assert_eq!(message_area(&view, None, "", false)[0].text, "(f x): Do.");
         // A command not yet waited for long takes nothing's place.

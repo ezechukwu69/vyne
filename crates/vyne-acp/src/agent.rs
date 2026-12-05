@@ -105,6 +105,8 @@ pub struct Agent {
     pub config: Config,
     can_load: bool,
     pub pid: Option<u32>,
+    /// When it was started, for how long it has run.
+    pub started: std::time::Instant,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -243,6 +245,7 @@ impl Agent {
             config: config.clone(),
             can_load,
             pid: None,
+            started: std::time::Instant::now(),
         };
         let roots = vec![options.cwd.clone()];
         let ctx = Ctx {

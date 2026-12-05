@@ -101,16 +101,20 @@ pub struct Grid<'a> {
     pub hidden: usize,
 }
 
+/// What a hint says its key does: the command's name read as words, or that more keys follow.
+pub fn label(hint: &KeyHint) -> String {
+    hint.command.as_ref().map_or_else(
+        || "more keys…".to_owned(),
+        |command| command.replace('-', " "),
+    )
+}
+
 /// Sets out `hints` in a width of `width` columns of text and at most `rows` rows.
 pub fn grid(hints: &[KeyHint], width: usize, rows: usize) -> Grid<'_> {
-    let longest = |of: fn(&KeyHint) -> usize| hints.iter().map(of).max().unwrap_or(0);
-    let keys = longest(|hint| hint.key.chars().count());
-    let names = longest(|hint| {
-        hint.command
-            .as_ref()
-            .map_or("+prefix".len(), |command| command.chars().count())
-    });
-    // A key, an arrow, a name, and space before the next column.
+    let longest = |of: &dyn Fn(&KeyHint) -> usize| hints.iter().map(of).max().unwrap_or(0);
+    let keys = longest(&|hint| hint.key.chars().count());
+    let names = longest(&|hint| label(hint).chars().count());
+    // A key in its cap, a space, a label, and space before the next column.
     let across = (width / (keys + 3 + names + 3)).max(1);
     let down = hints.len().div_ceil(across).min(rows.max(1)).max(1);
     let shown = hints.len().min(across * down);
@@ -164,5 +168,16 @@ mod tests {
         assert_eq!(lengths(grid(&hints, 35, 2)), (vec![2, 2, 2], 1));
         assert_eq!(lengths(grid(&hints, 1, 3)), (vec![3], 4));
         assert_eq!(lengths(grid(&[], 80, 8)), (vec![], 0));
+        assert_eq!(label(&hints[0]), "undo");
+        let prefix = KeyHint {
+            key: "p".to_owned(),
+            command: None,
+        };
+        assert_eq!(label(&prefix), "more keys…");
+        let find = KeyHint {
+            key: "f".to_owned(),
+            command: Some("find-file".to_owned()),
+        };
+        assert_eq!(label(&find), "find file");
     }
 }

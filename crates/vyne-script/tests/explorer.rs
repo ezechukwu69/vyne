@@ -314,3 +314,25 @@ fn dired_still_opens_listings_when_the_explorer_is_chosen() {
     answer(&mut s);
     until(&mut s, |s| s.text().contains("-rw"));
 }
+
+#[test]
+fn the_explorer_shows_the_project_with_the_way_to_the_file_open() {
+    let directory = Directory::with("project", &[".git/HEAD", "src/main.rs", "notes"]);
+    let mut s = Server::new();
+    open_path(&mut s, &directory.0.join("src/main.rs"));
+    s.run("C-x C-j");
+    until(&mut s, |s| {
+        tree(s).iter().any(|line| line.contains("main.rs"))
+    });
+    assert_eq!(
+        tree(&s),
+        ["▾ src/", "    main.rs", "  notes"],
+        "{:?}",
+        tree(&s)
+    );
+    assert!(
+        explorer_line(&s).ends_with("main.rs"),
+        "{}",
+        explorer_line(&s)
+    );
+}

@@ -712,6 +712,19 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       with `capture` and compared with baselines and the design (2026-12-04,
       [how](docs/checks/gui.md): `scripts/gui-check/run.py`; terminal screens through a
       pseudo-terminal)
+- [x] The second comparison with the design (2026-12-05), its gaps fixed: a row of keys at
+      the foot for each view (`set-key-row!`, `define-key-row!`; the vc views lose their
+      `*vc-keys*` window), key hints as key caps with short labels, the debugger's inline
+      values only on code that has run and not in comments or strings, the TUI debug check
+      in one editor window, the explorer rooted at the project, the log with the commit at
+      its cursor beside it, the package table's version and source with its buttons under
+      it, monitor charts filled from the right, a picture's size and format under it, the
+      agent sessions' counts, project names and running time, the picker with the agents not
+      on PATH folded, a plainer start screen, and vc headings at the size of the text
+- [ ] The rest of the design for these views, which needs what the elements cannot do yet:
+      table cells in faces of their own (state chips), flat rows with a mark and key caps
+      at the right (start screen, picker, menus), collapsible sections (package updates),
+      file icons in the explorer, and a picture's zoom keys (+, -, 0 fit, 1 actual size)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

@@ -4702,6 +4702,20 @@ Example:
 (%task-ids)
 ```
 
+## `%terminal-started!`
+
+```scheme
+(%terminal-started! name)
+```
+
+Note that the buffer of a name holds a terminal, for its row of keys.
+
+Example:
+
+```scheme
+(%terminal-started! "*terminal*")
+```
+
 ## `%texts`
 
 ```scheme
@@ -4854,6 +4868,20 @@ Example:
 
 ```scheme
 (%ui-every! cx "clock" 1 "tick")
+```
+
+## `%ui-every-hidden!`
+
+```scheme
+(%ui-every-hidden! cx name seconds event)
+```
+
+As %ui-every!, but also while no window shows the surface, in the first session then.
+
+Example:
+
+```scheme
+(%ui-every-hidden! cx "clock" 1 "tick")
 ```
 
 ## `%ui-failed!`

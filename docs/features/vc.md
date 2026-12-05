@@ -136,10 +136,12 @@ Checked by `--capture` on a scratch clone (staged, unstaged and untracked change
   and `refresh-buffer-text-faced-at!` puts them on the text (`faces_of_specs`; face names are kept once each, `interned`).
   A row still stands for each line (`hunk-line` with the hunk's place), so G2 and G3 find the hunk and the changed lines
   from the rows and `vc-git-file-hunks`, not from the text drawn.
-- Key bar: the component `vc-keys` in the panel `*vc-keys*` (display rule `panel-bottom`, 3 lines, no focus). Hooks that follow
-  typing may not draw a surface, so it opens from `buffer-switched-hook`, and the surface's own `ui-every!` tick (1 s, only
-  while shown) draws it from `vc-keys`, which looks at the buffer in front; `.` (`vc-keys-refresh`) draws it at once. The
-  keys are `key`-faced spans; M20 spans have no background, so there is no box round a key.
+- Key row: the keys of the buffer in front are its row of keys at the foot of the frame (`set-key-row!`), drawn by the
+  clients' message area when nothing else is said there. Hooks that follow typing may not draw a surface, so a hidden
+  surface `vc-keys` (`ui-open-hidden!`, no window) has a `ui-every-hidden!` tick (1 s) that sets the row from `vc-keys`
+  for the vc buffer in front; `buffer-switched-hook` sets it at once, and `.` (`vc-keys-refresh`) too.
+- Log: the commit at the cursor is read into `*vc-commit*`, a diff buffer beside the log (rule `vc-log-commit`,
+  `split-right`, no focus), started from `cursor-moved-hook` through the `vc-log-commit-follow` task.
 - Status line: the `vc` segment (repository, branch, `↑N`, `N lines chosen`, `n / 72`); modes are named "Git status",
   "Git diff" and "Commit message"; line numbers are off in the status and diff buffers.
 - Reload: `reload-view` runs `vc-refresh` and `vc-diff-refresh` (`define-reload!`).

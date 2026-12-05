@@ -13,7 +13,7 @@ use gpui::{
 };
 use vyne_client::icons::Icon;
 use vyne_client::look::{Metrics, Palette};
-use vyne_client::menu::Grid;
+use vyne_client::menu::{self, Grid};
 use vyne_client::status::Words;
 use vyne_client::{
     CandidateRow, Event, Float, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel,
@@ -1046,9 +1046,10 @@ impl Drawing<'_> {
         let palette = self.palette;
         let columns = grid.columns.iter().map(|column| {
             let entries = column.iter().map(|hint| {
-                let (name, colour) = match &hint.command {
-                    Some(command) => (one_line(command), palette.text()),
-                    None => ("+prefix".into(), palette.foreground("keyword")),
+                let colour = if hint.command.is_some() {
+                    palette.text()
+                } else {
+                    palette.foreground("keyword")
                 };
                 div()
                     .flex()
@@ -1058,18 +1059,18 @@ impl Drawing<'_> {
                         div()
                             .flex()
                             .flex_none()
-                            .justify_end()
-                            .w(self.cell * grid.keys as f32)
+                            .justify_center()
+                            .min_w(self.cell * grid.keys as f32)
+                            .px(self.cell * 0.5)
+                            .mr(self.cell)
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(rgb(palette.foreground("border")))
+                            .bg(rgb(palette.either_background("key", "raised")))
                             .text_color(rgb(palette.either_foreground("key", "number")))
                             .child(one_line(&hint.key)),
                     )
-                    .child(
-                        div()
-                            .px(self.cell)
-                            .text_color(rgb(palette.foreground("subtle")))
-                            .child("→"),
-                    )
-                    .child(div().text_color(rgb(colour)).child(name))
+                    .child(div().text_color(rgb(colour)).child(menu::label(hint)))
             });
             div().flex().flex_col().flex_none().children(entries)
         });
@@ -1169,6 +1170,9 @@ impl Drawing<'_> {
 
     fn message_area(&self, words: Vec<Words>) -> AnyElement {
         let metrics = self.metrics;
+        // A row of keys spaces itself, and draws each key as a cap.
+        let keys = words.iter().any(|words| words.face == "key");
+        let gap = if keys { 0. } else { 4. * metrics.spacing };
         div()
             .flex_none()
             .flex()
@@ -1177,12 +1181,17 @@ impl Drawing<'_> {
             .border_t(px(metrics.border))
             .border_color(rgb(self.palette.foreground("border")))
             .px(px(2. * metrics.spacing))
-            .gap(px(4. * metrics.spacing))
+            .gap(px(gap))
             .whitespace_nowrap()
             .overflow_hidden()
             .children(words.into_iter().map(|words| {
+                let cap = words.face == "key";
                 div()
                     .text_color(rgb(self.palette.foreground(words.face)))
+                    .when(cap, |text| {
+                        let back = self.palette.either_background("key", "raised");
+                        text.bg(rgb(back)).rounded(px(4.))
+                    })
                     .child(one_line(&words.text))
             }))
             .into_any_element()

@@ -15,10 +15,10 @@ use vyne_core::{
     Window, columns, percent_of, syntax_faces, token_face,
 };
 use vyne_protocol::{
-    BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyHint,
-    Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup,
-    PopupRow, Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch,
-    Style, Tab, TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
+    BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyAction,
+    KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note,
+    Popup, PopupRow, Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign,
+    Stretch, Style, Tab, TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -688,6 +688,15 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
             .map(|line| line[..line.floor_char_boundary(LINE_BYTES)].to_owned()),
         workspaces: shown,
         workspace_status,
+        key_row: focused
+            .map(|open| open.key_row())
+            .unwrap_or_default()
+            .iter()
+            .map(|(key, label)| KeyAction {
+                key: key.clone(),
+                label: label.clone(),
+            })
+            .collect(),
     })
 }
 
@@ -1740,6 +1749,7 @@ mod tests {
             documentation: None,
             workspaces: Vec::new(),
             workspace_status: Vec::new(),
+            key_row: Vec::new(),
         }));
         let bytes = encode(&message).unwrap();
         assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);

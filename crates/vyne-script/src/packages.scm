@@ -400,8 +400,9 @@
          (spacer 0))
      (if (null? rows)
          (text "No packages." 'face 'ui-muted)
-         (ui-table "packages" (list "Name" "State" "Commit" "Standing" "Loaded" "Source")
-                   'label "Packages" 'rows 16))
+         ;; As tall as its rows, so the buttons are under the table, not past an empty part.
+         (ui-table "packages" (list "" "Name" "Version" "Source" "Standing" "State")
+                   'label "Packages" 'rows (max 1 (min 16 (length rows)))))
      (row (list 'gap 1)
           (ui-button "Install" 'key "install")
           (ui-button "Update" 'key "update")
@@ -421,12 +422,24 @@
 
 (define (%package-table-row row loaded)
   (define name (%package-row-name row))
-  (ui-table-row name name
-                (if (equal? (%package-row-state row) "on") "✓ on" "○ off")
-                (%package-short (%package-row-commit row))
+  (define on (equal? (%package-row-state row) "on"))
+  (define url (%package-row-url row))
+  (define commit (%package-row-commit row))
+  (ui-table-row name
+                (if on "✓" "○")
+                name
+                (if (equal? commit "-") "—" (%package-short commit))
+                (if (equal? url "-") "built in" (%package-url-short url))
                 (list-ref row 5)
-                (if (member name loaded) "loaded" "not loaded")
-                (%package-row-url row)))
+                (cond [(not on) "disabled"]
+                      [(member name loaded) "enabled"]
+                      [else "enabled, not loaded"])))
+
+;; An address without its scheme, as the list shows it.
+(define (%package-url-short url)
+  (cond [(starts-with? url "https://") (substring url 8 (string-length url))]
+        [(starts-with? url "http://") (substring url 7 (string-length url))]
+        [else url]))
 
 (define-command "package-list" "packages"
   "Show every package: whether it is on, its commit, how it stands and where it is from."
@@ -447,3 +460,6 @@
 
 (define (loaded-packages)
   (%packages-loaded))
+
+(define-key-row! %package-buffer
+  (list (list "TAB" "next control") (list "RET" "press") (list "M-x package-install" "install a package")))

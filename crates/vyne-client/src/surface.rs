@@ -45,9 +45,14 @@ pub enum Paint {
     Rule { across: bool },
     /// A drawing, or what is wrong with it.
     Canvas(Result<Box<Canvas>, String>),
-    /// A picture from a file: its path and what to read out for it. A renderer asks
+    /// A picture from a file: its path, what to read out for it, and whether a line under
+    /// it says its size and format (a picture file opened in a window). A renderer asks
     /// [`crate::image::probe`] whether it may be shown.
-    Image { path: String, label: String },
+    Image {
+        path: String,
+        label: String,
+        caption: bool,
+    },
     /// A web page: its address and what to read out for it. Only a client that declared
     /// `browser` is sent one; the window shows the page there.
     Browser {
@@ -496,6 +501,7 @@ fn place(
         "image" => put(Paint::Image {
             path: text_of(node, "path").unwrap_or_default().to_owned(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
+            caption: node.attributes.get("caption") == Some(&Value::Bool(true)),
         }),
         "list" | "tree" | "table" => put(Paint::Rows {
             element: u64::from(number(node, "id", 0)),
@@ -904,7 +910,8 @@ mod tests {
             first.paint,
             Paint::Image {
                 path: "/a.png".into(),
-                label: "logo".into()
+                label: "logo".into(),
+                caption: false,
             }
         );
         assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));

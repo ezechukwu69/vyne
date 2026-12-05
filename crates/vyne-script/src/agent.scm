@@ -793,7 +793,12 @@
 
 ;; What the picker offers: the agents of the agent panel (ACP) and those that run in a terminal.
 ;; A row is (kind name detail found program args), kind being "acp" or "terminal".
+;; Those that can start come first, so the first is one that can, and those not found follow.
 (define (%agent-choices)
+  (define all (%agent-all-choices))
+  (append (filter (lambda (c) (list-ref c 3)) all) (filter (lambda (c) (not (list-ref c 3))) all)))
+
+(define (%agent-all-choices)
   (append
    (map (lambda (a)
           (list "acp" (string-append (car a) " (ACP)") "agent panel"
@@ -825,8 +830,20 @@
      (list 'gap 1)
      (if (null? agents)
          (text "No agent is set up." 'face 'ui-muted)
-         (apply column (map (lambda (n c) (%agent-choice-view n c (= n (hash-ref state 'agent))))
-                            (%agent-count-to (length agents)) agents)))
+         ;; Agents not found on PATH are folded under one row until it is pressed, or one
+         ;; of them is chosen; if none is found, all are shown.
+         (let* ([found (length (filter (lambda (c) (list-ref c 3)) agents))]
+                [all (or (hash-try-get state 'all) (= found 0) (>= (hash-ref state 'agent) found))]
+                [shown (if all (length agents) found)])
+           (apply column
+                  (append
+                   (map (lambda (n c) (%agent-choice-view n c (= n (hash-ref state 'agent))))
+                        (%agent-count-to shown) (take agents shown))
+                   (if all
+                       (list)
+                       (list (ui-button (string-append "   " (number->string (- (length agents) found))
+                                                       " more not found on PATH…")
+                                        'key "more")))))))
      (if (or (not chosen) (not (equal? (car chosen) "acp")))
          (text "Terminal agents have their own interface, and ask for approval in it; Vyne draws no cards for them."
                'face 'ui-muted 'wrap #t)
@@ -869,6 +886,7 @@
        (hash-insert state 'agent (string->number (substring key 5 (string-length key))))]
       [(or (equal? name "submit") (and (equal? name "activate") (equal? key "start")))
        (%agent-begin! cx state)]
+      [(and (equal? name "activate") (equal? key "more")) (hash-insert state 'all #t)]
       [(and (equal? name "activate") (equal? key "cancel")) (ui-close! cx %agent-picker) state]
       [else state]))
   (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note "" 'worktree #f 'branch ""))
@@ -988,15 +1006,24 @@
 
 (define-component "agent-sessions"
   (lambda (state)
-    (define waiting (length (filter (lambda (r) (equal? (list-ref r 3) "needs-you")) (hash-ref state 'rows))))
+    (define rows (hash-ref state 'rows))
+    (define (counted word) (length (filter (lambda (r) (equal? (list-ref r 3) word)) rows)))
+    (define failed (length (filter (lambda (r) (not (equal? (list-ref r 7) ""))) rows)))
+    (define (part n what) (if (= n 0) #f (string-append (number->string n) " " what)))
+    (define counts
+      (filter (lambda (x) x)
+              (list (part (counted "running") "running") (part (counted "needs-you") "needs you")
+                    (part (counted "idle") "idle") (part failed "failed"))))
     (column
      (list 'gap 1)
-     (text (if (= waiting 0)
-               "Agents"
-               (string-append "⏸ " (number->string waiting) " agent" (if (= waiting 1) " needs" "s need") " you"))
-           'face 'ui-heading)
-     (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Waiting for")
-               'label "Agent sessions" 'rows 12 'on-activate "agent-session-open")
+     (row (list 'gap 3)
+          (text "Agent sessions" 'face 'ui-heading)
+          (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
+     ;; As tall as its rows, so the cards are under the table, not past an empty part.
+     (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for")
+               'label "Agent sessions"
+               'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
+               'on-activate "agent-session-open")
      (if (equal? (car (hash-ref state 'cards)) "")
          (spacer 0)
          (framed (list 'title "Selected" 'border 'rounded) (text (car (hash-ref state 'cards)) 'wrap #t)))
@@ -1007,9 +1034,7 @@
           (ui-button "Open (RET)" 'key "open")
           (ui-button "Start another (s)" 'key "start")
           (ui-button "Stop (k)" 'key "stop")
-          (ui-button "Close (x)" 'key "close"))
-     (text "RET opens the panel of a session; k asks before stopping it; x forgets an ended one; s starts another."
-           'face 'ui-muted 'wrap #t)))
+          (ui-button "Close (x)" 'key "close"))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define name (ui-event-name event))
@@ -1022,17 +1047,31 @@
       [else state]))
   (hash 'rows (list) 'cards (list "" "")))
 
+;; How long ago, in seconds, as the list says it: 40 s, 6 min, 2 h.
+(define (%agent-age seconds)
+  (cond [(< seconds 60) (string-append (number->string seconds) " s")]
+        [(< seconds 3600) (string-append (number->string (quotient seconds 60)) " min")]
+        [else (string-append (number->string (quotient seconds 3600)) " h")]))
+
+;; A folder by its last name, as the list shows a project.
+(define (%agent-folder-name path)
+  (define parts (filter (lambda (part) (not (equal? part ""))) (split-many path "/")))
+  (if (null? parts) path (list-ref parts (- (length parts) 1))))
+
 (define (%agent-session-row cells)
   (ui-table-row (list-ref cells 0) (%agent-chip (list-ref cells 3))
                 (list-ref cells 1)
                 (string-append "ACP v" (list-ref cells 2))
-                (list-ref cells 4) (list-ref cells 5)
+                (%agent-folder-name (list-ref cells 4)) (list-ref cells 5)
+                (if (equal? (list-ref cells 3) "ended")
+                    "ended"
+                    (%agent-age (or (string->number (list-ref cells 8)) 0)))
                 (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7))))
 
 (define (%agent-terminal-row t)
   (ui-table-row (string-append "t:" (car t))
                 (if (equal? (cadr t) "running") "● running" "✕ ended")
-                (car t) "terminal" "" "" ""))
+                (car t) "terminal" "" "" "" ""))
 
 ;; Cards for what the cursor is on and for the first session that failed, from the rows.
 (define (%agent-session-cards cx rows)
@@ -1042,12 +1081,12 @@
   (define failed (filter (lambda (r) (and (equal? (list-ref r 3) "ended") (not (equal? (list-ref r 7) "")))) rows))
   (list (if (and chosen (pair? chosen))
             (let ([r (car chosen)])
-              (string-append (list-ref r 1) ", " (list-ref r 4) ": "
+              (string-append (list-ref r 1) ", " (%agent-folder-name (list-ref r 4)) ": "
                              (cond [(not (equal? (list-ref r 6) "")) (string-append "wants to " (list-ref r 6) ". Answer it in its panel (RET).")]
                                    [else (%agent-chip (list-ref r 3))])))
             "")
         (if (pair? failed)
-            (string-append (list-ref (car failed) 1) ", " (list-ref (car failed) 4) ": " (list-ref (car failed) 7)
+            (string-append (list-ref (car failed) 1) ", " (%agent-folder-name (list-ref (car failed) 4)) ": " (list-ref (car failed) 7)
                            ". Close it with x.")
             "")))
 
@@ -1300,6 +1339,7 @@
 ;; Starts every queued agent terminal in this editor. Returns the buffer names started.
 (define (%agent-terminals-start! cx)
   (map (lambda (r)
+         (%terminal-started! (list-ref r 0))
          (start-terminal! cx (list-ref r 0) (drop r 2) (list-ref r 1) "")
          (list-ref r 0))
        (agent-terminal-take!)))
@@ -1430,3 +1470,9 @@
 (bind-key "C-c j" "agent-sessions")
 (bind-key "C-c C-k" "agent-stop")
 (bind-key "C-c m" "agent-model")
+
+(define-key-row! %agent-panel
+  (list (list "RET" "send") (list "C-c C-k" "stop") (list "C-c a f" "fold a step") (list "C-c a p" "pause")
+        (list "C-c a u" "undo turn") (list "C-c m" "model") (list "C-c j" "sessions")))
+(define-key-row! %agent-list
+  (list (list "RET" "open") (list "s" "start another") (list "k" "stop…") (list "x" "close") (list "TAB" "next control")))

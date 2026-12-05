@@ -244,6 +244,7 @@ fn messages() -> Vec<ServerMessage> {
                 current: true,
             }],
             workspace_status: vec![segment()],
+            key_row: Vec::new(),
         })),
         ServerMessage::View(Box::new(viewing(Element::Node(Node {
             kind: "split".into(),
@@ -363,6 +364,7 @@ fn viewing(root: Element) -> View {
         documentation: None,
         workspaces: Vec::new(),
         workspace_status: Vec::new(),
+        key_row: Vec::new(),
     }
 }
 

@@ -234,7 +234,8 @@ impl Editor {
                 for text in outcome.messages.clone() {
                     effects.push(Effect::Message { session, text });
                 }
-                let segments = |action| matches!(action, &Action::SetSegment { .. });
+                let segments =
+                    |action| matches!(action, &Action::SetSegment { .. } | &Action::SetKeyRow(_));
                 if outcome.actions.iter().all(segments) {
                     None
                 } else {
@@ -262,8 +263,10 @@ impl Editor {
             return true;
         };
         for action in &outcome.actions {
-            if let Action::SetSegment { name, text } = action {
-                open.set_segment(name, text);
+            match action {
+                Action::SetSegment { name, text } => open.set_segment(name, text),
+                Action::SetKeyRow(keys) => open.set_key_row(keys),
+                _ => {}
             }
         }
         // The text has moved on, or is not the user's to change.

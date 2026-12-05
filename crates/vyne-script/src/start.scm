@@ -27,20 +27,20 @@
 
 ;; How wide the cards of the start screen are, in columns.
 (define %start-width 64)
-;; The tiles' buttons are all as wide as the longest label, so they line up.
-(define %start-label-width 14)
+;; The tiles' buttons are all of one width, their labels at the left, so they line up.
+(define %start-label-width 40)
 
-;; A label with blanks either side, centred in the width of the longest.
+;; A label with blanks after it, to the width of the tiles.
 (define (%start-pad label)
   (define room (max 0 (- %start-label-width (string-length label))))
-  (define before (quotient room 2))
-  (string-append (make-string before #\space) label (make-string (- room before) #\space)))
+  (string-append " " label (make-string room #\space)))
 
-;; A tile: a button, which a click or RET presses, and the keys that do the same anywhere.
-(define (%start-tile label key keys)
+;; A tile: a button with a mark and a label, which a click or RET presses, and the keys
+;; that do the same anywhere.
+(define (%start-tile mark label key keys)
   (row (list 'gap 3)
-       (ui-button (%start-pad label) 'key key 'on-activate "start-activate")
-       (text keys 'face 'ui-muted)))
+       (ui-button (%start-pad (string-append mark "  " label)) 'key key 'on-activate "start-activate")
+       (text keys 'face 'key)))
 
 ;; The end of a path, cut at the left to at most `most` characters, so the row fits.
 (define (%start-fit path most)
@@ -68,8 +68,8 @@
         (cons (%start-project-row n (car rest)) (loop (cdr rest) (+ n 1))))))
 
 (define (%start-card title . children)
-  (framed (list 'title title 'border 'rounded 'padding 1 'width %start-width)
-          (apply column (list 'gap 1) children)))
+  (framed (list 'border 'none 'width %start-width)
+          (apply column (list 'gap 1) (cons (text title 'face 'ui-muted) children))))
 
 (define-component "start-screen"
   (lambda (state)
@@ -79,20 +79,18 @@
      (spacer 1)
      (text "Vyne" 'face 'ui-heading)
      (text "Files, terminals, agents and the Board, in one editor" 'face 'ui-muted)
-     (%start-card "Start"
-                  (%start-tile "Open Board" "board" "C-c v")
-                  (%start-tile "Open file" "file" "C-x C-f")
-                  (%start-tile "Open project" "choose" "C-x p p")
-                  (%start-tile "Start an agent" "agent" "C-c a s"))
-     (if (null? projects)
-         (%start-card "Recent projects"
-                      (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))
-         (apply %start-card "Recent projects" (%start-rows projects)))
      (framed (list 'border 'none 'width %start-width)
              (column (list 'gap 1)
-                     (ui-toggle "Show this when Vyne opens with no file" (hash-ref state 'show) 'key "show")
-                     (text "TAB moves · RET presses · 1–9 open a project · b and a digit open its board · q closes"
-                           'face 'ui-muted 'wrap #t)))))
+                     (%start-tile "▦" "Open Board" "board" "C-c v")
+                     (%start-tile "▤" "Open file" "file" "C-x C-f")
+                     (%start-tile "▭" "Open project" "choose" "C-x p p")
+                     (%start-tile "◉" "Start an agent" "agent" "C-c a s")))
+     (if (null? projects)
+         (%start-card "RECENT PROJECTS"
+                      (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))
+         (apply %start-card "RECENT PROJECTS" (%start-rows projects)))
+     (framed (list 'border 'none 'width %start-width)
+             (ui-toggle "Show this when Vyne opens with no file" (hash-ref state 'show) 'key "show"))))
   (lambda (state event)
     (cond
       [(equal? (ui-event-name event) "toggle")
@@ -198,3 +196,6 @@
                (equal? (buffer-name cx) "*scratch*")
                (not (buffer-file cx (buffer-id cx "*scratch*"))))
       (run-command! cx "start-screen"))))
+
+(define-key-row! %start-surface
+  (list (list "TAB" "move") (list "RET" "press") (list "1–9" "open a project") (list "b 1–9" "its board") (list "q" "close")))

@@ -486,8 +486,21 @@
   (define name (if (= n 1) "*terminal*" (string-append "*terminal<" (to-string n) ">*")))
   (if (buffer-id cx name) (%terminal-name cx (+ n 1)) name))
 
+;; The buffers that hold terminals, for their row of keys (status.scm).
+(define %terminal-names (list))
+
+(%document! "%terminal-started!"
+            "internal"
+            "name"
+            "Note that the buffer of a name holds a terminal, for its row of keys."
+            "(%terminal-started! \"*terminal*\")")
+
+(define (%terminal-started! name)
+  (unless (member name %terminal-names) (set! %terminal-names (cons name %terminal-names))))
+
 (define (%start-terminal! cx directory)
   (define name (%terminal-name cx 1))
+  (%terminal-started! name)
   (start-terminal! cx name (list "sh" "-c" "exec \"${SHELL:-/bin/sh}\"") directory "")
   (display-buffer cx name))
 

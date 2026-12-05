@@ -1818,6 +1818,17 @@ impl Context {
         self.act(Action::SetSegment { name, text })
     }
 
+    /// Each of `keys` is a key and what it does.
+    pub(crate) fn set_key_row(self, keys: Vec<Vec<String>>) -> Result<(), String> {
+        let pairs = keys
+            .into_iter()
+            .map(|pair| match <[String; 2]>::try_from(pair) {
+                Ok([key, label]) => Ok((key, label)),
+                Err(_) => Err("each of the keys is a list of a key and what it does".to_owned()),
+            });
+        self.act(Action::SetKeyRow(pairs.collect::<Result<_, _>>()?))
+    }
+
     pub(crate) fn ui_failed(self, name: String, why: String) -> Result<(), String> {
         self.act(Action::Ui(UiAction::Failed { name, why }))
     }
@@ -1934,11 +1945,32 @@ impl Context {
         seconds: isize,
         event: String,
     ) -> Result<(), String> {
+        self.every(name, seconds, event, false)
+    }
+
+    /// As [`Self::ui_every`], but firing while no window shows the surface too.
+    pub(crate) fn ui_every_hidden(
+        self,
+        name: String,
+        seconds: isize,
+        event: String,
+    ) -> Result<(), String> {
+        self.every(name, seconds, event, true)
+    }
+
+    fn every(
+        self,
+        name: String,
+        seconds: isize,
+        event: String,
+        hidden: bool,
+    ) -> Result<(), String> {
         let seconds = u64::try_from(seconds).ok().filter(|&seconds| seconds > 0);
         self.act(Action::Ui(UiAction::Every {
             name,
             seconds,
             event,
+            hidden,
         }))
     }
 

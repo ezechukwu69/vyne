@@ -78,7 +78,7 @@ Example:
 (debug-inline-values! on)
 ```
 
-Say whether a stop shows the values of the local variables of the frame shown at the end of the lines near the stop where their names are, as x = 3, until the program runs on: #t, as at first, or #f.
+Say whether a stop shows the values of the local variables of the frame shown at the end of the lines up to the stop where their names are in the code, not its comments or strings, as x = 3, until the program runs on: #t, as at first, or #f.
 
 Example:
 

@@ -1361,6 +1361,20 @@ fn l_opens_the_log_with_its_graph_and_filters_it() {
     );
     // The branch HEAD is on carries the name, and the author and the age follow.
     assert!(lines[2].contains("  t  "), "{text}");
+    // The commit at the cursor is shown beside the log, and follows it.
+    let pane = |s: &Server| {
+        s.editor
+            .buffers()
+            .find(|(_, open)| open.name() == "*vc-commit*")
+            .map(|(_, open)| open.buffer().text().to_string())
+            .unwrap_or_default()
+    };
+    until(&mut s, |s| pane(s).contains("merge feature"));
+    assert!(s.text().starts_with("Log of"), "the log keeps the keys");
+    s.run("n");
+    until(&mut s, |s| {
+        !pane(s).contains("merge feature") && pane(s).contains("work")
+    });
 
     // The menu's switch and filter: only first parents, then by message.
     s.run("l - f l");
@@ -5349,4 +5363,41 @@ fn under_evil_the_log_is_searched_with_a_slash() {
         "{}",
         cursor_line(&s)
     );
+}
+
+#[test]
+fn the_log_s_commit_pane_never_takes_back_a_window_shown_since() {
+    let r = repository("vc-bisect-log", &[("n.txt", b"1\n")]);
+    identity(&r);
+    for n in 2..=6 {
+        commit_file(&r, "n.txt", &format!("{n}\n"), &format!("commit {n}"));
+    }
+    let short = r.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let bisect = format!("*vc-bisect: {short}*");
+    let mut s = server_in(&r, "n.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "commit 6");
+    // B b starts the bisect and marks the commit at point bad: two processes.
+    s.run("B b");
+    until(&mut s, started);
+    run_git_process(&mut s);
+    until(&mut s, started);
+    run_git_process(&mut s);
+    wait_for(&mut s, &bisect, "Bisecting:");
+    let shown = |s: &Server| -> Vec<String> {
+        let session = s.editor.session(A).unwrap();
+        (session.windows())
+            .map(|w| s.editor.buffer(w.buffer).unwrap().name().to_owned())
+            .collect()
+    };
+    assert!(shown(&s).contains(&bisect), "{:?}", shown(&s));
+    // Moving in the log does not bring its commit pane back over the bisect.
+    s.run("n n n");
+    for _ in 0..20 {
+        s.take_reports();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(shown(&s).contains(&bisect), "{:?}", shown(&s));
 }

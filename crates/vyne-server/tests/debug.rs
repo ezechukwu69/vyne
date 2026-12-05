@@ -428,7 +428,11 @@ fn a_stop_shows_its_place_and_expressions_are_evaluated_there() {
 fn a_stop_shows_the_locals_inline_and_running_on_takes_them_away() {
     let d = Directory::new();
     d.file("Cargo.toml", "[package]\nname = \"app\"\n");
-    let file = d.file("main.rs", "fn main() {\n    let x = 42;\n}\n");
+    // x is named on the stop's line, in a comment and a string above it, and below it.
+    let file = d.file(
+        "main.rs",
+        "fn main() { // x\n    let x = 42;\n    print(\"x\", x);\n}\n",
+    );
     let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
     let server = server(scheme.to_owned());
     let mut a = TestClient::new(&server);
@@ -446,6 +450,12 @@ fn a_stop_shows_the_locals_inline_and_running_on_takes_them_away() {
             .iter()
             .any(|note| note.line == 1 && note.text.contains("x = 42"))
     });
+    // Only the code that has run has values: not comments, strings or later lines.
+    let lines: Vec<_> = (a.window().notes.iter())
+        .filter(|note| note.text.contains("x = 42"))
+        .map(|note| note.line)
+        .collect();
+    assert_eq!(lines, [1]);
     // Running on takes it away.
     a.run("C-c d n");
     a.until(|client| {

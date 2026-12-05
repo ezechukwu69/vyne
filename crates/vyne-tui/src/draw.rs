@@ -810,7 +810,7 @@ impl Painter<'_> {
                     self.grid = grid;
                     self.images.extend(image);
                 }
-                Paint::Image { path, label } => {
+                Paint::Image { path, label, .. } => {
                     let mut grid = std::mem::replace(&mut self.grid, Grid::new(0, 0));
                     let faces = |face: &str| {
                         let faces = [face];
@@ -1394,40 +1394,32 @@ impl Painter<'_> {
             .columns
             .iter()
             .flat_map(|column| column.iter())
-            .map(|hint| {
-                hint.command
-                    .as_ref()
-                    .map_or("+prefix".len(), |command| width(command))
-            })
+            .map(|hint| width(&vyne_client::menu::label(hint)))
             .max()
             .unwrap_or(0);
         let wide = hints.keys + 3 + names + 3;
-        let key = self.palette.either_foreground("key", "number");
+        let cap = Style {
+            foreground: Some(self.palette.either_foreground("key", "number")),
+            background: Some(self.palette.either_background("key", "selection")),
+            ..plain
+        };
         for (index, column) in hints.columns.iter().enumerate() {
             for (line, hint) in column.iter().take(panel.height).enumerate() {
                 let (x, y) = (1 + index * wide, panel.y + line);
-                let key_style = Style {
-                    foreground: Some(key),
-                    ..plain
-                };
-                let after = self.grid.put(x, y, &hint.key, key_style, 0, self.width);
-                let arrow = Style {
-                    foreground: Some(self.palette.foreground("subtle")),
-                    ..plain
-                };
-                let after = self
-                    .grid
-                    .put(x.max(after) + 1, y, "→", arrow, 0, self.width);
-                let (text, colour) = match &hint.command {
-                    Some(command) => (command.as_str(), self.palette.text()),
-                    None => ("+prefix", self.palette.foreground("keyword")),
+                let key = format!(" {:^keys$} ", one_line(&hint.key), keys = hints.keys);
+                self.grid.put(x, y, &key, cap, 0, self.width);
+                let colour = if hint.command.is_some() {
+                    self.palette.text()
+                } else {
+                    self.palette.foreground("keyword")
                 };
                 let style = Style {
                     foreground: Some(colour),
                     ..plain
                 };
+                let label = one_line(&vyne_client::menu::label(hint));
                 self.grid
-                    .put(after + 1, y, &one_line(text), style, 0, self.width);
+                    .put(x + hints.keys + 3, y, &label, style, 0, self.width);
             }
         }
     }

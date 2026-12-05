@@ -78,6 +78,7 @@ impl Editor {
             ("label", UiData::Text(format!("Picture {name}"))),
             // More rows than a window has: it is given what room there is.
             ("rows", UiData::Integer(1000)),
+            ("caption", UiData::Bool(true)),
         ];
         tree.attributes
             .extend(attributes.map(|(key, data)| (key.to_owned(), data)));
@@ -200,6 +201,7 @@ impl Editor {
                 name,
                 seconds,
                 event,
+                hidden,
             } => {
                 if let Some(surface) = self.surfaces.by_name_mut(&name) {
                     surface.every = seconds.map(|seconds| crate::ui::Every {
@@ -207,6 +209,7 @@ impl Editor {
                             .max(crate::ui::LEAST_PERIOD),
                         event,
                         last: std::time::Instant::now(),
+                        hidden,
                     });
                 }
                 Ok(())
@@ -287,10 +290,11 @@ impl Editor {
             let Some(buffer) = self.surfaces.get(id).map(|surface| surface.buffer) else {
                 continue;
             };
-            let Some(session) = self
-                .sessions
-                .iter()
-                .find(|(_, state)| state.windows().any(|window| window.buffer == buffer))
+            // One that fires hidden runs in the first session, if no window shows it.
+            let showing =
+                |state: &&super::Session| state.windows().any(|window| window.buffer == buffer);
+            let Some(session) = (self.sessions.iter().find(|(_, state)| showing(state)))
+                .or_else(|| self.sessions.iter().next())
                 .map(|(&session, _)| session)
             else {
                 continue;

@@ -89,6 +89,10 @@ fn shown(editor: &Editor, cx: &App) -> String {
             }
         }
         out.extend(view.message.as_deref());
+        // The row of keys at the foot, as the message area draws it.
+        for key in &view.key_row {
+            out.push_str(&format!("\n{} {}", key.key, key.label));
+        }
     }
     let _ = cx;
     out

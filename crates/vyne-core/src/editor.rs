@@ -131,6 +131,9 @@ pub struct RequestId(pub u64);
 /// The most of a session's typed keys kept for a script to replay.
 const KEPT_KEYS: usize = 2048;
 
+/// The most keys a buffer's key row holds.
+const KEY_ROW: usize = 24;
+
 /// The most keys scripts may feed a session between two the user types.
 const FED_KEYS: usize = 10_000;
 
@@ -908,6 +911,8 @@ pub struct OpenBuffer {
     changed: BTreeSet<PathBuf>,
     /// The text that segments of the status line were last given, by name.
     segments: BTreeMap<String, String>,
+    /// The keys shown at the foot of the frame for the buffer, with what each does.
+    key_row: Vec<(String, String)>,
     /// Places scripts keep by name, each a view of its own, which edits move.
     markers: BTreeMap<String, ViewId>,
     /// What Git says of its file.
@@ -956,6 +961,20 @@ impl OpenBuffer {
     /// What a segment of the status line was last given to read here.
     pub fn segment(&self, name: &str) -> Option<&str> {
         self.segments.get(name).map(String::as_str)
+    }
+
+    /// The keys to show at the foot of the frame while the buffer has the focus.
+    pub fn key_row(&self) -> &[(String, String)] {
+        &self.key_row
+    }
+
+    fn set_key_row(&mut self, keys: &[(String, String)]) {
+        // As a segment is kept: each on one line, and not too many.
+        self.key_row = keys
+            .iter()
+            .take(KEY_ROW)
+            .map(|(key, label)| (crate::status::text(key), crate::status::text(label)))
+            .collect();
     }
 
     /// Where the places scripts named are now.
@@ -3669,6 +3688,10 @@ impl Editor {
                     open.set_segment(&name, &text);
                     continue;
                 }
+                Action::SetKeyRow(keys) => {
+                    open.set_key_row(&keys);
+                    continue;
+                }
                 Action::Ui(action) => {
                     surfaces.push(action);
                     continue;
@@ -4066,6 +4089,7 @@ impl Editor {
                 | Action::SetMajorMode(_)
                 | Action::SetReadOnly(_)
                 | Action::SetSegment { .. }
+                | Action::SetKeyRow(_)
                 | Action::Ui(_)
                 | Action::SetMarker { .. }
                 | Action::Watch { .. }
@@ -4677,6 +4701,7 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                key_row: Vec::new(),
                 markers: BTreeMap::new(),
                 git: git::Tracking::default(),
                 file_settings: Vec::new(),
@@ -6404,6 +6429,7 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                key_row: Vec::new(),
                 markers: BTreeMap::new(),
                 git: git::Tracking::default(),
                 file_settings: Vec::new(),

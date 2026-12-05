@@ -211,6 +211,8 @@ pub enum UiAction {
         name: String,
         seconds: Option<u64>,
         event: String,
+        /// Whether it fires while no window shows the surface too.
+        hidden: bool,
     },
     /// Fill a model of a surface with rows, or add to it.
     Rows {
@@ -266,6 +268,8 @@ pub struct Every {
     pub period: Duration,
     pub event: String,
     pub last: Instant,
+    /// Whether it fires while no window shows the surface too.
+    pub hidden: bool,
 }
 
 /// The shortest period of a timer.
@@ -440,11 +444,14 @@ impl Surfaces {
         self.list.get(&id)
     }
 
-    /// The first moment a timer of a surface that `shown` says is on show falls due.
+    /// The first moment a timer falls due of a surface that `shown` says is on show, or
+    /// of one whose timer fires hidden.
     pub fn next_due(&self, shown: impl Fn(BufferId) -> bool) -> Option<Instant> {
         self.list
             .values()
-            .filter(|surface| shown(surface.buffer))
+            .filter(|surface| {
+                surface.every.as_ref().is_some_and(|every| every.hidden) || shown(surface.buffer)
+            })
             .filter_map(Surface::due)
             .min()
     }
@@ -457,11 +464,10 @@ impl Surfaces {
         shown: impl Fn(BufferId) -> bool,
     ) -> Vec<(u64, String)> {
         let mut due = Vec::new();
-        for surface in self
-            .list
-            .values_mut()
-            .filter(|surface| shown(surface.buffer))
-        {
+        let wanted = |surface: &&mut Surface| {
+            surface.every.as_ref().is_some_and(|every| every.hidden) || shown(surface.buffer)
+        };
+        for surface in self.list.values_mut().filter(wanted) {
             if let Some(every) = surface.every.as_mut()
                 && every.last + every.period <= now
             {

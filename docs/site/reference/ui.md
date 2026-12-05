@@ -399,6 +399,20 @@ Example:
 (ui-every! cx "*clock*" 1 "tick")
 ```
 
+## `ui-every-hidden!`
+
+```scheme
+(ui-every-hidden! cx surface seconds event)
+```
+
+As ui-every!, but the event comes while no window shows the surface too, in the first session then: for a surface opened with ui-open-hidden!.
+
+Example:
+
+```scheme
+(ui-every-hidden! cx "*clock*" 1 "tick")
+```
+
 ## `ui-field`
 
 ```scheme
@@ -565,6 +579,20 @@ Example:
 
 ```scheme
 (ui-open! cx "clock" "*clock*")
+```
+
+## `ui-open-hidden!`
+
+```scheme
+(ui-open-hidden! cx component name)
+```
+
+Open a surface as ui-open! does, but show it in no window: for one whose timer (ui-every-hidden!) does work in the background. ui-close! ends it.
+
+Example:
+
+```scheme
+(ui-open-hidden! cx "clock" "*clock*")
 ```
 
 ## `ui-popup!`

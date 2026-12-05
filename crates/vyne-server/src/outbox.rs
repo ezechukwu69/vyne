@@ -183,6 +183,7 @@ mod tests {
             documentation: None,
             workspaces: Vec::new(),
             workspace_status: Vec::new(),
+            key_row: Vec::new(),
         }))
     }
 
