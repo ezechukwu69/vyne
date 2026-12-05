@@ -64,8 +64,8 @@ ROUTES = {
     "/repos/acme/widgets/pulls": [{"number": 7}],
     "/repos/acme/widgets/pulls/7": PR,
     "/repos/acme/widgets/commits/c3/check-runs": {"check_runs": [
-        {"id": 101, "name": "build", "status": "completed", "conclusion": "success"},
-        {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure"},
+        {"id": 101, "name": "build", "status": "completed", "conclusion": "success", "started_at": "2026-12-01T10:00:00Z", "completed_at": "2026-12-01T10:04:11Z"},
+        {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "started_at": "2026-12-01T10:00:00Z", "completed_at": "2026-12-01T10:01:40Z"},
         {"id": 103, "name": "deploy", "status": "in_progress", "conclusion": None}]},
     "/repos/acme/widgets/pulls/7/commits": [
         {"sha": "c1aaaaaaaa", "commit": {"message": "first commit\n\nbody", "author": {"name": "A"}}, "author": {"login": "alice"}},

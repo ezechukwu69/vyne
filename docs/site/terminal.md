@@ -84,14 +84,32 @@ its own cell size and its own window, so what is about those is ignored.
 ## Programs in a Vyne terminal
 
 A program that runs in one of Vyne's own terminals (`project-shell`, an agent's terminal) may
-ask for the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)'s
-first flag, to disambiguate escape codes: `CSI > 1 u` pushes it, `CSI < u` pops it, `CSI = 1 u`
-sets it and `CSI ? u` asks what is in force. While it is, Esc is sent as `CSI 27 u`, and Control
-or Meta (as Alt) with a character, Enter, Tab or Backspace as `CSI code ; modifiers u`, so that
-`C-i` is not Tab, `C-m` not Enter, `C-[` not Esc and `M-x` not Esc then x. Plain typing and the
-arrow and other keys are sent as before. The other flags (events, alternate keys, all keys as
-escape codes, text) need Shift, Super and key releases, which Vyne's keys do not carry yet, so a
-program that asks for them is told only flag 1 is on.
+ask for the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/):
+`CSI > flags u` pushes flags, `CSI < n u` pops them, `CSI = flags ; mode u` sets them and
+`CSI ? u` asks what is in force. The main and the alternate screen keep their own, a reset
+clears them, and each terminal has its own, so switching buffers changes nothing in another.
+
+| Flag | What Vyne sends |
+|---|---|
+| 1 disambiguate | Esc, Control and Alt chords, and Enter, Tab and Backspace with a modifier, as `CSI code ; modifiers u`; modified arrows, Home, End, Delete and Page keys as `CSI 1 ; modifiers A` and the like |
+| 2 event types | `:2` for a repeat and `:3` for a release, of keys sent as escape codes (Enter, Tab and Backspace release only with flag 8) |
+| 4 alternate keys | the shifted key beside the key, as `97:65` |
+| 8 all keys | every key as an escape code, plain typing too |
+| 16 text | with 8, the character typed |
+
+Shift is part of the report, so `C-i` is not Tab, `C-S-a` is not `C-a` and `S-RET` is not Enter;
+the editor's own bindings are unchanged by it.
+
+Not sent: modifier keys pressed alone, Super and the lock keys, the base layout key, and the
+keys Vyne has no name for (F-keys, Insert, keypad). Shifted punctuation is read as on a US
+keyboard. Text from an input method or a paste stays text. In a terminal client:
+
+- what the outer terminal cannot tell apart cannot be passed on: Shift with Control, repeats
+  and releases need it to speak the protocol itself;
+- plain typing has no releases.
+
+OSC 8 links to web addresses are clickable under both emulators; the question shows the
+link's target, not its text.
 
 ## Limits
 

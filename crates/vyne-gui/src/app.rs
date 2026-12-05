@@ -26,10 +26,10 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
     App, AssetSource, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent,
-    MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
-    StrikethroughStyle, Task, TextRenderingMode, TextRun, TitlebarOptions, UTF16Selection,
-    UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, font, point, prelude::*, px, rgb, size,
+    KeyUpEvent, MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
+    SharedString, StrikethroughStyle, Task, TextRenderingMode, TextRun, TitlebarOptions,
+    UTF16Selection, UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance,
+    WindowBounds, WindowOptions, font, point, prelude::*, px, rgb, size,
 };
 use vyne_client::connection::{Connection, Incoming, capabilities};
 use vyne_client::icons::Icon;
@@ -252,7 +252,11 @@ fn board_options(
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
     let server = socket.to_owned();
-    let start = move |agent: &str, model: Option<&str>, directory: &Path, prompt: &str| {
+    let start = move |agent: &str,
+                      model: Option<&str>,
+                      directory: &Path,
+                      prompt: &str,
+                      remote: Option<(&str, &str)>| {
         // shortcut: only agents whose command takes a first prompt as its argument, checked
         // for these two; add others once their command lines are checked.
         let (title, program) = match agent {
@@ -265,7 +269,14 @@ fn board_options(
             return Err(format!("{shown} is not a folder on this computer"));
         }
         let args = vyne_server::agent_args(model, prompt);
-        vyne_server::request_agent_terminal(&server, title, program, args, directory)
+        let Some((host, root)) = remote else {
+            return vyne_server::request_agent_terminal(
+                &server, title, program, args, directory, "",
+            );
+        };
+        // On the Board's job thread: connecting and cloning do not hold up the window.
+        let there = vyne_script::ready_remote_project(host, directory, root, &server)?;
+        vyne_server::request_agent_terminal(&server, title, program, args, Path::new(&there), host)
     };
     let acp = || {
         vyne_script::acp_listing()
@@ -785,6 +796,8 @@ impl Editor {
             typed: keystroke.key_char.clone(),
             control: modifiers.control,
             meta: modifiers.alt,
+            shift: modifiers.shift,
+            repeat: event.is_held,
         };
         // The cursor holds still, and lit, while keys come.
         self.blinking = None;
@@ -797,6 +810,11 @@ impl Editor {
             }
             cx.stop_propagation();
         }
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.clone();
+        self.happened(Event::KeyUp { key }, cx);
     }
 
     /// Moves the division being dragged to where the pointer is, if the button is
@@ -1002,7 +1020,8 @@ impl Render for Editor {
         } else {
             viewport
         };
-        let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces);
+        let keys = view.map_or(0, |view| view.key_row.len());
+        let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces, keys);
         self.frontend.handle(Event::Resize(rows), Instant::now());
         let palette = Palette::new(&self.frontend.model().style, dark);
         let font = editor_font(&metrics, &metrics.interface_font);
@@ -1027,12 +1046,14 @@ impl Render for Editor {
             missing,
             themes,
             workspaces,
+            keys,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
         let editor = painter
             .draw(&self.frontend, frame)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_mouse_move(cx.listener(Self::drag_to))
             .on_mouse_up(
                 MouseButton::Left,

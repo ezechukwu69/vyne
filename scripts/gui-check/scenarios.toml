@@ -33,6 +33,13 @@ fixture = "project"
 keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
 
 [[scenario]]
+name = "status-line-hidden"
+design = "Main.dc.html"
+about = "The splits without status lines: windows take the rows, stacked ones parted by a rule"
+fixture = "status-hidden"
+keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
+
+[[scenario]]
 name = "dired"
 about = "Directory editor with a mark and a deletion flag"
 fixture = "project"
@@ -364,6 +371,18 @@ fixture = "agent-picker"
 keys = "wait:1000 ctrl-c a s wait:1000"
 
 [[scenario]]
+name = "agent-picker-remote"
+about = "Starting an agent on another machine: the host, the user, the folder there"
+fixture = "agent-picker-remote"
+keys = "wait:1000 ctrl-c a s wait:1500 alt-x type(gc-remote) enter wait:1000"
+
+[[scenario]]
+name = "agent-picker-browse"
+about = "The agent picker docked, its project asked in the minibuffer's file prompt"
+fixture = "agent-picker-browse"
+keys = "wait:1000 ctrl-c a s wait:1500 alt-x type(gc-browse) enter wait:1500"
+
+[[scenario]]
 name = "review-diff"
 design = "ReviewDiff.dc.html"
 about = "A pull request in the diff view: header, files, review threads, checks"
@@ -376,14 +395,14 @@ name = "review-checks"
 design = "PrChecks.dc.html"
 about = "Checks of the pull request in place: a failing one's log"
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down enter wait-for:errors+first wait:400"
 
 [[scenario]]
 name = "review-commits"
 design = "PrCommits.dc.html"
 about = "A pull request commit by commit"
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 m wait-for:Showing+commit wait-for:all+changes wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 m wait-for:commit+1+of+3 wait-for:All+changes wait:400"
 
 [[scenario]]
 name = "review-signin"

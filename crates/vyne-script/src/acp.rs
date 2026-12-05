@@ -3,10 +3,12 @@
 //! read it as lists of text and do what the user chose. See `docs/features/agent.md`.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use vyne_acp::carry::{self, Plan};
 use vyne_acp::model::{AskKind, Entry, Role, ToolStatus, Turn};
+use vyne_acp::remote::{self, Remote};
 use vyne_acp::{Agent, Answer, Config, Options, registry};
 
 use crate::monitor::{self, Stop, Tracked};
@@ -538,4 +540,185 @@ pub(crate) fn acp_wrote(id: isize, write: isize, why: String) -> Result<(), Stri
 /// Writes an edit to the file itself, for a file no buffer holds.
 pub(crate) fn acp_write_to_disk(id: isize, write: isize) -> Result<(), String> {
     agent(id)?.write_to_disk(number(write, "write")?)
+}
+
+/// Readies the folder for a project of this machine on the host, in `root` there by the
+/// project's last name, cloned when missing (without the uncommitted work), as the Board's
+/// "start agent" does. Returns the folder made whole. A password, passphrase or host key the
+/// login asks for is asked in the editor of the server at `server` (`vyne askpass`), once for
+/// the shared connection the agent's terminal then rides.
+pub fn ready_remote_project(
+    host: &str,
+    project: &Path,
+    root: &str,
+    server: &Path,
+) -> Result<String, String> {
+    let name = project
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("{} has no folder name", project.display()))?;
+    let root = if root.is_empty() {
+        "~"
+    } else {
+        root.trim_end_matches('/')
+    };
+    let mut remote = Remote::parse(host)?.ok_or("say which host")?;
+    if let Ok(program) = crate::vcjj::vyne_program() {
+        remote.askpass = pairs(&crate::vcaskpass::settings(&program, server));
+    }
+    remote.open()?;
+    let folder = format!("{root}/{name}");
+    let plan = Plan {
+        clone: true,
+        ..Plan::default()
+    };
+    let work = carry::prepare(&remote, project, &folder, &plan)?;
+    remote.expand(&work)
+}
+
+/// A folder made whole (`~` and `..` resolved) and the folders in it, sorted, hidden ones
+/// left out: on this machine when host is "", else on the host, after connecting. It reads
+/// the disk or connects, so it is for a task.
+pub(crate) fn folder_list(host: String, dir: String) -> Result<Vec<String>, String> {
+    let (whole, names) = match remote_of(&host)? {
+        Some(remote) => {
+            remote.open()?;
+            remote.folders(&dir)?
+        }
+        None => local_folders(&dir)?,
+    };
+    Ok(std::iter::once(whole).chain(names).collect())
+}
+
+fn local_folders(dir: &str) -> Result<(String, Vec<String>), String> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_owned());
+    let path = match dir.strip_prefix('~') {
+        _ if dir.is_empty() => PathBuf::from(&home),
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            PathBuf::from(format!("{home}{rest}"))
+        }
+        _ => PathBuf::from(dir),
+    };
+    let whole = path
+        .canonicalize()
+        .map_err(|e| format!("{dir} is not a folder here: {e}"))?;
+    let mut names: Vec<String> = std::fs::read_dir(&whole)
+        .map_err(|e| format!("{}: {e}", whole.display()))?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    Ok((whole.display().to_string(), names))
+}
+
+/// The host of this text, whose login asks for a password, passphrase or host key in the
+/// editor (`vyne askpass`, as Git's remote commands do) when this server allows it.
+fn remote_of(host: &str) -> Result<Option<Remote>, String> {
+    Ok(Remote::parse(host)?.map(|mut remote| {
+        remote.askpass = pairs(&crate::vcaskpass::environment());
+        remote
+    }))
+}
+
+/// `NAME=value` settings as the pairs a [`Remote`]'s `askpass` holds.
+fn pairs(settings: &[String]) -> Vec<(String, String)> {
+    settings
+        .iter()
+        .filter_map(|set| set.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+/// The machines an agent can run on, as rows of the host (as `agent-terminal-launch-on!` takes it), its
+/// name and what it is: the hosts of `~/.ssh/config`, then the tailnet's machines when the
+/// `tailscale` program is there. It runs `tailscale status`, so it is for a task.
+pub(crate) fn remote_hosts() -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".ssh/config"))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| remote::ssh_config_hosts(&text))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|h| vec![format!("ssh:{h}"), h, "ssh config".to_owned()])
+        .collect();
+    // macOS's app keeps its program inside the app when it is not on the PATH.
+    let tailscale = [
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    ]
+    .into_iter()
+    .find(|p| registry::on_path(p) || std::path::Path::new(p).is_file());
+    let status = tailscale.and_then(|program| {
+        std::process::Command::new(program)
+            .args(["status", "--json"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+    });
+    if let Some(out) = status.filter(|o| o.status.success()) {
+        for peer in remote::tailscale_peers(&String::from_utf8_lossy(&out.stdout)) {
+            let (via, how) = if peer.ssh {
+                ("tailscale", "tailscale ssh")
+            } else {
+                ("ssh", "ssh")
+            };
+            let state = if peer.online { "online" } else { "offline" };
+            rows.push(vec![
+                format!("{via}:{}", peer.address),
+                peer.name,
+                format!("Tailscale, {state}, {}, {how}", peer.os),
+            ]);
+        }
+    }
+    rows
+}
+
+/// Whether the program is installed on the host, as its login shell finds it; an error says
+/// why not, or why the host could not be reached. It connects, so it is for a task.
+pub(crate) fn remote_check(host: String, program: String) -> Result<(), String> {
+    let remote = remote_of(&host)?.ok_or("say which host")?;
+    remote.open()?;
+    remote.check_program(&program)
+}
+
+/// Readies the folder on the host an agent works in: clones this machine's project there
+/// when it is missing and clone is #t, makes a new worktree there on branch when it is not
+/// "", and carries the uncommitted work over when carry is #t. Returns the folder the agent
+/// works in, the folder named (with `~` made whole), and the worktree's folder and branch
+/// ("" when none was made). It connects, so it is for a task.
+pub(crate) fn remote_prepare(
+    host: String,
+    project: String,
+    folder: String,
+    clone: bool,
+    carry: bool,
+    branch: String,
+) -> Result<Vec<String>, String> {
+    let remote = remote_of(&host)?.ok_or("say which host")?;
+    remote.open()?;
+    let named = if folder.trim().is_empty() {
+        &project
+    } else {
+        folder.trim()
+    };
+    let dir = remote.expand(named)?;
+    let worktree = (!branch.is_empty()).then(|| {
+        let at = format!(
+            "{}-wt/{}",
+            dir.trim_end_matches('/'),
+            branch.replace('/', "-")
+        );
+        (at, branch.clone())
+    });
+    let plan = Plan {
+        clone,
+        carry,
+        worktree: worktree.clone(),
+    };
+    let work = carry::prepare(&remote, std::path::Path::new(&project), &dir, &plan)?;
+    let (at, branch) = worktree.unwrap_or_default();
+    Ok(vec![work, dir, at, branch])
 }

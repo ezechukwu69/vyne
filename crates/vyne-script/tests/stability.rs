@@ -99,3 +99,89 @@ fn what_this_version_of_the_interface_promised_is_still_there() {
          {new:#?}"
     );
 }
+
+/// The symbols of Scheme code, leaving out comments, strings and characters.
+fn symbols(code: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut word = String::new();
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ';' => {
+                chars.find(|&c| c == '\n');
+            }
+            '"' => {
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => drop(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            // `#\(` and the like are characters, not brackets.
+            '\\' if word == "#" => {
+                chars.next();
+            }
+            c if !c.is_whitespace() && !"()[]{}'`,".contains(c) => {
+                word.push(c);
+                continue;
+            }
+            _ => {}
+        }
+        found.insert(std::mem::take(&mut word));
+    }
+    found.insert(word);
+    found
+}
+
+/// Every package Vyne comes with lists, in its `api-used.txt`, the API version it
+/// needs and each function of that API it calls.
+#[test]
+fn the_packages_say_what_they_use_of_the_api() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for package in fs::read_dir(here.join("packages")).unwrap() {
+        let package = package.unwrap().path();
+        let name = package.file_name().unwrap().to_string_lossy().into_owned();
+        let manifest = fs::read_to_string(package.join("vyne-package")).unwrap();
+        let version = manifest
+            .lines()
+            .find_map(|line| line.strip_prefix("api "))
+            .expect("an api line");
+        let promised = fs::read_to_string(here.join(format!("api/{version}.txt"))).unwrap();
+        let functions: BTreeSet<&str> = promised
+            .lines()
+            .filter_map(|line| line.strip_prefix("function ("))
+            .filter_map(|call| call.split([' ', ')']).next())
+            .collect();
+        let mut written = BTreeSet::new();
+        for file in fs::read_dir(&package).unwrap() {
+            let file = file.unwrap().path();
+            if file.extension().is_some_and(|kind| kind == "scm") {
+                written.extend(symbols(&fs::read_to_string(file).unwrap()));
+            }
+        }
+        let mut text = format!(
+            "# The functions of API {version} that {name} calls, kept by a test: \
+             see docs/site/packages.md.\napi {version}\n"
+        );
+        for used in written
+            .iter()
+            .filter(|one| functions.contains(one.as_str()))
+        {
+            text += used;
+            text.push('\n');
+        }
+        let file = package.join("api-used.txt");
+        if std::env::var_os("VYNE_BLESS").is_some() {
+            fs::write(&file, text).unwrap();
+        } else {
+            let listed = fs::read_to_string(&file).unwrap_or_default();
+            assert_eq!(
+                listed, text,
+                "{name}/api-used.txt is not what {name} uses: run with VYNE_BLESS=1 \
+                 cargo test -p vyne-script --test all stability::"
+            );
+        }
+    }
+}

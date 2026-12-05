@@ -218,7 +218,7 @@ fn start(
     hear: Hear,
 ) -> io::Result<(Group, Option<SyncSender<Vec<u8>>>)> {
     let none = || io::Error::other("it has no command");
-    let (program, arguments) = command.split_first().ok_or_else(none)?;
+    let (program, _) = command.split_first().ok_or_else(none)?;
     // One pipe for both, so that what it prints stays in order.
     let (mut output, input) = io::pipe()?;
     let (parts, read) = mpsc::sync_channel::<Vec<u8>>(HELD);
@@ -239,20 +239,36 @@ fn start(
                 }
             }
         })?;
+    // In a directory of another machine, it runs there (M23). Its input is then held
+    // open even if it reads none: that it ends is how the other side hears to stop.
+    let remote = vyne_core::remote::Name::of(directory);
+    let there = remote
+        .as_ref()
+        .map(|name| vyne_core::remote::process(name, command, reads))
+        .transpose()
+        .map_err(io::Error::other)?;
+    let (runs, at) = match &there {
+        Some(argv) => (argv.as_slice(), std::env::temp_dir()),
+        None => (command, directory.to_path_buf()),
+    };
+    let Some((first, rest)) = runs.split_first() else {
+        return Err(io::Error::other("there is no command"));
+    };
     // The command, and with it this end of the pipe, goes at the end of this line.
-    let stdin = match reads {
+    let stdin = match reads || remote.is_some() {
         true => Stdio::piped(),
         false => Stdio::null(),
     };
-    let mut child = Command::new(program)
-        .args(arguments)
-        .current_dir(directory)
+    let mut child = Command::new(first)
+        .args(rest)
+        .current_dir(at)
         .stdin(stdin)
         .stdout(input.try_clone()?)
         .stderr(input)
         .process_group(0)
         .spawn()?;
-    let theirs_to_read = child.stdin.take();
+    let mut theirs_to_read = child.stdin.take();
+    let held = (!reads).then(|| theirs_to_read.take()).flatten();
     // Listed in the process monitor until it has been waited for.
     vyne_script::monitor::track(vyne_script::monitor::Tracked {
         pid: child.id(),
@@ -272,7 +288,10 @@ fn start(
     let theirs = group.clone();
     thread::Builder::new()
         .name("vyne-process".to_owned())
-        .spawn(move || pass_on(child, &read, &theirs, buffer, process, &hear))
+        .spawn(move || {
+            pass_on(child, &read, &theirs, buffer, process, &hear);
+            drop(held);
+        })
         .inspect_err(|_| group.signal(Signal::KILL))?;
     let writer = theirs_to_read
         .map(write_to)

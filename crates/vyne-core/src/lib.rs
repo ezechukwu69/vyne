@@ -36,6 +36,7 @@ mod pairs;
 pub mod project;
 mod project_search;
 mod prompt;
+pub mod remote;
 mod scan;
 mod script;
 mod search;
@@ -79,13 +80,15 @@ pub use editor::{
 };
 pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};
 pub use editor::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
-pub use editorconfig::{editorconfig, editorconfig_root};
+pub use editorconfig::{editorconfig, editorconfig_format, editorconfig_root};
 pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
     keep_state_in, size_text, state_directory,
 };
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_groups, regexp_lines};
-pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
+pub use format::{
+    AskedFormat, Charset, DecodeError, FileFormat, LineEnding, decode, decode_as, encode,
+};
 pub use git::{
     COMPARED_BYTES, CompareJob, Comparison, GIT_SETTING, GitFile, GitState, change_mark,
     line_changes, lines_bytes,

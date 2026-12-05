@@ -4912,6 +4912,20 @@ Example:
 (%tool-found? "sh")
 ```
 
+## `%tools-trusted?`
+
+```scheme
+(%tools-trusted? directory root)
+```
+
+Whether the tools a project configures may be run.
+
+Example:
+
+```scheme
+(%tools-trusted? "" "/tmp")
+```
+
 ## `%transpose`
 
 ```scheme
@@ -4938,6 +4952,20 @@ Example:
 
 ```scheme
 (lambda () (%trust-settings! "/tmp/vyne" "/tmp" "line-numbers off"))
+```
+
+## `%trust-tools!`
+
+```scheme
+(%trust-tools! directory root trusted)
+```
+
+Keep whether the tools a project configures may be run.
+
+Example:
+
+```scheme
+(lambda () (%trust-tools! "/tmp/vyne" "/tmp" #t))
 ```
 
 ## `%typed-command`

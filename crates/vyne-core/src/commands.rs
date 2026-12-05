@@ -420,7 +420,15 @@ fn self_insert(context: &mut Context<'_>) -> Result<(), CommandError> {
     {
         let before = context.buffer().text().to_string();
         let length = before.len();
-        if let Some(path) = prompt::from_home(&text, home) {
+        if text == ":"
+            && let Some(name) = crate::remote::restart(&before, home)
+        {
+            return replace(context, std::iter::once(0..length).collect(), 0, &name);
+        }
+        // `~` in a name on another machine is the home there.
+        if let Some(path) = prompt::from_home(&text, home)
+            && crate::remote::Name::parse(&before).is_none()
+        {
             return replace(context, std::iter::once(0..length).collect(), 0, &path);
         }
         // Whoever types `~/` out of habit already has the slash.

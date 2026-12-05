@@ -6,7 +6,16 @@ use crate::common;
 
 use common::*;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+/// The terminals queued for agents are the process's: tests that queue or start them take
+/// turns, or one starts (and so takes) the terminal another queued.
+static TERMINALS: Mutex<()> = Mutex::new(());
+
+fn terminals_turn() -> std::sync::MutexGuard<'static, ()> {
+    TERMINALS.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn fake() -> Option<PathBuf> {
     let found = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/fake-acp-agent");
@@ -337,6 +346,7 @@ fn the_panel_folds_a_step_pauses_after_it_and_keeps_what_is_mentioned() {
 
 #[test]
 fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
+    let _turn = terminals_turn();
     let mut s = Server::new();
     s.eval(
         r#"(define tab (agent-terminal-launch! "Launch test" "claude" (list "--x") "/tmp"))
@@ -345,9 +355,9 @@ fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
                         (equal? (list-tail (car mine) 2)
                                 (list "env" (string-append "VYNE_BOARD_TERMINAL=" tab) "claude" "--x")))
              (error "not queued as an env command" mine))
-           (unless (member (list tab "running") (agent-terminals)) (error "not known"))
+           (unless (member (list tab "running" "") (agent-terminals)) (error "not known"))
            (agent-terminal-ended! tab #f)
-           (unless (member (list tab "exited") (agent-terminals)) (error "not ended"))"#,
+           (unless (member (list tab "exited" "") (agent-terminals)) (error "not ended"))"#,
     )
     .unwrap();
     // A relative folder is refused.
@@ -359,6 +369,7 @@ fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
 
 #[test]
 fn choosing_an_agent_for_a_terminal_queues_it_in_the_project() {
+    let _turn = terminals_turn();
     let mut s = Server::new();
     s.run("C-c a t");
     s.run("C l a u d e SPC C o d e RET");
@@ -452,4 +463,126 @@ fn a_worktree_made_for_an_agent_that_did_not_start_is_taken_away() {
     assert_ne!(git(&["branch", "--list", "agent/try"]), "");
     let _ = std::fs::remove_dir_all(made.parent().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_agent_for_a_terminal_on_a_host_runs_through_ssh_in_its_folder_there() {
+    let _turn = terminals_turn();
+    let mut s = Server::new();
+    s.eval(
+        r#"(define tab (agent-terminal-launch-on! "Remote test" "claude" (list "--x") "~/my work" "ssh:devbox"))
+           (unless (string-contains? tab "@ devbox") (error "the tab names the host" tab))
+           (define mine (car (filter (lambda (r) (equal? (car r) tab)) (agent-terminal-take!))))
+           (define command (list-tail mine 2))
+           (unless (and (member "ssh" command) (member "-t" command) (member "devbox" command))
+             (error "not an ssh -t command" command))
+           (define script (car (reverse command)))
+           (unless (and (string-contains? script "HOME") (string-contains? script "/my work")
+                        (string-contains? script "claude") (string-contains? script "--x"))
+             (error "the script" script))
+           (unless (member (list tab "running" "devbox") (agent-terminals)) (error "the host is not kept"))
+           (unless (equal? (%agent-at-host "proj" "devbox") "proj @ devbox") (error "where"))
+           (define (login host user) (%agent-login (hash 'host host 'user user)))
+           (unless (equal? (login "ssh:box" "ada") "ssh:ada@box") (error "ssh user"))
+           (unless (equal? (login "tailscale:pi.ts.net" "ada") "tailscale:ada@pi.ts.net") (error "tailscale user"))
+           (unless (equal? (login "box" "ada") "ada@box") (error "plain user"))
+           (unless (equal? (login "ssh:bo@box" "ada") "ssh:bo@box") (error "a user typed stays"))
+           (unless (equal? (login "ssh:box" "") "ssh:box") (error "no user"))"#,
+    )
+    .unwrap();
+    assert!(
+        s.eval(r#"(agent-terminal-launch-on! "x" "claude" (list) "~" "ssh:-oProxyCommand=x")"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_host_that_cannot_be_reached_is_said_in_the_picker() {
+    let mut s = Server::new();
+    s.command(
+        "t-begin",
+        "C-c 1",
+        r#"(ui-open! cx "agent-picker" %agent-picker)
+           (ui-set-state! cx %agent-picker
+             (%agent-begin! cx (hash 'agents (%agent-choices) 'agent (%agent-first-terminal (%agent-choices)) 'project "/tmp" 'prompt "" 'note ""
+                                     'worktree #f 'branch "" 'host "ssh:vyne-test.invalid" 'hosts (list)
+                                     'folder "" 'clone #f 'carry #f)))"#,
+    );
+    s.run("C-c 1");
+    let note = |s: &mut Server| {
+        s.eval(r#"(unless (string-contains? (hash-ref (ui-state "*agent-start*") 'note) "Cannot reach vyne-test.invalid") (error (hash-ref (ui-state "*agent-start*") 'note)))"#)
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while let Err(why) = note(&mut s) {
+        assert!(Instant::now() < end, "{why}");
+        s.take_reports();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // An ACP agent on a host is not started: the picker says to choose a terminal one.
+    s.eval(
+        r#"(let ([state (%agent-begin! #f (hash 'agents (list (list "acp" "x (ACP)" "agent panel" #t "x" "x" "" #f)) 'agent 0
+                                              'project "/tmp" 'prompt "" 'note "" 'worktree #f 'branch ""
+                                              'host "ssh:box" 'hosts (list) 'folder "" 'clone #f 'carry #f))])
+             (unless (string-contains? (hash-ref state 'note) "runs in a terminal") (error (hash-ref state 'note))))"#,
+    )
+    .unwrap();
+    s.eval(r#"(unless (= (%agent-first-terminal (list (list "acp") (list "terminal"))) 1) (error "first"))"#)
+        .unwrap();
+}
+
+#[test]
+fn a_terminal_agent_a_task_readied_on_a_host_is_started_by_agent_started() {
+    let _turn = terminals_turn();
+    let mut s = Server::new();
+    // As the picker's task answers once the folder there is ready; the .invalid host keeps it
+    // offline, and ssh fails inside the terminal after the tab is made.
+    s.command(
+        "t-ready",
+        "C-c 1",
+        r#"(ui-open! cx "agent-picker" %agent-picker)
+           (start-task! cx "t" "agent-started"
+             (lambda () (list "terminal" "Claude Code" "claude" "/tmp" "ssh:vyne-test.invalid")))"#,
+    );
+    s.run("C-c 1");
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        s.settle();
+        let heard = s.heard();
+        if heard
+            .iter()
+            .any(|said| said.contains("Started Claude Code on ssh:vyne-test.invalid"))
+        {
+            break;
+        }
+        assert!(Instant::now() < end, "{heard:?}");
+        s.take_reports();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s.eval(r#"(unless (pair? (filter (lambda (t) (equal? (list-ref t 2) "vyne-test.invalid")) (agent-terminals))) (error "not started"))"#)
+        .unwrap();
+}
+
+#[test]
+fn the_folder_prompt_lists_the_folders_of_what_is_typed_and_a_choice_fills_the_field() {
+    let top = std::env::temp_dir().join(format!("vyne-browse-{}", std::process::id()));
+    for sub in ["b", "a/inner", ".hidden"] {
+        std::fs::create_dir_all(top.join(sub)).unwrap();
+    }
+    let top = top.canonicalize().unwrap();
+    let t = top.display();
+    let mut s = Server::new();
+    // The source, as the prompt runs it; host "" lists this machine, as folder-list does.
+    s.eval(&format!(
+        r#"(let ([found (map car ((%agent-remote-folders "") "{t}/"))])
+             (unless (equal? found (list "{t}/" "{t}/a/" "{t}/b/")) (error found)))"#
+    ))
+    .unwrap();
+    s.eval(&format!(
+        r#"(let ([found ((%agent-remote-folders "") "{t}/none/x")])
+             (unless (and (= (length found) 2) (string-contains? (cadr (car found)) "not a folder")) (error found)))"#
+    ))
+    .unwrap();
+    s.eval(r#"(unless (and (equal? (%agent-no-slash "~/w/") "~/w") (equal? (%agent-no-slash "/") "/")) (error "slash"))"#)
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&top);
 }

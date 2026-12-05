@@ -106,6 +106,10 @@ impl Hits {
 pub struct Shared {
     size: AtomicU32,
     bar: AtomicBool,
+    /// The lines the message area takes less one: a grid of keys is two.
+    extra: AtomicU32,
+    /// Whether the status lines are hidden.
+    bare: AtomicBool,
     hits: Mutex<Hits>,
 }
 
@@ -132,11 +136,25 @@ impl Shared {
         self.bar.store(bar, Ordering::Relaxed);
     }
 
+    /// How many lines the message area takes.
+    pub fn set_lines(&self, lines: usize) {
+        self.extra
+            .store(lines.saturating_sub(1) as u32, Ordering::Relaxed);
+    }
+
+    /// Whether windows have status lines.
+    pub fn set_status(&self, status: bool) {
+        self.bare.store(!status, Ordering::Relaxed);
+    }
+
     /// The lines of text that fit: the screen less the bar of workspaces, the message
     /// area and the last window's status line.
     pub fn rows(&self) -> u32 {
         let (_, height) = self.size();
-        let taken = 2 + usize::from(self.bar.load(Ordering::Relaxed));
+        let taken = 1
+            + usize::from(!self.bare.load(Ordering::Relaxed))
+            + usize::from(self.bar.load(Ordering::Relaxed))
+            + self.extra.load(Ordering::Relaxed) as usize;
         height.saturating_sub(taken).max(1) as u32
     }
 
@@ -467,6 +485,8 @@ mod tests {
         assert_eq!(shared.rows(), 22);
         shared.set_bar(true);
         assert_eq!(shared.rows(), 21);
+        shared.set_status(false);
+        assert_eq!(shared.rows(), 22);
         shared.resize(10, 1);
         assert_eq!(shared.rows(), 1);
     }

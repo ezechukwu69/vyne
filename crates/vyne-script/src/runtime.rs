@@ -764,6 +764,7 @@ fn engine(
     crate::vcsplit::register(&mut engine);
     crate::vcstash::register(&mut engine);
     crate::vctodo::register(&mut engine);
+    crate::remote_directories::register(&mut engine);
     crate::http::register(&mut engine);
     crate::forge::register(&mut engine);
     crate::suggest::register(&mut engine);

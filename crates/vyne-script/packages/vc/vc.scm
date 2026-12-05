@@ -5705,18 +5705,28 @@
   (define file-records (of-kind "file"))
   (define (sum-of at)
     (foldl (lambda (record total) (+ total (string->number (vc-rf record at)))) 0 file-records))
-  (add! (string-append (vc-review-ref view (vc-rf pull 0)) "  " (vc-rf pull 1) "  " (vc-rf pull 3)
-                       (if (equal? (vc-rf pull 4) "true") " draft" "")
-                       "  " (vc-review-forge-name view) " " (hash-ref view "host") "/" (hash-ref view "repo"))
-        (list "head"))
-  (add! (string-append (vc-rf pull 6) " → " (vc-rf pull 5) "  by " (vc-rf pull 2) "  "
-                       (vc-review-plural (length file-records) "file" "files")
-                       " · +" (number->string (sum-of 3)) " −" (number->string (sum-of 4)))
-        (list "head"))
   (define merge (let ([found (of-kind "merge")]) (and (pair? found) (car found))))
-  (unless (and (null? checks) (not merge))
-    (add! (vc-review-join (list (vc-review-checks-line checks) (vc-review-merge-word merge))) (list "head")))
-  (when alt
+  ;; The right end of a line of the header, set against the window's edge as the design has it.
+  (define room (max 60 (- (or (hash-try-get view "width") 100) 3)))
+  (define (apart left right)
+    (if (equal? right "")
+        left
+        (string-append left (vc-fh-spaces (max 2 (- room (string-length left) (string-length right)))) right)))
+  (add! (apart (string-append (vc-review-ref view (vc-rf pull 0)) "  " (vc-rf pull 1) "   " (vc-rf pull 3)
+                              (if (equal? (vc-rf pull 4) "true") " draft" "") " ")
+               (if (equal? (hash-ref view "mode") "commit")
+                   (string-append " commit " (number->string (+ 1 (hash-ref view "commit"))) " of " (number->string (length commits)) " ")
+                   (string-append " " (vc-review-forge-name view) "  " (hash-ref view "host") "/" (hash-ref view "repo"))))
+        (list "head"))
+  (add! (apart (string-append (vc-rf pull 6) " → " (vc-rf pull 5) "  by " (vc-review-initial (vc-rf pull 2)) " " (vc-rf pull 2) "  "
+                              (vc-review-plural (length file-records) "file" "files")
+                              " · +" (number->string (sum-of 3)) " −" (number->string (sum-of 4)))
+               (if (and (null? checks) (not merge))
+                   ""
+                   (string-append (vc-review-join (list (vc-review-checks-line checks) (vc-review-merge-word merge)))
+                                  "   C  checks")))
+        (list "head"))
+  (when (and alt (not (equal? (hash-ref view "mode") "commit")))
     (add! (vc-review-alt-line view pull commits) (list "head")))
   (add! (string-append (if (hash-ref view "details") "▾" "▸") " details") (list "details"))
   (when (hash-ref view "details")
@@ -5881,6 +5891,45 @@
   (forge-pending (hash-ref view "root") (hash-ref view "owner") (hash-ref view "name")
                  (hash-ref view "number") op fields))
 
+;; The commits beside the changes of one of them: a panel to the left, newest first, with the one
+;; shown marked. It stays when the whole pull request is shown again, marking "All changes".
+(define vc-commits-pane-name "*vc-commits*")
+(define-major-mode "vc-commits-mode" "Commits"
+  "The commits of a pull request, beside the changes of the one the review shows."
+  (list))
+(set-setting-for! (list 'mode 'vc-commits-mode) 'line-numbers 'off)
+(display-rule! "vc-commits" (list "name" vc-commits-pane-name) (list "panel-left") (list 'columns 46) #f)
+
+(define (vc-review-commits-text view)
+  (define commits (vc-review-of-kind view "commit"))
+  (define at (hash-ref view "commit"))
+  (define whole (not (equal? (hash-ref view "mode") "commit")))
+  (define n (length commits))
+  (string-join
+   (append
+    (list (string-append "Commits in " (vc-review-number-word view) ", newest first")
+          (string-append (if whole "▸ " "  ") "All changes (" (vc-review-plural n "commit" "commits") ")"))
+    (let loop ([left (reverse commits)] [index (- n 1)] [out (list)])
+      (if (null? left)
+          (reverse out)
+          (loop (cdr left) (- index 1)
+                (cons (string-append (if (and (not whole) (= index at)) "▸ " "  ")
+                                     (vc-review-short (vc-rf (car left) 0) 7) "  " (vc-review-clip (vc-rf (car left) 1) 36))
+                      out))))
+    (list "" "Comments made here land on the lines of" "the whole pull request, as the forge" "keeps them."))
+   "\n"))
+
+(define (vc-review-commits-draw! cx name)
+  (define view (hash-ref vc-reviews name))
+  (when (or (equal? (hash-ref view "mode") "commit") (buffer-id cx vc-commits-pane-name))
+    (define text (vc-review-commits-text view))
+    (%declare-mode-files! vc-commits-pane-name "vc-commits-mode")
+    (if (buffer-id cx vc-commits-pane-name)
+        (begin (undecorate! cx vc-commits-pane-name)
+               (refresh-buffer-text-faced-at! cx vc-commits-pane-name text 0 (list)))
+        (begin (set-buffer-text! cx vc-commits-pane-name text)
+               (display-buffer cx vc-commits-pane-name)))))
+
 (define (vc-review-draw! cx name)
   (vc-review-put! name "pending"
                   (with-handler
@@ -5888,6 +5937,10 @@
                      (vc-review-put! name "notice" (string-append "The pending review cannot be read: " (vc-review-plain failure)))
                      (list))
                    (vc-review-records (vc-review-pending-op! name "load" (list)))))
+  ;; The commits panel, when it is or will be there, takes columns from the review.
+  (vc-review-put! name "width"
+                  (- (or (window-width cx (current-window cx)) 100)
+                     (if (or (equal? (hash-ref (hash-ref vc-reviews name) "mode") "commit") (buffer-id cx vc-commits-pane-name)) 62 0)))
   (define laid (vc-review-layout name))
   (define rows (cadr laid))
   (vc-review-put! name "rows" rows)
@@ -5895,6 +5948,7 @@
   (refresh-buffer-text-faced-at! cx name (car laid)
                                  (min (hash-ref (hash-ref vc-reviews name) "line") (- (length rows) 1))
                                  (caddr laid))
+  (vc-review-commits-draw! cx name)
   (vc-review-submit-redraw! cx name))
 
 (define (vc-review-read! cx name)
@@ -7134,27 +7188,45 @@
 (define (vc-checks-passed? check)
   (member (vc-rf check 1) (list "success" "neutral" "skipped" "stale")))
 
+(define vc-checks-pane-name "*vc-checks-log*")
+(define-major-mode "vc-checks-log-mode" "Check log"
+  "Read the log of a check, errors first. RET on an error shows it in the diff, n and p go between errors and l shows the whole log."
+  (list))
+(display-rule! "vc-checks-log" (list "name" vc-checks-pane-name) (list "reuse-window" "split-right") 55 #f)
+
+(define (vc-checks-duration seconds)
+  (define n (if (equal? seconds "") #f (string->number seconds)))
+  (cond [(not n) ""]
+        [(< n 60) (string-append (number->string n) "s")]
+        [else (string-append (number->string (quotient n 60)) "m " (if (< (remainder n 60) 10) "0" "") (number->string (remainder n 60)) "s")]))
+
+;; The checks, in groups with how long each ran; the log of one is in a pane beside.
 (define (vc-checks-layout name)
   (define state (hash-ref vc-checks name))
   (define view (hash-ref vc-reviews (hash-ref state "review")))
   (define pull (car (vc-review-of-kind view "pull")))
   (define checks (vc-review-of-kind view "check"))
-  (define log (hash-ref state "log"))
   (define lines (list))
   (define rows (list))
-  (define (add! line row)
+  (define specs (list))
+  (define (add! line row . faces)
+    (unless (null? faces)
+      (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
     (set! lines (cons line lines))
     (set! rows (cons row rows)))
-  (add! (string-append (if (vc-review-gitlab? view) "Pipeline" "Checks") " on " (vc-review-short (vc-rf pull 7) 7)
-                       " · " (vc-review-ref view (vc-rf pull 0)) " " (vc-rf pull 1))
+  (add! (string-append " " (vc-review-forge-name view) "  " (vc-review-ref view (vc-rf pull 0)) " " (vc-rf pull 1)
+                       "  " (vc-rf pull 6) " → " (vc-rf pull 5))
+        (list "plain"))
+  (add! (string-append (if (vc-review-gitlab? view) "Pipeline" "Checks") " on " (vc-review-short (vc-rf pull 7) 7))
         (list "plain"))
   (add! "" (list "plain"))
   (define (group! title found)
     (unless (null? found)
       (add! (string-append "▾ " title " (" (number->string (length found)) ")") (list "plain"))
       (for-each (lambda (check)
-                  (add! (string-append "  " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
-                                       (if (and log (equal? (car log) (vc-rf check 2)) (not (equal? (vc-rf check 2) ""))) "  ← log below" ""))
+                  (add! (let ([label (string-append "  " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0))]
+                              [took (vc-checks-duration (vc-rf check 4))])
+                          (if (equal? took "") label (string-append (vc-pad label 34) took)))
                         (list "check" (vc-rf check 2) (vc-rf check 0) (vc-rf check 3))))
                 found)
       (add! "" (list "plain"))))
@@ -7162,33 +7234,51 @@
   (group! "Running" (filter (lambda (check) (not (or (vc-checks-failed? check) (vc-checks-passed? check)))) checks))
   (group! "Passed" (filter vc-checks-passed? checks))
   (when (null? checks) (add! "No checks have run on this commit." (list "plain")))
-  (when log
-    (define records (caddr log))
-    (define counts (car records))
-    (define problems (filter (lambda (record) (equal? (car record) "problem")) records))
-    (define output (map (lambda (record) (vc-rf record 0)) (filter (lambda (record) (equal? (car record) "line")) records)))
-    (define whole (hash-ref state "whole"))
-    (add! (string-append (cadr log) " · log, " (vc-rf counts 0) " lines" (if (null? problems) "" " · errors first")) (list "log"))
-    (add! "" (list "plain"))
-    (for-each (lambda (problem)
-                (add! (string-append "  " (vc-rf problem 0) "  " (vc-review-clip (vc-rf problem 1) 110)) (list "problem" (vc-rf problem 2) #t))
-                (unless (equal? (vc-rf problem 2) "")
-                  (add! (string-append "         " (vc-rf problem 2) "   RET shows it in the diff") (list "problem" (vc-rf problem 2) #f))))
-              problems)
-    (when (null? problems) (add! "  No line of the log says error or warning." (list "plain")))
-    (add! "" (list "plain"))
-    (define shown (if whole output (if (> (length output) 15) (list-tail output (- (length output) 15)) output)))
-    (unless (equal? (length shown) (length output))
-      (add! (string-append "▸ " (number->string (- (length output) (length shown))) " earlier lines of output (l shows the whole log)") (list "plain")))
-    (when (and whole (> (length output) 15))
-      (add! "▾ The whole log (l shows the end only)" (list "plain")))
-    (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 160)) (list "plain"))) shown)
-    (when (< (string->number (vc-rf counts 1)) (string->number (vc-rf counts 0)))
-      (add! (string-append "(only the last " (vc-rf counts 1) " lines are kept)") (list "plain"))))
   (list (string-join (reverse lines) "\n") (reverse rows)))
+
+;; The log of the check read, errors first: for the pane beside the list.
+(define (vc-checks-log-layout state)
+  (define log (hash-ref state "log"))
+  (define records (caddr log))
+  (define counts (car records))
+  (define problems (filter (lambda (record) (equal? (car record) "problem")) records))
+  (define output (map (lambda (record) (vc-rf record 0)) (filter (lambda (record) (equal? (car record) "line")) records)))
+  (define whole (hash-ref state "whole"))
+  (define lines (list))
+  (define rows (list))
+  (define (add! line row)
+    (set! lines (cons line lines))
+    (set! rows (cons row rows)))
+  (add! (string-append (cadr log) " · log, " (vc-rf counts 0) " lines" (if (null? problems) "" " · errors first")) (list "log"))
+  (add! "" (list "plain"))
+  (for-each (lambda (problem)
+              (add! (string-append (vc-rf problem 0) ": " (vc-review-clip (vc-rf problem 1) 110)) (list "problem" (vc-rf problem 2) #t))
+              (unless (equal? (vc-rf problem 2) "")
+                (add! (string-append "  " (vc-rf problem 2) "  RET shows it in the diff") (list "problem" (vc-rf problem 2) #f)))
+              (add! "" (list "plain")))
+            problems)
+  (when (null? problems) (add! "No line of the log says error or warning." (list "plain")) (add! "" (list "plain")))
+  (define shown (if whole output (if (> (length output) 15) (list-tail output (- (length output) 15)) output)))
+  (unless (equal? (length shown) (length output))
+    (add! (string-append "▸ " (number->string (- (length output) (length shown))) " earlier lines of output (l shows the whole log)") (list "plain")))
+  (when (and whole (> (length output) 15))
+    (add! "▾ The whole log (l shows the end only)" (list "plain")))
+  (for-each (lambda (line) (add! (vc-review-clip line 160) (list "plain"))) shown)
+  (when (< (string->number (vc-rf counts 1)) (string->number (vc-rf counts 0)))
+    (add! (string-append "(only the last " (vc-rf counts 1) " lines are kept)") (list "plain")))
+  (list (string-join (reverse lines) "\n") (reverse rows)))
+
+;; The list a checks buffer or its log pane belongs to.
+(define (vc-checks-owner-review cx)
+  (define state (hash-try-get vc-checks (buffer-name cx)))
+  (and state (hash-ref state "review")))
+(define (vc-checks-owner name)
+  (define state (hash-try-get vc-checks name))
+  (if (and state (hash-try-get state "list")) (hash-ref state "list") name))
 
 (define (vc-checks-draw! cx name)
   (define laid (vc-checks-layout name))
+  (define state (hash-ref vc-checks name))
   (vc-checks-put! name "rows" (cadr laid))
   (cond
     [(buffer-id cx name)
@@ -7196,7 +7286,16 @@
      (refresh-buffer-text-faced-at! cx name (car laid)
                                     (min (hash-ref (hash-ref vc-checks name) "line") (- (length (cadr laid)) 1))
                                     (list))]
-    [else (set-buffer-text! cx name (car laid))]))
+    [else (set-buffer-text! cx name (car laid))])
+  (when (hash-ref state "log")
+    (define pane (vc-checks-log-layout state))
+    (set! vc-checks (hash-insert vc-checks vc-checks-pane-name
+                                 (hash "review" (hash-ref state "review") "list" name "rows" (cadr pane) "line" 0)))
+    (%declare-mode-files! vc-checks-pane-name "vc-checks-log-mode")
+    (if (buffer-id cx vc-checks-pane-name)
+        (begin (undecorate! cx vc-checks-pane-name)
+               (refresh-buffer-text-faced-at! cx vc-checks-pane-name (car pane) 0 (list)))
+        (set-buffer-text! cx vc-checks-pane-name (car pane)))))
 
 (define-command "vc-review-checks" "vc"
   "Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff."
@@ -7208,6 +7307,10 @@
       (set! vc-checks (hash-insert vc-checks name (hash "review" (buffer-name cx) "log" #f "whole" #f "line" 0 "rows" (list))))
       (%declare-mode-files! name "vc-checks-mode")
       (vc-checks-draw! cx name)
+      ;; The log's pane exists from the start, so that a log read later can be shown in it.
+      (unless (buffer-id cx vc-checks-pane-name)
+        (%declare-mode-files! vc-checks-pane-name "vc-checks-log-mode")
+        (set-buffer-text! cx vc-checks-pane-name ""))
       (display-buffer cx name))))
 
 (define (vc-checks-row cx)
@@ -7287,10 +7390,7 @@
        (vc-checks-put! name "log" (list (cadr data) (caddr data) (vc-review-records (list-tail data 4))))
        (vc-checks-put! name "whole" #f)
        (vc-checks-draw! cx name)
-       (let ([at (let loop ([left (hash-ref (hash-ref vc-checks name) "rows")] [n 0])
-                   (cond [(null? left) 0] [(equal? (car (car left)) "log") n] [else (loop (cdr left) (+ n 1))]))])
-         (vc-checks-put! name "line" at)
-         (vc-checks-draw! cx name))
+       (display-buffer cx vc-checks-pane-name)
        (message! cx "n and p go between errors, l shows the whole log")])))
 
 (define (vc-checks-jump! cx forward)
@@ -7319,13 +7419,13 @@
   "Show the whole of the log that is shown, or only its end."
   "l"
   (lambda (cx)
-    (define state (hash-try-get vc-checks (buffer-name cx)))
+    (define owner (vc-checks-owner (buffer-name cx)))
+    (define state (hash-try-get vc-checks owner))
     (cond
       [(not (and state (hash-ref state "log"))) (message! cx "No log is shown: RET on a check reads one")]
       [else
-       (vc-checks-put! (buffer-name cx) "whole" (not (hash-ref state "whole")))
-       (vc-checks-put! (buffer-name cx) "line" (vc-current-line cx))
-       (vc-checks-draw! cx (buffer-name cx))])))
+       (vc-checks-put! owner "whole" (not (hash-ref state "whole")))
+       (vc-checks-draw! cx owner)])))
 
 (define-command "vc-checks-browse" "vc"
   "Open the page of the check at point on its forge."
@@ -7342,17 +7442,29 @@
  (lambda (binding) (bind-key-in "vc-checks-mode" (car binding) (cadr binding)))
  (list (list "RET" "vc-checks-open") (list "n" "vc-checks-next") (list "p" "vc-checks-previous")
        (list "l" "vc-checks-whole-log") (list "o" "vc-checks-browse") (list "q" "quit-window")))
+(for-each
+ (lambda (binding) (bind-key-in "vc-checks-log-mode" (car binding) (cadr binding)))
+ (list (list "RET" "vc-checks-open") (list "n" "vc-checks-next") (list "p" "vc-checks-previous")
+       (list "l" "vc-checks-whole-log") (list "o" "vc-checks-browse") (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-checks-log-mode) 'line-numbers 'off)
 (set-setting-for! (list 'mode 'vc-checks-mode) 'line-numbers 'off)
 (define (vc-checks-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-checks-mode") pattern face group))
 (vc-checks-colour "vcc-passed" "^  (✓) " 'success 1)
 (vc-checks-colour "vcc-failed" "^  (✗) " 'error 1)
 (vc-checks-colour "vcc-running" "^  (…) " 'warning 1)
-(vc-checks-colour "vcc-heading" "^▾ .*$" 'muted)
-(vc-checks-colour "vcc-error" "^  (error)  " 'error 1)
-(vc-checks-colour "vcc-warning" "^  (warning)  " 'warning 1)
-(vc-checks-colour "vcc-place" "^         (\\S+:[0-9]+\\S*)" 'info 1)
-(vc-checks-colour "vcc-log" "^.* · log, [0-9]+ lines.*$" 'info)
+(font-lock! "vcm-select" (list "mode" "vc-commits-mode") "^▸ .*$" 'vc-card)
+(font-lock! "vcm-hash" (list "mode" "vc-commits-mode") "^[▸ ] ([0-9a-f]{7})  " 'warning 1)
+(font-lock! "vcm-note" (list "mode" "vc-commits-mode") "^(Comments made here.*|the whole pull request.*|keeps them\\.|Commits in .*)$" 'muted 1)
+(vc-checks-colour "vcc-forge" "^( [A-Za-z]+ )  \\S+ " 'chip-muted 1)
+(vc-checks-colour "vcc-heading-blue" "^▾ (.*)$" 'vc-heading 1)
+(vc-checks-colour "vcc-duration" "^  . .*  +([0-9]+m [0-9]+s|[0-9]+s)$" 'muted 1)
+(define (vc-checks-log-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-checks-log-mode") pattern face group))
+(vc-checks-log-colour "vcl-error" "^(error):" 'error 1)
+(vc-checks-log-colour "vcl-warning" "^(warning):" 'warning 1)
+(vc-checks-log-colour "vcl-place" "^  (\\S+:[0-9]+\\S*)" 'info 1)
+(vc-checks-log-colour "vcl-log" "^.* · log, [0-9]+ lines.*$" 'muted)
 
 ;;; The batch of suggestions
 
@@ -7603,6 +7715,7 @@
        (list "m" "vc-review-commits")
        (list "w" "vc-review-since")
        (list "K" "vc-review-checks")
+       (list "C" "vc-review-checks")
        (list "C-c C-s" "vc-review-submit")
        (list "d" "vc-review-discard")
        (list "q" "quit-window")
@@ -7675,22 +7788,35 @@
 
 ;; Faces by what a line says. A thread's lines begin with a bar, a changed line's with its
 ;; gutter, so these do not meet.
+(define-face 'vc-section 'bold)
+(define-face 'vc-avatar-0 'foreground "#0f1115" 'background "#c7a0ff")
+(define-face 'vc-avatar-1 'foreground "#0f1115" 'background "#74b8ff")
+(define-face 'vc-avatar-2 'foreground "#0f1115" 'background "#6ee7a8")
+(define-face 'vc-avatar-3 'foreground "#0f1115" 'background "#f2c97d")
+(define-face 'vc-avatar-4 'foreground "#0f1115" 'background "#ff8a8a")
+(define-face 'vc-keycap 'foreground "#ffab7a" 'background "#1c2029")
 (define (vc-review-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-review-mode") pattern face group))
 (vc-review-colour "vcr-ref" "^([#!][0-9]+)" 'info 1)
-(vc-review-colour "vcr-branch" "^\\S+ → \\S+  by .*$" 'muted)
-(vc-review-colour "vcr-state-open" "^[#!][0-9]+  .*?  (open)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-success 1)
-(vc-review-colour "vcr-state-merged" "^[#!][0-9]+  .*?  (merged)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-info 1)
-(vc-review-colour "vcr-state-closed" "^[#!][0-9]+  .*?  (closed)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-error 1)
-(vc-review-colour "vcr-forge" "^[#!][0-9]+  .*  ([A-Za-z]+) \\S+/\\S+$" 'chip-muted 1)
+(vc-review-colour "vcr-title" "^[#!][0-9]+  (.*?)   (?:open|merged|closed)" 'vc-section 1)
+(vc-review-colour "vcr-by" "^\\S+ → \\S+  by \\S \\S+  .*$" 'muted)
+(vc-review-colour "vcr-branch" "^(\\S+) → \\S+  by .*$" 'success 1)
+(vc-review-colour "vcr-base" "^\\S+ → (\\S+)  by .*$" 'keyword 1)
+(vc-review-colour "vcr-state-open" "^[#!][0-9]+  .*?  ( open(?: draft)? ) .* \\S+/\\S+$" 'chip-success 1)
+(vc-review-colour "vcr-state-merged" "^[#!][0-9]+  .*?  ( merged(?: draft)? ) .* \\S+/\\S+$" 'chip-info 1)
+(vc-review-colour "vcr-state-closed" "^[#!][0-9]+  .*?  ( closed(?: draft)? ) .* \\S+/\\S+$" 'chip-error 1)
+(vc-review-colour "vcr-forge" "^[#!][0-9]+  .*  ( [A-Za-z]+ ) \\S+/\\S+$" 'chip-muted 1)
+(vc-review-colour "vcr-commit-chip" "^[#!][0-9]+  .* ( commit [0-9]+ of [0-9]+ )$" 'chip-muted 1)
+(vc-review-colour "vcr-host" "^[#!][0-9]+  .*  ( [A-Za-z]+ ) (\\S+/\\S+)$" 'muted 2)
+(vc-review-colour "vcr-checks-cap" "^\\S+ → \\S+  by .*  ( C ) checks$" 'vc-keycap 1)
 ;; A thread is a card: its lines, next to each other, are one box, with its bar down the left.
 (vc-review-colour "vcr-card" "^  (?:┃|[▾▸] (?:✓ Resolved|Open)).*$" 'vc-card)
 (vc-review-colour "vcr-card-bar" "^  (┃)" 'warning 1)
 (vc-review-colour "vcr-card-bar-resolved" "^  [▾▸] (✓ Resolved)" 'success 1)
 (vc-review-colour "vcr-number" "^( *[0-9]+)  [+−  ]" 'muted 1)
-(vc-review-colour "vcr-passed" "^(✓ [0-9]+)" 'success 1)
-(vc-review-colour "vcr-failed" "^(?:✓ [0-9]+  )?(✗ [^●]*[^● ])" 'error 1)
-(vc-review-colour "vcr-running" "^.*(● [0-9]+ running)(?: · .*)?$" 'warning 1)
+(vc-review-colour "vcr-passed" "^\\S+ → \\S+  by .*(✓ [0-9]+)" 'success 1)
+(vc-review-colour "vcr-failed" "^\\S+ → \\S+  by .*(✗ [0-9]+ [^●]*?)(?:  ●| · |   C  checks| *$)" 'error 1)
+(vc-review-colour "vcr-running" "^\\S+ → \\S+  by .*(● [0-9]+ running)" 'warning 1)
 (vc-review-colour "vcr-shown" "^Showing .*$" 'info)
 (vc-review-colour "vcr-reviewer" "^    (✓) \\S+  approved$" 'success 1)
 (vc-review-colour "vcr-reviewer-no" "^    (✗) \\S+  changes$" 'error 1)
@@ -7700,6 +7826,13 @@
 (vc-review-colour "vcr-viewed" "^[▾▸] .*(✓ viewed)" 'success 1)
 (vc-review-colour "vcr-not-viewed" "^[▾▸] .*(○ not viewed.*)$" 'muted 1)
 (vc-review-colour "vcr-author" "^  ┃ (?:  ↳ )?(\\S \\S+)" 'info 1)
+;; The avatars: the initial of an author on a colour that goes with the letter.
+(vc-review-colour "vcr-avatar-0" "^  ┃ (?:  ↳ )?([A-E]) \\S+" 'vc-avatar-0 1)
+(vc-review-colour "vcr-avatar-1" "^  ┃ (?:  ↳ )?([F-J]) \\S+" 'vc-avatar-1 1)
+(vc-review-colour "vcr-avatar-2" "^  ┃ (?:  ↳ )?([K-O]) \\S+" 'vc-avatar-2 1)
+(vc-review-colour "vcr-avatar-3" "^  ┃ (?:  ↳ )?([P-T]) \\S+" 'vc-avatar-3 1)
+(vc-review-colour "vcr-avatar-4" "^  ┃ (?:  ↳ )?([U-Z?]) \\S+" 'vc-avatar-4 1)
+(vc-review-colour "vcr-by-avatar" "^\\S+ → \\S+  by ([A-Z?]) \\S+  " 'vc-avatar-1 1)
 (vc-review-colour "vcr-meta" "^  ┃ (?:  ↳ )?\\S \\S+  (.*)$" 'muted 1)
 (vc-review-colour "vcr-pending" "^  ┃ (?:  ↳ )?\\S \\S+ .*(pending)$" 'warning 1)
 (vc-review-colour "vcr-resolved" "^  [▾▸] ✓ .*$" 'success)
@@ -8074,9 +8207,7 @@
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'vc-heading)
 (vc-colour "vc-section-count" "^[▾▸] [A-Z].* (\\([0-9]+\\))$" 'muted 1)
 ;; Over the colour, the headings are bold, at the size of the text.
-(define-face 'vc-section 'bold)
 ;; For a theme that has none of its own: a key on the key bar is a cap, and a table's group a blue heading.
-(define-face 'vc-keycap 'foreground "#ffab7a" 'background "#1c2029")
 (define-face 'vc-heading 'foreground "#74b8ff" 'bold)
 (vc-colour "vc-section-size" "^[▾▸] [A-Z].*$" 'vc-section)
 (vc-colour "vc-kind" "^[▾▸ ] +(modified|new file|new|added|deleted|renamed|copied|typechange|changed|unmerged) " 'muted 1)
@@ -9101,20 +9232,22 @@
      (define mode (if view (hash-ref view "mode") "whole"))
      (list (cond
              [(equal? mode "commit")
-              (list (list "n p" "commits") (list "A" "all changes") (list "RET" "open") (list "w" "since my review")
-                    (list "K" "checks") (list "] [" "files"))]
+              (list (list "n p" "next commit") (list "A" "all changes") (list "RET" "show commit") (list "c" "comment")
+                    (list "v" "mark viewed") (list "q" "leave"))]
              [(equal? mode "since")
-              (list (list "w" "whole PR") (list "A" "all changes") (list "m" "commits") (list "K" "checks") (list "] [" "files"))]
+              (list (list "w" "whole PR / since") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
+                    (list "n p" "threads") (list "C-c C-s" "submit…"))]
              [else
               (list (list "c" "comment") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
-                    (list "n p" "threads") (list "] [" "files") (list "RET" "open thread")
+                    (list "n p" "threads") (list "] [" "files") (list "RET" "open thread") (list "g" "refresh")
+                    (list "h" "hide resolved")
                     (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge")))
                     (list "C-c C-s" "submit…") (list "?" "all actions"))])
            (if (member mode (list "commit" "since"))
                (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions"))
                (list)))]
-    [(equal? mode "vc-checks-mode")
-     (list (list (list "RET" "log, or the line in the diff") (list "n p" "errors") (list "l" "whole log") (list "o" "open page") (list "q" "leave"))
+    [(member mode (list "vc-checks-mode" "vc-checks-log-mode"))
+     (list (list (list "RET" "go to the line") (list "n p" "next error") (list "l" "whole log") (list "o" (string-append "open on " (let ([view (hash-try-get vc-reviews (vc-checks-owner-review cx))]) (if view (vc-review-forge-name view) "the forge")))) (list "q" "leave"))
            (list))]
     [(equal? mode "vc-signin-mode")
      (list (list (list "g" "use its tool") (list "t" "token") (list "r" "retry") (list "n C-g" "not now")) (list))]
@@ -9149,8 +9282,8 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
-                                  "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
+  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode" "vc-checks-log-mode"
+                                  "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-checks-log-mode" "vc-signin-mode"
                                   "vc-stashes-mode" "vc-file-history-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
 
 (define (vc-keys-state cx)

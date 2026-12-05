@@ -398,7 +398,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
 | M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Done 2026-12-03: `terminal-yank`, which waits for the clipboard as `yank` does (tested in `vyne-server/tests/terminal.rs`) |
-| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Flag 1 (disambiguate escape codes) done 2026-12-04, in both emulators, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); not built: the higher flags, which need shift, super and key releases on the wire (`Key` carries only control and meta), a larger follow-up |
+| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core`, `vyne-server`, `vyne-protocol`, `vyne-client`, `vyne-gui`, `vyne-tui` | Done 2026-12-05: all five flags in both emulators, with repeats and releases from both clients (a `TerminalKey` request), and OSC 8 links under Ghostty, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); modifier keys alone, Super, lock keys and the base layout key are not reported |
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
@@ -777,15 +777,22 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       file, RET the commit, r restore) with a timeline of the versions, a picture's zoom keys
       (`+ - 0 1` on a surface with a zoom state), the blame card with styled spans, the debug
       console under the code, and the key row of the review
+- [x] The eighth comparison with the design (2026-12-05): the key bar as a grid (six columns, two lines at
+      most, a chord such as `C-c C-s` as one cap; fewer columns where the words are long) in the GUI and
+      the terminal UI, which both leave room for it in the rows that fit; the review's keys g and h; the
+      review header with a bold title, padded state and forge chips, the forge and address at the right
+      edge, the checks at the right of the branch line with a `C` checks cap (`C` opens the checks as
+      `K` does), author avatars on the author line and on thread cards; review-checks as a list with
+      durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
+      (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
 - [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, the key bar as a grid of two rows (the review's keys g and h
-      are cut), the start screen's drawn logo mark (a glyph stands in), the picker's `m` choices
-      for ACP agents (their mode is set in the panel), review-checks as a split with a log pane
-      and durations, review-commits as a split with the commit's diff, the review's avatars and
-      state colours on thread cards, and the scenarios the design pass has not yet been through:
-      review-compose, -details, -finish, -signin, -since-last, -suggest, diagnostics, explorer,
-      terminal, agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees,
-      git-conflicts, git-merge-editor, git-push-rejected and the tui-* captures
+      flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), intra-line word highlights
+      on changed lines, the review header's details block as the design's labelled card, the
+      sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
+      the design pass has not yet been through in detail: diagnostics, explorer, terminal,
+      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 
@@ -1207,7 +1214,8 @@ terminal client, and a bad configuration can leave the editor unusable.
       scrollbars, spacing and padding, showing or hiding each element (done 2026-12-05:
       [status and tab line segments](docs/site/status-line.md), the tab line serving as
       header line; `prompt-position`; dividers, scrollbars, spacing and the show-or-hide
-      settings; `message-area-height` 0 gives the message area no room, seen in a
+      settings, with [`status-line`](docs/site/status-line.md#colours-and-hiding)
+      hiding the status line in both clients; `message-area-height` 0 gives the message area no room, seen in a
       gui-check image)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
@@ -2421,12 +2429,13 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       (`C-]`, `C-] C-]` sends it) reaches editor commands, and a copy mode moves by rows and
       copies them (done in Rust, as it must not wait for Scheme; it is not a buffer, so
       search and region commands are not in it)
-- [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
+- [x] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
       programs ask for (done: faces, shapes, text links by click, a click and the wheel
       sent to a program that asked for the mouse; 2026-12-03: the release, drags and motion
       (the `Mouse` request), OSC 8 links to web addresses only, whose target the question
-      shows, and `r` reruns an ended terminal; left: the Kitty keyboard protocol, and OSC 8
-      under Ghostty's emulator)
+      shows, and `r` reruns an ended terminal; 2026-12-05: the Kitty keyboard protocol's
+      five flags and OSC 8 under Ghostty's emulator; not reported to programs: modifier
+      keys alone, Super, lock keys, base layout keys)
 - [x] A program in the terminal cannot run editor commands or read the clipboard
       without permission (output only changes the screen and a cleaned title; no
       clipboard or command path exists; tested in `vyne-core::terminal`)
@@ -2846,6 +2855,38 @@ needs its interface. Depends on M7 and M22.
       surface's outermost column may `'follow #t`, which shows its end when it is taller than
       its window; the panel follows, seen in the window and the terminal at half height
 
+- [x] **Remote agents** (asked for by the owner on 2026-12-05): terminal agents start on
+      another machine from the picker's Machine section: `~/.ssh/config` hosts, typed hosts,
+      and tailnet machines from `tailscale status --json` (`tailscale ssh` where Tailscale SSH
+      is on, else `ssh` to the MagicDNS name) (L). They run as `ssh -t host` in a Vyne
+      terminal, through the login shell there; the sessions list shows the host. ACP agents
+      stay on this machine (the owner's call on 2026-12-05, after remote ACP was built: serving
+      `fs/*` and `terminal/*` over ssh was more than it was worth, and was taken out).
+      `command -v` there first, ssh failures said in words, all of it on tasks. Worktrees are
+      made there with git there. Also asked for: clone the project there when the folder is
+      missing, and carry the uncommitted work over as a git bundle of a snapshot commit,
+      never sending what the folder there has (`carry.rs`). A User field (`user@host`), and a
+      password, passphrase or host key asked through `vyne askpass` for the one login of the
+      shared connection (asked for on 2026-12-05). Tested against a fake `ssh`;
+      `VYNE_REMOTE_HOST=ssh:name` runs `tests/remote.rs` against a real host (passed against
+      the owner's vps over plain ssh, on the connection the owner's own `ControlPath` shares,
+      and over Tailscale SSH once it was on there, with no password).
+      The picker is docked at the right, and Browse… asks for the folder in the minibuffer: the
+      file prompt for Project, and for Folder there a prompt whose candidates the host lists
+      as the input changes (`folder-list`), asked for on 2026-12-05. The Board's `s` starts a card's agent on
+      a host when Settings' Agents run on (`agent_host`) is set, in a clone of the project in
+      Projects there (`agent_root`), asked for on 2026-12-05; the wake starts stay here.
+      The Board's connect and clone ask a password through `vyne askpass` too (asked for on
+      2026-12-05). A remote terminal agent runs in a tmux session there when tmux is
+      installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
+      else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
+      the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
+- [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
+      reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
+      `Session` (the `vyne` build installed there, the engine's socket tunnelled with
+      `ssh -R`) opened when `s` starts one, and its MCP command given to the agent; then the
+      wake starts can go there too. Installing on the host needs the owner's yes
+
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
 
@@ -3024,21 +3065,38 @@ machine, as in VS Code's remote development, is also wanted is not decided.
 **Risk:** a slow or dead connection can stall whatever waits on it; a broken save can
 destroy a file; credentials must not leak; some features expect a local filesystem.
 
-- [ ] Remote file names, parsed in one place and accepted wherever a file name is:
-      opening, saving, completion, recent files and the directory editor
-- [ ] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
+- [x] Remote file names, parsed in one place and accepted wherever a file name is:
+      opening, saving, completion, recent files and the directory editor (done:
+      [`/ssh:user@host#port:/path`](docs/site/remote.md), also `/tailscale:`;
+      `vyne_core::remote`)
+- [x] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
       jump hosts apply; share one connection per host; ask for passwords and unknown
       host keys in the minibuffer; store no passwords and never weaken host key checks
-- [ ] All remote work runs on workers with timeouts and cancellation
-- [ ] Safe saving: replace atomically, keep permissions and ownership, notice changes
+      (done: through the version control askpass; `ssh` was seen to ask about an unknown
+      host through such a program, but the editor's prompt has not been tried by hand
+      against a host that asks)
+- [x] All remote work runs on workers with timeouts and cancellation (done: threads of
+      their own in the server; a command not on a task never logs in and waits at most
+      2 s over a connection already there)
+- [x] Safe saving: replace atomically, keep permissions and ownership, notice changes
       made on the other machine, and keep the buffer when the connection drops
-- [ ] Directory editor (M3) on remote directories
-- [ ] From a remote buffer, processes and compilation (M7), search (M17), version
-      control (M9) and the terminal (M22) run on that machine
-- [ ] Other methods, such as `sudo` and containers, can be added by Scheme packages
-- [ ] Autosave copies of remote files stay private on the local machine
-- [ ] Names and contents from the other machine are untrusted: they cannot run
-      anything locally
+- [x] Directory editor (M3) on remote directories (done: within one machine)
+- [x] From a remote buffer, processes and compilation (M7), search (M17), version
+      control (M9) and the terminal (M22) run on that machine (done: Git only, and
+      what reads a repository's own files, such as merge and rebase state, does not
+      work there; the remote terminal has no automatic test)
+- [x] Other methods, such as `sudo` and containers, can be added by Scheme packages
+      (done: `add-remote-method!`)
+- [x] Autosave copies of remote files stay private on the local machine
+- [x] Names and contents from the other machine are untrusted: they cannot run
+      anything locally (done: no language servers, `.editorconfig` or local Git for
+      them; paths printed there stay there)
+- [x] Read GitHub and GitLab repositories without cloning (asked for by the owner on
+      2026-12-05) (done: `/github:owner/repo:/path`, `/gitlab:group/project:/path`,
+      read-only, through `gh api` and `glab api`, no shell)
+- [x] The file prompt completes names (asked for by the owner on 2026-12-05) (done: ssh
+      config hosts, tailnet machines, the `gh` login and an owner's or group's
+      repositories; user names and added methods are typed by hand)
 
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays
@@ -3099,7 +3157,10 @@ process API, and will find what those lack.
 
 - [ ] Each part is installed, updated and removed as a package, and the editor works
       without it
-- [ ] Each part documents the API it uses and the API version it needs
+- [x] Each part documents the API it uses and the API version it needs (done
+      2026-12-05 for the packages there are, browse-url, Evil, search and vc:
+      [`api` in the manifest and `api-used.txt`](docs/site/packages.md#what-vynes-packages-use),
+      kept by a test which holds parts packaged later to the same)
 
 Suggested order: M6, M15, M9, M21 (which follows M9), M16, M11. Org's folding and
 editing of outlines needs M4 and M7, as before.
@@ -3144,12 +3205,21 @@ tools configured by a project can execute that project's code.
 - [x] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them (done 2026-12-05: `C-c !`,
       over the open files; `lint-fix` for linters that mend)
-- [x] Respect project configuration files, including EditorConfig (done 2026-12-05:
-      tools run in the project and read their own files; `.editorconfig` gives
-      indentation, final newline, trailing spaces, LF or CRLF and the byte order mark;
-      not `latin1`, `utf-16` or `cr`)
+- [x] Respect project configuration files, including EditorConfig (started 2026-11-30:
+      how a file is indented is read from its .editorconfig files; since 2026-12-03 the
+      final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`
+      and `charset`, [for new files and on saving](docs/site/syntax.md#editorconfig);
+      other tools' files, such as a formatter's, are read by those tools themselves)
 - [x] Ask before running tools from a project the user has not trusted (done
-      2026-12-05)
+      2026-12-05: formatters and linters, with `trust-project-tools`; and a project's debug
+      launch files, with their build command, program and arguments, are [asked about once for each
+      project](docs/site/debugging.md#trusting-a-project), revocable with
+      project-revoke-trust. Apart from those tools, that is the one way a project's files name
+      something to run: `.vyne-settings` cannot, tested, and Vyne reads no tasks, compile commands
+      or servers from a project. [Not asked
+      about](docs/site/projects.md#running-what-a-project-configures), being the user's
+      own: typed command lines, declared language servers and adapters, which may run a
+      project's code, and Git's and Jujutsu's hooks)
 
 **Done when:** Rust and at least two other languages lint and format from default
 configs; a slow or hung tool never blocks typing or saving; a result from an old

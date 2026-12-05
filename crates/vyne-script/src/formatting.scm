@@ -83,7 +83,7 @@
 
 (define (%tools-root cx) (project-directory cx))
 
-(define (%tools-trusted? root) (equal? (project-data root "trust-tools") "yes"))
+(define (%formatting-trusted? root) (equal? (project-data root "trust-tools") "yes"))
 
 (define-command "trust-project-tools" "languages"
   "Let formatters and linters run in this project, where their configuration may run the project's own code. Remembered between runs."
@@ -105,7 +105,7 @@
   (define root (%tools-root cx))
   (define answer (prompt-answer cx))
   (cond
-    [(%tools-trusted? root) #t]
+    [(%formatting-trusted? root) #t]
     [(equal? answer "yes") (project-data-set! root "trust-tools" "yes") #t]
     [answer (message! cx "Nothing was run") #f]
     [else
@@ -119,7 +119,7 @@
 (define (%tools-quietly cx)
   (define root (%tools-root cx))
   (cond
-    [(%tools-trusted? root) #t]
+    [(%formatting-trusted? root) #t]
     [else
      (unless (member root %tools-told)
        (set! %tools-told (cons root %tools-told))
@@ -358,7 +358,7 @@
   (lambda (cx)
     (when (and (equal? (buffer-setting cx 'lint-on-idle) #t)
                (pair? (%linters-of (major-mode cx)))
-               (%tools-trusted? (%tools-root cx)))
+               (%formatting-trusted? (%tools-root cx)))
       (define id (buffer-id cx (buffer-name cx)))
       (define directory (%tools-root cx))
       (define file (or (buffer-path cx) (string-append directory "/" (buffer-name cx))))

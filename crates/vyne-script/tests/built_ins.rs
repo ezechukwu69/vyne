@@ -449,6 +449,13 @@ fn run_example(command: &Command) {
             "Not on a stash",
             "No more stashes",
             "No stash chosen",
+            // Evil's location list and tag stack, with nothing in them.
+            "No location list",
+            "No tag has been looked up",
+            "This is for C-]",
+            "Give a tag's name",
+            "At bottom of tag stack",
+            "This is for the location list",
             // The file history, run in a buffer of no file.
             "The history is of a file",
             // The merge editor's commands, run outside a merge.
@@ -507,6 +514,8 @@ fn run_example(command: &Command) {
             | "workspace-for-project"
             | "project-kill-buffers"
             | "project-reload-settings" => Some("/ is in no project"),
+            // Nothing was trusted where the example runs.
+            "project-revoke-trust" => Some("/ was not trusted"),
             _ => None,
         };
         let complaints: Vec<String> = s

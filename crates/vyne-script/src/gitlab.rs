@@ -154,6 +154,9 @@ impl GitLab {
                     .as_u64()
                     .map_or_else(String::new, |id| id.to_string()),
                 url: text(&job["web_url"]),
+                seconds: job["duration"]
+                    .as_f64()
+                    .map_or_else(String::new, |seconds| format!("{seconds:.0}")),
             })
             .collect())
     }

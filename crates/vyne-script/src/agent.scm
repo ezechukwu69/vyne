@@ -19,8 +19,8 @@
 (define %agent-seconds 1)
 ;; Beside the code, as the design draws it, not in place of it.
 (display-rule! 'agent-panel (list 'name %agent-panel) (list 'panel-right) (list 'columns 60) #t)
-;; The picker floats over the code, as the design draws it.
-(display-rule! 'agent-picker (list 'name %agent-picker) (list 'popup-float) (list 'lines 24 'columns 100) #t)
+;; The picker is docked beside the code.
+(display-rule! 'agent-picker (list 'name %agent-picker) (list 'panel-right) (list 'columns 96) #t)
 ;; Accepted edits waiting to be put in a buffer, by path: lists of (session write).
 (define %agent-writes (hash))
 ;; By session, the turns that wrote something, newest first: (turn agent open-files other-files).
@@ -297,8 +297,9 @@
   (define name (%agent-name rows))
   (define failed (not (and (equal? why "") (equal? (hash-ref state 'note) ""))))
   ;; Follows: in a short window the latest reply and the message field stay in view.
-  (column
-   (list 'gap 1 'follow #t)
+  ;; A cell of padding all round, so nothing touches the panel's edges.
+  (framed
+   (list 'border 'none 'padding 1 'gap 1 'follow #t)
    ;; One line, as the design has it: who, which model, what it is doing, and the keys.
    (row (list 'gap 2)
         (text (list (list name "ui-heading")
@@ -339,7 +340,7 @@
                                 (map (lambda (m n) (ui-button (string-append "@ " (car (cdr m)) " ×") 'key (string-append "unmention:" (number->string n))))
                                      (hash-ref state 'mentions)
                                      (%agent-count-to (length (hash-ref state 'mentions)))))))
-           (ui-field "Message" (hash-ref state 'draft) 'width 60
+           (ui-field "Message" (hash-ref state 'draft) 'width 40 'grow #t
                      'placeholder (string-append "Tell " name " something…")
                      'focus (null? asks))
            (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
@@ -348,7 +349,8 @@
 (define-component "agent-panel"
   (lambda (state)
     (if (null? (hash-ref state 'rows))
-        (column (text (if (equal? (hash-ref state 'note) "") "No agent is running." (hash-ref state 'note))
+        (framed (list 'border 'none 'padding 1)
+                (text (if (equal? (hash-ref state 'note) "") "No agent is running." (hash-ref state 'note))
                       'face 'ui-muted 'wrap #t)
                 (ui-button "Start an agent (C-c a s)" 'key "start"))
         (%agent-view state (hash-ref state 'rows))))
@@ -811,19 +813,21 @@
           (list "terminal" (car a) "in a terminal" (program-on-path? (list-ref a 1)) (list-ref a 1) (car a) "" #f))
         %agent-terminal-agents)))
 
-(define (%agent-choice-view n choice chosen?)
+(define (%agent-choice-view n choice chosen? remote)
   (define found (list-ref choice 3))
   (define acp? (equal? (car choice) "acp"))
   (%ui-flat (list-ref choice 1)
             (list (list (string-append " " (number->string (+ n 1)) " ") "vc-keycap")
                   (list "  ▣ " (if found "link" "ui-muted"))
-                  (list (%agent-pad (list-ref choice 1) 20) (cond [chosen? "ui-heading"] [found "ui-text"] [else "ui-muted"]))
+                  (list (%agent-pad (list-ref choice 1) 20) (cond [chosen? "ui-heading"] [(or found remote) "ui-text"] [else "ui-muted"]))
                   (list (%agent-pad (list-ref choice 2) 14) "ui-muted")
-                  (list (cond [(not found) ""]
+                  (list (cond [remote "Runs there, in a Vyne terminal here"]
+                              [(not found) ""]
                               [acp? "Vyne's panel: plan, diffs and approvals inline"]
                               [else "Its own interface, inside a Vyne terminal window"])
                         "ui-muted"))
-            (cond [(not found) (list (list "▲ not found on PATH" "warning"))]
+            (cond [remote (list (list "checked there" "ui-muted"))]
+                  [(not found) (list (list "▲ not found on PATH" "warning"))]
                   [acp? (list (list "✓ ready" "success"))]
                   [else (list (list "✓ installed" "success"))])
             'key (string-append "pick:" (number->string n)) 'focus chosen?))
@@ -832,7 +836,24 @@
 (define (%agent-start-label state)
   (define agents (hash-ref state 'agents))
   (string-append "Start " (if (null? agents) "the agent" (list-ref (list-ref agents (hash-ref state 'agent)) 5))
-                 (if (hash-ref state 'worktree) " in a new worktree" "")))
+                 (if (hash-ref state 'worktree) " in a new worktree" "")
+                 (if (equal? (%agent-host state) "") "" (string-append " on " (%agent-login state)))))
+
+;; On another machine an agent runs in a terminal only: its files and commands are then all
+;; of that machine, with nothing for Vyne to serve over ssh. The first terminal agent, for a
+;; choice that is not one.
+(define (%agent-first-terminal agents)
+  (let loop ([n 0] [rest agents])
+    (cond [(null? rest) 0]
+          [(equal? (car (car rest)) "terminal") n]
+          [else (loop (+ n 1) (cdr rest))])))
+
+(define (%agent-remote-ready state)
+  (define agents (hash-ref state 'agents))
+  (if (or (equal? (%agent-host state) "") (null? agents)
+          (equal? (car (list-ref agents (hash-ref state 'agent))) "terminal"))
+      state
+      (hash-insert state 'agent (%agent-first-terminal agents))))
 
 (define (%agent-pad text width)
   (if (>= (string-length text) width)
@@ -915,8 +936,17 @@
           (text (%ui-keycaps "?") 'face 'ui-muted)
           (text "help for an entry" 'face 'ui-muted))
      (text "Agent" 'face 'ui-muted)
-     (if (null? agents)
-         (text "No agent is set up." 'face 'ui-muted)
+     (cond
+      [(null? agents) (text "No agent is set up." 'face 'ui-muted)]
+      ;; On a host, the terminal agents only, all of them: PATH there is checked at the start.
+      [(not (equal? (%agent-host state) ""))
+       (apply column
+              (filter (lambda (v) v)
+                      (map (lambda (n c)
+                             (and (equal? (car c) "terminal")
+                                  (%agent-choice-view n c (= n (hash-ref state 'agent)) #t)))
+                           (%agent-count-to (length agents)) agents)))]
+      [else
          ;; Agents not found on PATH are folded under one row until it is pressed, or one
          ;; of them is chosen; if none is found, all are shown.
          (let* ([found (length (filter (lambda (c) (list-ref c 3)) agents))]
@@ -924,7 +954,7 @@
                 [shown (if all (length agents) found)])
            (apply column
                   (append
-                   (map (lambda (n c) (%agent-choice-view n c (= n (hash-ref state 'agent))))
+                   (map (lambda (n c) (%agent-choice-view n c (= n (hash-ref state 'agent)) #f))
                         (%agent-count-to shown) (take agents shown))
                    (if all
                        (list)
@@ -932,24 +962,23 @@
                                        (list (list (string-append "     " (number->string (- (length agents) found))
                                                                   " more not found on PATH…") "ui-muted"))
                                        (list)
-                                       'key "more")))))))
+                                       'key "more"))))))])
      (if (and chosen acp?)
          (column
           (text (string-append (list-ref chosen 4) " " (list-ref chosen 6)) 'face 'ui-muted 'wrap #t)
           (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
                      (list-ref chosen 7) 'key "v2"))
          (spacer 0))
+     (%agent-machine-view state editing)
      (text "Where" 'face 'ui-muted)
-     (%agent-where "p" "Project"
+     (%agent-where "p" (if (equal? (%agent-host state) "") "Project" "Project here")
                    (list (list (%agent-project-name project) "link")
                          (list (string-append "  " project
                                               (if (equal? (%agent-get state 'project-branch "") "") ""
                                                   (string-append " · ⎇ " (%agent-get state 'project-branch ""))))
                                "ui-muted"))
                    (list) "project")
-     (if (equal? editing "project")
-         (ui-field "Project path  " project 'key "project" 'width 60 'focus #t)
-         (spacer 0))
+     (%agent-remote-where state)
      (%agent-where "w" (string-append (if (hash-ref state 'worktree) "[x]" "[ ]") " Use a new worktree")
                    (list (list (string-append "Edits stay off "
                                               (if (equal? (%agent-get state 'project-branch "") "") "your branch" (%agent-get state 'project-branch ""))
@@ -983,8 +1012,11 @@
     (define key (ui-event-key event))
     (cond
       [(equal? name "input")
-       (hash-insert state (cond [(equal? key "project") 'project] [(equal? key "branch") 'branch] [else 'prompt])
-                    (ui-event-value event))]
+       (%agent-remote-ready
+        (hash-insert state (cond [(equal? key "project") 'project] [(equal? key "branch") 'branch]
+                                [(equal? key "host") 'host] [(equal? key "folder") 'folder]
+                                [(equal? key "user") 'user] [else 'prompt])
+                    (ui-event-value event)))]
       [(equal? name "choose") (hash-insert state 'agent (string->number (ui-event-value event)))]
       [(and (equal? name "toggle") (equal? key "v2"))
        (define chosen (list-ref (hash-ref state 'agents) (hash-ref state 'agent)))
@@ -996,7 +1028,8 @@
        (%agent-begin! cx state)]
       [(equal? name "activate") (%agent-picker-do cx state key)]
       [else state]))
-  (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note "" 'worktree #f 'branch "" 'mode 0 'editing "" 'project-branch ""))
+  (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note "" 'worktree #f 'branch "" 'mode 0 'editing "" 'project-branch ""
+        'host "" 'user "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
 
 ;; What a key of the picker (or a click on its row) does to its state.
 (define (%agent-get state key default)
@@ -1008,7 +1041,33 @@
   (cond
     [(equal? what "more") (hash-insert state 'all #t)]
     [(equal? what "cancel") (ui-close! cx %agent-picker) state]
-    [(equal? what "project") (hash-insert state 'editing (if (equal? (%agent-get state 'editing "") "project") "" "project"))]
+    ;; Folders are chosen in the minibuffer: the file prompt here, the host's folders there.
+    [(equal? what "project")
+     (define now (trim (hash-ref state 'project)))
+     (prompt-file! cx "Project: " "agent-project-chosen"
+                   (if (equal? now "") "/" (string-append (%agent-no-slash now) "/")))
+     state]
+    [(equal? what "folder")
+     (cond [(equal? (%agent-host state) "") (hash-insert state 'note "The folder there is for an agent on another machine: choose one first.")]
+           [else
+            (define host (%agent-login state))
+            (prompt! cx (string-append "Folder on " host " (TAB goes in): ") "agent-folder-chosen"
+                     (%agent-remote-folders host))
+            state])]
+    [(member what (list "host" "user"))
+     (if (and (equal? what "user") (equal? (%agent-host state) ""))
+         (hash-insert state 'note "A user is for an agent on another machine: choose one first.")
+         (hash-insert state 'editing (if (equal? (%agent-get state 'editing "") what) "" what)))]
+    [(member what (list "clone" "carry"))
+     (if (equal? (%agent-host state) "")
+         (hash-insert state 'note "Cloning and bringing work over are for an agent on another machine.")
+         (let ([key (if (equal? what "clone") 'clone 'carry)])
+           (hash-insert state key (not (%agent-get state key #f)))))]
+    [(starts-with? what "host:")
+     (define n (string->number (substring what 5 (string-length what))))
+     (%agent-remote-ready
+      (hash-insert (hash-insert state 'editing "")
+                   'host (if (< n 0) "" (car (%agent-host-cells (list-ref (hash-ref state 'hosts) n))))))]
     [(equal? what "prompt")
      (if (and chosen (equal? (car chosen) "acp"))
          (hash-insert state 'editing (if (equal? (%agent-get state 'editing "") "prompt") "" "prompt"))
@@ -1033,9 +1092,10 @@
            [else (hash-insert state 'note (%agent-install-text chosen))])]
     [(and (> (string-length what) 5) (equal? (substring what 0 5) "pick-"))
      (define n (- (string->number (substring what 5 (string-length what))) 1))
-     (if (and n (>= n 0) (< n (length agents)))
-         (hash-insert (hash-insert (hash-insert state 'agent n) 'mode 0) 'note "")
-         state)]
+     (cond [(not (and n (>= n 0) (< n (length agents)))) state]
+           [(and (not (equal? (%agent-host state) "")) (not (equal? (car (list-ref agents n)) "terminal")))
+            (hash-insert state 'note "On another machine an agent runs in a terminal: choose one that does.")]
+           [else (hash-insert (hash-insert (hash-insert state 'agent n) 'mode 0) 'note "")])]
     [else state]))
 
 
@@ -1071,6 +1131,20 @@
          (vc-git-branch-act (list-ref made 0) "delete" (list-ref made 2) "" #f)
          (string-append " The new worktree and its branch " (list-ref made 2) " were removed.")))))
 
+;; The host chosen or typed in the picker, "" for this machine.
+(define (%agent-host state) (trim (or (hash-try-get state 'host) "")))
+
+;; The host to start the agent on, with the user in it when one is given: user@name.
+(define (%agent-login state)
+  (define host (%agent-host state))
+  (define user (trim (or (hash-try-get state 'user) "")))
+  (define (with prefix)
+    (string-append prefix user "@" (substring host (string-length prefix) (string-length host))))
+  (cond [(or (equal? host "") (equal? user "") (string-contains? host "@")) host]
+        [(starts-with? host "ssh:") (with "ssh:")]
+        [(starts-with? host "tailscale:") (with "tailscale:")]
+        [else (string-append user "@" host)]))
+
 ;; Starting waits for the agent, so it is a task; its answer is "ok" and the session's
 ;; number, or "failed", why, and the worktree made for it (as text) if one was.
 (define (%agent-begin! cx state)
@@ -1078,10 +1152,15 @@
   (cond
     [(null? agents) (hash-insert state 'note "No agent is set up.")]
     [(equal? (hash-ref state 'project) "") (hash-insert state 'note "Say which project the agent works in.")]
-    [(not (list-ref (list-ref agents (hash-ref state 'agent)) 3))
+    [(and (equal? (%agent-host state) "") (not (list-ref (list-ref agents (hash-ref state 'agent)) 3)))
      (hash-insert state 'note "That program is not on the PATH, so it cannot start.")]
     [(and (hash-ref state 'worktree) (equal? (trim (hash-ref state 'branch)) ""))
      (hash-insert state 'note "Name the branch of the new worktree.")]
+    [(and (not (equal? (%agent-host state) ""))
+          (not (equal? (car (list-ref agents (hash-ref state 'agent))) "terminal")))
+     (hash-insert state 'note "On another machine an agent runs in a terminal: choose one that does.")]
+    [(not (equal? (%agent-host state) ""))
+     (%agent-begin-remote! cx state (list-ref agents (hash-ref state 'agent)))]
     [else
      (define choice (list-ref agents (hash-ref state 'agent)))
      (define name (list-ref choice 5))
@@ -1134,6 +1213,8 @@
         [(equal? (car data) "ok")
          (ui-close! cx %agent-picker)
          (%agent-open! cx (string->number (list-ref data 1)))]
+        [(equal? (car data) "terminal")
+         (%agent-terminal-on! cx (list-ref data 1) (list-ref data 2) (list-ref data 3) (list-ref data 4) (list-tail data 5))]
         [else
          (define why (string-append (list-ref data 1)
                                     (%agent-unmake-worktree! (if (= (length data) 5) (drop data 2) #f))))
@@ -1146,7 +1227,158 @@
     (ui-open! cx "agent-picker" %agent-picker)
     (ui-set-state! cx %agent-picker
                    (hash 'agents (%agent-choices) 'agent 0 'project (%agent-default-project cx) 'prompt "" 'note "" 'worktree #f 'branch ""
-                         'mode 0 'editing "" 'project-branch (%agent-project-branch cx)))))
+                         'mode 0 'editing "" 'project-branch (%agent-project-branch cx)
+                         'host "" 'user "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
+    ;; Reading the tailnet runs a program: a task, so the picker opens at once.
+    (ui-task! cx %agent-picker "hosts" "agent-hosts-listed"
+              (lambda () (map (lambda (h) (string-join h "\t")) (remote-hosts))))))
+
+(define-command "agent-hosts-listed" "agents"
+  "Show the machines an agent can run on in the picker: the hosts of ~/.ssh/config and the tailnet's."
+  "M-x a g e n t - h o s t s - l i s t e d RET"
+  (lambda (cx)
+    (when (ui-state %agent-picker)
+      (define hosts (command-data cx))
+      (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'hosts hosts))))))
+
+;; A path without the / it ends with, but / itself; ~/ is ~.
+(define (%agent-no-slash path)
+  (define n (string-length path))
+  (cond [(<= n 1) path]
+        [(equal? (substring path (- n 1) n) "/") (%agent-no-slash (substring path 0 (- n 1)))]
+        [else path]))
+
+;; The candidates of the folder prompt on a host, a source given the input: the folder the
+;; input names up to its last /, then the folders in it, each ending with / so TAB goes
+;; in, and the input as typed. It lists the host each time the input changes.
+;; shortcut: one ssh call per change of the input, over the shared connection; cache
+;; listings by folder if it feels slow.
+(define (%agent-remote-folders host)
+  (lambda (input)
+    (define cut (let loop ([i (- (string-length input) 1)])
+                  (cond [(< i 0) -1] [(char=? (string-ref input i) #\/) i] [else (loop (- i 1))])))
+    (define base (if (< cut 0) "~/" (substring input 0 (+ cut 1))))
+    (define typed (if (or (equal? input "") (equal? input base)) (list) (list (list input "as typed"))))
+    (define listed (with-handler (lambda (failure) (to-string failure)) (cdr (folder-list host base))))
+    (append
+     (list (list base (if (string? listed) listed "this folder") "directory"))
+     typed
+     (if (string? listed)
+         (list)
+         (map (lambda (name) (list (string-append base name "/") "" "directory")) listed)))))
+
+(define-command "agent-project-chosen" "agents"
+  "Put the folder chosen at the prompt in the agent picker's Project field."
+  "M-x a g e n t - p r o j e c t - c h o s e n RET"
+  (lambda (cx)
+    (define path (prompt-answer cx))
+    (when (and path (ui-state %agent-picker))
+      (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'project (%agent-no-slash path)))))))
+
+(define-command "agent-folder-chosen" "agents"
+  "Put the folder chosen at the prompt in the agent picker's Folder there field."
+  "M-x a g e n t - f o l d e r - c h o s e n RET"
+  (lambda (cx)
+    (define path (prompt-answer cx))
+    (when (and path (ui-state %agent-picker))
+      (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'folder (trim (%agent-no-slash path))))))))
+
+;; A listed host's cells: the host as agent-terminal-launch-on! takes it, its name and what it is.
+(define (%agent-host-cells line) (split-many line "\t"))
+
+;; Where the agent runs: this machine, or a host listed (ssh config, tailnet) or typed.
+(define (%agent-machine-view state editing)
+  (define host (%agent-host state))
+  (define hosts (take-upto (or (hash-try-get state 'hosts) (list)) 6))
+  (define (choice key label detail on)
+    (%ui-flat label
+              (list (list (if on "  ● " "  ○ ") (if on "success" "ui-muted"))
+                    (list (%agent-pad label 28) (if on "ui-heading" "ui-text"))
+                    (list detail "ui-muted"))
+              (list) 'key key))
+  (column
+   (text "Machine" 'face 'ui-muted)
+   (apply column
+          (cons (choice "host:-1" "This machine" "" (equal? host ""))
+                (map (lambda (n line)
+                       (define cells (%agent-host-cells line))
+                       (choice (string-append "host:" (number->string n)) (cadr cells) (caddr cells)
+                               (equal? host (car cells))))
+                     (%agent-count-to (length hosts)) hosts)))
+   (%agent-where "h" "Host"
+                 (list (if (equal? host "")
+                           (list "this machine; or ssh:name, tailscale:name, a name of ~/.ssh/config" "ui-muted")
+                           (list host "link")))
+                 (list) "host")
+   (if (equal? editing "host")
+       (ui-field "Host          " host 'key "host" 'width 40 'grow #t 'focus #t)
+       (spacer 0))
+   (if (equal? host "")
+       (spacer 0)
+       (column
+        (%agent-where "u" "User"
+                      (list (let ([user (%agent-get state 'user "")])
+                              (if (equal? user "") (list "the one ssh would use" "ui-muted") (list user "ui-text"))))
+                      (list) "user")
+        (if (equal? editing "user")
+            (ui-field "User          " (%agent-get state 'user "") 'key "user" 'width 40 'grow #t 'focus #t)
+            (spacer 0))
+        (text "A password, passphrase or host key is asked here when it starts. With tmux there, the agent keeps running when the connection drops."
+              'face 'ui-muted 'wrap #t)))))
+
+;; The rows of Where for another machine: the folder there, and what to bring to it.
+(define (%agent-remote-where state)
+  (define (box on) (if on "[x] " "[ ] "))
+  (if (equal? (%agent-host state) "")
+      (spacer 0)
+      (column
+       (%agent-where "f" "Folder there"
+                     (list (let ([folder (%agent-get state 'folder "")])
+                             (if (equal? folder "")
+                                 (list "the project's path, there (~ is the home there)" "ui-muted")
+                                 (list folder "link"))))
+                     (list) "folder")
+       (%agent-where "c" (string-append (box (%agent-get state 'clone #f)) "Clone it there")
+                     (list (list "when the folder is missing" "ui-muted")) (list) "clone")
+       (%agent-where "b" (string-append (box (%agent-get state 'carry #f)) "Bring my work")
+                     (list (list "uncommitted changes, to a new clone or worktree" "ui-muted")) (list) "carry"))))
+
+;; Starts a terminal agent on another machine: on a task, is it installed there, then the
+;; folder (cloned, a new worktree, the uncommitted work carried); then agent-started starts
+;; its terminal here, on this thread, running it there over ssh.
+(define (%agent-begin-remote! cx state choice)
+  (define host (%agent-login state))
+  (define project (hash-ref state 'project))
+  (define folder (trim (or (hash-try-get state 'folder) "")))
+  (define clone (or (hash-try-get state 'clone) #f))
+  (define carry (or (hash-try-get state 'carry) #f))
+  (define branch (if (hash-ref state 'worktree) (trim (hash-ref state 'branch)) ""))
+  (define name (list-ref choice 5))
+  (define program (list-ref choice 4))
+  (define mode-args (let ([modes (%agent-modes-of choice)] [n (%agent-get state 'mode 0)])
+                      (if (and (> n 0) (<= n (length modes))) (cadr (list-ref modes (- n 1))) (list))))
+  (ui-task! cx %agent-picker "agent" "agent-started"
+            (lambda ()
+              (with-handler
+               (lambda (failure) (list "failed" (to-string failure)))
+               (begin
+                 (remote-check! host program)
+                 (let ([ready (remote-prepare! host project folder clone carry branch)])
+                   (append (list "terminal" name program (car ready) host) mode-args))))))
+  (hash-insert state 'note (string-append "Starting " name " on " host "...")))
+
+;; Starts a terminal agent the task readied on a host, in a terminal here.
+(define (%agent-terminal-on! cx name program dir host args)
+  (define found (filter (lambda (a) (equal? (car a) name)) %agent-terminal-agents))
+  (with-handler
+   (lambda (failure) (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'note (to-string failure)))))
+   (begin
+     (agent-terminal-launch-on! name program (append (if (pair? found) (list-ref (car found) 2) (list)) args) dir host)
+     (let ([started (%agent-terminals-start! cx)])
+       (ui-close! cx %agent-picker)
+       (when (pair? started)
+         (display-buffer cx (car (reverse started)))
+         (message! cx (string-append "Started " name " on " host " in " (car (reverse started)))))))))
 
 ;; The branch checked out where the buffer is, or "" (not asked of a project the user types).
 (define (%agent-project-branch cx)
@@ -1176,8 +1408,9 @@
       (filter (lambda (x) x)
               (list (part (counted "running") "running") (part (counted "needs-you") "needs you")
                     (part (counted "idle") "idle") (part failed "failed"))))
-    (column
-     (list 'gap 1)
+    ;; A cell of padding all round, so nothing touches the window's edges.
+    (framed
+     (list 'border 'none 'padding 1 'gap 1)
      (row (list 'gap 3)
           (text "Agent sessions" 'face 'ui-heading)
           (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
@@ -1259,7 +1492,8 @@
   (list (list-ref cells 0) "" (car state) "" #f (cadr state)
         (plain (list-ref cells 1))
         (plain (string-append "ACP v" (list-ref cells 2)))
-        (plain (%agent-folder-name (list-ref cells 4))) (plain (list-ref cells 5))
+        (plain (%agent-folder-name (list-ref cells 4)))
+        (plain (list-ref cells 5))
         (plain (if (equal? (list-ref cells 3) "ended")
                    "ended"
                    (%agent-age (or (string->number (list-ref cells 8)) 0))))
@@ -1270,7 +1504,13 @@
 (define (%agent-terminal-row cards t)
   (ui-table-row (string-append "t:" (car t))
                 (if (equal? (cadr t) "running") "● running" "✕ ended")
-                (car t) "terminal" "" "" "" "" (%agent-card-cell cards "" (car t)) (%agent-actions (not (equal? (cadr t) "running")))))
+                (car t) "terminal" (%agent-at-host "" (if (> (length t) 2) (list-ref t 2) "")) "" "" "" (%agent-card-cell cards "" (car t)) (%agent-actions (not (equal? (cadr t) "running")))))
+
+;; A project as the list shows it, with the host it is on when not this machine.
+(define (%agent-at-host folder host)
+  (cond [(equal? host "") folder]
+        [(equal? folder "") (string-append "@ " host)]
+        [else (string-append folder " @ " host)]))
 
 ;; Cards for what the cursor is on and for the first session that failed, from the rows.
 (define (%agent-session-cards cx rows)
@@ -1673,7 +1913,7 @@
   (list "*agent*" "*agents*"))
 
 (define-major-mode "agent-picker-mode" "Agent"
-  "Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent."
+  "Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent; on another machine h the host, u the user, f the folder there, c cloning it there, b bringing your work."
   (list "*agent-start*"))
 
 (for-each
@@ -1706,6 +1946,11 @@
 (%agent-picker-key! "agent-picker-approval" "mode" "Choose the approval mode the agent starts in, where it takes one at its start." "m")
 (%agent-picker-key! "agent-picker-prompt" "prompt" "Edit the first prompt of an agent in the panel." "t")
 (%agent-picker-key! "agent-picker-install" "install" "Say how to install the agent chosen, when it is not on the PATH." "i")
+(%agent-picker-key! "agent-picker-host" "host" "Edit the machine the picker starts the agent on: ssh:name, tailscale:name or a name of ~/.ssh/config." "h")
+(%agent-picker-key! "agent-picker-user" "user" "Edit the user the agent runs as on another machine." "u")
+(%agent-picker-key! "agent-picker-folder" "folder" "Choose the folder on the other machine, in the minibuffer from the folders there." "f")
+(%agent-picker-key! "agent-picker-clone" "clone" "Turn on or off cloning the project to the other machine when the folder is missing." "c")
+(%agent-picker-key! "agent-picker-carry" "carry" "Turn on or off bringing the uncommitted work to the other machine." "b")
 (for-each
  (lambda (n)
    (define digit (number->string n))
@@ -1732,6 +1977,6 @@
         (list "C-c a u" "undo turn") (list "C-c m" "model") (list "C-c j" "sessions")))
 (define-key-row! %agent-picker
   (list (list "1-9" "pick an agent") (list "p" "project") (list "w" "worktree") (list "m" "approval") (list "t" "prompt")
-        (list "i" "how to install") (list "RET" "start")))
+        (list "h" "host") (list "i" "how to install") (list "RET" "start")))
 (define-key-row! %agent-list
   (list (list "RET" "open") (list "s" "start another") (list "k" "stop…") (list "x" "close") (list "TAB" "next control")))

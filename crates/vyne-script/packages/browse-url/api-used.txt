@@ -1,0 +1,13 @@
+# The functions of API 1 that browse-url calls, kept by a test: see docs/site/packages.md.
+api 1
+add-hook!
+bind-key
+define-command
+hook-data
+message!
+open-link!
+prompt!
+prompt-answer
+prompt-history
+prompt-history-add!
+text

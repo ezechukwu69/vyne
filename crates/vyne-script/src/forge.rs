@@ -53,6 +53,8 @@ pub(crate) struct Check {
     pub id: String,
     /// Its page on the forge, or empty.
     pub url: String,
+    /// How many seconds it ran, or empty if the forge does not say.
+    pub seconds: String,
 }
 
 /// Someone asked to review, or who has: "approved", "changes" (asked for changes) or
@@ -825,6 +827,9 @@ impl GitHub {
                         .as_u64()
                         .map_or_else(String::new, |id| id.to_string()),
                     url: text(&run["html_url"]),
+                    seconds: unix_of(&text(&run["started_at"]))
+                        .zip(unix_of(&text(&run["completed_at"])))
+                        .map_or_else(String::new, |(from, to)| (to - from).max(0).to_string()),
                 }
             })
             .collect())
@@ -1394,6 +1399,7 @@ fn encode(
                 said(&check.state),
                 said(&check.id),
                 said(&check.url),
+                said(&check.seconds),
             ],
         );
     }

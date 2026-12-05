@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(600);
 /// handed the secret over.
 const GRACE: Duration = Duration::from_millis(1500);
 /// The longest prompt text that is shown.
-const SHOWN: usize = 200;
+const SHOWN: usize = 400;
 
 enum State {
     /// Not yet in a prompt.
@@ -227,6 +227,15 @@ pub(crate) fn environment() -> Vec<String> {
     }
 }
 
+/// [`environment`] as pairs, for the editor's own logins to other machines (M23).
+pub fn ssh_askpass_variables() -> Vec<(String, String)> {
+    environment()
+        .iter()
+        .filter_map(|set| set.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-askpass-next", next);
     engine.register_fn("vc-askpass-answer", |ticket: String, secret: String| {
@@ -285,7 +294,7 @@ mod tests {
     #[test]
     fn a_prompt_text_has_no_escapes_and_is_short() {
         assert_eq!(clean("a\u{1b}[31mb\n\tc"), "a [31mb c");
-        assert!(clean(&"x".repeat(1000)).chars().count() < 210);
+        assert!(clean(&"x".repeat(1000)).chars().count() < 410);
     }
 
     #[test]

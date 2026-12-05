@@ -271,12 +271,13 @@
   (define file (cadr place))
   (define line (string->number (list-ref place 2)))
   (define column (string->number (list-ref place 3)))
+  ;; What the output names is on the machine the command ran on.
+  (define base (if ran (cadr ran) (buffer-directory cx)))
   (define directory
-    (%compile-join (if ran (cadr ran) (buffer-directory cx))
-                   (if (> (length place) 4) (list-ref place 4) "")))
+    (%compile-join base (%remote-file base (if (> (length place) 4) (list-ref place 4) ""))))
   (set! %compile-ats (hash-insert %compile-ats name (string->number (car place))))
   (when beside (use-other-window! cx))
-  (open-file! cx (%compile-join directory file))
+  (open-file! cx (%compile-join directory (%remote-file base file)))
   (if column
       (show-at-place! cx line (max 0 (- column 1)))
       (show-at-line! cx line)))

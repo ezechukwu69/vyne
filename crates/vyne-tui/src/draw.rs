@@ -54,6 +54,10 @@ pub struct Painted {
     pub measures: Vec<(u64, u32, u32)>,
     /// Whether a bar of workspaces takes the top row.
     pub bar: bool,
+    /// How many lines the message area takes: more than one for a grid of keys.
+    pub lines: usize,
+    /// Whether windows have status lines, one of which takes a row of text.
+    pub status: bool,
     /// The pictures to put under the cells, where the terminal draws them.
     pub images: Vec<Image>,
 }
@@ -102,6 +106,7 @@ pub fn paint(
         images: Vec::new(),
     };
     painter.frame(frame);
+    let status = painter.metrics.status_line > 0.;
     let bar = !frame.workspaces.is_empty() || !frame.workspace_segments.is_empty();
     Painted {
         grid: painter.grid,
@@ -109,6 +114,8 @@ pub fn paint(
         cursor: painter.cursor,
         measures: painter.measures,
         bar,
+        lines: vyne_client::status::key_grid(frame.keys.len()).1.max(1),
+        status,
         images: painter.images,
     }
 }
@@ -191,7 +198,8 @@ impl Painter<'_> {
             self.workspace_bar(frame, 0);
             top = 1;
         }
-        let high = self.height.saturating_sub(top + 1);
+        let lines = vyne_client::status::key_grid(frame.keys.len()).1.max(1);
+        let high = self.height.saturating_sub(top + lines);
         let room = self.rect(0, top, self.width, high);
         if let Some(panes) = &frame.panes {
             self.panes(panes, room);
@@ -199,7 +207,7 @@ impl Painter<'_> {
         if let Some(float) = &frame.float {
             self.float(float, room);
         }
-        let message = self.height.saturating_sub(1);
+        let message = self.height.saturating_sub(lines);
         let above = message.saturating_sub(top);
         if let Some(menu) = frame.menu {
             self.menu(menu, message, above);
@@ -208,7 +216,42 @@ impl Painter<'_> {
         }
         match &frame.prompt {
             Some(prompt) => self.prompt(prompt, message, above),
-            None => self.messages(frame.messages.as_deref().unwrap_or(&[]), message),
+            None => match frame.messages.as_deref() {
+                Some(words) if !words.is_empty() => self.messages(words, message),
+                _ => self.keys(frame.keys, message),
+            },
+        }
+    }
+
+    /// The buffer's keys as the design lays them out: a cap for each, then what it
+    /// does, in columns that fill across.
+    fn keys(&mut self, keys: &[vyne_protocol::KeyAction], y: usize) {
+        let columns = vyne_client::status::key_columns(keys, self.width.saturating_sub(2));
+        let key = Style {
+            foreground: Some(self.palette.either_foreground("key", "number")),
+            background: Some(self.palette.either_background("key", "selection")),
+            ..self.style(&["text"])
+        };
+        let label = self.style(&["muted"]);
+        let across = (self.width.saturating_sub(2)) / columns.max(1);
+        for (n, one) in keys.iter().enumerate() {
+            let (row, column) = (n / columns.max(1), n % columns.max(1));
+            let (left, right) = (1 + column * across, 1 + (column + 1) * across);
+            let mut x = left;
+            for cap in vyne_client::status::caps(&one.key) {
+                x = self
+                    .grid
+                    .put(x, y + row, &format!(" {} ", one_line(cap)), key, 0, right)
+                    + 1;
+            }
+            self.grid.put(
+                x,
+                y + row,
+                &one_line(&one.label),
+                label,
+                0,
+                right.saturating_sub(1),
+            );
         }
     }
 
@@ -406,11 +449,23 @@ impl Painter<'_> {
             );
             y += 2;
         }
-        let high = (room.y + room.height).saturating_sub(y + 1);
+        let status = self.metrics.status_line > 0.;
+        let left = (room.y + room.height).saturating_sub(y);
+        let high = match status {
+            true => left.saturating_sub(1),
+            false => left.min(pane.text.window.rows as usize),
+        };
         let text = self.rect(room.x, y, room.width, high);
         self.text_area(&pane.text, text);
         self.hits.windows.push((text, id));
-        self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+        if status {
+            self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+        } else if high < left {
+            // The server leaves a line between windows one above the other.
+            let (rule, style) = ("─".repeat(room.width), self.border());
+            self.grid
+                .put(room.x, y + high, &rule, style, 0, room.x + room.width);
+        }
     }
 
     fn tab_line(&mut self, tabs: &TabLine<'_>, window: u64, room: Rect) {
@@ -1743,6 +1798,8 @@ pub struct Screen<W: Write> {
     told: BTreeMap<u64, (u32, u32)>,
     told_width: u32,
     bar: bool,
+    lines: usize,
+    status: bool,
     /// The pictures put on the screen now, so that they are sent again only when they
     /// change.
     images: Vec<Image>,
@@ -1767,6 +1824,8 @@ impl<W: Write> Screen<W> {
             told: BTreeMap::new(),
             told_width: 0,
             bar: false,
+            lines: 1,
+            status: true,
             images: Vec::new(),
         }
     }
@@ -1819,9 +1878,11 @@ impl<W: Write> Renderer for Screen<W> {
         let painted = paint(frontend, &frame, size, &self.options);
         self.shared.set_hits(painted.hits);
         // Said to the loop, which sends it on, once; the bar takes a row of text.
-        if painted.bar != self.bar {
-            self.bar = painted.bar;
+        if (painted.bar, painted.lines, painted.status) != (self.bar, self.lines, self.status) {
+            (self.bar, self.lines, self.status) = (painted.bar, painted.lines, painted.status);
             self.shared.set_bar(painted.bar);
+            self.shared.set_lines(painted.lines);
+            self.shared.set_status(painted.status);
             let _ = self.events.send(Event::Resize(self.shared.rows()));
         }
         for (window, columns, margin) in painted.measures {

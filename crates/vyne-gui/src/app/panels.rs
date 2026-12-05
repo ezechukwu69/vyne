@@ -154,9 +154,15 @@ pub(super) struct Drawing<'a> {
 }
 
 /// How many lines of text a window of a height has room for.
-pub(super) fn rows_that_fit(metrics: &Metrics, height: Pixels, workspaces: bool) -> u32 {
+pub(super) fn rows_that_fit(
+    metrics: &Metrics,
+    height: Pixels,
+    workspaces: bool,
+    keys: usize,
+) -> u32 {
     let bar = if workspaces { WORKSPACE_BAR } else { 0. };
-    let below = metrics.status_line + metrics.message_area + metrics.border;
+    let lines = status::key_grid(keys).1.max(1) as f32;
+    let below = metrics.status_line + metrics.message_area * lines + metrics.border;
     let title = if metrics.title_bar { TITLE } else { 0. };
     let around = title + bar + metrics.padding + below;
     let room = height.as_f32() - around;
@@ -178,6 +184,8 @@ pub(super) struct Painter<'a> {
     pub themes: Vec<String>,
     /// Whether there is a bar of workspaces, which leaves less room for text.
     pub workspaces: bool,
+    /// How many keys the buffer's row of keys has, which sets how high that is.
+    pub keys: usize,
 }
 
 impl Renderer for Painter<'_> {
@@ -205,7 +213,7 @@ impl Renderer for Painter<'_> {
 
     fn rows(&self) -> u32 {
         let metrics = self.drawing.metrics;
-        rows_that_fit(metrics, self.drawing.height, self.workspaces)
+        rows_that_fit(metrics, self.drawing.height, self.workspaces, self.keys)
     }
 
     fn notices(&self) -> Vec<Words> {
@@ -296,7 +304,7 @@ impl Renderer for Painter<'_> {
                 frame
                     .messages
                     .filter(|_| !hinted)
-                    .map(|words| drawing.message_area(words)),
+                    .map(|words| drawing.message_area(words, frame.keys)),
             )
     }
 }
@@ -832,8 +840,13 @@ impl Drawing<'_> {
 
     /// A key sequence as keycaps, one for each key.
     fn keycaps(&self, keys: &str) -> gpui::Div {
+        self.caps(keys.split_whitespace().collect())
+    }
+
+    /// Keycaps, one for each of the keys given.
+    fn caps(&self, keys: Vec<&str>) -> gpui::Div {
         let palette = self.palette;
-        let caps = keys.split_whitespace().map(|key| {
+        let caps = keys.into_iter().map(|key| {
             div()
                 .flex_none()
                 .px(px(self.metrics.spacing))
@@ -1271,47 +1284,72 @@ impl Drawing<'_> {
             .into_any_element()
     }
 
-    fn message_area(&self, words: Vec<Words>) -> AnyElement {
+    fn message_area(&self, words: Vec<Words>, keys: &[vyne_protocol::KeyAction]) -> AnyElement {
         let metrics = self.metrics;
-        // A row of keys spaces itself, and draws each key as a cap.
-        let keys = words.iter().any(|words| words.face == "key");
-        let gap = if keys { 0. } else { 4. * metrics.spacing };
         // A height of 0 takes no room: what there is to say lies over the last line,
         // and with nothing to say there is nothing.
         let hidden = metrics.message_area == 0.;
-        if hidden && words.is_empty() {
+        if hidden && words.is_empty() && keys.is_empty() {
             return div().into_any_element();
         }
-        let height = match hidden {
+        let row = match hidden {
             true => metrics.line_height,
             false => metrics.message_area,
         };
         let over = self.palette.either_background("popup", "raised");
-        div()
+        let lines = status::key_grid(keys.len()).1;
+        let columns = status::key_columns(keys, (self.width / self.cell) as usize);
+        let high = row * lines.max(1) as f32 + metrics.border;
+        let area = div()
             .flex_none()
-            .flex()
-            .items_center()
             .when(hidden, |area| {
                 area.absolute().bottom_0().left_0().w_full().bg(rgb(over))
             })
-            .h(px(height + metrics.border))
+            .h(px(high))
             .border_t(px(metrics.border))
             .border_color(rgb(self.palette.foreground("border")))
             .px(px(2. * metrics.spacing))
-            .gap(px(gap))
             .whitespace_nowrap()
-            .overflow_hidden()
-            .children(words.into_iter().map(|words| {
-                let cap = words.face == "key";
-                div()
-                    .text_color(rgb(self.palette.foreground(words.face)))
-                    .when(cap, |text| {
-                        let back = self.palette.either_background("key", "raised");
-                        text.bg(rgb(back)).rounded(px(4.))
-                    })
-                    .child(one_line(&words.text))
-            }))
-            .into_any_element()
+            .overflow_hidden();
+        // Something to say takes the place of the keys, in the first line of the area.
+        if !words.is_empty() || keys.is_empty() {
+            return area
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(row))
+                        .gap(px(4. * metrics.spacing))
+                        .children(words.into_iter().map(|words| {
+                            div()
+                                .text_color(rgb(self.palette.foreground(words.face)))
+                                .child(one_line(&words.text))
+                        })),
+                )
+                .into_any_element();
+        }
+        // The keys as the design draws them: a cap for each, then what it does, in a
+        // grid that fills across.
+        let cell = |key: &vyne_protocol::KeyAction| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2. * metrics.spacing))
+                .overflow_hidden()
+                .text_color(rgb(self.palette.foreground("muted")))
+                .child(self.caps(status::caps(&key.key)))
+                .child(one_line(&key.label))
+        };
+        let lines = keys.chunks(columns.max(1)).map(|line| {
+            div()
+                .flex()
+                .items_center()
+                .h(px(row))
+                .gap(px(4. * metrics.spacing))
+                .children(line.iter().map(|key| cell(key).flex_1().min_w_0()))
+                .children((line.len()..columns).map(|_| div().flex_1()))
+        });
+        area.children(lines).into_any_element()
     }
 
     /// The window's own bar, in the theme's colours, by which it is moved.

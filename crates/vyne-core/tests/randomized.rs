@@ -205,7 +205,7 @@ fn grapheme_boundaries_match_segmentation() {
 
 #[test]
 fn files_are_written_back_unchanged() {
-    let mut seen = [0; 3];
+    let mut seen = [0; 4];
     for seed in 1..=3000 {
         let mut rng = Rng::new(seed);
         let mut file = Vec::new();
@@ -228,7 +228,12 @@ fn files_are_written_back_unchanged() {
         assert_eq!(written, file, "seed {seed} {format:?}");
         seen[format.line_ending as usize] += 1;
     }
-    assert!(seen.iter().all(|&n| n > 100), "styles seen: {seen:?}");
+    // CR alone is only asked for by `.editorconfig`; reading never finds it.
+    let read = [LineEnding::Lf, LineEnding::CrLf, LineEnding::Mixed];
+    assert!(
+        read.iter().all(|&ending| seen[ending as usize] > 100),
+        "styles seen: {seen:?}"
+    );
 }
 
 #[test]

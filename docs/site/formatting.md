@@ -9,7 +9,8 @@ A formatter or linter can run code that its configuration in a project names, so
 external tool runs until you allow it for that project. A command you give asks;
 saving and pausing only say how to allow it. `M-x trust-project-tools` allows it, kept
 between runs, and `M-x distrust-project-tools` takes that back. A file in no project
-uses its own directory.
+uses its own directory. This is apart from the [trust asked for debug launch
+files](debugging.md#trusting-a-project): neither gives the other.
 
 ## Formatting
 
@@ -45,9 +46,7 @@ with `set-setting-for!`.
 
 Tools run in the project's directory, so they read their own settings there
 (`rustfmt.toml`, `pyproject.toml`, `.prettierrc` and the like). Vyne itself reads
-`.editorconfig`: how a file is indented, its final newline and trailing spaces, and
-`end_of_line` (`lf` or `crlf`) and `charset` (`utf-8` or `utf-8-bom`), which the next
-save writes. A file that mixes line endings keeps them.
+[`.editorconfig`](syntax.md#editorconfig).
 
 ## Linting
 
@@ -85,6 +84,5 @@ again and `q` closes it. The switches at the top hide errors, warnings or notes.
 ## Limits
 
 - Tools read the text on their input; one that only reads files is not supported.
-- Files and a tool's output are UTF-8: the `latin1`, `utf-16` and `cr` values of
-  `.editorconfig` are not taken.
+- Tools are given and must print UTF-8, whatever charset the file is saved in.
 - The list covers open buffers, not the whole project.

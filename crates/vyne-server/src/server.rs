@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use vyne_core::terminal::{KeyEvent, KeyPress};
 
 use serde_json::json;
 use vyne_core::outside::Scope;
@@ -36,6 +37,7 @@ use crate::outside;
 use crate::pool::Pool;
 use crate::processes::Processes;
 use crate::recovery::{Copies, Recovery};
+use crate::remote_files::Routed;
 use crate::terminals::Terminals;
 use crate::view::{Wanted, fit, style, view};
 use crate::workspaces;
@@ -508,6 +510,7 @@ pub struct Server {
 impl Server {
     /// Starts the editor, with its commands defined and ready to be connected to.
     pub fn start(mut options: Options) -> io::Result<Self> {
+        vyne_core::remote::ask_through(vyne_script::ssh_askpass_variables);
         let (inputs, receiver) = mpsc::channel();
         let report = inputs.clone();
         let mut runtime = Runtime::spawn_with_packages(
@@ -624,6 +627,10 @@ struct Core {
     files: Arc<dyn FileStore>,
     readers: Pool,
     writers: Pool,
+    /// For files on other machines, so that one that does not answer holds up no
+    /// file here.
+    remote_readers: Pool,
+    remote_writers: Pool,
     copiers: Pool,
     parsers: Pool,
     /// For asking Git, and for comparing texts with what it says.
@@ -719,9 +726,11 @@ impl Core {
             processes,
             terminals,
             runtime,
-            files: options.files,
+            files: Arc::new(Routed(options.files)),
             readers: Pool::new("read", options.readers)?,
             writers: Pool::new("write", options.writers)?,
+            remote_readers: Pool::new("remote-read", 4)?,
+            remote_writers: Pool::new("remote-write", 2)?,
             // One thread, so that what is done to a copy is done in order, and apart
             // from the writers, so that copying never holds up saving.
             copiers: Pool::new("copy", 1)?,
@@ -978,7 +987,8 @@ impl Core {
                 program,
                 args,
                 directory,
-            } => self.agent_terminal(id, seq, title, program, args, directory),
+                host,
+            } => self.agent_terminal(id, seq, title, program, args, directory, host),
             Request::MergeTool {
                 base,
                 local,
@@ -1053,7 +1063,9 @@ impl Core {
             .session(session)
             .map_or(0, |state| state.waiting());
         // C-g is how to get out, so it always gets in.
-        if held >= HELD && !matches!(&request, Request::Key { key } if key == "C-g") {
+        let quits = matches!(&request, Request::Key { key } if key == "C-g")
+            || matches!(&request, Request::TerminalKey { key, event: 1 | 2, .. } if key == "C-g");
+        if held >= HELD && !quits {
             return Err("too much is waiting for the command; C-g gives up on it".to_owned());
         }
         match request {
@@ -1063,6 +1075,21 @@ impl Core {
                     let shown = &key[..key.floor_char_boundary(ECHOED)];
                     Err(format!("not a key: {shown:?}"))
                 }
+            },
+            Request::TerminalKey { key, shift, event } => match Key::sequence(&key).as_deref() {
+                Ok([key]) => Ok(Event::TerminalKey {
+                    session,
+                    key: *key,
+                    press: KeyPress {
+                        shift,
+                        event: match event {
+                            2 => KeyEvent::Repeat,
+                            3 => KeyEvent::Release,
+                            _ => KeyEvent::Press,
+                        },
+                    },
+                }),
+                _ => Err("not a key".to_owned()),
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
             Request::Divide {
@@ -1647,7 +1674,8 @@ impl Core {
     }
 
     /// Queues an agent's terminal and has the editor start and show it, as `jump_terminal`
-    /// has it show one.
+    /// has it show one; on `host` over ssh when it is not "".
+    #[allow(clippy::too_many_arguments)]
     fn agent_terminal(
         &mut self,
         id: ConnectionId,
@@ -1656,6 +1684,7 @@ impl Core {
         program: String,
         args: Vec<String>,
         directory: String,
+        host: String,
     ) {
         let target = self
             .connections
@@ -1666,7 +1695,12 @@ impl Core {
         let Some(session) = target else {
             return self.refuse(id, Some(seq), "no editor window is open".to_owned());
         };
-        match vyne_script::queue_agent_terminal(title, program, args, directory) {
+        let queued = if host.is_empty() {
+            vyne_script::queue_agent_terminal(title, program, args, directory)
+        } else {
+            vyne_script::queue_agent_terminal_on(title, program, args, directory, host)
+        };
+        match queued {
             Ok(tab) => {
                 self.handle(Event::Invoke {
                     session: SessionId(session),
@@ -2027,13 +2061,24 @@ impl Core {
         }
     }
 
+    fn readers_of(&self, path: &std::path::Path) -> &Pool {
+        let text = path.to_str().unwrap_or_default();
+        // Listing `/` and a forge's owner run programs to complete names.
+        let asks = text == "/" || text.starts_with("/github:") || text.starts_with("/gitlab:");
+        match asks || vyne_core::remote::Name::of(path).is_some() {
+            true => &self.remote_readers,
+            false => &self.readers,
+        }
+    }
+
     fn read(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let copies = self.copies.clone();
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -2092,11 +2137,12 @@ impl Core {
 
     /// Says what is at a path that is to be written to.
     fn find(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -2142,11 +2188,12 @@ impl Core {
     }
 
     fn list(&mut self, request: RequestId, path: PathBuf) {
+        let wanted = path.clone();
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.readers.submit(move || {
+        self.readers_of(&wanted).submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
@@ -2188,7 +2235,11 @@ impl Core {
     ) {
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.writers.submit(move || {
+        let writers = match vyne_core::remote::Name::of(&path) {
+            Some(_) => &self.remote_writers,
+            None => &self.writers,
+        };
+        writers.submit(move || {
             let result = guarded(|| {
                 let mut bytes = Vec::with_capacity(snapshot.text.len());
                 encode(&snapshot.text, format, &mut bytes)
@@ -2208,7 +2259,18 @@ impl Core {
     fn operate(&mut self, request: RequestId, operations: Vec<FileOperation>) {
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        self.writers.submit(move || {
+        let there = operations.iter().any(|operation| {
+            let path = match operation {
+                FileOperation::Create { path, .. } | FileOperation::Delete { path, .. } => path,
+                FileOperation::Rename { from, .. } => from,
+            };
+            vyne_core::remote::Name::of(path).is_some()
+        });
+        let writers = match there {
+            true => &self.remote_writers,
+            false => &self.writers,
+        };
+        writers.submit(move || {
             let mut done = Vec::new();
             let failed = operations.iter().find_map(|operation| {
                 let came = guarded(|| files.operate(operation));
@@ -2404,7 +2466,12 @@ impl Core {
                     return Ok(());
                 };
                 match contents {
-                    Some((snapshot, format)) => {
+                    Some((snapshot, mut format)) => {
+                        // A copy is read back as UTF-8, which holds any text.
+                        format.charset = vyne_core::Charset::Utf8;
+                        if format.line_ending == vyne_core::LineEnding::Cr {
+                            format.line_ending = vyne_core::LineEnding::Lf;
+                        }
                         let mut bytes = Vec::with_capacity(snapshot.text.len());
                         encode(&snapshot.text, format, &mut bytes)
                             .map_err(|error| error.to_string())?;
@@ -2535,12 +2602,14 @@ impl Core {
         let stuck = self.editor.is_writing();
         let Self {
             writers,
+            remote_writers,
             copiers,
             connections,
             ..
         } = self;
         // Files being written are finished, so that none is left half done.
         writers.finish();
+        remote_writers.finish();
         // So are discards of recovery copies, which nothing reports back on.
         if !stuck {
             copiers.finish();
@@ -2594,13 +2663,18 @@ const STATUSES: Duration = Duration::from_secs(10);
 /// The longest `.editorconfig` that is read.
 const EDITORCONFIG_BYTES: usize = 64 * 1024;
 
-/// What the `.editorconfig` files from a file's directory up, to the first that is
-/// the root, say of how it is indented. One that cannot be read says nothing.
-fn project_indentation(
+/// The `.editorconfig` files from a file's directory up, to the first that is the
+/// root, each with its directory. One that cannot be read says nothing.
+fn project_files(
     files: &dyn FileStore,
     path: &std::path::Path,
     cancel: &Cancel,
-) -> Vec<(String, vyne_core::Setting)> {
+) -> Vec<(PathBuf, String)> {
+    // shortcut: not asked of another machine, where it would be a connection for each
+    // directory above the file.
+    if vyne_core::remote::Name::of(path).is_some() {
+        return Vec::new();
+    }
     let mut found = Vec::new();
     for directory in path.ancestors().skip(1) {
         let Ok((_, Some(bytes))) = files.read(&directory.join(".editorconfig"), cancel) else {
@@ -2616,7 +2690,7 @@ fn project_indentation(
             break;
         }
     }
-    vyne_core::editorconfig(&found, path)
+    found
 }
 
 fn load(
@@ -2640,10 +2714,13 @@ fn load(
             None
         })
     });
+    let project = project_files(files, &path, cancel);
+    let asked = vyne_core::editorconfig_format(&project, &path);
     let file = match contents {
         None => None,
         Some(bytes) => {
-            let (text, format) = decode(&bytes).map_err(|error| error.to_string())?;
+            let (text, format) =
+                vyne_core::decode_as(&bytes, asked).map_err(|error| error.to_string())?;
             Some(LoadedFile {
                 text,
                 format,
@@ -2651,9 +2728,10 @@ fn load(
             })
         }
     };
-    let settings = project_indentation(files, &path, cancel);
+    let settings = vyne_core::editorconfig(&project, &path).into();
     Ok(Loaded {
         settings,
+        new_format: asked.new_file(),
         path,
         file,
         recovery,

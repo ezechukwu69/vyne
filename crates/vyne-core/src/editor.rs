@@ -21,7 +21,6 @@ use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{Command, CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::compare::Change;
-use crate::editorconfig;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
 use crate::format::{FileFormat, LineEnding};
@@ -200,6 +199,13 @@ pub enum Event {
     Key {
         session: SessionId,
         key: Key,
+    },
+    /// A key with what a terminal's program may have asked to be told of it. A press or
+    /// a repeat is a [`Event::Key`] in every other way; a release only reaches a terminal.
+    TerminalKey {
+        session: SessionId,
+        key: Key,
+        press: crate::terminal::KeyPress,
     },
     /// Text entered as a whole, by an input method or a paste.
     Text {
@@ -1907,6 +1913,11 @@ pub struct Editor {
     next_buffer: u64,
     /// What each new session is told.
     notice: Option<String>,
+    /// What came with the key being handled, for a terminal's program.
+    /// shortcut: a key held back while a command runs reaches the program without it,
+    /// and its release, which is not held back, is dropped; queue releases with the
+    /// presses if a program is seen to stick on one.
+    key_press: crate::terminal::KeyPress,
     /// The user's home directory, ending in `/`: what `~` stands for in a file
     /// prompt. The core reads no environment, so whoever runs it says.
     home: Option<String>,
@@ -1967,6 +1978,7 @@ impl Editor {
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            key_press: Default::default(),
             reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
             writes: BTreeMap::new(),
@@ -2299,6 +2311,19 @@ impl Editor {
             }
             Event::SessionEnded { session } => self.end(session, effects),
             Event::Debug { debug, heard } => self.debug_heard(debug, heard, effects),
+            Event::TerminalKey {
+                session,
+                key,
+                press,
+            } => {
+                if press.event == crate::terminal::KeyEvent::Release {
+                    self.terminal_release(session, key, press, effects);
+                } else {
+                    self.key_press = press;
+                    self.dispatch(Event::Key { session, key }, effects);
+                    self.key_press = Default::default();
+                }
+            }
             Event::Key { session, key } => {
                 // What is shown beside the cursor goes with the next key, and C-g
                 // does no more than that.
@@ -6098,11 +6123,12 @@ impl Editor {
             file,
             recovery,
             settings,
+            new_format,
         } = loaded;
         let name = visit::file_name(&path);
         let (text, format, stamp, note) = match file {
             Some(file) => (file.text, file.format, Some(file.stamp), None),
-            None => (Text::new(), FileFormat::default(), None, Some("(New file)")),
+            None => (Text::new(), new_format, None, Some("(New file)")),
         };
         // A copy with nothing the file lacks is of no use.
         let stale = recovery.as_ref() == Some(&text);
@@ -6119,9 +6145,7 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
         open.recovery = recovery;
-        let format = editorconfig::formatted(open.buffer.format(), &settings);
-        open.buffer.set_format(format);
-        open.file_settings = settings;
+        open.file_settings = settings.into();
         open.owe(FILE_OPENED_HOOK.to_owned());
         effects.push(Effect::Opened {
             buffer: id,
@@ -7012,6 +7036,6 @@ fn start_write(
 pub fn as_stored(text: &str, format: FileFormat) -> String {
     match format.line_ending {
         LineEnding::Mixed => text.to_owned(),
-        LineEnding::Lf | LineEnding::CrLf => text.replace("\r\n", "\n"),
+        LineEnding::Lf | LineEnding::CrLf | LineEnding::Cr => text.replace("\r\n", "\n"),
     }
 }

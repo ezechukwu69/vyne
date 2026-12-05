@@ -20,15 +20,21 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
 | `agent-cards-read` |  | Keep the cards the agents hold, for the sessions list to show: what the task that asks the board runs. |
 | `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
+| `agent-folder-chosen` |  | Put the folder chosen at the prompt in the agent picker's Folder there field. |
 | `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
+| `agent-hosts-listed` |  | Show the machines an agent can run on in the picker: the hosts of ~/.ssh/config and the tailnet's. |
 | `agent-mode` |  | Show this buffer as an agent surface. |
 | `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
 | `agent-model-chosen` |  | Set the model the user chose. |
 | `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
 | `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
 | `agent-picker-approval` | `m` | Choose the approval mode the agent starts in, where it takes one at its start. |
+| `agent-picker-carry` | `b` | Turn on or off bringing the uncommitted work to the other machine. |
+| `agent-picker-clone` | `c` | Turn on or off cloning the project to the other machine when the folder is missing. |
+| `agent-picker-folder` | `f` | Choose the folder on the other machine, in the minibuffer from the folders there. |
+| `agent-picker-host` | `h` | Edit the machine the picker starts the agent on: ssh:name, tailscale:name or a name of ~/.ssh/config. |
 | `agent-picker-install` | `i` | Say how to install the agent chosen, when it is not on the PATH. |
-| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent. |
+| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent; on another machine h the host, u the user, f the folder there, c cloning it there, b bringing your work. |
 | `agent-picker-pick-1` | `1` | Choose agent 1 of the picker's list. |
 | `agent-picker-pick-2` | `2` | Choose agent 2 of the picker's list. |
 | `agent-picker-pick-3` | `3` | Choose agent 3 of the picker's list. |
@@ -40,7 +46,9 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-picker-pick-9` | `9` | Choose agent 9 of the picker's list. |
 | `agent-picker-project` | `p` | Edit the project the picker starts the agent in. |
 | `agent-picker-prompt` | `t` | Edit the first prompt of an agent in the panel. |
+| `agent-picker-user` | `u` | Edit the user the agent runs as on another machine. |
 | `agent-picker-worktree` | `w` | Turn on or off a new worktree for the agent, and name its branch. |
+| `agent-project-chosen` |  | Put the folder chosen at the prompt in the agent picker's Project field. |
 | `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |
@@ -363,6 +371,7 @@ list that `C-x r l` shows.
 | `project-add` | `C-x p a` | Make a directory a project, even one with no version control or marker in it, and keep it among those known. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
+| `project-revoke-trust` |  | Stop trusting the current project to run what it configures, so that the next time asks again. |
 | `project-find-regexp` |  | Search the files of the current project, once the search of projects is there. |
 | `project-results-abort` | `C-c C-k` | Give up the changes to the results and read them again. |
 | `project-results-applied` |  | Say what a replacement in the results made, and show the results as they are now. |
@@ -461,6 +470,7 @@ list that `C-x r l` shows.
 | `vc-cf-theirs` | `t` | Take theirs for the conflict at point: take their file, or delete it if they have none. |
 | `vc-checks-browse` | `o` | Open the page of the check at point on its forge. |
 | `vc-checks-done` |  | Show the log a task has read, under the checks that asked. |
+| `vc-checks-log-mode` |  | Read the log of a check, errors first. RET on an error shows it in the diff, n and p go between errors and l shows the whole log. |
 | `vc-checks-mode` |  | Read a pull request's checks, and the log of one of them, errors first. |
 | `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
 | `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
@@ -474,6 +484,7 @@ list that `C-x r l` shows.
 | `vc-commit-menu` | `c` | Make a commit from the status buffer. |
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-commits-mode` |  | The commits of a pull request, beside the changes of the one the review shows. |
 | `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
 | `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
 | `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
@@ -681,7 +692,7 @@ list that `C-x r l` shows.
 | `vc-review-batch` | `B` | Put the suggestion of the thread at point in the batch, or take it out if it is in: C-c C-a applies the whole batch at once, as vc-review-apply-all does for every suggestion, with the same checks. Nothing is sent. |
 | `vc-review-browse` | `o` | Open the pull request on its forge's page, in Vyne's browser or the system's, as you choose. |
 | `vc-review-changes-done` |  | Show the changes a task has read, in the review buffer that asked. |
-| `vc-review-checks` | `K` | Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff. |
+| `vc-review-checks` | `C`, `K` | Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff. |
 | `vc-review-comment` | `c` | Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing. |
 | `vc-review-commits` | `m` | Step through the pull request one commit at a time, from its first: n and p go to the next and the previous commit, A shows the whole pull request again, and RET on a commit in the details shows that one. Comments and suggestions go on the lines of the whole pull request, so they are for A's view. |
 | `vc-review-compose-cancel` | `C-c C-k` | Close what is being written without adding it. The text is kept, and comes back when you write at the same place again. |
@@ -1119,6 +1130,7 @@ See [Git](git.md).
 | `debug-go-to-breakpoint` |  | In the debugging panel, go to the breakpoint of the row chosen. |
 | `debug-expand-variable` |  | In the debugging panel, ask the session in focus for the variables under the row opened. |
 | `debug--stack` |  | Take the stack of a session that stopped. |
+| `debug--trust` |  | Answer whether a project may run what it configures, then start the configuration. |
 | `debug--scopes` |  | Take the scopes of a frame. |
 | `debug--variables` |  | Take the variables under a row. |
 | `debug--watch` |  | Take what a watch came to. |

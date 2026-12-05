@@ -170,6 +170,64 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
     });
 }
 
+/// A program that pushes these Kitty keyboard flags and then prints, visibly, the bytes it
+/// is sent.
+fn echoing(flags: u8) -> (Server, TestClient) {
+    let (server, mut a) = client();
+    type_in(
+        &mut a,
+        &format!("stty raw -echo; printf '\\033[>{flags}uRE''ADY\\r\\n'; cat -v\n"),
+    );
+    a.until(|c| c.rows().iter().any(|row| row.starts_with("READY")));
+    assert_eq!(a.terminal().unwrap().keyboard, flags);
+    (server, a)
+}
+
+/// Waits until what the program printed after `READY`, its rows joined, passes.
+fn gets(a: &mut TestClient, wanted: impl Fn(&str) -> bool) {
+    a.until(|c| {
+        let rows = c.rows();
+        let from = rows.iter().position(|row| row.starts_with("READY"));
+        from.is_some_and(|from| wanted(rows[from + 1..].concat().trim_end()))
+    });
+}
+
+fn press(a: &mut TestClient, key: &str, shift: bool, event: u8) {
+    let key = key.to_owned();
+    a.send(Request::TerminalKey { key, shift, event });
+}
+
+fn a_program_that_disambiguates_gets_keys_it_can_tell_apart() {
+    let (_server, mut a) = echoing(1);
+    for key in ["ESC", "C-i", "A"] {
+        a.send(Request::Key { key: key.into() });
+    }
+    press(&mut a, "C-a", true, 1);
+    // No releases were asked for.
+    press(&mut a, "C-a", true, 3);
+    press(&mut a, "RET", true, 1);
+    a.send(Request::Key { key: "TAB".into() });
+    a.send(Request::Key { key: "z".into() });
+    // `cat -v` leaves a tab a tab, which goes to a later column.
+    gets(&mut a, |text| {
+        text.strip_prefix("^[[27u^[[105;5uA^[[97;6u^[[13;2u")
+            .is_some_and(|rest| rest.starts_with(' ') && rest.trim_start() == "z")
+    });
+}
+
+fn a_program_that_asks_for_everything_gets_events_alternates_and_text() {
+    let (_server, mut a) = echoing(31);
+    press(&mut a, "A", true, 1);
+    press(&mut a, "A", true, 3);
+    // A release of a key the program was not sent is not sent either.
+    press(&mut a, "b", false, 3);
+    press(&mut a, "RET", false, 1);
+    press(&mut a, "RET", false, 2);
+    gets(&mut a, |text| {
+        text == "^[[97:65;2;65u^[[97:65;2:3u^[[13u^[[13;1:2u"
+    });
+}
+
 fn a_title_a_link_a_port_and_the_end_of_the_program() {
     let (_server, mut a) = client();
     type_in(
@@ -219,6 +277,37 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
     });
 }
 
+fn an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link() {
+    let (_server, mut a) = client();
+    type_in(
+        &mut a,
+        "printf '\\033]8;;https://a.example/t\\007docs\\033]8;;\\007 \\033]8;;file:///etc/passwd\\007file\\033]8;;\\007\\n'\n",
+    );
+    let printed = |c: &TestClient| c.rows().iter().position(|row| row.starts_with("docs file"));
+    a.until(|c| c.terminal().is_some_and(|_| printed(c).is_some()));
+    let row = printed(&a).unwrap();
+    let links = &a.terminal().unwrap().links;
+    let on_it: Vec<_> = links.iter().filter(|l| usize::from(l.row) == row).collect();
+    assert_eq!(on_it.len(), 1, "{on_it:?}");
+    assert_eq!(
+        (on_it[0].col, on_it[0].len, on_it[0].url.as_str()),
+        (0, 4, "https://a.example/t")
+    );
+    // The question shows the target, not the text.
+    let id = a.window().id;
+    a.send(Request::Click {
+        window: id,
+        line: row as u64,
+        column: 1,
+    });
+    a.until(|c| {
+        c.view
+            .as_ref()
+            .and_then(|view| view.prompt.as_ref())
+            .is_some_and(|prompt| format!("{prompt:?}").contains("https://a.example/t"))
+    });
+}
+
 fn main() {
     // The program of a terminal is this binary run again with the helper's word.
     let all: Vec<String> = std::env::args().collect();
@@ -230,4 +319,10 @@ fn main() {
     println!("a_shell_runs_takes_keys_scrolls_back_and_copies ... ok");
     a_title_a_link_a_port_and_the_end_of_the_program();
     println!("a_title_a_link_a_port_and_the_end_of_the_program ... ok");
+    a_program_that_disambiguates_gets_keys_it_can_tell_apart();
+    println!("a_program_that_disambiguates_gets_keys_it_can_tell_apart ... ok");
+    a_program_that_asks_for_everything_gets_events_alternates_and_text();
+    println!("a_program_that_asks_for_everything_gets_events_alternates_and_text ... ok");
+    an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link();
+    println!("an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link ... ok");
 }

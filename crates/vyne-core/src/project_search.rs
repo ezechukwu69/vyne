@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use vyne_syntax::{Language, Tree};
 
 use crate::format;
-use crate::ignore::{Pattern, walk};
+use crate::ignore::{Listing, Pattern, walk};
 use crate::local::Locals;
 use crate::modes::Modes;
+use crate::remote::{self, At, Name};
 use crate::scan::{Case, Matcher, Syntax};
 use crate::syntax::PARSED_BYTES;
 use crate::text::Text;
@@ -150,7 +151,13 @@ fn read(path: &Path) -> Option<String> {
     if !about.is_file() || about.len() > FILE_BYTES {
         return None;
     }
-    let bytes = fs::read(path).ok()?;
+    text_of(fs::read(path).ok()?)
+}
+
+fn text_of(bytes: Vec<u8>) -> Option<String> {
+    if bytes.len() as u64 > FILE_BYTES {
+        return None;
+    }
     // What holds a NUL early on is not text.
     if bytes[..bytes.len().min(8192)].contains(&0) {
         return None;
@@ -199,7 +206,12 @@ impl ProjectJob {
         };
         let include = patterns(&self.query.include);
         let exclude = patterns(&self.query.exclude);
-        let listing = match walk(&self.root, FILES, || self.cancelled()) {
+        let there = Name::of(&self.root);
+        let listed = match &there {
+            Some(root) => self.listed_there(root),
+            None => walk(&self.root, FILES, || self.cancelled()).map_err(|why| why.to_string()),
+        };
+        let listing = match listed {
             Ok(listing) => listing,
             Err(error) => {
                 let why = format!("cannot list {}: {error}", self.root.display());
@@ -227,7 +239,10 @@ impl ProjectJob {
             let path = self.root.join(relative);
             let text = match self.unsaved.get(&path) {
                 Some(text) => Some(text.to_string()),
-                None => read(&path),
+                None => match Name::of(&path) {
+                    Some(name) => self.read_there(&name),
+                    None => read(&path),
+                },
             };
             let Some(text) = text else {
                 continue;
@@ -256,6 +271,61 @@ impl ProjectJob {
             send(ProjectReport::Hits(waiting));
         }
         send(done(searched, more, None));
+    }
+
+    /// The files on another machine that may match: those `grep` there finds, whatever
+    /// the case of their letters, and the unsaved ones under the root. The matches are
+    /// then found here, as for local files.
+    // shortcut: `.gitignore` is not read there, and a regular expression is narrowed by
+    // that machine's `grep` (Perl's if it has it), whose dialect differs a little.
+    fn listed_there(&self, root: &Name) -> Result<Listing, String> {
+        let kind = match self.query.regex {
+            true => r#"g=-E; echo | grep -qP '$' 2>/dev/null && g=-P"#,
+            false => "g=-F",
+        };
+        let script = format!(
+            r#"cd {} || exit 1
+{kind}
+grep -rIil --null $g --exclude-dir=.git --exclude-dir=.jj -e {} . "#,
+            root.shell_path(),
+            remote::quote(&self.query.text),
+        );
+        let cancelled = || self.cancelled();
+        let out = remote::run(root, &script, Vec::new(), &cancelled, remote::PATIENCE)?;
+        // 1 is no match; 2 also when only some file could not be read.
+        if out.code > 1 && out.stdout.is_empty() {
+            return Err(out.problem());
+        }
+        let mut files: Vec<String> = out
+            .stdout
+            .split(|&byte| byte == 0)
+            .filter_map(|name| std::str::from_utf8(name).ok())
+            .filter_map(|name| name.strip_prefix("./"))
+            .filter(|name| !name.chars().any(char::is_control))
+            .map(str::to_owned)
+            .collect();
+        let unsaved = self.unsaved.keys().filter_map(|path| {
+            let relative = path.strip_prefix(&self.root).ok()?;
+            relative.to_str().map(str::to_owned)
+        });
+        files.extend(unsaved);
+        files.sort();
+        files.dedup();
+        let more = files.len() > FILES;
+        files.truncate(FILES);
+        let directories = Vec::new();
+        Ok(Listing {
+            files,
+            directories,
+            more,
+        })
+    }
+
+    fn read_there(&self, name: &Name) -> Option<String> {
+        match remote::read(name, &|| self.cancelled()) {
+            Ok((_, At::File(bytes))) => text_of(bytes),
+            _ => None,
+        }
     }
 
     /// The matches in a file's text.
@@ -664,5 +734,35 @@ mod tests {
         let edits = plan_replacement(&first, &twice.matcher, "E");
         assert_eq!(edits[0].new, "nEEdlE hErE");
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod there {
+    use super::*;
+
+    #[test]
+    fn a_project_of_another_machine_is_searched() {
+        remote::add_test_method();
+        let top = std::env::temp_dir().join(format!("vyne-remote-search-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&top);
+        fs::create_dir_all(top.join(".git")).unwrap();
+        fs::write(top.join(".git/x"), "needle").unwrap();
+        fs::write(top.join("a $(b).txt"), "one\ntwo Needle\n").unwrap();
+        fs::write(top.join("other"), "nothing").unwrap();
+        let query = ProjectQuery {
+            text: "needle".to_owned(),
+            regex: false,
+            case: Case::Smart,
+            include: Vec::new(),
+            exclude: Vec::new(),
+            context: false,
+            around: 0,
+        };
+        let root = PathBuf::from(format!("/fake:h:{}", top.display()));
+        let found = grep(&root, query, 10, Duration::from_secs(10)).unwrap();
+        let found: Vec<_> = found.iter().map(|h| (&*h.relative, h.line)).collect();
+        assert_eq!(found, [("a $(b).txt", 1)]);
+        fs::remove_dir_all(&top).unwrap();
     }
 }

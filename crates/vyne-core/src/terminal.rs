@@ -99,71 +99,80 @@ pub enum MouseMode {
 /// The most keyboard flags a program may have pushed at once, the oldest dropped.
 const KEYBOARD_STACK: usize = 16;
 
-/// The flags of the Kitty keyboard protocol that Vyne acts on: 1, to disambiguate escape
-/// codes. The others (2 events, 4 alternate keys, 8 all keys as escape codes, 16 text)
-/// need keys that Vyne's [`Key`](crate::Key) cannot say (shift, super, releases), so
-/// they are not kept: a program that asks for them and reads the answer sees only 1.
-pub const KEYBOARD_DISAMBIGUATE: u8 = 1;
+/// The flags of the Kitty keyboard protocol: 1 disambiguate escape codes, 2 report event
+/// types, 4 report alternate keys, 8 report all keys as escape codes, 16 report the text.
+pub mod keyboard {
+    pub const DISAMBIGUATE: u8 = 1;
+    pub const EVENTS: u8 = 2;
+    pub const ALTERNATES: u8 = 4;
+    pub const ALL_KEYS: u8 = 8;
+    pub const TEXT: u8 = 16;
+    pub const EVERY: u8 = 31;
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Stack {
+    flags: [u8; KEYBOARD_STACK],
+    depth: usize,
+}
 
 /// What the program pushed with `CSI > flags u`, popped with `CSI < n u`, set with
-/// `CSI = flags ; mode u` and asks of with `CSI ? u`.
-///
-/// shortcut: one stack, though the protocol keeps one for each of the main and the
-/// alternate screen; use two when a program is seen to depend on it.
+/// `CSI = flags ; mode u` and asks of with `CSI ? u`. The main and the alternate screen
+/// keep a stack each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyboardFlags {
-    stack: [u8; KEYBOARD_STACK],
-    depth: usize,
+    stacks: [Stack; 2],
+    alternate: bool,
 }
 
 impl KeyboardFlags {
     /// The flags in force.
     #[must_use]
     pub fn current(&self) -> u8 {
-        self.depth.checked_sub(1).map_or(0, |top| self.stack[top])
+        let stack = &self.stacks[usize::from(self.alternate)];
+        stack.depth.checked_sub(1).map_or(0, |top| stack.flags[top])
     }
 
-    /// Whether escape codes are disambiguated (flag 1).
-    #[must_use]
-    pub fn disambiguate(&self) -> bool {
-        self.current() & KEYBOARD_DISAMBIGUATE != 0
-    }
-
-    fn push(&mut self, flags: u8) {
-        if self.depth == KEYBOARD_STACK {
-            self.stack.copy_within(1.., 0);
-            self.depth -= 1;
-        }
-        self.stack[self.depth] = flags & KEYBOARD_DISAMBIGUATE;
-        self.depth += 1;
+    /// The program went to the alternate screen, or back.
+    pub fn set_alternate(&mut self, on: bool) {
+        self.alternate = on;
     }
 
     /// Does what a control sequence ending in `u` with this first byte (`>`, `<`, `=`
     /// or `?`) and these numbers asks, and gives the flags to answer with for `?`.
     pub fn update(&mut self, prefix: u8, numbers: &[Option<usize>]) -> Option<u8> {
         let number = |at: usize| numbers.get(at).copied().flatten();
-        let flags = number(0).unwrap_or(0).min(255) as u8;
+        let flags = number(0).unwrap_or(0) as u8 & keyboard::EVERY;
+        let current = self.current();
+        let stack = &mut self.stacks[usize::from(self.alternate)];
+        let push = |stack: &mut Stack, flags| {
+            if stack.depth == KEYBOARD_STACK {
+                stack.flags.copy_within(1.., 0);
+                stack.depth -= 1;
+            }
+            stack.flags[stack.depth] = flags;
+            stack.depth += 1;
+        };
         match prefix {
-            b'>' => self.push(flags),
+            b'>' => push(stack, flags),
             b'<' => {
-                self.depth = self
+                stack.depth = stack
                     .depth
-                    .saturating_sub(number(0).filter(|n| *n > 0).unwrap_or(1))
+                    .saturating_sub(number(0).filter(|n| *n > 0).unwrap_or(1));
             }
             b'=' => {
-                if self.depth == 0 {
-                    self.push(0);
+                if stack.depth == 0 {
+                    push(stack, 0);
                 }
-                let top = &mut self.stack[self.depth - 1];
-                let supported = flags & KEYBOARD_DISAMBIGUATE;
+                let top = &mut stack.flags[stack.depth - 1];
                 match number(1).filter(|mode| *mode > 0).unwrap_or(1) {
-                    1 => *top = supported,
-                    2 => *top |= supported,
-                    3 => *top &= !supported,
+                    1 => *top = flags,
+                    2 => *top |= flags,
+                    3 => *top &= !flags,
                     _ => {}
                 }
             }
-            b'?' => return Some(self.current()),
+            b'?' => return Some(current),
             _ => {}
         }
         None
@@ -247,8 +256,13 @@ impl Screen {
         self.links.get(at).map(String::as_str)
     }
 
+    /// Frees the numbers, for an emulator about to number every cell on view again.
+    pub fn forget_links(&mut self) {
+        self.links.clear();
+    }
+
     /// The number cells give a link to this target, if it is safe and there is room.
-    fn number_link(&mut self, target: &str) -> u16 {
+    pub fn number_link(&mut self, target: &str) -> u16 {
         if !safe_link(target) {
             return 0;
         }
@@ -647,7 +661,10 @@ impl Basic {
                             }
                         }
                         1006 => screen.modes.mouse_sgr = on,
-                        1049 | 1047 | 47 => screen.enter_alternate(on),
+                        1049 | 1047 | 47 => {
+                            screen.enter_alternate(on);
+                            screen.modes.keyboard.set_alternate(on);
+                        }
                         2004 => screen.modes.bracketed_paste = on,
                         _ => {}
                     }
@@ -900,19 +917,147 @@ impl Emulator for Basic {
     }
 }
 
-/// The bytes a key sends a program, or none for a key a terminal has no byte for.
+/// Whether a key went down, is repeating, or came up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyEvent {
+    #[default]
+    Press,
+    Repeat,
+    Release,
+}
+
+/// What a terminal's program may be told of a key beyond what a [`Key`](crate::Key) says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyPress {
+    pub shift: bool,
+    pub event: KeyEvent,
+}
+
+/// The bytes a key press sends a program, or none for a key a terminal has no byte for.
 #[must_use]
 pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
+    encode_key_event(key, KeyPress::default(), modes)
+}
+
+/// The key of a US keyboard that types this character with Shift held.
+///
+/// shortcut: the US layout, as for the window's Option chords; the clients would have to
+/// send the unshifted key for another.
+fn unshifted(c: char) -> Option<char> {
+    const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
+    const PLAIN: &str = "`1234567890-=[]\\;',./";
+    let at = SHIFTED.chars().position(|one| one == c)?;
+    PLAIN.chars().nth(at)
+}
+
+/// The bytes for a key going down, repeating or coming up, in the legacy form or as the
+/// program asked with the [Kitty keyboard
+/// protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
+///
+/// shortcut: modifier keys pressed alone, Super and the lock keys are not reported (no
+/// client sends them), and no base layout key is given with the alternates.
+#[must_use]
+pub fn encode_key_event(key: crate::Key, press: KeyPress, modes: &Modes) -> Option<Vec<u8>> {
     use crate::KeyCode;
+    let flags = modes.keyboard.current();
+    let has = |flag: u8| flags & flag != 0;
+    let all = has(keyboard::ALL_KEYS);
+    let escapes = all || has(keyboard::DISAMBIGUATE);
+    let enhanced = escapes || has(keyboard::EVENTS);
+    let released = press.event == KeyEvent::Release;
+    if released && !has(keyboard::EVENTS) {
+        return None;
+    }
+    // A letter or a shifted character says Shift by itself.
+    let (plain, shifted) = match key.code {
+        KeyCode::Char(c) if c.is_uppercase() => (c.to_lowercase().next(), Some(c)),
+        KeyCode::Char(c) => match unshifted(c) {
+            Some(base) => (Some(base), Some(c)),
+            None => (
+                Some(c),
+                c.to_uppercase()
+                    .next()
+                    .filter(|upper| press.shift && *upper != c),
+            ),
+        },
+        _ => (None, None),
+    };
+    let shift = press.shift || shifted.is_some_and(|c| Some(c) != plain);
+    let modifiers = 1 + u8::from(shift) + 2 * u8::from(key.meta) + 4 * u8::from(key.control);
+    let event = match press.event {
+        _ if !has(keyboard::EVENTS) => "",
+        KeyEvent::Press => "",
+        KeyEvent::Repeat => ":2",
+        KeyEvent::Release => ":3",
+    };
+    // `;modifiers:event`, left out when it says nothing.
+    let held = if modifiers == 1 && event.is_empty() {
+        String::new()
+    } else {
+        format!(";{modifiers}{event}")
+    };
+
+    // The keys with escape codes of their own.
+    let function = match key.code {
+        KeyCode::Up => Some((1, 'A')),
+        KeyCode::Down => Some((1, 'B')),
+        KeyCode::Right => Some((1, 'C')),
+        KeyCode::Left => Some((1, 'D')),
+        KeyCode::Home => Some((1, 'H')),
+        KeyCode::End => Some((1, 'F')),
+        KeyCode::Delete => Some((3, '~')),
+        KeyCode::PageUp => Some((5, '~')),
+        KeyCode::PageDown => Some((6, '~')),
+        _ => None,
+    };
+    if let Some((number, last)) = function
+        && enhanced
+        && !held.is_empty()
+    {
+        return Some(format!("\x1b[{number}{held}{last}").into_bytes());
+    }
+
+    // The keys sent as `CSI code ; modifiers u`.
+    let chord = key.control || key.meta;
+    let code = match key.code {
+        KeyCode::Escape if escapes => Some(27),
+        // Unmodified, these keep their bytes, so that `reset` can still be typed.
+        KeyCode::Enter if all || (escapes && modifiers > 1) => Some(13),
+        KeyCode::Tab if all || (escapes && modifiers > 1) => Some(9),
+        KeyCode::Backspace if all || (escapes && modifiers > 1) => Some(127),
+        KeyCode::Char(_) if all || (escapes && chord) => plain.map(u32::from),
+        _ => None,
+    };
+    if let Some(code) = code {
+        if released && !all && matches!(code, 13 | 9 | 127) {
+            return None;
+        }
+        let alternate = shifted
+            .filter(|c| has(keyboard::ALTERNATES) && shift && Some(*c) != plain)
+            .map_or_else(String::new, |c| format!(":{}", u32::from(c)));
+        let typed = match key.code {
+            KeyCode::Char(c) if all && has(keyboard::TEXT) && !chord && !released => {
+                Some(shifted.unwrap_or(c))
+            }
+            _ => None,
+        };
+        let rest = match typed {
+            // The modifiers' field stays, empty, before the text.
+            Some(c) if held.is_empty() => format!(";;{}", u32::from(c)),
+            Some(c) => format!("{held};{}", u32::from(c)),
+            None => held,
+        };
+        return Some(format!("\x1b[{code}{alternate}{rest}u").into_bytes());
+    }
+    // What is left is sent as bytes, which say nothing of a release.
+    if released {
+        return None;
+    }
+
     let arrow = |letter: char| {
         let lead = if modes.application_cursor { 'O' } else { '[' };
         format!("\x1b{lead}{letter}").into_bytes()
     };
-    if modes.keyboard.disambiguate()
-        && let Some(bytes) = disambiguated(key)
-    {
-        return Some(bytes);
-    }
     let mut bytes = match key.code {
         KeyCode::Char(c) if key.control => {
             let lower = c.to_ascii_lowercase();
@@ -928,9 +1073,10 @@ pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
                 _ => return None,
             }
         }
-        KeyCode::Char(c) => c.to_string().into_bytes(),
+        KeyCode::Char(c) => shifted.unwrap_or(c).to_string().into_bytes(),
         KeyCode::Enter => vec![b'\r'],
         KeyCode::Backspace => vec![0x7f],
+        KeyCode::Tab if press.shift && flags != 0 => b"\x1b[Z".to_vec(),
         KeyCode::Tab => vec![b'\t'],
         KeyCode::Escape => vec![0x1b],
         KeyCode::Up => arrow('A'),
@@ -947,30 +1093,6 @@ pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
         bytes.insert(0, 0x1b);
     }
     Some(bytes)
-}
-
-/// A key that the legacy bytes do not tell from another, as `CSI code ; modifiers u`
-/// when the program asked for that (Kitty's flag 1): Esc, and Control or Meta (as Alt)
-/// with a character, Enter, Tab or Backspace. Plain typing and the other keys keep their
-/// own bytes. The code is the key's lower-case character, with Shift added for a capital.
-fn disambiguated(key: crate::Key) -> Option<Vec<u8>> {
-    use crate::KeyCode;
-    let chord = key.control || key.meta;
-    let (code, shift) = match key.code {
-        KeyCode::Escape => (27, false),
-        KeyCode::Char(c) if chord => (c.to_lowercase().next()? as u32, c.is_uppercase()),
-        KeyCode::Enter if chord => (13, false),
-        KeyCode::Tab if chord => (9, false),
-        KeyCode::Backspace if chord => (127, false),
-        _ => return None,
-    };
-    let modifiers = 1 + u8::from(shift) + 2 * u8::from(key.meta) + 4 * u8::from(key.control);
-    let text = if modifiers == 1 {
-        format!("\x1b[{code}u")
-    } else {
-        format!("\x1b[{code};{modifiers}u")
-    };
-    Some(text.into_bytes())
 }
 
 /// What a paste sends, in the bracketed form when the program asked for it. The text
@@ -1131,14 +1253,14 @@ mod tests {
         let (mut emulator, reply) = run(b"\x1b[?u");
         assert_eq!(reply, b"\x1b[?0u");
         let mut reply = Vec::new();
-        // Pushed: only flag 1 is kept, as the answer shows.
-        emulator.feed(b"\x1b[>31u\x1b[?u", &mut reply);
-        assert_eq!(reply, b"\x1b[?1u");
-        assert!(emulator.screen().modes.keyboard.disambiguate());
+        // Pushed: only the five flags there are are kept.
+        emulator.feed(b"\x1b[>255u\x1b[?u", &mut reply);
+        assert_eq!(reply, b"\x1b[?31u");
+        assert_eq!(emulator.screen().modes.keyboard.current(), 31);
         // Another on top, then both taken off.
         reply.clear();
         emulator.feed(b"\x1b[>0u\x1b[?u\x1b[<u\x1b[?u", &mut reply);
-        assert_eq!(reply, b"\x1b[?0u\x1b[?1u");
+        assert_eq!(reply, b"\x1b[?0u\x1b[?31u");
         // Set, add and remove bits of the top.
         reply.clear();
         emulator.feed(
@@ -1157,6 +1279,83 @@ mod tests {
         reply.clear();
         emulator.feed(b"\x1b[<16u\x1b[?u", &mut reply);
         assert_eq!(reply, b"\x1b[?0u");
+    }
+
+    #[test]
+    fn each_screen_keeps_its_own_keyboard_flags() {
+        let (mut emulator, _) = run(b"\x1b[>1u\x1b[?1049h");
+        assert_eq!(emulator.screen().modes.keyboard.current(), 0);
+        emulator.feed(b"\x1b[>9u", &mut Vec::new());
+        assert_eq!(emulator.screen().modes.keyboard.current(), 9);
+        emulator.feed(b"\x1b[?1049l", &mut Vec::new());
+        assert_eq!(emulator.screen().modes.keyboard.current(), 1);
+        emulator.feed(b"\x1bc", &mut Vec::new());
+        assert_eq!(emulator.screen().modes.keyboard.current(), 0);
+    }
+
+    /// What a key sends under these flags.
+    fn kitty_sends(flags: usize, key: &str, shift: bool, event: KeyEvent) -> Option<String> {
+        let mut modes = Modes::default();
+        modes.keyboard.update(b'>', &[Some(flags)]);
+        let press = KeyPress { shift, event };
+        encode_key_event(key.parse().unwrap(), press, &modes)
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+
+    #[test]
+    fn the_kitty_flags_encode_as_the_specification_says() {
+        use KeyEvent::{Press, Release, Repeat};
+        let sends = |flags, key, shift, event, bytes: &str| {
+            let got = kitty_sends(flags, key, shift, event);
+            let want = (!bytes.is_empty()).then(|| bytes.replace('^', "\x1b["));
+            assert_eq!(got, want, "flags {flags}, {key}, shift {shift}, {event:?}");
+        };
+        // Flag 1: Shift is told from the chord, plain and shifted text stay text. Only
+        // unmodified Enter, Tab and Backspace keep their old bytes, as Ghostty's own
+        // encoder reads the specification: Shift+Enter is told from Enter.
+        sends(1, "C-i", true, Press, "^105;6u");
+        sends(1, "M-a", true, Press, "^97;4u");
+        sends(1, "A", true, Press, "A");
+        sends(1, "RET", true, Press, "^13;2u");
+        sends(1, "TAB", true, Press, "^9;2u");
+        sends(1, "C-<up>", false, Press, "^1;5A");
+        sends(1, "C-<delete>", false, Press, "^3;5~");
+        sends(1, "C-i", false, Release, "");
+        // Flag 2: repeats and releases of what is sent as escape codes only.
+        sends(3, "ESC", false, Release, "^27;1:3u");
+        sends(3, "C-a", false, Repeat, "^97;5:2u");
+        sends(3, "<up>", false, Release, "^1;1:3A");
+        sends(3, "C-<right>", false, Release, "^1;5:3C");
+        sends(3, "<delete>", false, Release, "^3;1:3~");
+        sends(3, "<up>", false, Press, "^A");
+        sends(3, "a", false, Repeat, "a");
+        sends(3, "a", false, Release, "");
+        sends(3, "RET", false, Release, "");
+        sends(2, "ESC", false, Press, "\x1b");
+        sends(2, "<up>", false, Release, "^1;1:3A");
+        sends(2, "TAB", true, Press, "^Z");
+        // Flag 4: the shifted key beside the key.
+        sends(5, "C-a", true, Press, "^97:65;6u");
+        sends(5, "C-+", true, Press, "^61:43;6u");
+        sends(5, "C-a", false, Press, "^97;5u");
+        sends(4, "a", false, Press, "a");
+        // Flag 8: everything is an escape code.
+        sends(8, "a", false, Press, "^97u");
+        sends(8, "A", true, Press, "^97;2u");
+        sends(8, "!", false, Press, "^49;2u");
+        sends(8, "SPC", false, Press, "^32u");
+        sends(8, "RET", false, Press, "^13u");
+        sends(8, "TAB", false, Press, "^9u");
+        sends(8, "DEL", false, Press, "^127u");
+        sends(10, "a", false, Release, "^97;1:3u");
+        sends(10, "RET", false, Release, "^13;1:3u");
+        sends(12, "A", true, Press, "^97:65;2u");
+        // Flag 16: the text typed, only with flag 8.
+        sends(24, "A", true, Press, "^97;2;65u");
+        sends(24, "a", false, Press, "^97;;97u");
+        sends(24, "C-a", false, Press, "^97;5u");
+        sends(26, "a", false, Release, "^97;1:3u");
+        sends(16, "a", false, Press, "a");
     }
 
     #[test]

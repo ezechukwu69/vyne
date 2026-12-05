@@ -21,6 +21,8 @@ mod packages;
 mod pending;
 mod projects;
 mod redefine;
+mod remote_directories;
+pub mod remote_forge;
 pub mod repository;
 mod runtime;
 mod sources;
@@ -45,7 +47,7 @@ mod vcsplit;
 mod vcstash;
 mod vctodo;
 
-pub use acp::{Listing as AcpListing, read_listing as acp_listing};
+pub use acp::{Listing as AcpListing, read_listing as acp_listing, ready_remote_project};
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use packages::{API_VERSION, Load, Packages, Plan, plan};
@@ -53,10 +55,10 @@ pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;
 pub use terminals::{
-    VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
-    set_card_lookup,
+    VyneTerminals, queue_agent_terminal, queue_agent_terminal_on, queue_wake, request_jump,
+    running_agent_tabs, set_card_lookup,
 };
-pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request};
+pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request, ssh_askpass_variables};
 pub use vcjj::note_socket;
 pub use vcmerge::request_mergetool;
 pub use vcsplit::{check_tree, request_diffedit};

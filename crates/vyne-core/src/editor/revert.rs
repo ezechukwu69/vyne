@@ -4,7 +4,6 @@
 use super::{BufferId, Editor, Effect, Loaded, RequestId, SessionId, report};
 use crate::buffer::{Origin, Transaction, Version};
 use crate::change::{ChangeSet, Edit};
-use crate::editorconfig::formatted;
 use crate::history::Author;
 use crate::selection::Selection;
 use crate::text::Text;
@@ -114,7 +113,7 @@ impl Editor {
             let text = format!("{name} changed while its file was read; revert it again");
             return effects.push(said(text));
         }
-        open.file_settings = loaded.settings;
+        open.file_settings = loaded.settings.into();
         let old = open.buffer.text().clone();
         if let Some(edit) = difference(&old.to_string(), &file.text.to_string()) {
             let changes = ChangeSet::new(vec![edit]).expect("one change");
@@ -141,8 +140,7 @@ impl Editor {
                 }
             }
         }
-        open.buffer
-            .set_format(formatted(file.format, &open.file_settings));
+        open.buffer.set_format(file.format);
         open.buffer.mark_saved(&open.buffer.snapshot());
         open.stamp = Some(file.stamp);
         effects.push(said(format!("Reverted {name}")));

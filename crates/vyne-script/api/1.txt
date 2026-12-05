@@ -6,7 +6,9 @@ command agent-cards-read
 command agent-close
 command agent-edit-plan
 command agent-fold-step
+command agent-folder-chosen
 command agent-full-output
+command agent-hosts-listed
 command agent-mention
 command agent-mention-buffer
 command agent-mention-file
@@ -18,6 +20,10 @@ command agent-no
 command agent-panel
 command agent-pause
 command agent-picker-approval
+command agent-picker-carry
+command agent-picker-clone
+command agent-picker-folder
+command agent-picker-host
 command agent-picker-install
 command agent-picker-mode
 command agent-picker-pick-1
@@ -31,8 +37,10 @@ command agent-picker-pick-8
 command agent-picker-pick-9
 command agent-picker-project
 command agent-picker-prompt
+command agent-picker-user
 command agent-picker-worktree
 command agent-plan-edited
+command agent-project-chosen
 command agent-reject-all
 command agent-resume
 command agent-resume-chosen
@@ -116,6 +124,7 @@ command debug--console
 command debug--scopes
 command debug--stack
 command debug--threads
+command debug--trust
 command debug--values
 command debug--variables
 command debug--watch
@@ -617,6 +626,7 @@ command project-results-replace-in
 command project-results-undo
 command project-results-undone
 command project-results-widen
+command project-revoke-trust
 command project-run-command
 command project-search
 command project-search-export
@@ -813,6 +823,7 @@ command vc-cf-refresh
 command vc-cf-theirs
 command vc-checks-browse
 command vc-checks-done
+command vc-checks-log-mode
 command vc-checks-mode
 command vc-checks-next
 command vc-checks-open
@@ -826,6 +837,7 @@ command vc-commit-hooks
 command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
+command vc-commits-mode
 command vc-conflict-menu
 command vc-conflicts
 command vc-conflicts-mode
@@ -1221,6 +1233,11 @@ face terminal-yellow
 face text
 face type
 face ui-heading
+face vc-avatar-0
+face vc-avatar-1
+face vc-avatar-2
+face vc-avatar-3
+face vc-avatar-4
 face vc-blame-age-1
 face vc-blame-age-2
 face vc-blame-hash-1
@@ -1271,9 +1288,11 @@ function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
 function (add-project! path)
 function (add-project-finder! name procedure)
+function (add-remote-method! name argv)
 function (agent-terminal-ended! tab gone)
 function (agent-terminal-jump-asked)
 function (agent-terminal-launch! title program args directory)
+function (agent-terminal-launch-on! title program args directory host)
 function (agent-terminal-take!)
 function (agent-terminal-wakes-take!)
 function (agent-terminals)
@@ -1410,6 +1429,7 @@ function (feed-keys! cx keys)
 function (file-mode! pattern mode)
 function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
+function (folder-list host folder)
 function (folds cx)
 function (font-lock! name where pattern face . group)
 function (forge-ago created)
@@ -1569,6 +1589,9 @@ function (refresh-buffer-text-faced-at! cx name text line specs)
 function (refresh-markdown-text! cx name markdown)
 function (regexp-lines patterns text)
 function (remember-project! root)
+function (remote-check! host program)
+function (remote-hosts)
+function (remote-prepare! host project folder clone carry branch)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)
@@ -1905,8 +1928,10 @@ mode universal-argument input
 mode vc-bisect-mode major
 mode vc-blame-mode minor
 mode vc-branches-mode major
+mode vc-checks-log-mode major
 mode vc-checks-mode major
 mode vc-commit-mode major
+mode vc-commits-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
 mode vc-file-history-mode major

@@ -1,25 +1,24 @@
- *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ⏸ needs you   C-c C-k  stop
-──────────────────────────────────────────│
-Agent sessions   1 needs you              │YOU
-                                          │ask
-╭────────────────────────────────────────╮│
-│State          Agen  K  P  F  R  W  C  A││[ ▾ ] ○ execute Run cargo test
-│ ⏸ needs you   fake  A  v  0  1  R  ▭   ││
-╰────────────────────────────────────────╯│FAKE is waiting for you
-                                          │╭─────────────────────────────────────────────────╮
-╭────────────────────────────────────────╮││Run cargo test                                   │
-│SELECTED · fake, vyne                   │││cargo test                                       │
-│Wants to Run cargo test.                │││[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
-│ RET  answer it in its panel            ││╰─────────────────────────────────────────────────╯
-╰────────────────────────────────────────╯│
-                                          │╭───────────────────────────────────────────────────────────────────╮
-╭────────────────────────────────────────╮││[Tell fake something…                                        ]     │
-│Mode line shows it from any buffer:   ⏸ …││Mode: ‹ Ask ›                                                      │
-╰────────────────────────────────────────╯││ @  mention    RET  send    C-c m  model                           │
-                                          │╰───────────────────────────────────────────────────────────────────╯
-[ Open (RET) ] [ Start another (s) ] [ St…│
+ *scratch* ×   main.rs ×   *agents* ×     │
+──────────────────────────────────────────│ fake  0.0.1  ⏸ needs you   C-c C-k  stop
                                           │
-                                          │
+ Agent sessions   1 needs you             │ YOU
+                                          │ ask
+ ╭──────────────────────────────────────╮ │
+ │State          Ag  K  P  F  R  W  C  A│ │ [ ▾ ] ○ execute Run cargo test
+ │ ⏸ needs you   fa  A  v  0  1  R  ▭   │ │
+ ╰──────────────────────────────────────╯ │ FAKE is waiting for you
+                                          │ ╭─────────────────────────────────────────────────╮
+ ╭──────────────────────────────────────╮ │ │Run cargo test                                   │
+ │SELECTED · fake, vyne                 │ │ │cargo test                                       │
+ │Wants to Run cargo test.              │ │ │[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
+ │ RET  answer it in its panel          │ │ ╰─────────────────────────────────────────────────╯
+ ╰──────────────────────────────────────╯ │
+                                          │ ╭─────────────────────────────────────────────────────────────────╮
+ ╭──────────────────────────────────────╮ │ │[Tell fake something…                    ]                       │
+ │Mode line shows it from any buffer:   ⏸…│ │Mode: ‹ Ask ›                                                    │
+ ╰──────────────────────────────────────╯ │ │ @  mention    RET  send    C-c m  model                         │
+                                          │ ╰─────────────────────────────────────────────────────────────────╯
+ [ Open (RET) ] [ Start another (s) ] [ S…│
                                           │
                                           │
                                           │
@@ -33,4 +32,5 @@ Agent sessions   1 needs you              │YOU
                                           │
                                           │
  *agents* 1:1  Agent   ⏸ 1 agent needs …  │ *agent*                 1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you
-  RET    send        C-c C-k    stop        C-c a f    fold a step        C-c a p    pause        C-c a u    und
+  RET  send             C-c C-k  stop         C-c a f  fold a step  C-c a p  pause        C-c a u  undo turn
+  C-c m  model          C-c j  sessions

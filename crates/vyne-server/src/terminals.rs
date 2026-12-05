@@ -26,7 +26,8 @@ use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 use vyne_core::terminal::{
-    Emulator, Modes, MouseMode, MouseMove, PortWatcher, Screen, encode_key, encode_paste,
+    Emulator, KeyEvent, Modes, MouseMode, MouseMove, PortWatcher, Screen, encode_key_event,
+    encode_paste,
 };
 use vyne_core::{BufferId, CopyStep, Event, ProcessEnd, TerminalJob};
 
@@ -75,6 +76,8 @@ pub(crate) struct Terminal {
     over: Arc<AtomicBool>,
     /// Copy mode, while it is on.
     copy: Option<Copy>,
+    /// The keys the program was sent that have not come up.
+    held: Vec<vyne_core::KeyCode>,
 }
 
 /// Where copy mode is: rows of the view, counted from its top.
@@ -144,17 +147,27 @@ impl Terminals {
                     }),
                 }
             }
-            TerminalJob::Key { buffer, key } => {
-                let terminal = self.running.get(&buffer)?;
+            TerminalJob::Key { buffer, key, press } => {
+                let terminal = self.running.get_mut(&buffer)?;
+                let released = press.event == KeyEvent::Release;
+                // Only a key the program was sent comes up for it: not one the editor
+                // took, nor one pressed before the terminal had the keyboard.
+                if released {
+                    let at = terminal.held.iter().position(|code| *code == key.code)?;
+                    terminal.held.swap_remove(at);
+                }
                 let modes = {
                     let mut shared = locked(&terminal.shared);
                     // Typing shows where the program is.
-                    if shared.screen.offset() > 0 {
+                    if !released && shared.screen.offset() > 0 {
                         shared.scrolls.push(isize::MIN);
                     }
                     shared.screen.modes
                 };
-                let bytes = encode_key(key, &modes)?;
+                let bytes = encode_key_event(key, press, &modes)?;
+                if !released && !terminal.held.contains(&key.code) {
+                    terminal.held.push(key.code);
+                }
                 terminal.send(bytes);
                 None
             }
@@ -420,7 +433,17 @@ fn start(
     (buffer, process): (BufferId, u64),
     notify: &Notify,
 ) -> io::Result<Terminal> {
-    let (program, arguments) = command
+    // In a directory of another machine, the terminal is there (M23).
+    let there = vyne_core::remote::Name::of(directory)
+        .map(|name| vyne_core::remote::terminal(&name, command))
+        .transpose()
+        .map_err(io::Error::other)?;
+    let local = std::env::temp_dir();
+    let (runs, directory) = match &there {
+        Some(argv) => (argv.as_slice(), local.as_path()),
+        None => (command, directory),
+    };
+    let (program, arguments) = runs
         .split_first()
         .ok_or_else(|| io::Error::other("it has no command"))?;
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;
@@ -521,6 +544,7 @@ fn start(
         group,
         over,
         copy: None,
+        held: Vec::new(),
     })
 }
 
@@ -681,6 +705,7 @@ pub(crate) fn wire(
             .then_some((screen.cursor_col as u16, screen.cursor_row as u16)),
         offset: screen.offset() as u32,
         copy: copy.map(|(cursor, mark)| (cursor as u16, mark.map(|mark| mark as u16))),
+        keyboard: screen.modes.keyboard.current(),
         links: links(screen)
             .into_iter()
             .map(|link| vyne_protocol::TermLink {

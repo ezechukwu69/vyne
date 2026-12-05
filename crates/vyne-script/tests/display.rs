@@ -256,7 +256,8 @@ fn another_window_is_another_whatever_the_rule_says() {
     s.send(Event::FileRead {
         request: request.expect("the file is asked for"),
         result: Ok(Loaded {
-            settings: Vec::new(),
+            new_format: Default::default(),
+            settings: Default::default(),
             path: "/b".into(),
             recovery: None,
             file: None,
@@ -298,7 +299,7 @@ fn a_rule_that_makes_no_sense_is_refused() {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
     // Only Vyne's own.
-    assert_eq!(s.editor.display_rules().iter().count(), 26);
+    assert_eq!(s.editor.display_rules().iter().count(), 30);
 }
 
 #[test]

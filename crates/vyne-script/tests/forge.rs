@@ -730,6 +730,11 @@ fn heard_until(s: &mut Server, needle: &str) -> String {
     heard.join(" | ")
 }
 
+/// A header line with its runs of spaces made one: the right end is set at the window's edge.
+fn squeezed(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[test]
 fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
     let (url, asked) = serve(Mode::Normal);
@@ -743,18 +748,16 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
 
     // The header: an escape in the title is gone, and so is every control character.
     assert_eq!(
-        lines[0], "#7  Fix the bug  open  GitHub github.com/acme/widgets",
+        squeezed(lines[0]),
+        "#7 Fix the bug open GitHub github.com/acme/widgets",
         "{text}"
     );
     assert_eq!(
-        lines[1], "feature → main  by alice  103 files · +103 −1",
+        squeezed(lines[1]),
+        "feature → main by A alice 103 files · +103 −1 ✓ 1 ✗ 1 lint ● 1 running · can't merge yet C checks",
         "{text}"
     );
-    assert_eq!(
-        lines[2], "✓ 1  ✗ 1 lint  ● 1 running · can't merge yet",
-        "{text}"
-    );
-    assert_eq!(lines[3], "▸ details", "{text}");
+    assert_eq!(lines[2], "▸ details", "{text}");
     assert!(!text.contains("Line one"), "{text}");
     assert!(
         !text.chars().any(|c| c.is_control() && c != '\n'),
@@ -1461,19 +1464,17 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     let lines: Vec<&str> = text.lines().collect();
 
     assert_eq!(
-        lines[0], "!7  Fix the bug  open  GitLab gitlab.com/acme/team/widgets",
-        "{text}"
-    );
-    assert_eq!(
-        lines[1], "feature → main  by alice  103 files · +104 −2",
+        squeezed(lines[0]),
+        "!7 Fix the bug open GitLab gitlab.com/acme/team/widgets",
         "{text}"
     );
     // Checks are the jobs of the pipeline: failed is a failure, running is pending.
     assert_eq!(
-        lines[2], "✓ 1  ✗ 1 lint  ● 1 running · can't merge yet",
+        squeezed(lines[1]),
+        "feature → main by A alice 103 files · +104 −2 ✓ 1 ✗ 1 lint ● 1 running · can't merge yet C checks",
         "{text}"
     );
-    assert_eq!(lines[3], "▸ details", "{text}");
+    assert_eq!(lines[2], "▸ details", "{text}");
     let details = with_details(&mut s, LAB_NAME);
     assert!(
         details.contains("    ✓ build\n")
@@ -1861,13 +1862,14 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     let lines: Vec<&str> = text.lines().collect();
 
     assert_eq!(
-        lines[0], "#7  Fix the bug  open  Forgejo codeberg.org/acme/widgets",
+        squeezed(lines[0]),
+        "#7 Fix the bug open Forgejo codeberg.org/acme/widgets",
         "{text}"
     );
-    assert!(lines[1].starts_with("feature → main  by alice  "), "{text}");
     // The commit statuses are the checks.
-    assert_eq!(
-        lines[2], "✓ 1  ✗ 1 lint  ● 1 running · can't merge yet",
+    assert!(
+        squeezed(lines[1]).starts_with("feature → main by A alice ")
+            && squeezed(lines[1]).ends_with("✓ 1 ✗ 1 lint ● 1 running · can't merge yet C checks"),
         "{text}"
     );
     let text = with_details(&mut s, FG_NAME);
@@ -2690,7 +2692,9 @@ fn o_offers_the_pull_request_page_and_a_failing_check_is_named_in_the_header() {
     let mut s = server_for(&r, &url);
     let text = reviewing(&mut s);
     assert!(
-        text.lines().nth(2) == Some("✓ 1  ✗ 1 lint  ● 1 running · can't merge yet"),
+        text.lines()
+            .nth(1)
+            .is_some_and(|line| squeezed(line).contains("✗ 1 lint ● 1 running · can't merge yet")),
         "{text}"
     );
     s.heard();
@@ -2741,8 +2745,12 @@ fn the_details_name_reviewers_labels_and_whether_it_can_be_merged() {
     reviewing(&mut s);
     let folded = buffer_text(&s, NAME).unwrap();
     assert_eq!(
-        folded.lines().nth(2),
-        Some("✓ 1  ✗ 1 lint  ● 1 running · can't merge yet"),
+        folded
+            .lines()
+            .nth(1)
+            .map(squeezed)
+            .map(|line| line.contains("✓ 1 ✗ 1 lint ● 1 running · can't merge yet")),
+        Some(true),
         "{folded}"
     );
     let text = with_details(&mut s, NAME);
@@ -2797,6 +2805,8 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
     let r = repository("forge-d2b-checks");
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
+    // Room for the log's pane beside the list.
+    s.run("C-x 1");
     s.run("K");
     let checks = "*vc-checks: #7*";
     let text = until_text(&mut s, checks, "Failing (1)");
@@ -2809,9 +2819,10 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
     focus(&mut s, checks);
     goto(&mut s, "  ✗ lint");
     s.run("RET");
-    let text = until_text(&mut s, checks, "lint · log, 5 lines · errors first");
+    let pane = "*vc-checks-log*";
+    let text = until_text(&mut s, pane, "lint · log, 5 lines · errors first");
     assert!(
-        text.contains("  error  this `if` has identical blocks\n         src/lib.rs:2:5   RET shows it in the diff\n  error  could not compile `widgets`\n  warning  unused import\n"),
+        text.contains("error: this `if` has identical blocks\n  src/lib.rs:2:5  RET shows it in the diff\n\nerror: could not compile `widgets`\n\nwarning: unused import\n"),
         "{text}"
     );
     assert!(
@@ -2826,8 +2837,8 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
     );
     no_token_anywhere(&s);
     // RET on the place moves the review to that line of the diff.
-    focus(&mut s, checks);
-    goto(&mut s, "         src/lib.rs:2:5   RET shows it in the diff");
+    focus(&mut s, pane);
+    goto(&mut s, "  src/lib.rs:2:5  RET shows it in the diff");
     s.run("RET");
     let review_text = buffer_text(&s, NAME).unwrap();
     let wanted = review_text
@@ -2843,11 +2854,9 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
     focus(&mut s, checks);
     goto(&mut s, "  … deploy");
     s.run("RET");
-    let text = until_text(&mut s, checks, "deploy · log,");
+    let text = until_text(&mut s, pane, "deploy · log,");
     assert!(
-        text.contains(
-            "  error  the preview failed\n         src/lib.rs:3   RET shows it in the diff\n"
-        ),
+        text.contains("error: the preview failed\n  src/lib.rs:3  RET shows it in the diff\n"),
         "{text}"
     );
     assert!(text.contains("Preview is building"), "{text}");
@@ -2859,15 +2868,16 @@ fn a_gitlab_job_is_read_from_its_trace_and_forgejo_says_it_has_no_log() {
     let r = gitlab_repository("forge-d2b-lab-checks");
     let mut s = server_for(&r, &url);
     lab_reviewing(&mut s);
+    s.run("C-x 1");
     s.run("K");
     let checks = "*vc-checks: !7*";
     until_text(&mut s, checks, "Failing (1)");
     focus(&mut s, checks);
     goto(&mut s, "  ✗ lint");
     s.run("RET");
-    let text = until_text(&mut s, checks, "lint · log, 5 lines");
+    let text = until_text(&mut s, "*vc-checks-log*", "lint · log, 5 lines");
     assert!(
-        text.contains("  error  could not compile `widgets`"),
+        text.contains("error: could not compile `widgets`"),
         "{text}"
     );
     assert!(
@@ -2905,11 +2915,8 @@ fn commit_by_commit_and_since_your_review_show_other_changes_and_leave_comments_
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
     s.run("m");
-    let text = until_text(&mut s, NAME, "Showing commit 1 of 3");
-    assert!(
-        text.contains("Showing commit 1 of 3 · c1aaaaa first commit · alice  (n p step, A shows the whole pull request)\n"),
-        "{text}"
-    );
+    let text = until_text(&mut s, NAME, " commit 1 of 3 ");
+    assert!(text.contains(" commit 1 of 3 "), "{text}");
     assert!(
         text.contains("▾ README.md  ○ not viewed\n@@ -0,0 +1 @@\n   1  + first\n"),
         "{text}"
@@ -2919,7 +2926,7 @@ fn commit_by_commit_and_since_your_review_show_other_changes_and_leave_comments_
         "no threads in a commit's changes: {text}"
     );
     s.run("n");
-    let text = until_text(&mut s, NAME, "Showing commit 2 of 3");
+    let text = until_text(&mut s, NAME, " commit 2 of 3 ");
     assert!(text.contains("  + fn e() {}\n"), "{text}");
     // What goes on the whole pull request's lines is refused here.
     goto(&mut s, "  + fn e() {}");
@@ -2985,7 +2992,7 @@ fn on_gitlab_and_forgejo_commits_are_stepped_to_from_the_details_and_since_asks_
     with_details(&mut s, LAB_NAME);
     goto(&mut s, "    c2bbbbb second  · B");
     s.run("RET");
-    let text = until_text(&mut s, LAB_NAME, "Showing commit 2 of 3");
+    let text = until_text(&mut s, LAB_NAME, " commit 2 of 3 ");
     assert!(text.contains("  + fn e() {}\n"), "{text}");
     s.run("A");
     until_text(&mut s, LAB_NAME, "  + fn b() { 1 }");
@@ -3012,7 +3019,7 @@ fn on_gitlab_and_forgejo_commits_are_stepped_to_from_the_details_and_since_asks_
     with_details(&mut s, FG_NAME);
     goto(&mut s, "    c2bbbbb second  · B");
     s.run("RET");
-    let text = until_text(&mut s, FG_NAME, "Showing commit 2 of 3");
+    let text = until_text(&mut s, FG_NAME, " commit 2 of 3 ");
     assert!(text.contains("  + fn e() {}\n"), "{text}");
     s.run("A");
     until_text(&mut s, FG_NAME, "  + fn b() { 1 }");

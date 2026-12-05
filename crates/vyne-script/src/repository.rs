@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use vyne_core::remote::{self, Name};
 use vyne_core::{COMPARED_BYTES, GitFile, GitState, decode};
 
 /// The longest one question may take, after which Git is ended.
@@ -148,7 +149,9 @@ fn ask(
     most: usize,
     wanted: &dyn Fn() -> bool,
 ) -> Option<Vec<u8>> {
-    if !wanted() {
+    // The marks asked for as files are opened and listed are not asked of another
+    // machine: only the version control commands are run there.
+    if !wanted() || Name::of(directory).is_some() {
         return None;
     }
     let mut question = git(directory);
@@ -180,23 +183,77 @@ fn run_while(
     run_full(command, most, patience, wanted).map(|(said, _)| said)
 }
 
+/// A command of Git for a repository on another machine (M23): the script that runs the
+/// same there, with the same settings. None for one here.
+pub(crate) fn there(command: &Command) -> Option<(Name, String)> {
+    let mut arguments = command
+        .get_args()
+        .map(|argument| argument.to_string_lossy().into_owned());
+    if command.get_program() != "git" || arguments.next()? != "-C" {
+        return None;
+    }
+    let root = Name::parse(&arguments.next()?)?;
+    let mut unset = Vec::new();
+    let mut set = Vec::new();
+    for (name, value) in command.get_envs() {
+        let name = name.to_string_lossy();
+        // What would have Git ask through this machine stays here.
+        if name.contains("ASKPASS") || name.starts_with("VYNE_") {
+            continue;
+        }
+        match value {
+            Some(value) => {
+                let value = value.to_string_lossy();
+                set.push(remote::quote(&format!("{name}={value}")));
+            }
+            None => unset.push(format!("-u {}", remote::quote(&name))),
+        }
+    }
+    let rest: Vec<String> = arguments
+        .map(|argument| remote::quote(&remote::argument(&root, &argument)))
+        .collect();
+    let script = format!(
+        "exec env {} {} git -C {} {}",
+        unset.join(" "),
+        set.join(" "),
+        root.shell_path(),
+        rest.join(" ")
+    );
+    Some((root, remote::login(&script)))
+}
+
 /// As [`run_while`], with what the command printed on its error output as well (the
 /// end of it, as Jujutsu says what it will do and what it did there).
 pub(crate) fn run_full(
     mut command: Command,
     most: usize,
-    patience: Duration,
+    mut patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<(Vec<u8>, String), String> {
     let said: Vec<String> = command
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
-    let who = if command.get_program() == "jj" {
-        "Jujutsu"
-    } else {
-        "Git"
+    let who = match command.get_program().to_str() {
+        Some("jj") => "Jujutsu",
+        Some("gh") => "gh",
+        Some("glab") => "glab",
+        _ => "Git",
     };
+    if let Some((machine, script)) = there(&command) {
+        // Off a task, the editor's scripts wait: no login there, and not for long.
+        if crate::tasks::on_task() {
+            remote::open(&machine, &|| !wanted())?;
+        } else if !remote::connected(&machine) {
+            return Err(format!("there is no connection to {} yet", machine.host));
+        } else {
+            patience = patience.min(crate::remote_directories::SHORT);
+        }
+        let script = format!("exec /bin/sh -c {}", remote::quote(&script));
+        let argv = remote::argv(&machine, false, &script)?;
+        command = Command::new(&argv[0]);
+        command.args(&argv[1..]);
+    }
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -605,4 +662,23 @@ fn records(
 pub fn stamp(path: &Path) -> Stamp {
     let about = std::fs::metadata(path).ok()?;
     Some((about.modified().ok()?, about.len()))
+}
+
+#[cfg(test)]
+mod elsewhere {
+    use super::*;
+
+    #[test]
+    fn git_of_a_repository_on_another_machine_runs_there() {
+        remote::add_test_method();
+        let top = std::env::temp_dir().join(format!("vyne-remote-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        let root = PathBuf::from(format!("/fake:h:{}", top.display()));
+        query(&root, &["init", "-q"]).unwrap();
+        std::fs::write(top.join("a $(b)"), "x").unwrap();
+        let said = query(&root, &["status", "--porcelain"]).unwrap();
+        assert_eq!(String::from_utf8_lossy(&said), "?? \"a $(b)\"\n");
+        std::fs::remove_dir_all(&top).unwrap();
+    }
 }

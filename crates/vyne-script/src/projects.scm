@@ -244,7 +244,7 @@
 (%document! "forget-project!"
             "projects"
             "root"
-            "Take a project out of those known, and out of those added with add-project!, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state."
+            "Take a project out of those known, and out of those added with add-project!, trust its settings file and tools no longer, take back the settings it gave and what was kept or held for it with project-data and project-state."
             "(lambda () (forget-project! \"/home/ada/work\"))")
 
 (define (forget-project! root)
@@ -254,6 +254,7 @@
   (set! %project-memory (hash-remove %project-memory wanted))
   (set! %project-declined (hash-remove %project-declined wanted))
   (%distrust-settings! (%project-state) wanted)
+  (%trust-tools! (%project-state) wanted #f)
   (%drop-added-project! (%project-state) wanted)
   (%keep-projects! (%project-state) (%projects-but wanted (known-projects))))
 
@@ -724,6 +725,34 @@
                            (begin
                              (%project-settings-drop! root)
                              (message! cx (string-append root " has no .vyne-settings")))))))))
+
+;; Running what a project configures, such as a command in its launch file, needs the
+;; project to have been trusted, once for each root.
+(define (%project-tools-trusted? root)
+  (%tools-trusted? (%project-state) root))
+
+;; Asks, with no answer first, then runs command with the root, then data, as its data.
+(define (%ask-project-trust cx root command data shown)
+  (prompt-with-data!
+   cx
+   (string-append "Trust the project " (project-name root) " to run what it configures? ")
+   command
+   (list (list "no" "run nothing" "" "" shown)
+         (list "yes" "now, and until project-revoke-trust" "" "" shown))
+   data)
+  (set-history-order! cx #f))
+
+(define-command "project-revoke-trust" "projects"
+  "Stop trusting the current project to run what it configures, so that the next time asks again."
+  "M-x p r o j e c t - r e v o k e - t r u s t RET"
+  (lambda (cx)
+    ;; The directory a configuration's file is read from, which need not be a project.
+    (define root (project-directory cx))
+    (if (%project-tools-trusted? root)
+        (begin
+          (%trust-tools! (%project-state) root #f)
+          (message! cx (string-append "No longer trusted: " root)))
+        (message! cx (string-append root " was not trusted")))))
 
 ;; A file opened makes its project known, and brings its settings.
 (define (%project-file-opened cx)
