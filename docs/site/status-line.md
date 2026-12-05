@@ -124,7 +124,9 @@ To do without the line:
 (set-setting! 'status-line #f)
 ```
 
-A line is still left between windows one above the other. The `status-line-height`
+The row goes to the window, in the [window on screen](gui.md) and in the
+[terminal](terminal.md) (which draws a rule on the line left between windows). A
+line is still left between windows one above the other. The `status-line-height`
 setting says how high the line is.
 
 ## Writing your lines in Scheme

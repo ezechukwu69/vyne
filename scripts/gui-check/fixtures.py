@@ -102,6 +102,12 @@ def project(base):
     return {"file": d / "src" / "main.rs", "cwd": d}
 
 
+def status_hidden(base):
+    fx = project(base)
+    fx["init"] = "(set-setting! 'status-line #f)\n"
+    return fx
+
+
 def commit(d, msg, files=None, when=None):
     for name, text in (files or {}).items():
         write(Path(d) / name, text)
@@ -411,7 +417,7 @@ def nofile(base):
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

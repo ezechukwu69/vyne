@@ -1188,10 +1188,13 @@ terminal client, and a bad configuration can leave the editor unusable.
       around the text, showing or hiding which-key, and, seen in a drawn image on
       2026-11-29, [a scrollbar that marks the lines shown, prompts above or below the
       windows, and the width and colour of
-      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
-      which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts, and so is
-      left to its own change to the protocol)
+      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); 2026-12-05:
+      [hiding the status line](docs/site/status-line.md#colours-and-hiding) with the
+      `status-line` setting gives its row to the window in both clients, a line being
+      left between windows one above the other; not yet: the rest, of which the status
+      line's contents are M18's, with tabs, and hiding the message area, which changes
+      how many lines the server counts, and so is left to its own change to the
+      protocol)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its

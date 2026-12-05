@@ -27,6 +27,13 @@ fixture = "project"
 keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
 
 [[scenario]]
+name = "status-line-hidden"
+design = "Main.dc.html"
+about = "The splits without status lines: windows take the rows, stacked ones parted by a rule"
+fixture = "status-hidden"
+keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
+
+[[scenario]]
 name = "dired"
 about = "Directory editor with a mark and a deletion flag"
 fixture = "project"

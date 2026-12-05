@@ -175,6 +175,28 @@ fn a_window_a_status_line_and_a_message_area_are_drawn_and_edited() {
 }
 
 #[test]
+fn a_hidden_status_line_gives_its_row_to_the_window() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key(":", false, true);
+    let off = "(set-setting! 'status-line #f)".to_owned();
+    terminal.send.send(Event::Text(off)).unwrap();
+    terminal.key("enter", false, false);
+    let deadline = Instant::now() + LIMIT;
+    while terminal.shared.rows() != 11 {
+        assert!(Instant::now() < deadline, "the row was not given back");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let text = (1..=20).map(|n| format!("line{n}\n")).collect::<String>();
+    terminal.send.send(Event::Text(text)).unwrap();
+    // The row above the message area holds text.
+    let screen = terminal.seen("line20");
+    let last = screen.split('\n').nth(10).unwrap();
+    assert!(!last.contains("*scratch*"), "{screen}");
+    terminal.leave();
+}
+
+#[test]
 fn splits_are_drawn_side_by_side_and_a_click_moves_the_keyboard() {
     let terminal = start(60, 14, Depth::True);
     terminal.seen("*scratch*");
