@@ -132,7 +132,10 @@ fn the_themes_are_the_colours_of_the_design() {
             // background colour of their own and which every theme is given.
             let sized =
                 name.starts_with("syntax.") || name.starts_with("vc-") || name.starts_with("chip-");
-            !(name.starts_with("markdown-") || sized || name == "terminal-bold")
+            !(name.starts_with("markdown-")
+                || name == "help-heading"
+                || sized
+                || name == "terminal-bold")
                 && name != "deprecated"
         });
         let ours: BTreeMap<&str, u32> = theme
@@ -340,6 +343,16 @@ fn a_script_can_define_themes_and_change_settings() {
             ("text".to_owned(), text),
             ("bg".to_owned(), bg),
             ("markdown-emphasis".to_owned(), emphasis),
+            ("markdown-h1".to_owned(), sized(140)),
+            ("markdown-h2".to_owned(), sized(120)),
+            (
+                "help-heading".to_owned(),
+                Face {
+                    bold: true,
+                    scale: Some(120),
+                    ..Face::default()
+                },
+            ),
             ("markdown-heading".to_owned(), strong.clone()),
             ("markdown-strong".to_owned(), strong),
             ("syntax.title.markup.h1".to_owned(), sized(140)),
@@ -374,7 +387,10 @@ fn a_script_can_define_themes_and_change_settings() {
                 let sized = name.starts_with("syntax.")
                     || name.starts_with("vc-")
                     || name.starts_with("chip-");
-                name.starts_with("markdown-") || name == "deprecated" || sized
+                name.starts_with("markdown-")
+                    || name == "help-heading"
+                    || name == "deprecated"
+                    || sized
             })
     );
 }

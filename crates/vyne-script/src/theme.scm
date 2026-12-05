@@ -555,6 +555,10 @@
 ;; The levels of `#` headings in a Markdown file, larger in the app's window.
 (define-face 'syntax.title.markup.h1 'scale "1.4")
 (define-face 'syntax.title.markup.h2 'scale "1.2")
+;; The same two levels where Markdown is shown formatted, and the sections of *help*.
+(define-face 'markdown-h1 'scale "1.4")
+(define-face 'markdown-h2 'scale "1.2")
+(define-face 'help-heading 'bold 'scale "1.2")
 ;; What a language server says is not to be used any more.
 (define-face 'deprecated 'strikethrough)
 

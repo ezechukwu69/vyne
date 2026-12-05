@@ -324,7 +324,11 @@ line, so a large word in a line takes no more room than it is drawn in.
 Line numbers, signs and notes stay at the editor's size. Only the window of the app
 does this: the terminal ignores a scale. The status screen of `vc` uses it for its
 section headings, and the default theme makes the `#` and `##` headings of a Markdown file
-1.4 and 1.2 times larger, in the faces `syntax.title.markup.h1` and `.h2`. A cursor at the
+1.4 and 1.2 times larger, in the faces `syntax.title.markup.h1` and `.h2`. Markdown shown
+formatted (`*documentation*`, `markdown-preview`) does the same in `markdown-h1` and
+`markdown-h2`, the section lines of `*help*` such as `Commands:` are 1.2 times larger in
+`help-heading`, and the start screen's title is in `vc-title`. A plugin surface draws a
+`text` in a scaled face at that size too; give it `'rows` for the room it needs. A cursor at the
 end of a line, line breaks, indent guides, whitespace marks and text being composed by an
 input method are drawn by the size of the text they are at. Faces from syntax, from
 language servers and from decorations count, as those of font lock do, when the cursor is

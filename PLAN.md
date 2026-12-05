@@ -1091,7 +1091,7 @@ terminal client, and a bad configuration can leave the editor unusable.
       drawn images of the window on one Mac, where `text-rendering` made no difference;
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
       saying which settings)
-- [ ] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
+- [x] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
       a face may have a size relative to the editor's, such as 1.4 for a heading, and
       Markdown, Org and help headings, the start screen and plugin surfaces use it.
       Proposed, in build order: (1) the wire's `Face` carries a scale and every client
@@ -1103,8 +1103,7 @@ terminal client, and a bad configuration can leave the editor unusable.
       text in prose and headings; (5) checked by capture and with typing timed in a long
       file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
       visual line moves, Evil's columns) must read positions from the layout instead
-      **Built but for some places that were to use it** (Org and help headings, the start
-      screen and plugin surfaces): steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
+      **Built:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
       `scale` from 1.0 to 3.0, which the window of the app draws, each line as tall as its
       largest face, with the cursor, selections, line numbers and mouse hits following
       the real heights, and lines wrapped by their larger cells; the server fits lines to
@@ -1131,8 +1130,11 @@ terminal client, and a bad configuration can leave the editor unusable.
       against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
       as much, more than the 1.5 times of decision 0009's release figures; a release
       build has not been timed, nor typing in a proportional family, which the latency
-      example does not do. Not yet: Org and help headings, the start screen and plugin
-      surfaces do not use sizes by themselves.
+      example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
+      shown formatted, the section lines of `*help*`, the start screen's title, the vc
+      status screen, and any plugin surface that gives a `text` a scaled face. There is no
+      Org support to hang headings on: that is [M11](#m11--org-features), and its headings
+      are to use sizes when it is built.
       F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
       lines, scrolling through them (`latency -- scaled`, recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
