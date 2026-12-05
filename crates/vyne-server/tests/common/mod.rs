@@ -100,6 +100,8 @@ pub struct TestClient {
     /// What has been asked of the clipboard and not yet looked at.
     pub clipboard: Vec<ServerMessage>,
     sent: u64,
+    /// What came of the last call of the API for outside programs.
+    pub answered: Option<(bool, String)>,
 }
 
 impl TestClient {
@@ -124,6 +126,7 @@ impl TestClient {
             clipboard: Vec::new(),
             // The greeting was the first.
             sent: 1,
+            answered: None,
         };
         if attach != Attach::Control {
             client.settle();
@@ -152,6 +155,7 @@ impl TestClient {
             Ok(
                 asked @ (ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. }),
             ) => self.clipboard.push(asked),
+            Ok(ServerMessage::Outside { ok, text, .. }) => self.answered = Some((ok, text)),
             Ok(other) => panic!("{other:?}"),
             Err(ClientError::TimedOut) => return false,
             Err(error) => panic!("{error}"),

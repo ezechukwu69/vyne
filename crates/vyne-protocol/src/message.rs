@@ -242,6 +242,9 @@ pub enum Request {
     /// open). The secret is never kept: it is handed over by the first of those. A control
     /// connection may send it.
     Askpass { prompt: String, ticket: u64 },
+    /// What a program outside the editor asks, on a control connection; answered by
+    /// [`ServerMessage::Outside`].
+    Outside(crate::Outside),
 }
 
 /// What a top-level window is for, in a request to open one.
@@ -403,6 +406,9 @@ pub enum ServerMessage {
     /// Text to put on the clipboard, for a client that declared
     /// [`Capabilities::clipboard`].
     SetClipboard { text: String },
+    /// What came of the [`Request::Outside`] numbered `seq`: what was asked for, or
+    /// why not.
+    Outside { seq: u64, ok: bool, text: String },
     /// A command waits to hear what the clipboard holds: answer with
     /// [`Request::Clipboard`] and this number. For a client that declared
     /// [`Capabilities::clipboard`].

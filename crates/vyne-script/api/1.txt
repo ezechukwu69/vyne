@@ -473,6 +473,7 @@ command go-to-type-definition
 command go-work-mode
 command goto-line
 command grammar-installed
+command grant-outside-access
 command help-back
 command help-follow
 command help-forward
@@ -512,6 +513,7 @@ command kill-word
 command lint-buffer
 command lint-fix
 command list-diagnostics
+command list-outside-access
 command load-theme
 command location-list-mode
 command lsp-restart
@@ -640,6 +642,7 @@ command reload-view
 command rename-symbol
 command revert-buffer
 command revert-change
+command revoke-outside-access
 command rex-session-chosen
 command rex-session-run
 command rex-session-shown
@@ -739,6 +742,7 @@ command tsx-mode
 command typescript-mode
 command ui-event
 command undo
+command undo-outside-edits
 command undo-redo
 command unfold-all
 command universal-argument

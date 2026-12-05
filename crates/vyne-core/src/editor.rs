@@ -79,6 +79,7 @@ mod hover;
 mod inline;
 mod names;
 mod on_type;
+mod outside;
 mod popups;
 mod processes;
 mod projects;

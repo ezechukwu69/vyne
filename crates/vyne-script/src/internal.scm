@@ -2006,6 +2006,24 @@
             "Return whether a program is on the path, or for a name with a / is a file."
             "(%tool-found? \"sh\")")
 
+(%document! "%outside-grant"
+            "internal"
+            "name permissions"
+            "Return a list of token and the new token of a grant of the permissions, written as read edit run eval, to the program of the name, or of error and why not."
+            "(%outside-grant \"agent\" \"read\")")
+
+(%document! "%outside-revoke"
+            "internal"
+            "name"
+            "Return what came of taking back the access of the program of the name."
+            "(%outside-revoke \"agent\")")
+
+(%document! "%outside-grants"
+            "internal"
+            ""
+            "Return the programs granted access, each a list of its name and its permissions."
+            "(%outside-grants)")
+
 (%document! "%tags"
             "internal"
             "directory name"

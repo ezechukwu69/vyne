@@ -3058,12 +3058,16 @@ milestones before it.
 cooperating clients; they are not a sandbox against other processes run by the same
 operating system user.
 
-- [ ] Documented command API over the protocol, with discovery and typed arguments
-- [ ] `vyne-cli` evaluation and command invocation for outside callers
-- [ ] Per-client permissions: read, edit, run processes, evaluate Scheme
-- [ ] Authentication, audit log, rate limits
-- [ ] Agent edits are attributed, reviewable and undoable as a unit
-- [ ] Optional MCP adapter
+- [x] Documented command API over the protocol, with discovery and typed arguments
+      (done 2026-12-05: [Other programs](docs/site/outside.md))
+- [x] `vyne-cli` evaluation and command invocation for outside callers (done
+      2026-12-05: `vyne call`)
+- [x] Per-client permissions: read, edit, run processes, evaluate Scheme (done
+      2026-12-05: granted in the editor)
+- [x] Authentication, audit log, rate limits (done 2026-12-05)
+- [x] Agent edits are attributed, reviewable and undoable as a unit (done 2026-12-05:
+      left unsaved for review; `undo-outside-edits`)
+- [x] Optional MCP adapter (done 2026-12-05: `vyne mcp --editor`)
 - [x] A way for AI agents to find every feature of the editor, to configure it and build
       packages for it (asked for by the owner on 2026-11-29) (done: [`vyne api` and its
       guide](docs/site/agents.md) list the functions, commands, settings, faces, modes

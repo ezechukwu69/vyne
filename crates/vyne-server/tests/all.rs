@@ -13,6 +13,7 @@ mod formatting;
 mod git;
 mod language;
 mod open_window;
+mod outside;
 mod packages;
 mod processes;
 mod project_results;

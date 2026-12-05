@@ -295,7 +295,7 @@ fn init_file() -> Option<PathBuf> {
 }
 
 /// Where the user's own files for Vyne are.
-fn config_directory() -> Option<PathBuf> {
+pub(crate) fn config_directory() -> Option<PathBuf> {
     directory("VYNE_CONFIG_DIR")
         .or_else(|| Some(directory("XDG_CONFIG_HOME")?.join("vyne")))
         .or_else(|| Some(directory("HOME")?.join(".config/vyne")))

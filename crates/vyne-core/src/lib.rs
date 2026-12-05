@@ -31,6 +31,7 @@ mod language;
 mod local;
 pub mod markdown;
 mod modes;
+pub mod outside;
 mod pairs;
 pub mod project;
 mod project_search;

@@ -1464,3 +1464,18 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
   opened or last saved. `C-x M-s` overwrites it anyway.
 - Unsaved changes in files are copied for [recovery](editing.md#recovery). That is not
   saving: the file itself is only changed when you save.
+
+## Other programs
+
+See [Other programs](outside.md).
+
+| Command | Keys | What it does |
+|---|---|---|
+| `%outside-eval` |  | Evaluate what a program sent. |
+| `%outside-granting` |  | Make the grant asked for. |
+| `%outside-undo` |  | Undo a program's own edits. |
+| `%outside-undone` |  | Say what came of undoing a program's edits. |
+| `grant-outside-access` |  | Let a program use the editor's API: give it a name and what it may do (read, edit, run, eval). Its token is copied, for you to give to it. |
+| `list-outside-access` |  | Say which programs were granted access to the editor, and what each may do. |
+| `revoke-outside-access` |  | Take back what a program was granted, so that its token is refused. |
+| `undo-outside-edits` |  | Undo everything a program has edited in the open buffers, as one. |

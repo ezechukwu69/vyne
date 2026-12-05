@@ -378,7 +378,8 @@ impl Attached {
                     ServerMessage::Welcome { .. }
                     | ServerMessage::Style(_)
                     | ServerMessage::Surface(_)
-                    | ServerMessage::Dropped { .. },
+                    | ServerMessage::Dropped { .. }
+                    | ServerMessage::Outside { .. },
                 ) => {}
                 // Not sent to a client that declares no clipboard.
                 Ok(

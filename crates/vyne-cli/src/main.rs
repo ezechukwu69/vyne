@@ -6,6 +6,7 @@ mod attach;
 mod engine;
 mod launchers;
 mod mergetool;
+mod outside;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne diffedit [--socket PATH] LEFT RIGHT
        vyne askpass [--socket PATH] PROMPT
        vyne api [--json] [WORD...]
+       vyne call [--socket PATH] WHAT [ARG...]
+       vyne mcp --editor [--socket PATH]
        vyne --version | --help";
 
 const HELP: &str = "\
@@ -113,6 +116,12 @@ impl From<String> for Failure {
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 enum Asked {
+    /// `vyne call`: one call of the API for outside programs.
+    Call {
+        words: Vec<String>,
+    },
+    /// `vyne mcp --editor`: that API as an MCP server on standard input and output.
+    EditorMcp,
     Version,
     Help,
     Server {
@@ -182,6 +191,25 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             card: link.card,
         };
         return rest.is_empty().then_some((asked, None));
+    }
+    if verb == "call" {
+        let (socket, rest) = match rest.split_first() {
+            Some((option, rest)) if option == "--socket" => {
+                let (path, rest) = rest.split_first()?;
+                (Some(PathBuf::from(path)), rest)
+            }
+            _ => (None, rest),
+        };
+        let words = rest.to_vec();
+        return (!words.is_empty()).then_some((Asked::Call { words }, socket));
+    }
+    if verb == "mcp" && rest.first().is_some_and(|first| first == "--editor") {
+        let socket = match &rest[1..] {
+            [] => None,
+            [option, path] if option == "--socket" => Some(PathBuf::from(path)),
+            _ => return None,
+        };
+        return Some((Asked::EditorMcp, socket));
     }
     if verb == "api" {
         let (options, words): (Vec<&String>, Vec<&String>) =
@@ -295,6 +323,7 @@ fn is_subcommand(first: Option<&str>) -> bool {
                     | "diffedit"
                     | "askpass"
                     | "api"
+                    | "call"
                     | "board"
                     | "launchers"
                     | "mcp"
@@ -395,6 +424,8 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
     };
     let say = |text: String| writeln!(io::stdout(), "{text}").map_err(|error| error.to_string());
     match asked {
+        Asked::Call { words } => say(outside::call(&socket()?, &words)?)?,
+        Asked::EditorMcp => outside::mcp(&socket()?)?,
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,

@@ -1,7 +1,7 @@
 //! The core thread, which alone holds the editor, and the connections to it.
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io;
 use std::net::Shutdown;
@@ -13,15 +13,17 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use serde_json::json;
+use vyne_core::outside::Scope;
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
     Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId, SearchJob,
-    SearchReport, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE, WindowId, WorkspaceId,
-    WriteError, decode, encode,
+    SearchReport, Session, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE, WindowId,
+    WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
-    Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
-    ServerMessage, TAB_LINE, UiTarget, VERSION, Value, View, read_frame, write_frame,
+    Attach, Call, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Outside, Request,
+    SPLIT, ServerMessage, TAB_LINE, UiTarget, VERSION, Value, View, read_frame, write_frame,
 };
 use vyne_script::repository::{self, Stamp};
 use vyne_script::{JobId, Packages, Runtime};
@@ -30,6 +32,7 @@ use crate::files::{Cancel, DirectoryStamp, FileStore, LocalFiles};
 use crate::history;
 use crate::lsp::{Heard, LocalSpawn, Out, Servers, Spawn};
 use crate::outbox::Outbox;
+use crate::outside;
 use crate::pool::Pool;
 use crate::processes::Processes;
 use crate::recovery::{Copies, Recovery};
@@ -225,6 +228,20 @@ impl Gate {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
         self.changed.notify_all();
     }
+}
+
+/// A call of a program's whose command is under way.
+struct Pending {
+    seq: u64,
+    session: SessionId,
+    /// What to answer its prompts with, in turn.
+    answers: VecDeque<String>,
+}
+
+/// What a call came to at once, or the session to wait for.
+enum Step {
+    Done(String),
+    Wait(SessionId, VecDeque<String>),
 }
 
 /// Lists a connected client in the process monitor (M30).
@@ -656,6 +673,10 @@ struct Core {
     inputs: Sender<Input>,
     /// How many sessions there have been.
     sessions: u64,
+    /// The calls of programs (M10) not yet answered, by their connection.
+    pending: BTreeMap<ConnectionId, Pending>,
+    /// How many more calls each caller may make now.
+    rates: outside::Rates,
     /// See [`Options::quit_when_alone`].
     quit_when_alone: bool,
     leaving: Option<Box<dyn FnOnce() + Send>>,
@@ -735,6 +756,8 @@ impl Core {
             looking: false,
             inputs,
             sessions: 0,
+            pending: BTreeMap::new(),
+            rates: outside::Rates::default(),
             quit_when_alone: options.quit_when_alone,
             leaving: options.leaving,
             left: false,
@@ -819,6 +842,7 @@ impl Core {
                 }
             }
             if !self.stopping {
+                self.outside_settle();
                 self.show();
             }
         }
@@ -970,6 +994,8 @@ impl Core {
                 context,
             } => self.diff_edit(id, seq, [left, right, done], context),
             Request::Askpass { prompt, ticket } => self.askpass(id, seq, &prompt, ticket),
+            // Only on a control connection: a window's client types instead.
+            Request::Outside(request) if session == 0 => self.outside(id, seq, &request),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1145,6 +1171,220 @@ impl Core {
             }
             other => Err(format!("{other:?} is not input")),
         }
+    }
+
+    /// Does what a program outside the editor asks, if it may (M10). What takes the
+    /// editor a while is answered once it is done: see [`Core::outside_settle`].
+    fn outside(&mut self, id: ConnectionId, seq: u64, request: &Outside) {
+        let caller = outside::caller(request.token.as_deref());
+        let name = caller.as_ref().map_or("refused", |caller| &caller.name);
+        let name = name.to_owned();
+        let step = caller.and_then(|caller| {
+            if !self.rates.allow(&caller.name, Instant::now()) {
+                return Err("too many calls: wait a moment".to_owned());
+            }
+            let needed = outside::needs(&request.call);
+            let all = caller.scopes.contains(&Scope::Eval);
+            if !all && !caller.scopes.contains(&needed) {
+                let needed = needed.name();
+                return Err(format!("{} has no permission to {needed}", caller.name));
+            }
+            if self.pending.contains_key(&id) {
+                return Err("the call before this one is not answered yet".to_owned());
+            }
+            self.outside_call(&caller, &request.call)
+        });
+        match step {
+            Ok(Step::Done(text)) => {
+                outside::record(&name, request, "done");
+                self.outside_answer(id, seq, Ok(text));
+            }
+            Ok(Step::Wait(session, answers)) => {
+                outside::record(&name, request, "started");
+                let pending = Pending {
+                    seq,
+                    session,
+                    answers,
+                };
+                self.pending.insert(id, pending);
+            }
+            Err(why) => {
+                outside::record(&name, request, &why);
+                self.outside_answer(id, seq, Err(why));
+            }
+        }
+    }
+
+    fn outside_answer(&mut self, id: ConnectionId, seq: u64, answered: Result<String, String>) {
+        let (ok, text) = match answered {
+            Ok(text) => (true, text),
+            Err(why) => (false, why),
+        };
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection
+                .outbox
+                .push(ServerMessage::Outside { seq, ok, text });
+        }
+    }
+
+    /// Goes on with the calls whose sessions have nothing under way: answers what a
+    /// command asks, or says what came of it and ends the session.
+    fn outside_settle(&mut self) {
+        let idle: Vec<ConnectionId> = self
+            .pending
+            .iter()
+            .filter(|(_, call)| {
+                let session = self.editor.session(call.session);
+                let busy = session
+                    .is_some_and(|state| state.running_command().is_some() || state.waiting() > 0);
+                !busy && self.editor.opening(call.session).is_none()
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in idle {
+            let Some(mut call) = self.pending.remove(&id) else {
+                continue;
+            };
+            let session = call.session;
+            let state = self.editor.session(session);
+            let asks = state.and_then(|state| state.prompt());
+            let asks = asks.map(|prompt| prompt.label().to_owned());
+            let answered = match (asks, call.answers.pop_front()) {
+                (Some(_), Some(text)) => {
+                    self.pending.insert(id, call);
+                    self.handle(Event::Text { session, text });
+                    for key in Key::sequence("RET").into_iter().flatten() {
+                        self.handle(Event::Key { session, key });
+                    }
+                    continue;
+                }
+                (Some(label), None) => Err(format!("it asks more than was answered: {label}")),
+                (None, _) => {
+                    let echo = self.editor.session(session).and_then(Session::echo);
+                    Ok(echo.unwrap_or_default().to_owned())
+                }
+            };
+            // Ends whatever it still asks.
+            self.handle(Event::SessionEnded { session });
+            self.outside_answer(id, call.seq, answered);
+        }
+    }
+
+    fn outside_call(&mut self, caller: &outside::Caller, call: &Call) -> Result<Step, String> {
+        // Edits are told apart by this name.
+        let agent = format!("outside:{}", caller.name);
+        let all = caller.scopes.contains(&Scope::Eval);
+        let guard = |path: &Path| {
+            if !all && outside::guarded(path) {
+                return Err("Vyne's own files need permission to eval".to_owned());
+            }
+            Ok(())
+        };
+        let buffer_path = |editor: &Editor, name: &str| {
+            let found = editor.buffers().find(|(_, open)| open.name() == name);
+            let (_, open) = found.ok_or_else(|| format!("no buffer is named {name}"))?;
+            Ok::<_, String>(open.path().map(Path::to_owned))
+        };
+        match call {
+            Call::Commands => {
+                let commands = self.editor.registry().iter();
+                let commands = commands.filter(|command| !command.name.starts_with('%'));
+                let listed: Vec<_> = commands
+                    .map(|command| {
+                        json!({
+                            "name": command.name,
+                            "about": command.description,
+                            "category": command.category,
+                        })
+                    })
+                    .collect();
+                outside::answer(&json!(listed)).map(Step::Done)
+            }
+            Call::Buffers => {
+                let listed: Vec<_> = self
+                    .editor
+                    .buffers()
+                    .map(|(_, open)| {
+                        json!({
+                            "name": open.name(),
+                            "path": open.path(),
+                            "modified": open.buffer().is_modified(),
+                        })
+                    })
+                    .collect();
+                outside::answer(&json!(listed)).map(Step::Done)
+            }
+            Call::Read { buffer } => {
+                if let Some(path) = buffer_path(&self.editor, buffer)? {
+                    guard(&path)?;
+                }
+                let found = self
+                    .editor
+                    .buffers()
+                    .find(|(_, open)| open.name() == buffer);
+                let (_, open) = found.ok_or("the buffer is gone")?;
+                outside::sized(open.buffer().text().to_string()).map(Step::Done)
+            }
+            Call::Open { path } => {
+                let path = PathBuf::from(path);
+                if !path.is_absolute() {
+                    return Err("the path must be absolute".to_owned());
+                }
+                guard(&path)?;
+                let session = self.outside_session();
+                self.handle(Event::OpenFile { session, path });
+                Ok(Step::Wait(session, VecDeque::new()))
+            }
+            Call::Edit { buffer, old, new } => {
+                if let Some(path) = buffer_path(&self.editor, buffer)? {
+                    guard(&path)?;
+                }
+                for effect in self.editor.outside_edit(&agent, buffer, old, new)? {
+                    self.carry_out(effect);
+                }
+                Ok(Step::Done("edited, not saved".to_owned()))
+            }
+            Call::Undo => Ok(self.outside_run("%outside-undo", vec![agent])),
+            Call::Eval { code } => Ok(self.outside_run("%outside-eval", vec![code.clone()])),
+            Call::Process { line } => {
+                Ok(self.outside_invoke("compile", std::slice::from_ref(line)))
+            }
+            Call::Command { name, answers } => {
+                if self.editor.registry().get(name).is_none() {
+                    return Err(format!("no command is named {name}"));
+                }
+                Ok(self.outside_invoke(name, answers))
+            }
+        }
+    }
+
+    /// A session of one call's own, so that nothing moves in the user's windows.
+    fn outside_session(&mut self) -> SessionId {
+        self.sessions += 1;
+        let session = SessionId(self.sessions);
+        self.handle(Event::SessionStarted {
+            session,
+            user: OWNER,
+        });
+        session
+    }
+
+    fn outside_run(&mut self, command: &str, data: Vec<String>) -> Step {
+        let session = self.outside_session();
+        for effect in self.editor.outside_command(session, command, data) {
+            self.carry_out(effect);
+        }
+        Step::Wait(session, VecDeque::new())
+    }
+
+    /// Runs a command as a user would, to answer what it asks in turn.
+    fn outside_invoke(&mut self, name: &str, answers: &[String]) -> Step {
+        let session = self.outside_session();
+        self.handle(Event::Invoke {
+            session,
+            command: name.to_owned(),
+        });
+        Step::Wait(session, answers.iter().cloned().collect())
     }
 
     fn greet(&mut self, id: ConnectionId, attach: Attach) {
@@ -1550,6 +1790,11 @@ impl Core {
         // A client told it was detached would think it can come back.
         if reason == Some(CloseReason::Detached) && self.may_quit(Some(id)) {
             reason = Some(CloseReason::Stopping);
+        }
+        if let Some(call) = self.pending.remove(&id) {
+            self.handle(Event::SessionEnded {
+                session: call.session,
+            });
         }
         if let Some(connection) = self.connections.remove(&id) {
             if let Some(pid) = connection.pid {

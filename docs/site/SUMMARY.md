@@ -27,6 +27,7 @@
 - [Bookmarks](bookmarks.md)
 - [Language servers](language-servers.md)
 - [Formatting and linting](formatting.md)
+- [Other programs](outside.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)
 - [Debugging](debugging.md)

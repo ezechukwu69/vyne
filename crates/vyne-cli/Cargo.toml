@@ -28,7 +28,7 @@ board-integrations = { path = "../board-integrations", optional = true }
 board-tray = { path = "../board-tray", optional = true }
 # Where the HTTP endpoint keeps its token: the state directory.
 vyne-core = { path = "../vyne-core", optional = true }
-serde_json = { version = "1.0.150", optional = true }
+serde_json = "1.0.150"
 
 [features]
 default = ["gui", "board"]
@@ -41,7 +41,6 @@ board = [
     "dep:board-integrations",
     "dep:board-tray",
     "dep:vyne-core",
-    "dep:serde_json",
 ]
 # Draws the window to a PNG file: see `vyne --capture`.
 capture = ["gui", "vyne-gui/capture"]

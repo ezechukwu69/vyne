@@ -53,7 +53,8 @@ impl Model {
             // that attaches later is told too. The welcome came before.
             ServerMessage::Message { .. } | ServerMessage::Welcome { .. } => {}
             // For the frontend, which has taken them before.
-            ServerMessage::SetClipboard { .. }
+            ServerMessage::Outside { .. }
+            | ServerMessage::SetClipboard { .. }
             | ServerMessage::ReadClipboard { .. }
             | ServerMessage::OpenWindow { .. } => {}
         }

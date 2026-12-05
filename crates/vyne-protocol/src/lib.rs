@@ -8,6 +8,7 @@ mod client;
 mod frame;
 mod link;
 mod message;
+mod outside;
 
 pub use client::{Client, ClientError, Receiver, Sender};
 pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
@@ -22,6 +23,7 @@ pub use message::{
 };
 pub use message::{Cell, MAX_SURFACE_DEPTH, ModelPage, ModelRow, MouseAction, Surface, UiTarget};
 pub use message::{TermColour, TermLink, TermRun, TermScreen};
+pub use outside::{Call, Outside};
 
 /// The version of the protocol. A server serves only clients of its version.
 pub const VERSION: u32 = 1;

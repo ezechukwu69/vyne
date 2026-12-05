@@ -2797,6 +2797,48 @@ Example:
 (%ordered (list "%b" "a"))
 ```
 
+## `%outside-grant`
+
+```scheme
+(%outside-grant name permissions)
+```
+
+Return a list of token and the new token of a grant of the permissions, written as read edit run eval, to the program of the name, or of error and why not.
+
+Example:
+
+```scheme
+(%outside-grant "agent" "read")
+```
+
+## `%outside-grants`
+
+```scheme
+(%outside-grants)
+```
+
+Return the programs granted access, each a list of its name and its permissions.
+
+Example:
+
+```scheme
+(%outside-grants)
+```
+
+## `%outside-revoke`
+
+```scheme
+(%outside-revoke name)
+```
+
+Return what came of taking back the access of the program of the name.
+
+Example:
+
+```scheme
+(%outside-revoke "agent")
+```
+
 ## `%package-fetch!`
 
 ```scheme

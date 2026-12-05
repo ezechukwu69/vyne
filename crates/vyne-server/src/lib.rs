@@ -14,6 +14,7 @@ mod host;
 mod launch;
 mod lsp;
 mod outbox;
+mod outside;
 mod pool;
 mod processes;
 mod terminals;

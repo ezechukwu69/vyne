@@ -249,6 +249,8 @@ pub struct Server<B> {
     client: Option<String>,
     /// Whether the orchestrator's tools are offered too.
     orchestrator: bool,
+    /// Other tools in place of the board's, and what is said of them.
+    other: Option<(Vec<Value>, &'static str)>,
 }
 
 impl<B: Backend> Server<B> {
@@ -257,7 +259,29 @@ impl<B: Backend> Server<B> {
             backend,
             client: None,
             orchestrator: false,
+            other: None,
         }
+    }
+
+    /// A server of other tools than the board's, such as the editor's own.
+    pub fn with_tools(backend: B, tools: Vec<Value>, instructions: &'static str) -> Self {
+        Self {
+            other: Some((tools, instructions)),
+            ..Self::new(backend)
+        }
+    }
+
+    fn server_info(&self) -> Value {
+        let mut info = server_info();
+        if self.other.is_some() {
+            info["name"] = json!("vyne-editor");
+            info["title"] = json!("Vyne");
+        }
+        info
+    }
+
+    fn instructions(&self) -> &'static str {
+        self.other.as_ref().map_or(INSTRUCTIONS, |(_, said)| said)
     }
 
     /// A server that also offers the orchestrator-only tools, for the orchestrator's own
@@ -270,6 +294,9 @@ impl<B: Backend> Server<B> {
     }
 
     fn offered(&self) -> Vec<Value> {
+        if let Some((tools, _)) = &self.other {
+            return tools.clone();
+        }
         let mut all = tools();
         if self.orchestrator {
             all.extend(orchestrator_tools());
@@ -329,8 +356,8 @@ impl<B: Backend> Server<B> {
                 json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": server_info(),
-                    "instructions": INSTRUCTIONS,
+                    "serverInfo": self.server_info(),
+                    "instructions": self.instructions(),
                 })
             }
             "ping" => json!({}),
@@ -338,8 +365,8 @@ impl<B: Backend> Server<B> {
                 "resultType": "complete",
                 "supportedVersions": [MODERN],
                 "capabilities": { "tools": {} },
-                "_meta": { SERVER_KEY: server_info() },
-                "instructions": INSTRUCTIONS,
+                "_meta": { SERVER_KEY: self.server_info() },
+                "instructions": self.instructions(),
                 "ttlMs": 3_600_000,
                 "cacheScope": "public",
             }),
