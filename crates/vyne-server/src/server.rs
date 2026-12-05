@@ -1252,10 +1252,19 @@ impl Core {
             let answered = match (asks, call.answers.pop_front()) {
                 (Some(_), Some(text)) => {
                     self.pending.insert(id, call);
-                    self.handle(Event::Text { session, text });
-                    for key in Key::sequence("RET").into_iter().flatten() {
-                        self.handle(Event::Key { session, key });
+                    // A prompt may begin with an input of its own, which the answer
+                    // replaces.
+                    let state = self.editor.session(session);
+                    let prompt = state.and_then(|state| state.prompt());
+                    let there = prompt.map_or(0, |prompt| prompt.input().chars().count());
+                    if there > 0 {
+                        self.press(session, "C-e");
+                        for _ in 0..there {
+                            self.press(session, "DEL");
+                        }
                     }
+                    self.handle(Event::Text { session, text });
+                    self.press(session, "RET");
                     continue;
                 }
                 (Some(label), None) => Err(format!("it asks more than was answered: {label}")),
@@ -1359,6 +1368,12 @@ impl Core {
     }
 
     /// A session of one call's own, so that nothing moves in the user's windows.
+    fn press(&mut self, session: SessionId, keys: &str) {
+        for key in Key::sequence(keys).into_iter().flatten() {
+            self.handle(Event::Key { session, key });
+        }
+    }
+
     fn outside_session(&mut self) -> SessionId {
         self.sessions += 1;
         let session = SessionId(self.sessions);

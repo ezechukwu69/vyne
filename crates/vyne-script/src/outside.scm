@@ -3,12 +3,17 @@
 
 (define-command "grant-outside-access" "outside"
   "Let a program use the editor's API: give it a name and what it may do (read, edit, run, eval). Its token is copied, for you to give to it."
-  "M-x g r a n t - o u t s i d e - a c c e s s RET a g e n t RET r e a d SPC e d i t RET"
+  "M-x g r a n t - o u t s i d e - a c c e s s RET"
   (lambda (cx)
     (define name (prompt-answer cx))
     (if name
-        (prompt-with-data! cx (string-append "What may " name " do (read edit run eval): ")
-                           "%outside-granting" (list) (list name))
+        (prompt-with-data! cx (string-append "What may " name " do: ")
+                           "%outside-granting"
+                           (list (list "read" "see commands and buffers")
+                                 (list "read edit" "and edit, left unsaved")
+                                 (list "read edit run" "and run command lines")
+                                 (list "eval" "everything"))
+                           (list name))
         (prompt-text! cx "Name of the program: " "grant-outside-access" ""))))
 
 (define-command "%outside-granting" "outside" "Make the grant asked for."
@@ -26,7 +31,7 @@
 
 (define-command "revoke-outside-access" "outside"
   "Take back what a program was granted, so that its token is refused."
-  "M-x r e v o k e - o u t s i d e - a c c e s s RET a g e n t RET"
+  "M-x r e v o k e - o u t s i d e - a c c e s s RET"
   (lambda (cx)
     (define name (prompt-answer cx))
     (if name
@@ -48,7 +53,7 @@
 
 (define-command "undo-outside-edits" "outside"
   "Undo everything a program has edited in the open buffers, as one."
-  "M-x u n d o - o u t s i d e - e d i t s RET a g e n t RET"
+  "M-x u n d o - o u t s i d e - e d i t s RET"
   (lambda (cx)
     (define name (prompt-answer cx))
     (if name
@@ -56,6 +61,14 @@
         (prompt-with-data! cx "Undo the edits of: " "undo-outside-edits"
                            (map (lambda (grant) (list (car grant) (cadr grant))) (%outside-grants))
                            (list)))))
+
+(define-command "review-outside-edits" "outside"
+  "Show what programs have edited, each edit with the text it took out and put in."
+  "M-x r e v i e w - o u t s i d e - e d i t s RET"
+  (lambda (cx)
+    (if (member "*outside edits*" (buffer-names cx))
+        (display-buffer cx "*outside edits*")
+        (message! cx "No program has edited anything"))))
 
 ;; The same, asked by the program itself: its data is its author's name.
 (define-command "%outside-undo" "outside" "Undo a program's own edits."

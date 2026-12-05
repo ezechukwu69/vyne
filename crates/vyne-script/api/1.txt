@@ -642,6 +642,7 @@ command reload-view
 command rename-symbol
 command revert-buffer
 command revert-change
+command review-outside-edits
 command revoke-outside-access
 command rex-session-chosen
 command rex-session-run

@@ -48,7 +48,33 @@ impl Editor {
         let applied = applied.map_err(|error| format!("{error:?}"))?;
         let mut effects = Vec::new();
         report(id, applied, &mut effects);
+        self.outside_noted(agent, buffer, old, new, &mut effects);
         Ok(effects)
+    }
+
+    /// Writes an edit down in `*outside edits*`, for the user to look over.
+    fn outside_noted(
+        &mut self,
+        agent: &str,
+        buffer: &str,
+        old: &str,
+        new: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        const NAME: &str = "*outside edits*";
+        let found = self.buffers.iter().find(|(_, open)| open.name == NAME);
+        let log = match found.map(|(&id, _)| id) {
+            Some(id) => id,
+            None => self.add_log(NAME),
+        };
+        let marked = |sign: char, text: &str| {
+            let lines = text.lines().map(move |line| format!("{sign} {line}"));
+            lines.collect::<Vec<_>>()
+        };
+        let mut said = vec![format!("== {agent} in {buffer}")];
+        said.extend(marked('-', old));
+        said.extend(marked('+', new));
+        self.log_to(log, &said, effects);
     }
 
     /// Runs the command `then` in a session, with `data` for it to read.

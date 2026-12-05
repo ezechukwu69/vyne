@@ -18,7 +18,8 @@ shown again.
 
 A program with no token may only read. `M-x list-outside-access` says who has access,
 `M-x revoke-outside-access` takes it back, and `M-x undo-outside-edits` undoes
-everything a program edited, leaving what you typed.
+everything a program edited, leaving what you typed. `M-x review-outside-edits` shows
+every edit made, with the text taken out and put in.
 
 ## What stays yours
 
@@ -26,7 +27,8 @@ everything a program edited, leaving what you typed.
 - Without `eval`, Vyne's own settings, packages and state cannot be opened or read.
 - Calls are limited to 50 at once and 10 a second after that.
 - Every call is written to `outside.log` in Vyne's state directory: who, what kind and
-  what it named, never the text or the code.
+  what it named (a buffer, a path, a command or a command line), never the text of
+  buffers or the code of `eval`.
 
 These permissions hold programs that use this API. They are not a sandbox: a program
 you run as yourself can do what you can, by other means.

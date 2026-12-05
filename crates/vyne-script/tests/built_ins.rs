@@ -472,6 +472,19 @@ fn run_example(command: &Command) {
             // Query replace says how many it replaced.
             "Replaced ",
             "Query replacing ",
+            // Formatting, linting and their list, in a buffer of no mode with tools.
+            "No diagnostic is chosen",
+            "No formatter for this mode",
+            "No linter ",
+            "Tools may ",
+            // Evil's location lists and tags, with none.
+            "At bottom of tag stack",
+            "Give a tag's name",
+            "No location list",
+            "No tag has been looked up",
+            "This is for ",
+            // No program was granted anything, nor has edited.
+            "No program has ",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {

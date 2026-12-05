@@ -82,6 +82,37 @@ fn a_caller_edits_beside_the_user_and_does_no_more_than_it_was_granted() {
     });
     assert!(limited);
 
+    // A command line replaces what the prompt began with.
+    let runner = grant("runner", "read run").unwrap();
+    let line = "echo outside-$((1+1))-ran".to_owned();
+    call(&mut outside, Some(&runner), Call::Process { line }).unwrap();
+    let output = Call::Read {
+        buffer: "*compilation*".to_owned(),
+    };
+    let ran = (0..40).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        call(&mut outside, None, output.clone()).is_ok_and(|text| text.contains("outside-2-ran"))
+    });
+    assert!(ran, "{:?}", call(&mut outside, None, output));
+
+    // What was edited can be looked over.
+    let edits = Call::Read {
+        buffer: "*outside edits*".to_owned(),
+    };
+    let edits = call(&mut outside, None, edits).unwrap();
+    assert!(
+        edits.contains("== outside:helper in a.txt\n- two\n+ TWO"),
+        "{edits}"
+    );
+
+    // The user grants access in the editor itself.
+    user.run(
+        "M-x g r a n t - o u t s i d e - a c c e s s RET h e l p e r 2 RET r e a d SPC e d i t RET",
+    );
+    user.hear("Granted");
+    user.run("M-x l i s t - o u t s i d e - a c c e s s RET");
+    user.hear("helper2: read edit");
+
     // What was done is written down, for the user alone.
     let log = vyne_core::state_directory().unwrap().join("outside.log");
     let written = std::fs::read_to_string(&log).unwrap();

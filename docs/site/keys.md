@@ -1477,5 +1477,6 @@ See [Other programs](outside.md).
 | `%outside-undone` |  | Say what came of undoing a program's edits. |
 | `grant-outside-access` |  | Let a program use the editor's API: give it a name and what it may do (read, edit, run, eval). Its token is copied, for you to give to it. |
 | `list-outside-access` |  | Say which programs were granted access to the editor, and what each may do. |
+| `review-outside-edits` |  | Show what programs have edited, each edit with the text it took out and put in. |
 | `revoke-outside-access` |  | Take back what a program was granted, so that its token is refused. |
 | `undo-outside-edits` |  | Undo everything a program has edited in the open buffers, as one. |

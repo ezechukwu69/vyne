@@ -42,6 +42,9 @@ impl Server {
     }
 
     pub fn with(extend: impl FnMut(&mut Engine) + Send + 'static) -> Self {
+        // Nothing a test runs, examples among them, writes to the user's own state.
+        let state = std::env::temp_dir().join(format!("vyne-script-state-{}", std::process::id()));
+        vyne_core::keep_state_in(state);
         let (sender, reports) = mpsc::channel();
         let scripts = Runtime::spawn_with(extend, move |event| {
             let _ = sender.send(event);
