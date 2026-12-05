@@ -168,7 +168,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   for this machine) and **Projects there** (`agent_root`, `~` when ""), on the Settings
   screen; the engine refuses a value starting with `-`, a control character, or a host with
   a space. `s` puts them in `Job::Start.remote`; the window's `start` closure (on the Board's
-  job thread) runs `vyne_script::ready_remote_project` (BatchMode connect, clone into
+  job thread) runs `vyne_script::ready_remote_project` (connect, asking a password through `vyne askpass` at
+  the server's socket; clone into
   `root/<project folder name>` when missing, no carry), then `Request::AgentTerminal` with
   `host`, which the server queues with `queue_agent_terminal_on` (`ssh -t host 'cd … && exec
   …'`). The wake starts stay local: the Board's MCP does not reach a remote agent (no tunnel

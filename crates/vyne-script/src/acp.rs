@@ -544,9 +544,15 @@ pub(crate) fn acp_write_to_disk(id: isize, write: isize) -> Result<(), String> {
 
 /// Readies the folder for a project of this machine on the host, in `root` there by the
 /// project's last name, cloned when missing (without the uncommitted work), as the Board's
-/// "start agent" does. Returns the folder made whole. It connects without asking for a
-/// password: a key, the ssh agent or a shared connection that is open has to let it in.
-pub fn ready_remote_project(host: &str, project: &Path, root: &str) -> Result<String, String> {
+/// "start agent" does. Returns the folder made whole. A password, passphrase or host key the
+/// login asks for is asked in the editor of the server at `server` (`vyne askpass`), once for
+/// the shared connection the agent's terminal then rides.
+pub fn ready_remote_project(
+    host: &str,
+    project: &Path,
+    root: &str,
+    server: &Path,
+) -> Result<String, String> {
     let name = project
         .file_name()
         .and_then(|n| n.to_str())
@@ -556,7 +562,10 @@ pub fn ready_remote_project(host: &str, project: &Path, root: &str) -> Result<St
     } else {
         root.trim_end_matches('/')
     };
-    let remote = Remote::parse(host)?.ok_or("say which host")?;
+    let mut remote = Remote::parse(host)?.ok_or("say which host")?;
+    if let Ok(program) = crate::vcjj::vyne_program() {
+        remote.askpass = pairs(&crate::vcaskpass::settings(&program, server));
+    }
     remote.open()?;
     let folder = format!("{root}/{name}");
     let plan = Plan {
@@ -608,13 +617,18 @@ fn local_folders(dir: &str) -> Result<(String, Vec<String>), String> {
 /// editor (`vyne askpass`, as Git's remote commands do) when this server allows it.
 fn remote_of(host: &str) -> Result<Option<Remote>, String> {
     Ok(Remote::parse(host)?.map(|mut remote| {
-        remote.askpass = crate::vcaskpass::environment()
-            .iter()
-            .filter_map(|set| set.split_once('='))
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect();
+        remote.askpass = pairs(&crate::vcaskpass::environment());
         remote
     }))
+}
+
+/// `NAME=value` settings as the pairs a [`Remote`]'s `askpass` holds.
+fn pairs(settings: &[String]) -> Vec<(String, String)> {
+    settings
+        .iter()
+        .filter_map(|set| set.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
 }
 
 /// The machines an agent can run on, as rows of the host (as `agent-terminal-launch-on!` takes it), its

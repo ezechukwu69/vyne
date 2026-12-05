@@ -77,8 +77,9 @@ is cloned there by its folder's name, when it is not there yet, and the agent ru
 over `ssh -t`. Only `s` does this: the agents the Board starts by itself for waiting cards
 stay on this machine.
 
-Connecting and cloning ask for no password: a key, your ssh agent, or a connection that is
-open (one an agent started from the picker made) has to let Vyne in. The agent there cannot
+If the host asks for a password, a key's passphrase or whether to trust its key, Vyne asks
+in the editor, in a prompt that shows dots, once for the shared connection the agent's
+terminal then uses (kept 10 minutes after the last use). The agent there cannot
 reach the Board's tools yet, so it does the card's work but cannot claim, report or complete
 the card: do that from the Board.
 

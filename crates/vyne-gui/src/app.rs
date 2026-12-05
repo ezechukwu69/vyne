@@ -275,7 +275,7 @@ fn board_options(
             );
         };
         // On the Board's job thread: connecting and cloning do not hold up the window.
-        let there = vyne_script::ready_remote_project(host, directory, root)?;
+        let there = vyne_script::ready_remote_project(host, directory, root, &server)?;
         vyne_server::request_agent_terminal(&server, title, program, args, Path::new(&there), host)
     };
     let acp = || {

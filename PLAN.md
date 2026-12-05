@@ -2821,9 +2821,8 @@ needs its interface. Depends on M7 and M22.
       as the input changes (`folder-list`), asked for on 2026-12-05. The Board's `s` starts a card's agent on
       a host when Settings' Agents run on (`agent_host`) is set, in a clone of the project in
       Projects there (`agent_root`), asked for on 2026-12-05; the wake starts stay here.
-      **Not as planned:** work is carried only to a new clone or worktree; the
-      Board's connect and clone ask for no password (a key, agent or open connection must let
-      it in)
+      The Board's connect and clone ask a password through `vyne askpass` too (asked for on
+      2026-12-05). **Not as planned:** work is carried only to a new clone or worktree
 - [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
       reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
       `Session` (the `vyne` build installed there, the engine's socket tunnelled with
