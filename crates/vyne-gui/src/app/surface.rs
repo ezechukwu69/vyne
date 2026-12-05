@@ -198,6 +198,7 @@ fn piece(
             path,
             label,
             caption,
+            zoom,
         } => {
             match vyne_client::image::probe(std::path::Path::new(&path)) {
                 // GPUI decodes the file; it was checked against the limits first.
@@ -205,16 +206,32 @@ fn piece(
                     // A picture file's size and format, on a line under it.
                     let line = px(drawing.metrics.line_height);
                     let below = if caption { line * 2. } else { px(0.) };
-                    let picture = gpui::img(std::path::PathBuf::from(path))
-                        .w(w)
-                        .h(h - below)
-                        .object_fit(gpui::ObjectFit::Contain);
+                    // A zoom is a percent of the picture's own size; none fits the box.
+                    let picture = gpui::img(std::path::PathBuf::from(path));
+                    let picture = if zoom == 0 {
+                        picture
+                            .w(w)
+                            .h(h - below)
+                            .object_fit(gpui::ObjectFit::Contain)
+                    } else {
+                        let scaled = |side: u32| px(side as f32 * zoom as f32 / 100.);
+                        picture
+                            .flex_none()
+                            .w(scaled(info.width))
+                            .h(scaled(info.height))
+                            .object_fit(gpui::ObjectFit::Fill)
+                    };
                     let words = format!(
-                        "{} × {} px · {} · {}",
+                        "{} × {} px · {} · {} · {}",
                         info.width,
                         info.height,
                         info.format.name(),
-                        vyne_client::image::size(info.bytes)
+                        vyne_client::image::size(info.bytes),
+                        if zoom == 0 {
+                            "fit".to_owned()
+                        } else {
+                            format!("{zoom}%")
+                        }
                     );
                     spot()
                         .w(w)
@@ -222,6 +239,7 @@ fn piece(
                         .flex()
                         .flex_col()
                         .items_center()
+                        .justify_center()
                         .child(picture)
                         .when(caption, |shown| {
                             shown.child(

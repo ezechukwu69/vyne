@@ -433,6 +433,7 @@
         (%fore "ui-heading" "#e4e7ee" "bold")
         (list "vc-keycap" "foreground" "#ffab7a" "background" "#1c2029")
         ;; A state as a chip with a border in its own colour, as the design's lists have them.
+        (list "chip-success" "foreground" "#6ee7a8" "background" "#132b22")
         (list "chip-warning" "foreground" "#f2c97d" "background" "#1c2029")
         (list "chip-info" "foreground" "#74b8ff" "background" "#142439")
         (list "chip-error" "foreground" "#ff7a85" "background" "#2a1a20")
@@ -518,6 +519,7 @@
         (%fore "mention" "#96135f" "bold")
         (%fore "ui-heading" "#1a1e27" "bold")
         (list "vc-keycap" "foreground" "#9a420a" "background" "#eef0f4")
+        (list "chip-success" "foreground" "#0f7048" "background" "#e2f5ea")
         (list "chip-warning" "foreground" "#805000" "background" "#fbf3df")
         (list "chip-info" "foreground" "#1857b0" "background" "#e5effd")
         (list "chip-error" "foreground" "#b4232c" "background" "#fbe5e7")
@@ -536,6 +538,7 @@
 
 ;; What Markdown marks, where it is shown formatted: see set-markdown-text!.
 ;; A state as a chip: for a theme that has none of its own, the colours of the night theme.
+(define-face 'chip-success 'foreground "#6ee7a8" 'background "#132b22")
 (define-face 'chip-warning 'foreground "#f2c97d" 'background "#1c2029")
 (define-face 'chip-info 'foreground "#74b8ff" 'background "#142439")
 (define-face 'chip-error 'foreground "#ff7a85" 'background "#2a1a20")

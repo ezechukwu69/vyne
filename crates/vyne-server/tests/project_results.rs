@@ -42,19 +42,27 @@ fn results_are_headers_over_stretches_that_join_and_edits_reach_the_files() {
     client.until(|c| c.text().contains("b.txt"));
     let shown = client.text();
     assert!(
-        shown.starts_with("  Search: needle  (3 matches in 2 files)"),
+        shown.starts_with("Search \"needle\" in ")
+            && shown
+                .lines()
+                .next()
+                .unwrap()
+                .ends_with(" · 2 files · 3 matches"),
         "{shown}"
     );
     assert!(
-        shown.contains("a.txt\n     1  one\n     2: two needle\n     3  three\n"),
+        shown.contains("▾ a.txt  2 matches\n     1  one\n     2  two needle\n     3  three\n"),
         "{shown}"
     );
     // Lines 4 and 5 are far from both matches, so there is a gap, not all lines.
     assert!(
-        shown.contains("     3  three\n       ⋯\n     6  six\n     7: seven needle"),
+        shown.contains("     3  three\n       ⋯\n     6  six\n     7  seven needle"),
         "{shown}"
     );
-    assert!(shown.contains("b.txt\n     1: needle here"), "{shown}");
+    assert!(
+        shown.contains("▾ b.txt  1 match\n     1  needle here"),
+        "{shown}"
+    );
 
     // Edit: a changed line is shown, asked about and made in the file's buffer.
     client.run("M-x p r o j e c t - r e s u l t s - e d i t RET");

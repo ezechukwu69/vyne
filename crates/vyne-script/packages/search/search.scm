@@ -1,8 +1,8 @@
 ;; Project search and replace (M17). `project-search` asks for a text and lists the
 ;; matches as you type; RET goes to one, C-o shows it beside the prompt, and C-c e makes
 ;; them a results buffer. That buffer is plain text: a header with each file's name over
-;; stretches of its lines, each line led by its number, a `:` after the number if it is
-;; a match. Edit mode (e) changes lines in place; C-c C-c shows what would change and
+;; stretches of its lines, each line led by its number, the lines that are only context
+;; quieter. Edit mode (e) changes lines in place; C-c C-c shows what would change and
 ;; asks. Replacing across the results (r) and undoing are the same step as that.
 ;; Rust runs the search and makes the changes; this is what is shown and asked.
 
@@ -236,13 +236,17 @@
   (define files (search-group-files hits))
   (define title
     (string-append
-     "  Search: " (hash-ref view "text")
-     "  (" (number->string (length hits)) " matches in " (number->string (length files))
-     " files" (if (hash-ref view "more") ", more not shown" "")
-     (if (hash-ref view "done") "" ", searching…") ")"))
+     "Search \"" (hash-ref view "text") "\" in " (vc-home-path (hash-ref view "root"))
+     " · " (number->string (length files)) (if (= (length files) 1) " file" " files")
+     " · " (number->string (length hits)) (if (= (length hits) 1) " match" " matches")
+     (if (hash-ref view "more") " · more not shown" "")
+     (if (hash-ref view "done") "" " · searching…")
+     (if (hash-ref view "editing") " · edit mode" "")))
   (define lines (list title))
   (define rows (list "title"))
   (define lights (list))
+  ;; The text of the lines that are only context, which is quieter than the matches'.
+  (define quiet (list))
   (define pos (+ (text-size cx title) 1))
   (define (add! line row)
     (set! lines (cons line lines))
@@ -251,7 +255,9 @@
   (for-each
    (lambda (group)
      (define rel (car group))
-     (add! rel (list "header" rel))
+     (add! (string-append "▾ " rel "  " (number->string (length (cdr group)))
+                          (if (= (length (cdr group)) 1) " match" " matches"))
+           (list "header" rel))
      (let loop ([each (search-file-lines (reverse (cdr group)))] [last #f])
        (unless (null? each)
          (define n (car (car each)))
@@ -261,7 +267,9 @@
          (when (and last (> n (+ last 1)))
            (add! search-gap (list "gap")))
          (define prefix
-           (string-append (search-pad (number->string n) 6) (if match ": " "  ")))
+           (string-append (search-pad (number->string n) 6) "  "))
+         (unless match
+           (set! quiet (cons (list (+ pos (string-length prefix)) (+ pos (string-length prefix) (string-length text))) quiet)))
          (when match
            (for-each
             (lambda (span)
@@ -275,7 +283,7 @@
                (list "line" rel n (if match "match" "context") text (string-length prefix)))
          (loop (cdr each) n))))
    files)
-  (list (string-join (reverse lines) "\n") (reverse rows) (reverse lights)))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse lights) (reverse quiet)))
 
 (define (search-draw! cx name)
   (define view (hash-ref search-views name))
@@ -288,6 +296,11 @@
       (unless (null? left)
         (decorate-range! cx name (string-append "match-" (number->string n))
                          (car (car left)) (cadr (car left)) 'lazy-highlight)
+        (loop (cdr left) (+ n 1))))
+    (let loop ([left (list-ref laid 3)] [n 0])
+      (unless (or (null? left) (> n 3000))
+        (decorate-range! cx name (string-append "quiet-" (number->string n))
+                         (car (car left)) (cadr (car left)) 'muted)
         (loop (cdr left) (+ n 1))))))
 
 ;; The command a search tells of its matches.
@@ -736,13 +749,16 @@
        (list "u" "project-results-undo")
        (list "q" "quit-window")))
 
-(font-lock! "project-results-title" (list "mode" "project-results-mode") "^  Search.*$" 'muted)
-(font-lock! "project-results-header" (list "mode" "project-results-mode") "^[^ ].*$" 'vc-heading)
-(font-lock! "project-results-match" (list "mode" "project-results-mode") "^ +[0-9]+: " 'accent)
-(font-lock! "project-results-context" (list "mode" "project-results-mode") "^ +[0-9]+  " 'muted)
+(font-lock! "project-results-title" (list "mode" "project-results-mode") "^Search .*$" 'muted)
+(font-lock! "project-results-header" (list "mode" "project-results-mode") "^[▾▸] .*$" 'vc-heading)
+(font-lock! "project-results-count" (list "mode" "project-results-mode") "^[▾▸] .*?  ([0-9]+ matches?.*)$" 'muted 1)
+(font-lock! "project-results-number" (list "mode" "project-results-mode") "^ +[0-9]+  " 'muted)
 (font-lock! "project-results-gap" (list "mode" "project-results-mode") "^ +⋯$" 'muted)
-(font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[^ ].*$" 'vc-heading)
-(font-lock! "project-results-edit-match" (list "mode" "project-results-edit-mode") "^ +[0-9]+: " 'accent)
-(font-lock! "project-results-edit-context" (list "mode" "project-results-edit-mode") "^ +[0-9]+  " 'muted)
+(font-lock! "project-results-edit-title" (list "mode" "project-results-edit-mode") "^Search .*$" 'muted)
+(font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[▾▸] .*$" 'vc-heading)
+(font-lock! "project-results-edit-count" (list "mode" "project-results-edit-mode") "^[▾▸] .*?  ([0-9]+ matches?.*)$" 'muted 1)
+(font-lock! "project-results-edit-number" (list "mode" "project-results-edit-mode") "^ +[0-9]+  " 'muted)
+(set-setting-for! (list 'mode 'project-results-mode) 'line-numbers 'off)
+(set-setting-for! (list 'mode 'project-results-edit-mode) 'line-numbers 'off)
 
 (define-reload! "project-results-mode" "project-results-refresh")

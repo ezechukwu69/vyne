@@ -143,7 +143,7 @@ name = "git-blame"
 design = "Blame.dc.html"
 about = "Blame in the margin"
 fixture = "git-blame"
-keys = "ctrl-x v g wait:3000 down down down"
+keys = "ctrl-x v g wait:3000 down down down wait:1500"
 
 [[scenario]]
 name = "git-push-rejected"
@@ -237,7 +237,7 @@ name = "debug-stopped"
 design = "Debug.dc.html"
 about = "Debugging stopped at a breakpoint: debug panel with sessions, stack, variables; inline values"
 fixture = "debugging"
-keys = "down down down down down down down down ctrl-c d b ctrl-c d d wait:800 enter wait:3500"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d p ctrl-x o ctrl-c d d wait:800 enter wait:4000 ctrl-c d C type(editor) enter wait:1000 ctrl-g wait:500"
 
 [[scenario]]
 name = "debug-panel"
@@ -292,6 +292,13 @@ design = "Explorer.dc.html"
 about = "A picture opened in a window (the design shows the explorer beside the image view)"
 fixture = "pictures"
 keys = "wait:1500"
+
+[[scenario]]
+name = "image-zoom"
+design = "Explorer.dc.html"
+about = "A picture at its own size (1), then zoomed in (+): the zoom says so under it"
+fixture = "pictures"
+keys = "wait:1500 1 + wait:800"
 
 [[scenario]]
 name = "help-link-click"
@@ -411,8 +418,8 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "file-history"
 design = "FileHistory.dc.html"
 about = "Step through a file's versions (the diff menu's f)"
-fixture = "git-changes"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 n n n n n d f wait-for:Author wait:400"
+fixture = "git-history"
+keys = "wait:2500 ctrl-x v h wait-for:version+1+of+7 wait:400 p p wait-for:version+3+of+7 wait:400"
 
 [[scenario]]
 name = "start-screen"

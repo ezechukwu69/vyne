@@ -86,6 +86,33 @@ impl Row {
     }
 }
 
+/// The text of a row of its own below a line, and the stretches of it that have a face of their
+/// own: a stretch is written `\u{1}face\u{2}words`, and the words go on to the next one or
+/// the end. Other control characters are blanks.
+fn spans_of(written: &str) -> (String, Vec<(Range<usize>, String)>) {
+    let blanked = |text: &str| -> String {
+        text.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect()
+    };
+    let mut text = String::new();
+    let mut spans = Vec::new();
+    let mut rest = written;
+    while !rest.is_empty() {
+        let (plain, after) = rest.split_once('\u{1}').unwrap_or((rest, ""));
+        text.push_str(&blanked(plain));
+        let Some((face, tail)) = after.split_once('\u{2}') else {
+            break;
+        };
+        let words = tail.find('\u{1}').map_or(tail, |end| &tail[..end]);
+        let start = text.len();
+        text.push_str(&blanked(words));
+        spans.push((start..text.len(), face.to_owned()));
+        rest = &tail[words.len()..];
+    }
+    (text, spans)
+}
+
 /// The faces whose background goes on across the window where they cover a line.
 const LINE_FACES: [&str; 3] = ["diff-added", "diff-removed", "diff-heading"];
 
@@ -542,11 +569,14 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
                     text: format!("{}{text}", " ".repeat(indent)),
                 });
             } else if note.below {
+                let (text, spans) = spans_of(&note.text);
+                let mut marks = vec![mark(0..text.len(), &note.face)];
+                marks.extend(spans.into_iter().map(|(range, face)| mark(range, &face)));
                 below.push(Row {
                     number,
                     continues: true,
                     blanks: Vec::new(),
-                    marks: vec![mark(0..text.len(), &note.face)],
+                    marks,
                     cursors: Vec::new(),
                     current: false,
                     origin: None,
@@ -618,6 +648,17 @@ mod tests {
     use vyne_protocol::{Highlight, Selected, Within};
 
     use super::*;
+
+    #[test]
+    fn a_row_below_a_line_may_have_stretches_of_faces_of_their_own() {
+        let (text, spans) = spans_of("  \u{1}number\u{2}7be0d11 \u{1}muted\u{2}ada\u{3}!");
+        assert_eq!(text, "  7be0d11 ada !");
+        assert_eq!(
+            spans,
+            [(2..10, "number".to_owned()), (10..15, "muted".to_owned())]
+        );
+        assert_eq!(spans_of("plain").0, "plain");
+    }
 
     #[test]
     fn the_guide_of_the_cursors_block_stands_out() {

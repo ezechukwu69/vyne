@@ -296,6 +296,8 @@
 
 ;; Beside the code, as the design draws it, not in place of it.
 (display-rule! 'debug-panel (list 'pattern "^\\*debug: ") (list 'panel-right) 38 #t)
+;; A session's console is under the code it debugs, as the design has it, and keeps the typing where it was.
+(display-rule! 'debug-console (list 'pattern "^\\*debug console ") (list 'split-below) (list 'lines 8) #f)
 
 ;; A section of the panel as the design draws it: a bold heading with a mark, a rule over it,
 ;; no box.

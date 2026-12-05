@@ -57,6 +57,8 @@ pub enum Paint {
         path: String,
         label: String,
         caption: bool,
+        /// A percent of the picture's own size, or 0 for as large as the box lets it be.
+        zoom: u32,
     },
     /// A web page: its address and what to read out for it. Only a client that declared
     /// `browser` is sent one; the window shows the page there.
@@ -599,6 +601,7 @@ fn place(
             path: text_of(node, "path").unwrap_or_default().to_owned(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
             caption: node.attributes.get("caption") == Some(&Value::Bool(true)),
+            zoom: number(node, "zoom", 0),
         }),
         "list" | "tree" | "table" => put(Paint::Rows {
             element: u64::from(number(node, "id", 0)),
@@ -1028,6 +1031,7 @@ mod tests {
                 path: "/a.png".into(),
                 label: "logo".into(),
                 caption: false,
+                zoom: 0,
             }
         );
         assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));

@@ -340,6 +340,24 @@
             "Return a preview of a stash of the Git repository at a full path, as a list of strings: its name, its branch, the number of files it changes, the lines it adds and removes, the number of untracked files it holds, \"1\" if it kept what was staged apart from the rest, and its changes as the stash buffer draws them: a line `▾ path` for each file (with (new file), (deleted), (binary) or (renamed from ...) after it), then its hunks as Git wrote them, up to 400 lines. stash must be exactly stash@{N} with N a position vc-git-stashes lists, or it is refused. It asks Git several things: call it in a task."
             "(lambda () (vc-git-stash-preview \"/work/vyne\" \"stash@{0}\"))")
 
+(%document! "vc-git-file-versions"
+            "git"
+            "root path"
+            "Return the versions of a file of the Git repository at a full path, newest first, up to a hundred, as a list of lists of strings: for each commit that changed it, its hash, its short hash, its author, its date (as 2026-12-02), its subject and the name the file had in it (a rename is followed). It asks Git: call it in a task."
+            "(lambda () (vc-git-file-versions \"/work/vyne\" \"src/lib.rs\"))")
+
+(%document! "vc-git-file-version-lines"
+            "git"
+            "root rev path whole"
+            "Return the lines of a file of the Git repository at a full path in a commit, drawn as the review of a pull request draws a patch, as a list of lists of four strings: the text of the line (led by its number and its sign), its faces as \"start end face\" triples joined by spaces, its number in the old text and its number in the new (\"\" for none). With whole false they are what the commit changed in the file against its first parent (nothing, for a first commit), each hunk led by its `@@` line, which has no faces or numbers; with whole true, every line of the file as the commit has it. An error for a file that is not text. It asks Git: call it in a task."
+            "(lambda () (vc-git-file-version-lines \"/work/vyne\" \"HEAD\" \"src/lib.rs\" #f))")
+
+(%document! "vc-git-file-restore"
+            "git"
+            "root rev path"
+            "Put a file of the Git repository at a full path back to the text it has in a commit, in the working tree only: nothing is staged or committed. Return the full hash of the commit. A buffer that visits the file reads it again. It asks Git: call it in a task."
+            "(lambda () (vc-git-file-restore \"/work/vyne\" \"HEAD\" \"src/lib.rs\"))")
+
 (%document! "vc-merge-files"
             "git"
             "root"

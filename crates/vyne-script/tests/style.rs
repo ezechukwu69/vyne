@@ -332,6 +332,7 @@ fn a_script_can_define_themes_and_change_settings() {
             ("chip-info".to_owned(), chip(0x74b8ff, 0x142439)),
             ("chip-error".to_owned(), chip(0xff7a85, 0x2a1a20)),
             ("chip-muted".to_owned(), chip(0x868fa2, 0x1c2029)),
+            ("chip-success".to_owned(), chip(0x6ee7a8, 0x132b22)),
             ("deprecated".to_owned(), struck),
             ("text".to_owned(), text),
             ("bg".to_owned(), bg),

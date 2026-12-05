@@ -770,14 +770,22 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       "asks first"), the terminal UI's menu as a card, a blame margin in tinted columns with
       the commit as a card under the line (a `vc-card` row fill drawn as a bordered box), and
       a start screen heading in a larger face (`'rows` and a face's `scale` on a surface's text)
+- [x] The seventh comparison with the design (2026-12-05): the review buffer's numbered diff gutter, state chips
+      and thread cards with a bar, project search as `▾ path  N matches` headings with numbered
+      lines and muted context, stashes as a list beside a pane of what the stash holds
+      (`*vc-stash*`), a file's history as a stepper (`C-x v h`: n newer, p older, d diff or whole
+      file, RET the commit, r restore) with a timeline of the versions, a picture's zoom keys
+      (`+ - 0 1` on a surface with a zoom state), the blame card with styled spans, the debug
+      console under the code, and the key row of the review
 - [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, a picture's zoom keys (+, -, 0 fit, 1 actual size: the
-      image surface has no zoom state yet), the start screen's drawn logo mark (a glyph stands in), the
-      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
-      the design pass has not yet been through: every review-*, debug-*, diagnostics,
-      explorer, project-search, image-view, terminal, agent-panel, agent-approval,
-      agent-hunks, agent-terminal, file-history, git-stashes, git-worktrees, git-conflicts,
-      git-merge-editor, git-push-rejected and the tui-* captures
+      flat rows of exactly 30 pixels, the key bar as a grid of two rows (the review's keys g and h
+      are cut), the start screen's drawn logo mark (a glyph stands in), the picker's `m` choices
+      for ACP agents (their mode is set in the panel), review-checks as a split with a log pane
+      and durations, review-commits as a split with the commit's diff, the review's avatars and
+      state colours on thread cards, and the scenarios the design pass has not yet been through:
+      review-compose, -details, -finish, -signin, -since-last, -suggest, diagnostics, explorer,
+      terminal, agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees,
+      git-conflicts, git-merge-editor, git-push-rejected and the tui-* captures
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

@@ -210,6 +210,22 @@ def git_blame(base):
     return {"file": d / "src" / "util.rs", "cwd": d}
 
 
+def git_history(base):
+    """One file with seven versions, by two authors, for stepping through."""
+    d = repo(base)
+    lines = ["pub fn register(engine: &mut Engine) {\n", "}\n"]
+    subjects = ["feat: register the first command", "feat: the status buffer", "fix: a leading space", "feat: file hunks",
+                "refactor: group the names", "feat: stash names", "fix: the stash count"]
+    for i, subject in enumerate(subjects):
+        lines.insert(len(lines) - 1, f"    engine.register_fn(\"vc-step-{i}\", step_{i});\n")
+        who = {"GIT_AUTHOR_NAME": "Sam Rivera", "GIT_AUTHOR_EMAIL": "sam@example.org"} if i % 2 else {}
+        when = f"2026-11-{20 + i}T12:00:00+00:00"
+        write(d / "src" / "vcs.rs", "".join(lines))
+        git(d, "add", "-A")
+        run(["git", "commit", "-q", "-m", subject], d, dict(who, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when))
+    return {"file": d / "src" / "vcs.rs", "cwd": d}
+
+
 def git_rebase(base):
     d = repo(base)
     hist(d, 6)
@@ -413,7 +429,7 @@ FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
-            "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
+            "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}
 
 

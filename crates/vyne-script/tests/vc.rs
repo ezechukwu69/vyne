@@ -1192,19 +1192,19 @@ fn the_history_of_a_file_lists_the_commits_that_changed_it() {
     assert!(text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
     to_status(&mut s);
     s.run("d f");
-    let (text, _) = shown(&mut s, "*vc-diff: history a.txt*");
-    assert_eq!(
-        text.lines()
-            .filter(|line| line.starts_with("commit "))
-            .count(),
-        2,
-        "{text}"
-    );
+    let (text, _) = shown(&mut s, "*vc-file: a.txt*");
+    // The file's own versions: the commit that left b.txt alone is not among them.
     assert!(
-        text.contains("make v2") && text.contains("first") && !text.contains("only b"),
+        text.contains("version 1 of 2") && text.contains("make v2"),
         "{text}"
     );
-    assert!(!text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
+    assert!(!text.contains("only b") && !text.contains("v3"), "{text}");
+    s.run("p");
+    let (text, _) = shown(&mut s, "*vc-file: a.txt*");
+    assert!(
+        text.contains("version 2 of 2") && text.contains("first"),
+        "{text}"
+    );
 }
 
 // D1: the look of the status buffer and its key bar.
@@ -4991,11 +4991,21 @@ fn the_stash_preview_follows_any_motion_of_the_cursor() {
         git(&r, &["stash", "push", "-m", note]);
     }
     let mut s = server_in(&r, "a.txt");
+    // The held changes are drawn in the pane beside the list.
+    let pane = |s: &Server| {
+        diff_buffer(s, "*vc-stash*")
+            .map(|(t, _)| t)
+            .unwrap_or_default()
+    };
     s.run("C-x g");
     s.heard();
     s.run("z l");
-    until(&mut s, |s| s.text().contains("+a2"));
-    assert!(s.text().contains("▸ stash@{0}"), "{}", s.text());
+    until(&mut s, |s| pane(s).contains("+ a2"));
+    assert!(
+        pane(&s).contains("stash@{0}") || s.text().contains("▸ stash@{0}"),
+        "{}",
+        s.text()
+    );
     // Any move of the cursor, here one that no key of the list is bound to, shows the
     // stash it comes to: the second row of the list is the third line.
     s.command(
@@ -5005,7 +5015,7 @@ fn the_stash_preview_follows_any_motion_of_the_cursor() {
     );
     s.run("C-c m");
     until(&mut s, |s| {
-        s.text().contains("▸ stash@{1}") && s.text().contains("+a1")
+        s.text().contains("▸ stash@{1}") && pane(s).contains("+ a1")
     });
     assert!(!s.text().contains("▸ stash@{0}"), "{}", s.text());
     assert!(
@@ -5016,7 +5026,7 @@ fn the_stash_preview_follows_any_motion_of_the_cursor() {
     // And back, by a motion of the list's own.
     s.run("<up>");
     until(&mut s, |s| {
-        s.text().contains("▸ stash@{0}") && s.text().contains("+a2")
+        s.text().contains("▸ stash@{0}") && pane(s).contains("+ a2")
     });
 }
 

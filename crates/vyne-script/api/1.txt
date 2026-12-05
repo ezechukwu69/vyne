@@ -827,6 +827,16 @@ command vc-diff-visit
 command vc-diffedit-start
 command vc-discard
 command vc-fetch-menu
+command vc-file-history
+command vc-file-history-commit
+command vc-file-history-lines
+command vc-file-history-listed
+command vc-file-history-mode
+command vc-file-history-newer
+command vc-file-history-older
+command vc-file-history-restore
+command vc-file-history-restored
+command vc-file-history-whole
 command vc-g7-acted
 command vc-g7-confirm
 command vc-g7-named
@@ -1045,6 +1055,7 @@ command vc-stash-branched
 command vc-stash-chosen
 command vc-stash-drop
 command vc-stash-menu
+command vc-stash-pane-mode
 command vc-stash-pop
 command vc-stash-pushed
 command vc-stashes
@@ -1102,6 +1113,7 @@ face border
 face chip-error
 face chip-info
 face chip-muted
+face chip-success
 face chip-warning
 face code-lens
 face comment
@@ -1691,6 +1703,9 @@ function (vc-git-diff-with root kind spec paths options)
 function (vc-git-discard-files root paths staged)
 function (vc-git-discard-staged root paths setting)
 function (vc-git-file-hunks root path staged)
+function (vc-git-file-restore root rev path)
+function (vc-git-file-version-lines root rev path whole)
+function (vc-git-file-versions root path)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
 function (vc-git-log root kind target options skip count lanes)
@@ -1856,6 +1871,7 @@ mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
+mode vc-file-history-mode major
 mode vc-jj-mode major
 mode vc-jj-ops-mode major
 mode vc-jj-show-mode major
@@ -1871,6 +1887,7 @@ mode vc-review-mode major
 mode vc-review-submit-mode major
 mode vc-signin-mode major
 mode vc-split-mode major
+mode vc-stash-pane-mode major
 mode vc-stashes-mode major
 mode vc-status-mode major
 mode vc-worktrees-mode major
