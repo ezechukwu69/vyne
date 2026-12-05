@@ -84,7 +84,12 @@ lists this machine, the hosts of `~/.ssh/config` and, when the `tailscale` progr
 the machines of your tailnet. Pick one, or type a host in the **Host** field: `ssh:name`,
 `tailscale:name` or just a name. **User** is the user to log in as there; empty is the one
 ssh would use (your `~/.ssh/config`'s `User`, else your own name). `ssh:user@name` works too. A tailnet machine with Tailscale SSH on is reached with
-`tailscale ssh`, any other with `ssh` to its MagicDNS name.
+`tailscale ssh`, any other with `ssh` to its MagicDNS name. Tailscale SSH needs no keys,
+passwords or sshd there: the tailnet's identity lets you in. It is on for a machine once
+`sudo tailscale set --ssh` was run on that machine (`tailscale debug prefs` there says
+`RunSSH: true`) and the tailnet policy has an ssh rule allowing you as that user; the
+machine then advertises its host key, which is how Vyne knows. Typed as `tailscale:name`
+for a machine where it is off, the picker says so.
 
 - **Folder there** is the project's folder on that machine: empty means the same path as
   here, and `~` is the home there.

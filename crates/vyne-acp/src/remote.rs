@@ -75,9 +75,16 @@ pub fn login(script: &str) -> String {
 
 /// Says in words why ssh failed, from what it printed.
 #[must_use]
-pub fn explain(host: &str, stderr: &str) -> String {
+pub fn explain(host: &str, via: Via, stderr: &str) -> String {
     let lower = stderr.to_lowercase();
-    let why = if lower.contains("permission denied") {
+    // `tailscale ssh` trusts only the host keys a machine advertises to the tailnet, which it
+    // does while its Tailscale SSH server runs.
+    let tailscale_off = via == Via::Tailscale
+        && (lower.contains("host key verification failed")
+            || lower.contains("no ed25519 host key is known"));
+    let why = if tailscale_off {
+        "Tailscale SSH is not on there (the machine advertises no host key to the tailnet): run `sudo tailscale set --ssh` on it, check that `tailscale debug prefs` there says RunSSH true, and allow the user in the tailnet policy's ssh rules"
+    } else if lower.contains("permission denied") {
         "it refused the login (check the user, your key or ssh agent, or the password)"
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
         "the host is not known"
@@ -279,7 +286,7 @@ impl Remote {
         if status.success() {
             Ok(())
         } else {
-            Err(explain(&self.host, &said))
+            Err(explain(&self.host, self.via, &said))
         }
     }
 
@@ -304,7 +311,7 @@ impl Remote {
         match output.status.code() {
             Some(0) => Ok(output.stdout),
             // ssh's own failure, not the command's.
-            Some(255) | None => Err(explain(&self.host, &stderr)),
+            Some(255) | None => Err(explain(&self.host, self.via, &stderr)),
             Some(code) => Err(if stderr.is_empty() {
                 format!("the command failed on {} ({code})", self.host)
             } else {
@@ -497,9 +504,21 @@ mod tests {
 
     #[test]
     fn ssh_failures_are_said_in_words() {
-        assert!(explain("h", "Permission denied (publickey).").contains("refused the login"));
-        assert!(explain("h", "ssh: Could not resolve hostname h").contains("not known"));
-        assert!(explain("h", "connect to host h port 22: Operation timed out").contains("in time"));
+        assert!(
+            explain("h", Via::Ssh, "Permission denied (publickey).").contains("refused the login")
+        );
+        assert!(explain("h", Via::Ssh, "ssh: Could not resolve hostname h").contains("not known"));
+        assert!(
+            explain(
+                "h",
+                Via::Ssh,
+                "connect to host h port 22: Operation timed out"
+            )
+            .contains("in time")
+        );
+        let off = "No ED25519 host key is known for h. and you have requested strict checking.\nHost key verification failed.";
+        assert!(explain("h", Via::Tailscale, off).contains("Tailscale SSH is not on there"));
+        assert!(!explain("h", Via::Ssh, off).contains("Tailscale"));
     }
 
     #[test]
