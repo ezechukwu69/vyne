@@ -5291,20 +5291,22 @@ impl Editor {
     /// a client that draws no larger.
     fn command_spans(&self, session: SessionId, name: &str) -> Option<Spans> {
         let state = self.sessions.get(&session)?;
-        let moves = matches!(
-            name,
-            "next-line" | "previous-line" | "scroll-up-command" | "scroll-down-command"
-        );
+        let pages = matches!(name, "scroll-up-command" | "scroll-down-command");
+        let moves = pages || matches!(name, "next-line" | "previous-line");
         if !moves || !state.scaled || state.prompt.is_some() {
             return None;
         }
         let window = &state.window;
         let open = &self.buffers[&window.buffer];
         let argument = state.argument.map_or(1, |argument| argument.value());
-        // shortcut: an argument of more than this many lines goes by the base size
-        // beyond them.
-        let reach =
-            2 * window.rows + usize::try_from(argument.unsigned_abs()).map_or(0, |n| n.min(1000));
+        let count = usize::try_from(argument.unsigned_abs()).map_or(1000, |n| n.min(1000));
+        // A page reaches a window or two off; a line move only as many lines as asked.
+        // shortcut: beyond that, as past a fold or an argument of over 1,000, lines
+        // are taken to be of the base size.
+        let reach = match pages {
+            true => 2 * window.rows + count,
+            false => count + 1,
+        };
         let heads = open.buffer.selection(window.view)?.ranges().iter();
         let top = self.top_of(window);
         let mut lines: Vec<usize> = heads
@@ -5347,7 +5349,8 @@ impl Editor {
         let head = buffer.selection(window.view)?.primary().head;
         let line = buffer.text().line_of(head);
         let low = line.saturating_sub(window.rows);
-        let lines = low..line + window.rows + 1;
+        // After it, as far as a scroll margin goes.
+        let lines = low..line + window.rows / 2 + 2;
         state
             .scaled
             .then(|| self.line_spans(Some(session), window.buffer, lines))

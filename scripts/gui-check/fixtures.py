@@ -108,6 +108,23 @@ def status_hidden(base):
     return fx
 
 
+def mixed_sizes(base):
+    """A Markdown file of scaled headings, prose in a proportional family and monospace code."""
+    d = base / "notes"
+    d.mkdir(parents=True)
+    path = d / "notes.md"
+    write(path, "# A long heading with `inline code` that has to go on to a second row of the window\n\n"
+          "Prose is set in a proportional family, so its rows hold more narrow letters than a count of "
+          "cells would allow: illicit little filling, minimum of mmmmm wide ones too.\n\n"
+          "## A second heading\n\n"
+          "    let code = \"stays in the editor font\";\n")
+    init = ('(set-setting! \'wrap #t)\n'
+            '(set-face! \'syntax.title.markup.h1 \'bold \'scale "1.6" \'family "Helvetica")\n'
+            '(define-face \'prose \'family "Times New Roman")\n'
+            '(font-lock! "prose" (list "any") "^Prose.*$" \'prose)\n')
+    return {"file": path, "cwd": d, "init": init}
+
+
 def commit(d, msg, files=None, when=None):
     for name, text in (files or {}).items():
         write(Path(d) / name, text)
@@ -459,7 +476,7 @@ def nofile(base):
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

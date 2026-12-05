@@ -1081,18 +1081,16 @@ changes applying live.
 **Risk:** a large settings surface is hard to keep consistent between the GUI and the
 terminal client, and a bad configuration can leave the editor unusable.
 
-- [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
+- [x] Fonts: family, size, weight, style, line height, ligatures and OpenType
       features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
-      scaling at runtime, listing installed fonts (all done in the window but a font
-      family and size for each face, which waits for the owner: a size other than the
-      editor's breaks the grid of cells that columns, cursors and wrapping count in, and
-      a family needs the wire's `Face` to carry it, which every client reads; a face can have [a weight](docs/site/themes.md#weights),
+      scaling at runtime, listing installed fonts (done in the window; a size for each face came with the item
+      below and [a family for each face](docs/site/themes.md#families) with its step 4, in
+      buffers' text only; a face can have [a weight](docs/site/themes.md#weights),
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
-      saying which settings. A family and size for each face are left out on purpose: text
-      of mixed sizes would break the grid of lines and columns the window is laid out in)
+      saying which settings)
 - [ ] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
       a face may have a size relative to the editor's, such as 1.4 for a heading, and
       Markdown, Org and help headings, the start screen and plugin surfaces use it.
@@ -1124,7 +1122,16 @@ terminal client, and a bad configuration can leave the editor unusable.
       drawn by the window in buffers' text; the window measures each family's ASCII
       characters and the server wraps and moves by them. Popups, the status line and
       plugin panels keep their fonts, kerning is not counted and characters outside ASCII
-      count as the widest. Not yet: step 5.
+      count as the widest. Step 5 (2026-12-05): the window is checked by
+      the `mixed-sizes` scenario of [the GUI check](docs/checks/gui.md) (scaled headings, a
+      wrapped heading with inline code, prose in a proportional family, dark and light),
+      and `latency -- scaled` was run in a debug build at a load average of 5 to 7, twice:
+      with scaled faces the median was 5.6 to 7.3 ms a letter and 4.4 to 5.1 ms a `C-n`,
+      against 3.7 to 5.6 ms and 1.6 to 2.3 ms without. So `C-n` costs two to three times
+      as much, more than the 1.5 times of decision 0009's release figures; a release
+      build has not been timed, nor typing in a proportional family, which the latency
+      example does not do. Not yet: Org and help headings, the start screen and plugin
+      surfaces do not use sizes by themselves.
       F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
       lines, scrolling through them (`latency -- scaled`, recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
