@@ -398,7 +398,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
 | M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Done 2026-12-03: `terminal-yank`, which waits for the clipboard as `yank` does (tested in `vyne-server/tests/terminal.rs`) |
-| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Flag 1 (disambiguate escape codes) done 2026-12-04, in both emulators, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); not built: the higher flags, which need shift, super and key releases on the wire (`Key` carries only control and meta), a larger follow-up |
+| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core`, `vyne-server`, `vyne-protocol`, `vyne-client`, `vyne-gui`, `vyne-tui` | Done 2026-12-05: all five flags in both emulators, with repeats and releases from both clients (a `TerminalKey` request), and OSC 8 links under Ghostty, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); modifier keys alone, Super, lock keys and the base layout key are not reported |
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
@@ -2399,12 +2399,13 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       (`C-]`, `C-] C-]` sends it) reaches editor commands, and a copy mode moves by rows and
       copies them (done in Rust, as it must not wait for Scheme; it is not a buffer, so
       search and region commands are not in it)
-- [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
+- [x] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
       programs ask for (done: faces, shapes, text links by click, a click and the wheel
       sent to a program that asked for the mouse; 2026-12-03: the release, drags and motion
       (the `Mouse` request), OSC 8 links to web addresses only, whose target the question
-      shows, and `r` reruns an ended terminal; left: the Kitty keyboard protocol, and OSC 8
-      under Ghostty's emulator)
+      shows, and `r` reruns an ended terminal; 2026-12-05: the Kitty keyboard protocol's
+      five flags and OSC 8 under Ghostty's emulator; not reported to programs: modifier
+      keys alone, Super, lock keys, base layout keys)
 - [x] A program in the terminal cannot run editor commands or read the clipboard
       without permission (output only changes the screen and a cleaned title; no
       clipboard or command path exists; tested in `vyne-core::terminal`)

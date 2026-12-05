@@ -198,6 +198,13 @@ pub enum Event {
         session: SessionId,
         key: Key,
     },
+    /// A key with what a terminal's program may have asked to be told of it. A press or
+    /// a repeat is a [`Event::Key`] in every other way; a release only reaches a terminal.
+    TerminalKey {
+        session: SessionId,
+        key: Key,
+        press: crate::terminal::KeyPress,
+    },
     /// Text entered as a whole, by an input method or a paste.
     Text {
         session: SessionId,
@@ -1904,6 +1911,11 @@ pub struct Editor {
     next_buffer: u64,
     /// What each new session is told.
     notice: Option<String>,
+    /// What came with the key being handled, for a terminal's program.
+    /// shortcut: a key held back while a command runs reaches the program without it,
+    /// and its release, which is not held back, is dropped; queue releases with the
+    /// presses if a program is seen to stick on one.
+    key_press: crate::terminal::KeyPress,
     /// The user's home directory, ending in `/`: what `~` stands for in a file
     /// prompt. The core reads no environment, so whoever runs it says.
     home: Option<String>,
@@ -1962,6 +1974,7 @@ impl Editor {
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            key_press: Default::default(),
             reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
             writes: BTreeMap::new(),
@@ -2293,6 +2306,19 @@ impl Editor {
             }
             Event::SessionEnded { session } => self.end(session, effects),
             Event::Debug { debug, heard } => self.debug_heard(debug, heard, effects),
+            Event::TerminalKey {
+                session,
+                key,
+                press,
+            } => {
+                if press.event == crate::terminal::KeyEvent::Release {
+                    self.terminal_release(session, key, press, effects);
+                } else {
+                    self.key_press = press;
+                    self.dispatch(Event::Key { session, key }, effects);
+                    self.key_press = Default::default();
+                }
+            }
             Event::Key { session, key } => {
                 // What is shown beside the cursor goes with the next key, and C-g
                 // does no more than that.

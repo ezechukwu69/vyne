@@ -53,6 +53,10 @@ pub enum Request {
     Hello(Hello),
     /// A key press, written as in Emacs: `a`, `C-x`, `M-<`, `RET`.
     Key { key: String },
+    /// A key typed while the focused terminal's program asks for more than the key says
+    /// (see [`TermScreen::keyboard`]): whether Shift was held, and 1 for a press, 2 a
+    /// repeat, 3 a release.
+    TerminalKey { key: String, shift: bool, event: u8 },
     /// Text entered as a whole, by an input method or a paste.
     Text { text: String },
     /// Runs a command by name.
@@ -809,6 +813,9 @@ pub struct TermScreen {
     /// The web addresses in the text on view, to draw underlined.
     #[serde(default)]
     pub links: Vec<TermLink>,
+    /// The Kitty keyboard protocol's flags the program has in force.
+    #[serde(default)]
+    pub keyboard: u8,
 }
 
 /// A web address in the text of a terminal, where it stands in cells.
