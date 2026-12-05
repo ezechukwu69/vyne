@@ -1,16 +1,12 @@
 //! Remote agents without a remote: a fake `ssh` (a script that logs how it was called and runs
-//! the script it was given here) stands in for the connection. The fake ACP agent is started
-//! through it, and its reads, writes and commands are shown to have gone through it too.
+//! the script it was given here) stands in for the connection. The project is cloned and
+//! carried there, and its folders listed, through it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
 
 use vyne_acp::carry::{Plan, prepare};
-use vyne_acp::model::{Entry, Role};
 use vyne_acp::remote::{Remote, Via};
-use vyne_acp::{Agent, Answer, Config, Options};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("vyne-remote-{name}-{}", std::process::id()));
@@ -40,110 +36,6 @@ fn fake_ssh(dir: &Path) -> (Remote, PathBuf) {
         askpass: vec![("SSH_ASKPASS".into(), "/bin/echo".into())],
     };
     (remote, log)
-}
-
-fn said(agent: &Agent) -> String {
-    agent.with(|s| {
-        s.entries
-            .iter()
-            .filter_map(|e| match e {
-                Entry::Message(m) if m.role == Role::Agent => Some(m.text.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("|")
-    })
-}
-
-fn finish(agent: &Agent) {
-    agent.wait_idle(Duration::from_secs(20), &AtomicBool::new(false));
-}
-
-fn wait_for_ask(agent: &Agent) -> u64 {
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end {
-        if let Some(id) = agent.with(|s| s.asks.first().map(|a| a.id)) {
-            return id;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("the agent asked nothing: {}", said(agent));
-}
-
-#[test]
-fn an_acp_agent_runs_through_ssh_and_its_files_and_commands_are_served_there() {
-    let dir = scratch("acp");
-    let (remote, log) = fake_ssh(&dir);
-    remote.open().unwrap();
-    remote
-        .check_program(env!("CARGO_BIN_EXE_fake-acp-agent"))
-        .unwrap();
-    assert!(
-        remote
-            .check_program("surely-not-installed-anywhere")
-            .unwrap_err()
-            .contains("not installed on box")
-    );
-    let file = dir.join("w.txt");
-    std::fs::write(&file, "a\nb\nc\nd\ne\n").unwrap();
-    let config = Config {
-        name: "fake".into(),
-        command: env!("CARGO_BIN_EXE_fake-acp-agent").into(),
-        args: vec!["1".into()],
-        env: vec![],
-        v2: false,
-    };
-    let options = Options {
-        remote: Some(remote),
-        ..Options::new(&dir)
-    };
-    let agent = Agent::spawn(&config, options).unwrap();
-    agent.new_session().unwrap();
-
-    agent
-        .prompt(&format!("read {}", file.display()), &[])
-        .unwrap();
-    finish(&agent);
-    assert_eq!(said(&agent), "read: a\nb\nc\nd\ne\n");
-
-    agent
-        .prompt(&format!("write {}", file.display()), &[])
-        .unwrap();
-    let id = wait_for_ask(&agent);
-    // The hunks are of the file there.
-    assert_eq!(agent.with(|s| s.asks[0].files[0].hunks.len()), 2);
-    agent.decide(id, 0, 0, true).unwrap();
-    agent.decide(id, 0, 1, true).unwrap();
-    finish(&agent);
-    assert!(said(&agent).ends_with("|written"), "{}", said(&agent));
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "A\nb\nc\nd\nE\n");
-
-    agent.prompt("read /etc/hosts", &[]).unwrap();
-    finish(&agent);
-    assert!(said(&agent).contains("refused: the path must be absolute and inside the project"));
-
-    agent.prompt("run", &[]).unwrap();
-    let id = wait_for_ask(&agent);
-    agent.answer(id, &Answer::AllowOnce).unwrap();
-    finish(&agent);
-    assert!(said(&agent).ends_with("|ran: hi"), "{}", said(&agent));
-    agent.stop();
-
-    let calls = std::fs::read_to_string(&log).unwrap();
-    let quoted = |p: &Path| format!("'{}'", p.display());
-    // The login asks through the editor, not refusing in batch mode; nothing else asks.
-    let login = calls.lines().find(|l| l.contains(" -N ")).unwrap();
-    assert!(login.contains("ControlMaster=auto") && login.ends_with("askpass=/bin/echo"));
-    assert!(!login.contains("BatchMode"), "{login}");
-    assert!(login.contains("NumberOfPasswordPrompts=1"), "{login}");
-    assert!(calls.contains("fake-acp-agent'\\'' '\\''1'\\''"), "{calls}");
-    assert!(
-        calls.contains(&format!("cat -- {}", quoted(&file))),
-        "{calls}"
-    );
-    assert!(calls.contains(&format!("cat > {}.vyne-part", quoted(&file))));
-    assert!(calls.contains("'\\''echo'\\'' '\\''hi'\\''"), "{calls}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -277,6 +169,7 @@ fn a_real_host_when_one_is_named() {
             .is_err()
     );
     let home = remote.expand("~").unwrap();
+    assert_eq!(remote.folders("~").unwrap().0, home);
     let there = format!("{home}/vyne-smoke-{}", std::process::id());
     let dir = scratch("real");
     let local = dir.join("local");
@@ -291,36 +184,32 @@ fn a_real_host_when_one_is_named() {
         worktree: None,
     };
     let done = prepare(&remote, &local, &there, &plan);
-    let read = remote.read(&format!("{there}/a.txt"));
-    let wrote = remote.write(&format!("{there}/b.txt"), "written\n");
-    let back = remote.read(&format!("{there}/b.txt"));
-    let agent = std::env::var("VYNE_REMOTE_ACP").ok().map(|line| {
-        let mut words = line.split_whitespace().map(str::to_owned);
-        let config = Config {
-            name: "real".into(),
-            command: words.next().unwrap(),
-            args: words.collect(),
-            env: vec![],
-            v2: true,
-        };
-        remote.check_program(&config.command)?;
-        let options = Options {
-            remote: Some(remote.clone()),
-            ..Options::new(&there)
-        };
-        let agent = Agent::spawn(&config, options).map_err(|e| e.to_string())?;
-        agent.new_session().map_err(|e| e.to_string())?;
-        let version = agent.with(|s| s.version.number());
-        agent.stop();
-        Ok::<u32, String>(version)
-    });
+    let read = remote.run(
+        &format!("cat {}", vyne_acp::remote::quote(&format!("{there}/a.txt"))),
+        b"",
+    );
     let _ = remote.run(&format!("rm -rf {}", vyne_acp::remote::quote(&there)), b"");
     std::fs::remove_dir_all(&dir).unwrap();
     done.unwrap();
-    assert_eq!(read.unwrap(), "changed\n");
-    wrote.unwrap();
-    assert_eq!(back.unwrap(), "written\n");
-    if let Some(agent) = agent {
-        eprintln!("the agent there settled on ACP v{}", agent.unwrap());
+    assert_eq!(read.unwrap(), b"changed\n");
+}
+
+#[test]
+fn the_folders_there_are_listed_through_ssh_with_dot_dot_made_whole() {
+    let dir = scratch("folders");
+    let (remote, log) = fake_ssh(&dir);
+    for sub in ["tree/b", "tree/a/inner", "tree/.hidden"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
+    std::fs::write(dir.join("tree/file"), "").unwrap();
+    let (whole, names) = remote
+        .folders(&format!("{}/tree/a/..", dir.display()))
+        .unwrap();
+    assert_eq!(whole, dir.join("tree").display().to_string());
+    assert_eq!(names, ["a", "b"]);
+    let missing = remote
+        .folders(&format!("{}/none", dir.display()))
+        .unwrap_err();
+    assert!(missing.contains("is not a folder on box"), "{missing}");
+    assert!(std::fs::read_to_string(log).unwrap().contains("find ."));
 }

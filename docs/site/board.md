@@ -67,6 +67,21 @@ Each menu lists what the keys do there and presses the key of the item you choos
 outside a menu closes it. The wheel (or a trackpad) scrolls the lanes, both ways, and every
 list.
 
+## Agents on another machine
+
+`s` in a card's panel starts its agent in a Vyne terminal. To start it on another machine
+instead, set **Agents run on** in Settings to a host as the [agent picker](agent-panel.md#agents-on-another-machine)
+takes one (`ssh:name`, `tailscale:name`, `user@name` or a name of your `~/.ssh/config`), and
+**Projects there** to the folder there that projects go in (`~` if empty). The card's project
+is cloned there by its folder's name, when it is not there yet, and the agent runs in it
+over `ssh -t`. Only `s` does this: the agents the Board starts by itself for waiting cards
+stay on this machine.
+
+Connecting and cloning ask for no password: a key, your ssh agent, or a connection that is
+open (one an agent started from the picker made) has to let Vyne in. The agent there cannot
+reach the Board's tools yet, so it does the card's work but cannot claim, report or complete
+the card: do that from the Board.
+
 ## Attachments
 
 A card or a draft can carry what its agent needs to read: screenshots and other pictures,

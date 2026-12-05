@@ -164,6 +164,16 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   is the card's assignment, which the orchestrator never overrides. An agent Vyne starts for a
   card (`s` or the starts) is given `--model` with the card's model, else its agent's model in
   Settings, else none (`vyne_server::agent_args`).
+- **Agents run on** (`agent_host`, a host as `vyne_acp::remote::Remote::parse` takes it, ""
+  for this machine) and **Projects there** (`agent_root`, `~` when ""), on the Settings
+  screen; the engine refuses a value starting with `-`, a control character, or a host with
+  a space. `s` puts them in `Job::Start.remote`; the window's `start` closure (on the Board's
+  job thread) runs `vyne_script::ready_remote_project` (BatchMode connect, clone into
+  `root/<project folder name>` when missing, no carry), then `Request::AgentTerminal` with
+  `host`, which the server queues with `queue_agent_terminal_on` (`ssh -t host 'cd … && exec
+  …'`). The wake starts stay local: the Board's MCP does not reach a remote agent (no tunnel
+  yet), so it would never claim, and `starts` would offer the card again every
+  `OFFER_MS`.
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
   sessions may hold cards across the board. `claim` by a session beyond it is refused, and
   `s` starts no agent.

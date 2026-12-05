@@ -954,7 +954,8 @@ impl Core {
                 program,
                 args,
                 directory,
-            } => self.agent_terminal(id, seq, title, program, args, directory),
+                host,
+            } => self.agent_terminal(id, seq, title, program, args, directory, host),
             Request::MergeTool {
                 base,
                 local,
@@ -1392,7 +1393,8 @@ impl Core {
     }
 
     /// Queues an agent's terminal and has the editor start and show it, as `jump_terminal`
-    /// has it show one.
+    /// has it show one; on `host` over ssh when it is not "".
+    #[allow(clippy::too_many_arguments)]
     fn agent_terminal(
         &mut self,
         id: ConnectionId,
@@ -1401,6 +1403,7 @@ impl Core {
         program: String,
         args: Vec<String>,
         directory: String,
+        host: String,
     ) {
         let target = self
             .connections
@@ -1411,7 +1414,12 @@ impl Core {
         let Some(session) = target else {
             return self.refuse(id, Some(seq), "no editor window is open".to_owned());
         };
-        match vyne_script::queue_agent_terminal(title, program, args, directory) {
+        let queued = if host.is_empty() {
+            vyne_script::queue_agent_terminal(title, program, args, directory)
+        } else {
+            vyne_script::queue_agent_terminal_on(title, program, args, directory, host)
+        };
+        match queued {
             Ok(tab) => {
                 self.handle(Event::Invoke {
                     session: SessionId(session),

@@ -254,20 +254,6 @@ Example:
 (acp-start! "Claude" "/home/ada/work")
 ```
 
-## `acp-start-on!`
-
-```scheme
-(acp-start-on! name folder host)
-```
-
-Start the agent of this name on another machine: host is ssh:name or tailscale:name (a plain name is ssh), and folder is a path there (~ is its home). Its program is run over ssh with no terminal, after checking it is installed there; the files it reads and writes and the commands it runs are those of that machine. A host may name the user, user@name. If the host asks for a password, a passphrase or whether to trust its key, the user is asked in a prompt that shows dots, once for the shared connection that every later call uses. It connects and waits, so call it from a task. Returns the session's number, or an error that says why, such as that the host could not be reached or refused the login.
-
-Example:
-
-```scheme
-(acp-start-on! "Claude" "~/work" "ssh:devbox")
-```
-
 ## `acp-stop!`
 
 ```scheme
@@ -464,6 +450,20 @@ Example:
 (agent-write! cx "Claude" 1 "/home/ada/work/a.rs" "fn main() {}" "show-wrote")
 ```
 
+## `folder-list`
+
+```scheme
+(folder-list host folder)
+```
+
+Return a folder made whole (~ and .. resolved) and then the folders in it, by name and sorted, hidden ones left out: on this machine when host is "", else on that host (as agent-terminal-launch-on! takes it). It reads the disk or connects, so call it from a task.
+
+Example:
+
+```scheme
+(folder-list "" "~")
+```
+
 ## `program-on-path?`
 
 ```scheme
@@ -498,7 +498,7 @@ Example:
 (remote-hosts)
 ```
 
-Return the machines an agent can run on, as rows of the host as acp-start-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.
+Return the machines an agent can run on, as rows of the host as agent-terminal-launch-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.
 
 Example:
 
@@ -518,18 +518,4 @@ Example:
 
 ```scheme
 (remote-prepare! "ssh:devbox" "/home/ada/work" "~/work" #t #f "")
-```
-
-## `remote-unmake-worktree!`
-
-```scheme
-(remote-unmake-worktree! host root folder branch)
-```
-
-Take away a worktree made on the host, and its branch, as for an agent that did not start. Git's checks stay: a worktree with changes is kept, and the error says so.
-
-Example:
-
-```scheme
-(remote-unmake-worktree! "ssh:devbox" "/home/ada/work" "/home/ada/work-wt/agent-x" "agent/x")
 ```

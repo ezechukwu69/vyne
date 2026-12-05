@@ -252,7 +252,11 @@ fn board_options(
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
     let server = socket.to_owned();
-    let start = move |agent: &str, model: Option<&str>, directory: &Path, prompt: &str| {
+    let start = move |agent: &str,
+                      model: Option<&str>,
+                      directory: &Path,
+                      prompt: &str,
+                      remote: Option<(&str, &str)>| {
         // shortcut: only agents whose command takes a first prompt as its argument, checked
         // for these two; add others once their command lines are checked.
         let (title, program) = match agent {
@@ -265,7 +269,14 @@ fn board_options(
             return Err(format!("{shown} is not a folder on this computer"));
         }
         let args = vyne_server::agent_args(model, prompt);
-        vyne_server::request_agent_terminal(&server, title, program, args, directory)
+        let Some((host, root)) = remote else {
+            return vyne_server::request_agent_terminal(
+                &server, title, program, args, directory, "",
+            );
+        };
+        // On the Board's job thread: connecting and cloning do not hold up the window.
+        let there = vyne_script::ready_remote_project(host, directory, root)?;
+        vyne_server::request_agent_terminal(&server, title, program, args, Path::new(&there), host)
     };
     let acp = || {
         vyne_script::acp_listing()

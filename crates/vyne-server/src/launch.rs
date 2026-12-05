@@ -249,6 +249,7 @@ pub fn request_agent_terminal(
     program: &str,
     args: Vec<String>,
     directory: &Path,
+    host: &str,
 ) -> Result<String, String> {
     let stream = connect(socket).map_err(|error| error.to_string())?;
     let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
@@ -259,6 +260,7 @@ pub fn request_agent_terminal(
             program: program.to_owned(),
             args,
             directory: directory.display().to_string(),
+            host: host.to_owned(),
         })
         .map_err(|error| error.to_string())?;
     loop {

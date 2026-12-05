@@ -1344,4 +1344,20 @@ fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings
     assert_eq!(model(plain), "sonnet", "{started}");
     // Codex, with no model of its own in Settings, runs with its default.
     assert_eq!(model(own), Value::Null, "{started}");
+    // Where `s` starts agents: a host and the folder there, kept as typed.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "agent_host", "value": "ssh:root@devbox"}),
+    );
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "agent_root", "value": "~/my work"}),
+    );
+    let settings = rig.ok("board.settings", json!({}));
+    assert_eq!(settings["agent_host"], "ssh:root@devbox");
+    assert_eq!(settings["agent_root"], "~/my work");
+    for bad in ["-oProxyCommand=x", "a host"] {
+        let set = json!({"key": "agent_host", "value": bad});
+        assert!(rig.call("board.set_setting", set).is_err(), "{bad}");
+    }
 }

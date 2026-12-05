@@ -152,6 +152,19 @@ pub fn queue_agent_terminal(
     agent_terminal_launch(title, program, args, directory)
 }
 
+/// Queues an agent's command line for a terminal on another machine, in a folder there, as
+/// `agent-terminal-launch-on!` does; the server's "start agent" from the Board. Returns the
+/// tab's name.
+pub fn queue_agent_terminal_on(
+    title: String,
+    program: String,
+    args: Vec<String>,
+    directory: String,
+    host: String,
+) -> Result<String, String> {
+    agent_terminal_launch_on(title, program, args, directory, host)
+}
+
 /// Queues an agent's command line for a terminal. Returns the tab's name.
 pub(crate) fn agent_terminal_launch(
     title: String,

@@ -640,11 +640,8 @@ helpers! {
     crate::acp::acp_start => "acp-start!", "agents", "name folder",
         "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
         "(acp-start! \"Claude\" \"/home/ada/work\")";
-    crate::acp::acp_start_on => "acp-start-on!", "agents", "name folder host",
-        "Start the agent of this name on another machine: host is ssh:name or tailscale:name (a plain name is ssh), and folder is a path there (~ is its home). Its program is run over ssh with no terminal, after checking it is installed there; the files it reads and writes and the commands it runs are those of that machine. A host may name the user, user@name. If the host asks for a password, a passphrase or whether to trust its key, the user is asked in a prompt that shows dots, once for the shared connection that every later call uses. It connects and waits, so call it from a task. Returns the session's number, or an error that says why, such as that the host could not be reached or refused the login.",
-        "(acp-start-on! \"Claude\" \"~/work\" \"ssh:devbox\")";
     crate::acp::remote_hosts => "remote-hosts", "agents", "",
-        "Return the machines an agent can run on, as rows of the host as acp-start-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.",
+        "Return the machines an agent can run on, as rows of the host as agent-terminal-launch-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.",
         "(map car (remote-hosts))";
     crate::acp::remote_check => "remote-check!", "agents", "host program",
         "Check that a program is installed on the host, as its login shell finds it. Returns nothing, or an error that says it is not, or why the host could not be reached. It connects, so call it from a task.",
@@ -652,9 +649,9 @@ helpers! {
     crate::acp::remote_prepare => "remote-prepare!", "agents", "host project folder clone carry branch",
         "Ready the folder on the host that an agent works in, for the project at the whole path here: with clone #t, a folder that is not there is cloned from the project's origin (or sent whole when it has none); a branch other than \"\" makes a new worktree beside the folder; carry #t brings the uncommitted work over, as uncommitted changes, to a new clone or worktree only. Commits the host has already are not sent again. Returns the folder the agent works in, the folder named with ~ made whole, and the new worktree's folder and branch (\"\" when none). It connects, so call it from a task.",
         "(remote-prepare! \"ssh:devbox\" \"/home/ada/work\" \"~/work\" #t #f \"\")";
-    crate::acp::remote_unmake_worktree => "remote-unmake-worktree!", "agents", "host root folder branch",
-        "Take away a worktree made on the host, and its branch, as for an agent that did not start. Git's checks stay: a worktree with changes is kept, and the error says so.",
-        "(remote-unmake-worktree! \"ssh:devbox\" \"/home/ada/work\" \"/home/ada/work-wt/agent-x\" \"agent/x\")";
+    crate::acp::folder_list => "folder-list", "agents", "host folder",
+        "Return a folder made whole (~ and .. resolved) and then the folders in it, by name and sorted, hidden ones left out: on this machine when host is \"\", else on that host (as agent-terminal-launch-on! takes it). It reads the disk or connects, so call it from a task.",
+        "(folder-list \"\" \"~\")";
     crate::acp::acp_revision => "acp-revision", "agents", "session",
         "Return how many times the state of this agent session has changed, to see whether to draw it again.",
         "(acp-revision 1)";

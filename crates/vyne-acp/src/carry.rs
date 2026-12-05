@@ -233,9 +233,3 @@ pub fn prepare(remote: &Remote, local: &Path, dir: &str, plan: &Plan) -> Result<
     }
     Ok(work)
 }
-
-/// Takes away a worktree made there for an agent that did not start, and its branch.
-pub fn unmake_worktree(remote: &Remote, dir: &str, path: &str, branch: &str) -> Result<(), String> {
-    remote.git(dir, &["worktree", "remove", path], b"")?;
-    remote.git(dir, &["branch", "-d", branch], b"").map(drop)
-}

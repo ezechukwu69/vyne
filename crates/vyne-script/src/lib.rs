@@ -42,7 +42,7 @@ mod vcsplit;
 mod vcstash;
 mod vctodo;
 
-pub use acp::{Listing as AcpListing, read_listing as acp_listing};
+pub use acp::{Listing as AcpListing, read_listing as acp_listing, ready_remote_project};
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use packages::{API_VERSION, Load, Packages, Plan, plan};
@@ -50,7 +50,8 @@ pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;
 pub use terminals::{
-    VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
+    VyneTerminals, queue_agent_terminal, queue_agent_terminal_on, queue_wake, request_jump,
+    running_agent_tabs,
 };
 pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request};
 pub use vcjj::note_socket;

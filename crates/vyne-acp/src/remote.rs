@@ -11,7 +11,7 @@
 //! the same wrapping. Every word sent is quoted with [`quote`].
 
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 
@@ -338,6 +338,32 @@ impl Remote {
         ))
     }
 
+    /// A folder there made whole (`~` and `..` resolved) and the folders in it, by name,
+    /// sorted. Hidden ones are left out.
+    pub fn folders(&self, dir: &str) -> Result<(String, Vec<String>), String> {
+        let dir = if dir.is_empty() { "~" } else { dir };
+        let script = format!(
+            "cd {} && pwd && find . -mindepth 1 -maxdepth 1 -type d ! -name '.*'",
+            folder(dir)
+        );
+        let out = self.run(&script, b"").map_err(|why| {
+            if why.starts_with("Cannot reach") {
+                why
+            } else {
+                format!("{dir} is not a folder on {}", self.host)
+            }
+        })?;
+        let text = String::from_utf8_lossy(&out);
+        let mut lines = text.lines();
+        let whole = lines.next().unwrap_or_default().to_owned();
+        let mut names: Vec<String> = lines
+            .filter_map(|l| l.strip_prefix("./"))
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        Ok((whole, names))
+    }
+
     /// Whether a folder is there.
     pub fn has_folder(&self, dir: &str) -> Result<bool, String> {
         match self.run(&format!("test -d {}", folder(dir)), b"") {
@@ -347,26 +373,6 @@ impl Remote {
         }
     }
 
-    /// The text of a file there.
-    pub fn read(&self, path: &str) -> std::io::Result<String> {
-        self.run(&format!("cat -- {}", quote(path)), b"")
-            .map(|out| String::from_utf8_lossy(&out).into_owned())
-            .map_err(std::io::Error::other)
-    }
-
-    /// Writes a file there. The text arrives in a temporary file first, so a broken
-    /// connection never leaves the file half written; it is then copied in, so the file keeps
-    /// its mode, owner and links as a write here does.
-    pub fn write(&self, path: &str, text: &str) -> std::io::Result<()> {
-        let file = quote(path);
-        let script = format!(
-            "cat > {file}.vyne-part && cat {file}.vyne-part > {file} && rm -f {file}.vyne-part"
-        );
-        self.run(&script, text.as_bytes())
-            .map(drop)
-            .map_err(std::io::Error::other)
-    }
-
     /// Runs `git -C dir <args>` there, with `input` on its standard input.
     pub fn git(&self, dir: &str, args: &[&str], input: &[u8]) -> Result<String, String> {
         let words: Vec<String> = args.iter().map(|a| quote(a)).collect();
@@ -374,16 +380,6 @@ impl Remote {
         self.run(&script, input)
             .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
     }
-}
-
-/// Whether `path` is the remote root or under it, by its words alone: absolute, and no `..`.
-/// shortcut: symlinks on the remote are not followed; resolve with `realpath` there if an
-/// agent ever needs to be kept out of a link that leaves the project.
-#[must_use]
-pub fn under(root: &Path, path: &Path) -> bool {
-    path.is_absolute()
-        && !path.components().any(|c| matches!(c, Component::ParentDir))
-        && path.starts_with(root)
 }
 
 /// A machine of the tailnet.
@@ -497,15 +493,6 @@ mod tests {
         assert_eq!(argv[..3], ["tailscale", "ssh", "pi.tail.ts.net"]);
         assert_eq!(argv[argv.len() - 2..], ["-t", "x"]);
         assert!(!argv.contains(&"BatchMode=yes".to_owned()));
-    }
-
-    #[test]
-    fn paths_are_kept_under_the_root_by_their_words() {
-        let root = Path::new("/srv/p");
-        assert!(under(root, Path::new("/srv/p/a.rs")));
-        assert!(!under(root, Path::new("/srv/p/../etc/passwd")));
-        assert!(!under(root, Path::new("/srv/pq")));
-        assert!(!under(root, Path::new("a.rs")));
     }
 
     #[test]

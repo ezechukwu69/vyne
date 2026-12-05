@@ -81,6 +81,10 @@ pub const DEFAULT_MAX_AGENTS: u64 = 3;
 /// The settings of the model each agent Vyne starts runs with, unless its card names one;
 /// blank (the default) for the agent's own.
 const MODELS: &[&str] = &["model.claude-code", "model.codex"];
+/// The host the Board's `s` starts a card's agent on over ssh ("" for this machine), as
+/// Vyne's agent picker takes one, and the folder there projects are cloned into.
+const AGENT_HOST: &str = "agent_host";
+const AGENT_ROOT: &str = "agent_root";
 /// The most `max_agents` may be.
 const MOST_AGENTS: u64 = 20;
 
@@ -2089,7 +2093,7 @@ impl Context<'_> {
                 }
                 let most = max_agents(&read)?;
                 settings.insert(MAX_AGENTS.to_owned(), Value::String(most.to_string()));
-                for key in MODELS {
+                for key in MODELS.iter().chain(&[AGENT_HOST, AGENT_ROOT]) {
                     let model = read.setting(key)?.unwrap_or_default();
                     settings.insert((*key).to_owned(), Value::String(model));
                 }
@@ -2115,9 +2119,21 @@ impl Context<'_> {
                 if model && !value.is_empty() {
                     orchestrator::name("model", &value)?;
                 }
+                // Handed to ssh as its host: nothing it would read as an option or split.
+                let text = key == AGENT_HOST || key == AGENT_ROOT;
+                if text
+                    && (value.starts_with('-')
+                        || value.chars().any(char::is_control)
+                        || (key == AGENT_HOST && value.chars().any(char::is_whitespace)))
+                {
+                    return Err(Error::refused(format!(
+                        "{key} may not start with - or hold a control character, and a host no space"
+                    )));
+                }
                 if !port
                     && !agents
                     && !model
+                    && !text
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {
