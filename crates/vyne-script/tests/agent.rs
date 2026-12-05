@@ -385,3 +385,71 @@ fn the_picker_tells_which_programs_are_installed() {
     s.eval(r#"(unless (>= (length (%agent-choices)) 12) (error "choices"))"#)
         .unwrap();
 }
+
+#[test]
+fn a_worktree_made_for_an_agent_that_did_not_start_is_taken_away() {
+    let dir = std::env::temp_dir().join(format!("vyne-agent-wt-{}", std::process::id()));
+    let made = PathBuf::from(format!("{}-wt/agent-try", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(made.parent().unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |arguments: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {arguments:?}");
+        String::from_utf8_lossy(&done.stdout).into_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    let mut s = Server::new();
+    // An agent whose program ends at once, so it never starts.
+    s.eval(r#"(acp-define-agent! "broken" "/usr/bin/false" (list) #f)"#)
+        .unwrap();
+    s.command(
+        "t-begin",
+        "C-c 1",
+        &format!(
+            r#"(ui-open! cx "agent-picker" %agent-picker)
+               (ui-set-state! cx %agent-picker
+                 (%agent-begin! cx (hash 'agents (filter (lambda (c) (equal? (list-ref c 5) "broken")) (%agent-choices))
+                                         'agent 0 'project "{}" 'prompt "" 'note ""
+                                         'worktree #t 'branch "agent/try")))"#,
+            dir.display()
+        ),
+    );
+    s.run("C-c 1");
+    let note = |s: &mut Server| {
+        s.eval(r#"(unless (string-contains? (hash-ref (ui-state "*agent-start*") 'note) "were removed") (error (hash-ref (ui-state "*agent-start*") 'note)))"#)
+    };
+    let end = Instant::now() + Duration::from_secs(20);
+    while let Err(why) = note(&mut s) {
+        assert!(Instant::now() < end, "{why}");
+        s.take_reports();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!made.exists(), "{} is still there", made.display());
+    assert_eq!(git(&["branch", "--list", "agent/try"]), "");
+    // A branch of that name is there already: nothing is made, the picker says why, and
+    // the branch is not touched.
+    git(&["branch", "agent/try"]);
+    s.run("C-c 1");
+    s.eval(r#"(let ([note (hash-ref (ui-state "*agent-start*") 'note)]) (when (or (equal? note "") (string-contains? note "removed")) (error note)))"#)
+        .unwrap();
+    assert!(!made.exists());
+    assert_ne!(git(&["branch", "--list", "agent/try"]), "");
+    let _ = std::fs::remove_dir_all(made.parent().unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

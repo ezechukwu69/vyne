@@ -33,7 +33,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-session-stopped` |  | End the agent session that agent-session-stop asked about, if the answer was yes. |
 | `agent-sessions` | `C-c j` | Show every agent session, what each is doing and which wait for you. |
 | `agent-start` | `C-c a s`, `s` | Start an agent: pick which, in which project, and what to ask it first. |
-| `agent-started` |  | Show the agent that was started, or say why it did not start. |
+| `agent-started` |  | Show the agent that was started, or say why it did not start, taking away the worktree made for it. |
 | `agent-stop` | `C-c C-k` | Interrupt what the agent is doing, or end its session. Asks first. |
 | `agent-stopped` |  | Do what the answer to the question of agent-stop was. |
 | `agent-turn-undone` |  | Say what agent-undo-turn did. |

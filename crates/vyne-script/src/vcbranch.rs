@@ -446,12 +446,18 @@ fn tree_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(whole)
 }
 
+/// Whether two paths name one place, through symlinks such as macOS's /var.
+fn same_place(listed: &str, place: &Path) -> bool {
+    Path::new(listed) == place
+        || matches!((std::fs::canonicalize(listed), std::fs::canonicalize(place)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// A worktree of this repository at `path` that is neither the main one nor the one this
 /// window is in, as the full path.
 fn existing_tree(root: &Path, path: &str) -> Result<String, String> {
     let place = tree_path(root, path)?;
     let trees = list_trees(root)?;
-    match trees.iter().position(|tree| Path::new(&tree.path) == place) {
+    match trees.iter().position(|tree| same_place(&tree.path, &place)) {
         None => return Err(format!("{path} is not a worktree of this repository")),
         Some(0) => return Err("The main worktree stays where it is".to_owned()),
         Some(_) => {}
@@ -573,7 +579,7 @@ fn tree_act(
         "remove" | "remove-force" => {
             let place = tree_path(root, path)?;
             let trees = list_trees(root)?;
-            let listed = trees.iter().position(|tree| Path::new(&tree.path) == place);
+            let listed = trees.iter().position(|tree| same_place(&tree.path, &place));
             match listed {
                 None => return Err(format!("{path} is not a worktree of this repository")),
                 Some(0) => return Err("The main worktree cannot be removed".to_owned()),

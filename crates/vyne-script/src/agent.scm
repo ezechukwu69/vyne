@@ -878,21 +878,35 @@
   (string-append "agent/" (string-join (split-many (list-ref (list-ref agents n) 5) " ") "-")))
 
 ;; The folder the agent works in: the project, or a new worktree of it beside it.
-(define (%agent-workdir state)
+;; The worktree the picker is to make for the agent, as (root folder branch), or #f for none:
+;; a folder beside the project's, named for the branch.
+(define (%agent-worktree-of state)
   (define project (hash-ref state 'project))
   (cond
-    [(not (hash-ref state 'worktree)) project]
+    [(not (hash-ref state 'worktree)) #f]
     [else
      (define branch (trim (hash-ref state 'branch)))
      (define root (if (and (> (string-length project) 1) (equal? (substring project (- (string-length project) 1) (string-length project)) "/"))
                       (substring project 0 (- (string-length project) 1))
                       project))
-     (define dir (string-append root "-wt/" (string-join (split-many branch "/") "-")))
-     (vc-git-worktree-act root "add-new" dir branch "")
-     dir]))
+     (list root (string-append root "-wt/" (string-join (split-many branch "/") "-")) branch)]))
+
+;; Takes away a worktree the picker made for an agent that did not start, and its branch, and
+;; says so for the end of a note. Git's own checks stay: what the agent wrote is not thrown away.
+(define (%agent-unmake-worktree! made)
+  (if (not made)
+      ""
+      (with-handler
+       (lambda (failure)
+         (string-append " The worktree " (list-ref made 1) " and its branch " (list-ref made 2)
+                        " are kept: " (to-string failure)))
+       (begin
+         (vc-git-worktree-act (list-ref made 0) "remove" (list-ref made 1) "" "")
+         (vc-git-branch-act (list-ref made 0) "delete" (list-ref made 2) "" #f)
+         (string-append " The new worktree and its branch " (list-ref made 2) " were removed.")))))
 
 ;; Starting waits for the agent, so it is a task; its answer is "ok" and the session's
-;; number, or "failed" and why.
+;; number, or "failed", why, and the worktree made for it (as text) if one was.
 (define (%agent-begin! cx state)
   (define agents (hash-ref state 'agents))
   (cond
@@ -906,30 +920,42 @@
      (define choice (list-ref agents (hash-ref state 'agent)))
      (define name (list-ref choice 5))
      (define prompt (hash-ref state 'prompt))
-     (with-handler
-      (lambda (failure) (hash-insert state 'note (to-string failure)))
-      (let ([dir (%agent-workdir state)])
-        (cond
-          [(equal? (car choice) "terminal")
+     (define wanted (%agent-worktree-of state))
+     ;; Made first, alone: a worktree that could not be made has nothing to take away.
+     (define made
+       (with-handler
+        (lambda (failure) (to-string failure))
+        (begin
+          (when wanted (vc-git-worktree-act (list-ref wanted 0) "add-new" (list-ref wanted 1) (list-ref wanted 2) ""))
+          wanted)))
+     (define dir (if wanted (list-ref wanted 1) (hash-ref state 'project)))
+     (cond
+       [(string? made) (hash-insert state 'note made)]
+       [(equal? (car choice) "terminal")
+        (with-handler
+         (lambda (failure)
+           (hash-insert state 'note (string-append (to-string failure) (%agent-unmake-worktree! made))))
+         (begin
            (agent-terminal-launch! name (list-ref choice 4) (list-ref (car (filter (lambda (a) (equal? (car a) name)) %agent-terminal-agents)) 2) dir)
-           (define started (%agent-terminals-start! cx))
-           (when (pair? started)
-             (display-buffer cx (car (reverse started)))
-             (message! cx (string-append "Started " name " in " (car (reverse started)) "; it reports to the Board")))
-           state]
-          [else
-           (ui-task! cx %agent-picker "agent" "agent-started"
-                     (lambda ()
-                       (with-handler
-                        (lambda (failure) (list "failed" (to-string failure)))
-                        (let ([sid (acp-start! name dir)])
-                          (when (not (equal? (trim prompt) ""))
-                            (acp-prompt! sid (trim prompt) (list)))
-                          (list "ok" (number->string sid))))))
-           (hash-insert state 'note (string-append "Starting " name "..."))])))]))
+           (let ([started (%agent-terminals-start! cx)])
+             (when (pair? started)
+               (display-buffer cx (car (reverse started)))
+               (message! cx (string-append "Started " name " in " (car (reverse started)) "; it reports to the Board"))))
+           state))]
+       [else
+        (ui-task! cx %agent-picker "agent" "agent-started"
+                  (lambda ()
+                    (with-handler
+                     (lambda (failure)
+                       (append (list "failed" (to-string failure)) (if made made (list))))
+                     (let ([sid (acp-start! name dir)])
+                       (when (not (equal? (trim prompt) ""))
+                         (acp-prompt! sid (trim prompt) (list)))
+                       (list "ok" (number->string sid))))))
+        (hash-insert state 'note (string-append "Starting " name "..."))])]))
 
 (define-command "agent-started" "agents"
-  "Show the agent that was started, or say why it did not start."
+  "Show the agent that was started, or say why it did not start, taking away the worktree made for it."
   "M-x a g e n t - s t a r t e d RET"
   (lambda (cx)
     (define data (command-data cx))
@@ -939,7 +965,9 @@
          (ui-close! cx %agent-picker)
          (%agent-open! cx (string->number (list-ref data 1)))]
         [else
-         (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'note (list-ref data 1))))]))))
+         (define why (string-append (list-ref data 1)
+                                    (%agent-unmake-worktree! (if (= (length data) 5) (drop data 2) #f))))
+         (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'note why)))]))))
 
 (define-command "agent-start" "agents"
   "Start an agent: pick which, in which project, and what to ask it first."
