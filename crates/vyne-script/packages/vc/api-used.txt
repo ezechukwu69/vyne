@@ -61,6 +61,7 @@ major-mode
 mark
 mark-active?
 menu-action
+menu-destructive
 menu-option
 menu-switch
 message!
@@ -106,6 +107,7 @@ spacer
 start-process!
 start-task!
 text
+text-size
 ui-close!
 ui-event-context
 ui-event-name
@@ -147,6 +149,9 @@ vc-git-diff-with
 vc-git-discard-files
 vc-git-discard-staged
 vc-git-file-hunks
+vc-git-file-restore
+vc-git-file-version-lines
+vc-git-file-versions
 vc-git-hook-text
 vc-git-hooks
 vc-git-log

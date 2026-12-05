@@ -45,8 +45,10 @@ set-buffer-read-only!
 set-buffer-state-of!
 set-buffer-text!
 set-major-mode!
+set-setting-for!
 show-at-line!
 text
 text-size
 undecorate!
 use-other-window!
+vc-home-path
