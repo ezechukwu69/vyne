@@ -774,7 +774,10 @@ impl Languages {
                     enabled,
                 };
                 let serving = self.servers.values().filter_map(|server| {
-                    let mode = mode.filter(|_| enabled && !path.as_os_str().is_empty())?;
+                    // A server here cannot read another machine's files.
+                    let here =
+                        !path.as_os_str().is_empty() && crate::remote::Name::of(path).is_none();
+                    let mode = mode.filter(|_| enabled && here)?;
                     let language = server.language(mode, path)?;
                     Some((Arc::clone(server), language.to_owned()))
                 });

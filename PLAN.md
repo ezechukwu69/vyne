@@ -3099,6 +3099,9 @@ destroy a file; credentials must not leak; some features expect a local filesyst
 - [x] Read GitHub and GitLab repositories without cloning (asked for by the owner on
       2026-12-05) (done: `/github:owner/repo:/path`, `/gitlab:group/project:/path`,
       read-only, through `gh api` and `glab api`, no shell)
+- [x] The file prompt completes names (asked for by the owner on 2026-12-05) (done: ssh
+      config hosts, tailnet machines, the `gh` login and an owner's or group's
+      repositories; user names and added methods are typed by hand)
 
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays

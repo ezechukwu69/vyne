@@ -168,7 +168,22 @@ impl FileStore for Routed {
 
     fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String> {
         let Some(name) = Name::of(path) else {
-            return self.0.list(path, cancel);
+            // Beginnings of names on other machines, for the file prompt to complete.
+            let offer = |names: Vec<String>| {
+                names.into_iter().map(|name| DirEntry {
+                    name,
+                    directory: true,
+                    note: String::new(),
+                })
+            };
+            if let Some(found) = path.to_str().and_then(remote_forge::repositories) {
+                return Ok(offer(found?).take(CANDIDATES).collect());
+            }
+            let mut listed = self.0.list(path, cancel)?;
+            if path == Path::new("/") {
+                listed.extend(offer(remote_forge::machines()));
+            }
+            return Ok(listed);
         };
         if remote::is_forge(&name.method) {
             let listed = remote_forge::list(&name)?
