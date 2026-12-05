@@ -12,6 +12,9 @@
   undo group, which `agent-undo!` takes back.
 - `vyne-script/src/outside.scm`: the user's commands.
 - `vyne-cli/src/outside.rs`: `vyne call` and `vyne mcp --editor`, over `board-mcp`.
+- `board-integrations` (`Server::Editor`): the entry in each agent's configuration,
+  written by `vyne integrations … --editor`. The entry holds no token; `--as NAME`
+  reads the grant of that name, which any process of the user could read already.
 
 ## Threat model
 

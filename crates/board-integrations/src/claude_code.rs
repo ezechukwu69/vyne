@@ -57,7 +57,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::{Adapter, Change, Detection, Document, Error, Scope, Status};
+use crate::{Adapter, Change, Detection, Document, Error, Scope, Server, Status};
 
 /// The name of the MCP entry.
 pub const SERVER: &str = "vyne-board";
@@ -84,10 +84,19 @@ pub struct ClaudeCode {
     pub project: PathBuf,
     /// The `vyne` that is written: absolute.
     pub vyne: PathBuf,
+    /// Whose entry is written.
+    pub server: Server,
 }
 
 impl ClaudeCode {
     fn targets(&self, scope: Scope) -> Vec<(PathBuf, Kind)> {
+        let mut all = self.files(scope);
+        // Only the board is told what the agent does.
+        all.retain(|(_, kind)| self.server == Server::Board || *kind == Kind::Mcp);
+        all
+    }
+
+    fn files(&self, scope: Scope) -> Vec<(PathBuf, Kind)> {
         match scope {
             Scope::User => {
                 let mut all = vec![
@@ -143,14 +152,14 @@ impl ClaudeCode {
         let top = root.as_object_mut().ok_or_else(|| shape("the file"))?;
         match kind {
             Kind::Mcp => {
-                let want =
-                    json!({ "type": "stdio", "command": self.vyne_text()?, "args": ["mcp"] });
+                let args = self.server.args("claude-code");
+                let want = json!({ "type": "stdio", "command": self.vyne_text()?, "args": args });
                 let servers = member(top, "mcpServers", install, "mcpServers", path)?;
                 if let Some(servers) = servers {
                     if install {
-                        servers.insert(SERVER.to_owned(), want);
+                        servers.insert(self.server.name().to_owned(), want);
                     } else {
-                        servers.shift_remove(SERVER);
+                        servers.shift_remove(self.server.name());
                     }
                 }
                 prune(top, "mcpServers", original.get("mcpServers"));
@@ -181,7 +190,10 @@ impl ClaudeCode {
             return Ok(Vec::new());
         }
         Ok(match kind {
-            Kind::Mcp => vec![format!("`{SERVER}` is missing or out of date")],
+            Kind::Mcp => vec![format!(
+                "`{}` is missing or out of date",
+                self.server.name()
+            )],
             Kind::Hooks => EVENTS
                 .iter()
                 .filter(|event| {

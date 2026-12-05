@@ -16,6 +16,9 @@ edit BUFFER OLD NEW, undo, process LINE, run COMMAND [ANSWER...], eval CODE";
 struct Calls {
     client: Client,
     token: Option<String>,
+    /// The name of the grant to use without a token, looked up at each call so that
+    /// granting takes effect at once.
+    agent: Option<String>,
 }
 
 impl Calls {
@@ -28,11 +31,17 @@ impl Calls {
         Ok(Self {
             client,
             token: token.filter(|token| !token.is_empty()),
+            agent: None,
         })
     }
 
     fn make(&mut self, call: Call) -> Result<String, String> {
-        let token = self.token.clone();
+        let token = self.token.clone().or_else(|| {
+            let name = self.agent.as_deref()?;
+            let grants = vyne_core::outside::grants();
+            let found = grants.into_iter().find(|grant| grant.name == name);
+            found.map(|grant| grant.token)
+        });
         let sent = self.client.send(Request::Outside(Outside { token, call }));
         let sent = sent.map_err(|error| error.to_string())?;
         loop {
@@ -124,8 +133,9 @@ fn tools() -> Vec<Value> {
     ]
 }
 
-pub fn mcp(socket: &Path) -> Result<(), String> {
+pub fn mcp(socket: &Path, agent: Option<String>) -> Result<(), String> {
     let mut calls = Calls::connect(socket)?;
+    calls.agent = agent;
     let backend = move |tool: &str, args: Value| {
         let names: &[&str] = match tool {
             "read" => &["buffer"],

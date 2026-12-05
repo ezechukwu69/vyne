@@ -3123,6 +3123,11 @@ operating system user.
 - [x] Agent edits are attributed, reviewable and undoable as a unit (done 2026-12-05:
       left unsaved for review; `undo-outside-edits`)
 - [x] Optional MCP adapter (done 2026-12-05: `vyne mcp --editor`)
+- [x] Vyne sets up the outside agents on the machine, writing the adapter's entry into
+      their configurations, with a way to see, redo and remove it (asked for on
+      2026-12-05) (done 2026-12-05: [`vyne integrations install --editor`](docs/site/outside.md#setting-up-agents),
+      run by you; tried in a temporary home directory, not against the agents
+      themselves; not Goose or Aider, which has no MCP)
 - [x] A way for AI agents to find every feature of the editor, to configure it and build
       packages for it (asked for by the owner on 2026-11-29) (done: [`vyne api` and its
       guide](docs/site/agents.md) list the functions, commands, settings, faces, modes
