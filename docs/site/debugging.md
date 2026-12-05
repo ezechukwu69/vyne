@@ -44,6 +44,23 @@ allowed, as VS Code allows them:
 project's file never names a program for Vyne to run. Starting a configuration runs the
 project's own code, so nothing starts until you choose one.
 
+### Trusting a project
+
+A configuration from a project's own file can name a command line (`vyneBuild`) and a
+program to run, and the project may be someone else's. The first time you choose one in a
+project, Vyne asks `Trust the project NAME to run what it configures?`, showing the file
+and the configuration (it may be cut off: read the file before agreeing).
+
+- `no`, which `RET` alone chooses, runs nothing. Choosing a configuration again asks again.
+- `yes` starts it, and remembers the project by its directory: its configurations then
+  start unasked, also after the files change, until you take that back.
+
+`M-x project-revoke-trust` takes it back for the project of the current buffer, as does
+`M-x project-forget-project`. Configurations you declare in Scheme are not asked about.
+This does not cover what you type yourself (`compile`, `project-run-command`), nor what a
+[language server](language-servers.md#safety) runs of a project it reads, such as build
+scripts: turn those off for a project you do not trust.
+
 The adapter's output, and the program's, goes to the buffer `*debug name*`; `C-c d o`
 shows the one in focus.
 

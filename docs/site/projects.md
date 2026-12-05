@@ -125,10 +125,18 @@ of a directory a setting without a file in it:
 (set-setting-for! (list 'under "/home/ada/work") 'indent-unit "\t")
 ```
 
+## Running what a project configures
+
+Debug configurations in a project's own files run commands, so Vyne
+[asks once for each project](debugging.md#trusting-a-project) before the first one.
+`M-x project-revoke-trust` takes that back. It is a separate question from the one about
+`.vyne-settings`, which is agreed to by its contents.
+
 ## Where it is kept
 
-The known projects, those you added and the files you have agreed to are in `projects`,
-`added-projects` and `trusted-projects` in Vyne's state directory (`~/.local/state/vyne`, unless
+The known projects, those you added, the files you have agreed to and the projects trusted
+to run what they configure are in `projects`, `added-projects`, `trusted-projects` and
+`trusted-tools` in Vyne's state directory (`~/.local/state/vyne`, unless
 `VYNE_STATE_DIR` or `XDG_STATE_HOME` say otherwise), or in the directory the setting
 `project-state-directory` names.
 

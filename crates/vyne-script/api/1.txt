@@ -101,6 +101,7 @@ command debug--console
 command debug--scopes
 command debug--stack
 command debug--threads
+command debug--trust
 command debug--values
 command debug--variables
 command debug--watch
@@ -576,6 +577,7 @@ command project-results-replace-in
 command project-results-undo
 command project-results-undone
 command project-results-widen
+command project-revoke-trust
 command project-run-command
 command project-search
 command project-search-export

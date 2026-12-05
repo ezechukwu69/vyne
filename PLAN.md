@@ -3125,7 +3125,12 @@ tools configured by a project can execute that project's code.
       final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`
       and `charset`, [for new files and on saving](docs/site/syntax.md#editorconfig);
       other tools' files, such as a formatter's, are read by those tools themselves)
-- [ ] Ask before running tools from a project the user has not trusted
+- [x] Ask before running tools from a project the user has not trusted (done
+      2026-12-05: a project's debug launch files, their build command among them, are
+      [asked about once for each project](docs/site/debugging.md#trusting-a-project),
+      revocable with project-revoke-trust; they are the only tools a project can
+      configure, so far, `.vyne-settings` having its own agreement; language servers,
+      which may run a project's build scripts, are not asked about)
 
 **Done when:** Rust and at least two other languages lint and format from default
 configs; a slow or hung tool never blocks typing or saving; a result from an old

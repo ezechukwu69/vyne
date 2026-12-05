@@ -156,7 +156,8 @@
     (define name (%dap-get one "name"))
     (define adapter (%dap-get one "type"))
     (and (string? name) (string? adapter)
-         (list root name adapter (or (%dap-get one "request") "launch") (%json one))))
+         ;; The sixth marks it as the project's own, which is asked about before it runs.
+         (list root name adapter (or (%dap-get one "request") "launch") (%json one) path)))
   (filter (lambda (one) one) (map made all)))
 
 ;; Every configuration of a project, for a file in it or #f: its own files first, then
@@ -199,10 +200,28 @@
      (%debug-connect! cx name adapter (cadr reach) (caddr reach) root request expanded)]
     [else (%debug-launch! cx name adapter (car found) root request expanded)]))
 
-;; Starts a configuration, a list as %debug-configurations-of makes them.
+;; Starts a configuration, a list as %debug-configurations-of makes them, asking first
+;; if it is from the project's own file and the project is not trusted.
+(define (%debug-run! cx configuration)
+  (define from (and (> (length configuration) 5) (list-ref configuration 5)))
+  (define root (car configuration))
+  (if (and from (not (%project-tools-trusted? root)))
+      (%ask-project-trust cx root "debug--trust" configuration
+                          (string-append root "/" from "\n\n" (list-ref configuration 4)))
+      (%debug-start-configuration! cx configuration)))
+
+(define-command "debug--trust" "debugging"
+  "Answer whether a project may run what it configures, then start the configuration."
+  "M-x d e b u g - - t r u s t RET"
+  (lambda (cx)
+    (when (equal? (prompt-answer cx) "yes")
+      (define configuration (command-data cx))
+      (%trust-tools! (%project-state) (car configuration) #t)
+      (%debug-start-configuration! cx configuration))))
+
 ;; A configuration with "vyneBuild" runs that command line in the project first, as a
 ;; compilation, and starts only if it succeeds.
-(define (%debug-run! cx configuration)
+(define (%debug-start-configuration! cx configuration)
   (define root (project-directory cx))
   (define file (buffer-path cx))
   (define build (%dap-get (%dap-parse (list-ref configuration 4)) "vyneBuild"))

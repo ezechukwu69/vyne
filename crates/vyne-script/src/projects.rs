@@ -376,6 +376,29 @@ fn trust(directory: &str, root: String, held: Option<String>) -> Result<(), Stri
     keep_in(directory, "trusted-projects", &text)
 }
 
+/// The roots whose tools may be run.
+const TOOLS: &str = "trusted-tools";
+
+fn tools_trusted(directory: &str, root: &str) -> Result<bool, String> {
+    Ok(kept(directory, TOOLS)?.split('\0').any(|one| one == root))
+}
+
+fn trust_tools(directory: &str, root: &str, trusted: bool) -> Result<(), String> {
+    if root.is_empty() || root.contains('\0') {
+        return Err("not the root of a project".to_owned());
+    }
+    let text = kept(directory, TOOLS)?;
+    let mut all: Vec<&str> = text
+        .split_terminator('\0')
+        .filter(|&one| one != root)
+        .collect();
+    if trusted {
+        all.push(root);
+    }
+    let text: String = all.iter().map(|root| format!("{root}\0")).collect();
+    keep_in(directory, TOOLS, &text)
+}
+
 /// The directory of the files that keep what features keep for projects.
 const DATA: &str = "project-data";
 
@@ -652,6 +675,13 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%distrust-settings!", |directory: String, root: String| {
         trust(&directory, root, None)
     });
+    engine.register_fn("%tools-trusted?", |directory: String, root: String| {
+        tools_trusted(&directory, &root)
+    });
+    engine.register_fn(
+        "%trust-tools!",
+        |directory: String, root: String, trusted: bool| trust_tools(&directory, &root, trusted),
+    );
 }
 
 #[cfg(test)]
@@ -800,6 +830,21 @@ mod tests {
         assert_eq!(first, (vec!["src/deep/local".to_owned()], 1));
         let cut = walk(&t.0, 2).unwrap();
         assert_eq!((cut.files.len(), cut.more), (2, true));
+    }
+
+    #[test]
+    fn tools_are_trusted_by_their_root_until_taken_back() {
+        let t = Temporary::new("tools", &[]);
+        let directory = t.0.to_str().unwrap();
+        assert!(!tools_trusted(directory, "/p").unwrap());
+        trust_tools(directory, "/p", true).unwrap();
+        trust_tools(directory, "/p/q", true).unwrap();
+        trust_tools(directory, "/p", true).unwrap();
+        assert!(tools_trusted(directory, "/p").unwrap());
+        trust_tools(directory, "/p", false).unwrap();
+        assert!(!tools_trusted(directory, "/p").unwrap());
+        assert!(tools_trusted(directory, "/p/q").unwrap());
+        assert!(trust_tools(directory, "", true).is_err());
     }
 
     #[test]
