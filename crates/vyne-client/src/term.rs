@@ -217,6 +217,7 @@ mod tests {
             ended: None,
             offset: 3,
             copy: Some((1, None)),
+            keyboard: 0,
             links: vec![vyne_protocol::TermLink {
                 row: 0,
                 col: 4,

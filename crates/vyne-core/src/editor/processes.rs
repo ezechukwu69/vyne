@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::{Asked, Editor, Effect, SessionId};
 use crate::BufferId;
 use crate::ansi::Printed;
+use crate::terminal::KeyPress;
 use crate::text::Text;
 
 /// The most bytes a process's buffer holds; the oldest go first.
@@ -64,6 +65,7 @@ pub enum TerminalJob {
     Key {
         buffer: BufferId,
         key: crate::Key,
+        press: KeyPress,
     },
     /// Text for the program to read as it is, as a paste if it asked for pastes.
     Paste {
@@ -511,6 +513,27 @@ impl Editor {
     /// waiting for Scheme, unless it is the escape key or follows it. The escape key
     /// makes the next key an editor key, with a few of Vyne's own: the escape key again
     /// sends it on, `[` starts copy mode, `1` to `3` answer the question of a port,
+    /// A key came up in a terminal, which only its program hears of.
+    pub(super) fn terminal_release(
+        &mut self,
+        session: SessionId,
+        key: crate::Key,
+        press: KeyPress,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(state) = self.sessions.get(&session) else {
+            return;
+        };
+        let buffer = state.window.buffer;
+        if self
+            .processes
+            .get(&buffer)
+            .is_some_and(|r| r.terminal.is_some() && !r.copying && !r.ended)
+        {
+            effects.push(Effect::Terminal(TerminalJob::Key { buffer, key, press }));
+        }
+    }
+
     /// `k` ends the program, `C-y` pastes the latest kill. Returns whether it was taken.
     pub(super) fn terminal_key(
         &mut self,
@@ -526,6 +549,7 @@ impl Editor {
             return false;
         };
         let name = key.to_string();
+        let press = self.key_press;
         if running.copying {
             return self.copy_key(session, buffer, &name, effects);
         }
@@ -551,7 +575,9 @@ impl Editor {
         if state.pending.as_slice() == [escape] {
             state.pending.clear();
             match name.as_str() {
-                TERMINAL_ESCAPE => effects.push(Effect::Terminal(TerminalJob::Key { buffer, key })),
+                TERMINAL_ESCAPE => {
+                    effects.push(Effect::Terminal(TerminalJob::Key { buffer, key, press }))
+                }
                 "[" => {
                     self.processes.get_mut(&buffer).expect("it runs").copying = true;
                     effects.push(Effect::Terminal(TerminalJob::Copy {
@@ -578,7 +604,7 @@ impl Editor {
         if !state.pending.is_empty() {
             return false;
         }
-        effects.push(Effect::Terminal(TerminalJob::Key { buffer, key }));
+        effects.push(Effect::Terminal(TerminalJob::Key { buffer, key, press }));
         true
     }
 

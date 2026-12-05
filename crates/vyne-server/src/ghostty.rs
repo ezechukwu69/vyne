@@ -8,7 +8,7 @@
 use libghostty_vt::Terminal;
 use libghostty_vt::render::{CellIterator, CursorVisualStyle, RenderState, RowIterator};
 use libghostty_vt::style::{StyleColor, Underline};
-use libghostty_vt::terminal::Options;
+use libghostty_vt::terminal::{Options, Point, PointCoordinate};
 use vyne_core::terminal::{Cell, Colour, CursorShape, Emulator, Modes, MouseMode, Screen, attr};
 
 pub(crate) struct Ghostty {
@@ -64,6 +64,11 @@ impl Ghostty {
             self.scan = match (std::mem::take(&mut self.scan), byte) {
                 (_, 0x1b) => Scan::Escape,
                 (Scan::Escape, b'[') => Scan::Csi(None, None, Vec::new()),
+                // A reset.
+                (Scan::Escape, b'c') => {
+                    self.modes = Modes::default();
+                    Scan::Ground
+                }
                 (Scan::Csi(None, None, done), b'?' | b'>' | b'<' | b'=') if done.is_empty() => {
                     Scan::Csi(Some(byte), None, done)
                 }
@@ -107,7 +112,10 @@ impl Ghostty {
         let modes = &mut self.modes;
         match mode {
             1 => modes.application_cursor = on,
-            47 | 1047 | 1049 => modes.alternate = on,
+            47 | 1047 | 1049 => {
+                modes.alternate = on;
+                modes.keyboard.set_alternate(on);
+            }
             1006 => modes.mouse_sgr = on,
             2004 => modes.bracketed_paste = on,
             1000 | 1002 | 1003 => {
@@ -132,6 +140,7 @@ impl Ghostty {
             snapshot.cursor_visual_style()?,
         );
         let mut rows = self.rows.update(&snapshot)?;
+        self.screen.forget_links();
         let mut y = 0;
         while let Some(row) = rows.next() {
             let mut cells = self.cells.update(row)?;
@@ -160,6 +169,22 @@ impl Ghostty {
                             attrs |= bit;
                         }
                     }
+                    let link = if cell.raw_cell()?.has_hyperlink()? {
+                        let at = PointCoordinate {
+                            x: x as u16,
+                            y: y as u32,
+                        };
+                        // A target too long for the buffer is too long to be a link.
+                        let mut target = [0; 1001];
+                        let found = self.terminal.grid_ref(Point::Viewport(at));
+                        found
+                            .and_then(|cell| cell.hyperlink_uri(&mut target))
+                            .ok()
+                            .and_then(|len| std::str::from_utf8(&target[..len]).ok())
+                            .map_or(0, |target| self.screen.number_link(target))
+                    } else {
+                        0
+                    };
                     *slot = Cell {
                         ch: if tail {
                             '\0'
@@ -169,9 +194,7 @@ impl Ghostty {
                         fg: colour(style.fg_color),
                         bg: colour(style.bg_color),
                         attrs,
-                        // shortcut: Ghostty's OSC 8 links are not read yet; its text
-                        // addresses still are links.
-                        link: 0,
+                        link,
                     };
                 }
                 x += 1;
@@ -276,15 +299,28 @@ mod tests {
     }
 
     #[test]
+    fn each_screen_keeps_its_own_keyboard_flags_and_a_reset_clears_them() {
+        let mut emulator = Ghostty::new(10, 3).unwrap();
+        let mut feed = |bytes: &[u8]| {
+            emulator.feed(bytes, &mut Vec::new());
+            emulator.screen().modes.keyboard.current()
+        };
+        assert_eq!(feed(b"\x1b[>1u\x1b[?1049h"), 0);
+        assert_eq!(feed(b"\x1b[>8u"), 8);
+        assert_eq!(feed(b"\x1b[?1049l"), 1);
+        assert_eq!(feed(b"\x1bc"), 0);
+    }
+
+    #[test]
     fn keyboard_flags_are_pushed_asked_and_popped() {
         let mut emulator = Ghostty::new(10, 3).unwrap();
         let mut reply = Vec::new();
         emulator.feed(b"\x1b[>1u\x1b[?u", &mut reply);
         assert_eq!(reply, b"\x1b[?1u");
-        assert!(emulator.screen().modes.keyboard.disambiguate());
+        assert_eq!(emulator.screen().modes.keyboard.current(), 1);
         reply.clear();
         emulator.feed(b"\x1b[<u\x1b[?u", &mut reply);
         assert_eq!(reply, b"\x1b[?0u");
-        assert!(!emulator.screen().modes.keyboard.disambiguate());
+        assert_eq!(emulator.screen().modes.keyboard.current(), 0);
     }
 }

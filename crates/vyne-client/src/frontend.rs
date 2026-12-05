@@ -46,7 +46,13 @@ pub enum Event {
         typed: Option<String>,
         control: bool,
         meta: bool,
+        shift: bool,
+        /// The key is held and repeating.
+        repeat: bool,
     },
+    /// A key came up, by the same name as in its [`Event::Key`]. Only a terminal's
+    /// program that asked hears of it.
+    KeyUp { key: String },
     /// Text was entered, by an input method or by a terminal.
     Text(String),
     /// What an input method is composing, not yet entered, changed.
@@ -127,6 +133,9 @@ pub struct Frontend {
     model: Model,
     /// What an input method is composing, not yet entered.
     composing: String,
+    /// The keys sent with their details that have not come up: how each came in, and
+    /// the name and Shift it was sent with.
+    held: BTreeMap<String, (String, bool)>,
     /// The lines of text the server was last told there are.
     rows: u32,
     /// The columns the server was last told each window has room for, and takes
@@ -161,6 +170,7 @@ impl Frontend {
             connection,
             model: Model::default(),
             composing: String::new(),
+            held: BTreeMap::new(),
             rows: 0,
             columns: BTreeMap::new(),
             width: 0,
@@ -213,7 +223,16 @@ impl Frontend {
                 typed,
                 control,
                 meta,
+                shift,
+                repeat,
             } => {
+                let flags = self.keyboard_flags();
+                // Shift+Tab, which the editor has no name for from a terminal client.
+                let (key, shift) = match key.as_str() {
+                    "backtab" if flags != 0 => ("tab".to_owned(), true),
+                    _ => (key, shift),
+                };
+                let raw = key.to_lowercase();
                 let pressed = Pressed {
                     key: &key,
                     typed: typed.as_deref(),
@@ -224,7 +243,28 @@ impl Frontend {
                 let Some(key) = keys::name(pressed) else {
                     return false;
                 };
-                self.send(Request::Key { key });
+                if flags == 0 {
+                    self.send(Request::Key { key });
+                } else {
+                    self.held.insert(raw, (key.clone(), shift));
+                    let event = if repeat { 2 } else { 1 };
+                    self.send(Request::TerminalKey { key, shift, event });
+                }
+            }
+            Event::KeyUp { key } => {
+                // Under flag 2; the name is the one that went down, whatever the
+                // modifiers are by now.
+                let Some((key, shift)) = self.held.remove(&key.to_lowercase()) else {
+                    return false;
+                };
+                if self.keyboard_flags() & 2 == 0 {
+                    return false;
+                }
+                self.send(Request::TerminalKey {
+                    key,
+                    shift,
+                    event: 3,
+                });
             }
             Event::Text(text) => self.enter(text),
             Event::Compose(text) => self.composing = one_line(&text),
@@ -451,6 +491,18 @@ impl Frontend {
             self.slow = true;
         }
         hints || slow
+    }
+
+    /// The Kitty keyboard flags of the terminal with the keyboard; 0 for any other window.
+    fn keyboard_flags(&self) -> u8 {
+        let window = self
+            .model
+            .view
+            .as_ref()
+            .and_then(|view| view.root.focused_window());
+        window
+            .and_then(|window| window.terminal.as_ref())
+            .map_or(0, |terminal| terminal.keyboard)
     }
 
     pub fn model(&self) -> &Model {

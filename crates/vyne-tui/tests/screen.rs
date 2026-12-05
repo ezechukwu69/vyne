@@ -143,6 +143,8 @@ impl Terminal {
             typed,
             control,
             meta,
+            shift: false,
+            repeat: false,
         };
         self.send.send(event).unwrap();
     }

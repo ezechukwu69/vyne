@@ -16,15 +16,27 @@ use crate::mouse::{Mouse, Pointer, Shared};
 use crate::terminal;
 
 /// A key as the client names it (see `vyne_client::keys`), or none for one that
-/// Vyne has no name for: function keys, Insert, Shift+Tab, Super.
+/// Vyne has no name for: function keys, Insert, Super. Shift+Tab is `backtab`, which
+/// only a terminal's program hears of.
 ///
 /// Without the kitty keyboard protocol the terminal sends the control bytes 0x1C to
 /// 0x1F, which crossterm reports as Control with `4` to `7`: these are `C-\`, `C-]`,
 /// `C-^` and `C-_` (undo), which are what Vyne binds. With it they are the keys
 /// they say.
 pub fn key(pressed: KeyEvent, kitty: bool) -> Option<Event> {
-    if pressed.kind == KeyEventKind::Release || pressed.modifiers.contains(KeyModifiers::SUPER) {
+    if pressed.modifiers.contains(KeyModifiers::SUPER) {
         return None;
+    }
+    if pressed.kind == KeyEventKind::Release {
+        let down = KeyEvent {
+            kind: KeyEventKind::Press,
+            ..pressed
+        };
+        // Text goes by the character it typed, which is what comes up.
+        return match key(down, kitty)? {
+            Event::Key { key, .. } | Event::Text(key) => Some(Event::KeyUp { key }),
+            _ => None,
+        };
     }
     let control = pressed.modifiers.contains(KeyModifiers::CONTROL);
     let meta = pressed.modifiers.contains(KeyModifiers::ALT);
@@ -33,6 +45,8 @@ pub fn key(pressed: KeyEvent, kitty: bool) -> Option<Event> {
         typed: None,
         control,
         meta,
+        shift: pressed.modifiers.contains(KeyModifiers::SHIFT),
+        repeat: pressed.kind == KeyEventKind::Repeat,
     };
     Some(match pressed.code {
         KeyCode::Char(c) if !control && !meta => Event::Text(c.to_string()),
@@ -50,6 +64,7 @@ pub fn key(pressed: KeyEvent, kitty: bool) -> Option<Event> {
         }
         KeyCode::Enter => named("enter"),
         KeyCode::Tab => named("tab"),
+        KeyCode::BackTab => named("backtab"),
         KeyCode::Backspace => named("backspace"),
         KeyCode::Esc => named("escape"),
         KeyCode::Delete => named("delete"),
@@ -176,6 +191,7 @@ mod tests {
                 typed,
                 control,
                 meta,
+                ..
             } => name(Pressed {
                 key: &key,
                 typed: typed.as_deref(),
@@ -234,18 +250,13 @@ mod tests {
     #[test]
     fn what_vyne_has_no_name_for_is_dropped() {
         let none = KeyModifiers::NONE;
-        for code in [
-            KeyCode::F(5),
-            KeyCode::Insert,
-            KeyCode::BackTab,
-            KeyCode::CapsLock,
-        ] {
+        for code in [KeyCode::F(5), KeyCode::Insert, KeyCode::CapsLock] {
             assert!(key(press(code, none), false).is_none(), "{code:?}");
         }
         assert!(key(press(KeyCode::Char('q'), KeyModifiers::SUPER), true).is_none());
         let mut released = press(KeyCode::Char('q'), none);
         released.kind = KeyEventKind::Release;
-        assert!(key(released, true).is_none());
+        assert!(matches!(key(released, true), Some(Event::KeyUp { key }) if key == "q"));
     }
 
     #[test]
