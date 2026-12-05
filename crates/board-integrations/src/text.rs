@@ -17,6 +17,12 @@ pub(crate) const HASH: Markers = Markers {
     end: "# <<< vyne-board <<<",
 };
 
+/// The editor's own entry, beside the board's in the same file.
+pub(crate) const EDITOR: Markers = Markers {
+    begin: "# >>> vyne-editor (managed by Vyne, removed by `vyne integrations uninstall --editor`) >>>",
+    end: "# <<< vyne-editor <<<",
+};
+
 pub(crate) const HTML: Markers = Markers {
     begin: "<!-- vyne-board:begin (managed by Vyne, removed by `vyne integrations uninstall`) -->",
     end: "<!-- vyne-board:end -->",

@@ -54,8 +54,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::claude_code::{SERVER, member, prune};
-use crate::text::{self, HASH, HTML};
-use crate::{Adapter, Change, Detection, Document, Error, Scope, Status};
+use crate::text::{self, EDITOR, HASH, HTML};
+use crate::{Adapter, Change, Detection, Document, Error, Scope, Server, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -130,6 +130,8 @@ pub struct Tool {
     pub project: PathBuf,
     /// The `vyne` that is written: absolute.
     pub vyne: PathBuf,
+    /// Whose entry is written.
+    pub server: Server,
 }
 
 /// Every adapter of this module, for a home, a project and a `vyne`.
@@ -141,6 +143,7 @@ pub fn all(home: &Path, project: &Path, vyne: &Path) -> Vec<Tool> {
             home: home.to_owned(),
             project: project.to_owned(),
             vyne: vyne.to_owned(),
+            server: Server::Board,
         })
         .collect()
 }
@@ -173,7 +176,25 @@ impl Tool {
         }
     }
 
+    /// The files that are written: for the editor, those of the MCP entry alone.
     fn targets(&self, scope: Scope) -> Vec<Target> {
+        let mut all = self.files(scope);
+        if self.server == Server::Editor {
+            // shortcut: no Goose, whose two blocks would both have to share `extensions:`.
+            all.retain(|target| {
+                !matches!(
+                    target,
+                    Target::Block {
+                        kind: Kind::Amp | Kind::Goose,
+                        ..
+                    }
+                )
+            });
+        }
+        all
+    }
+
+    fn files(&self, scope: Scope) -> Vec<Target> {
         let (h, p) = (&self.home, &self.project);
         let json = |path: PathBuf, key| Target::Json { path, key };
         let block = |path: PathBuf, kind| Target::Block { path, kind };
@@ -219,13 +240,25 @@ impl Tool {
 
     fn entry(&self) -> Result<Value, Error> {
         let vyne = self.vyne_text()?;
+        let args = self.server.args(self.kind.slug());
         Ok(match self.kind {
             Kind::Copilot => json!({
-                "type": "local", "command": vyne, "args": ["mcp"], "env": {}, "tools": ["*"]
+                "type": "local", "command": vyne, "args": args, "env": {}, "tools": ["*"]
             }),
-            Kind::OpenCode => json!({ "type": "local", "command": [vyne, "mcp"], "enabled": true }),
-            _ => json!({ "command": vyne, "args": ["mcp"] }),
+            Kind::OpenCode => {
+                let command: Vec<&str> = [vyne].into_iter().chain(args).collect();
+                json!({ "type": "local", "command": command, "enabled": true })
+            }
+            _ => json!({ "command": vyne, "args": args }),
         })
+    }
+
+    /// The marker lines of this server's TOML or YAML block.
+    fn markers(&self) -> text::Markers {
+        match self.server {
+            Server::Board => HASH,
+            Server::Editor => EDITOR,
+        }
     }
 
     /// The lines and markers of a block of `kind`, for a file whose other text is `rest`.
@@ -237,8 +270,12 @@ impl Tool {
         let vyne = serde_json::to_string(self.vyne_text()?).unwrap_or_default();
         Ok(match kind {
             Kind::Codex => (
-                HASH,
-                format!("[mcp_servers.{SERVER}]\ncommand = {vyne}\nargs = [\"mcp\"]\n"),
+                self.markers(),
+                format!(
+                    "[mcp_servers.{}]\ncommand = {vyne}\nargs = {}\n",
+                    self.server.name(),
+                    serde_json::to_string(&self.server.args(self.kind.slug())).unwrap_or_default()
+                ),
                 None,
             ),
             Kind::Goose => {
@@ -277,9 +314,9 @@ impl Tool {
                 let top = root.as_object_mut().ok_or_else(|| shape("the file"))?;
                 if let Some(servers) = member(top, key, install, key, &path)? {
                     if install {
-                        servers.insert(SERVER.to_owned(), self.entry()?);
+                        servers.insert(self.server.name().to_owned(), self.entry()?);
                     } else {
-                        servers.shift_remove(SERVER);
+                        servers.shift_remove(self.server.name());
                     }
                 }
                 prune(top, key, original.as_ref());
@@ -296,18 +333,24 @@ impl Tool {
                     Err(source) => return Err(Error::Io { path, source }),
                 };
                 let current = before.as_deref().unwrap_or_default();
-                let rest = text::remove(current, HASH).unwrap_or_default();
+                let rest = text::remove(current, self.markers()).unwrap_or_default();
                 let (markers, body, anchor) = self.block(*kind, &rest)?;
                 let after = if install {
                     if *kind != Kind::Amp
-                        && text::has_outside(current, markers, &format!("[mcp_servers.{SERVER}"))
+                        && text::has_outside(
+                            current,
+                            markers,
+                            &format!("[mcp_servers.{}", self.server.name()),
+                        )
                     {
-                        return Err(Error::Foreign { path });
+                        let name = self.server.name();
+                        return Err(Error::Foreign { path, name });
                     }
                     if *kind == Kind::Goose
                         && text::has_outside(current, markers, &format!("{SERVER}:"))
                     {
-                        return Err(Error::Foreign { path });
+                        let name = self.server.name();
+                        return Err(Error::Foreign { path, name });
                     }
                     Some(text::install(
                         &path,
@@ -380,7 +423,10 @@ impl Adapter for Tool {
         Ok(Status::Stale(
             on.iter()
                 .filter(|c| !c.is_noop())
-                .map(|c| format!("{}: `{SERVER}` is missing or out of date", c.path.display()))
+                .map(|c| {
+                    let name = self.server.name();
+                    format!("{}: `{name}` is missing or out of date", c.path.display())
+                })
                 .collect(),
         ))
     }

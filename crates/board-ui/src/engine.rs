@@ -251,6 +251,7 @@ pub fn adapters(home: &Path, project: &Path, vyne: &Path) -> Vec<(&'static str, 
             home: home.to_owned(),
             project: project.to_owned(),
             vyne: vyne.to_owned(),
+            server: Default::default(),
         }),
     )];
     for tool in others::all(home, project, vyne) {

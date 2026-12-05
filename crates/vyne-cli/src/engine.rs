@@ -56,7 +56,7 @@ pub fn hook(_: &std::path::Path, _: &str) -> Result<(), crate::Failure> {
 }
 
 #[cfg(not(feature = "board"))]
-pub fn integrations(_: &str, _: &str, _: bool, _: &str) -> Result<(), crate::Failure> {
+pub fn integrations(_: &str, _: &str, _: bool, _: &str, _: bool) -> Result<(), crate::Failure> {
     mcp(std::path::Path::new(""), None, None, false)
 }
 
@@ -175,9 +175,15 @@ mod with_board {
         scope: &str,
         dry_run: bool,
         agent: &str,
+        editor: bool,
     ) -> Result<(), Failure> {
         use board_integrations::claude_code::ClaudeCode;
-        use board_integrations::{Adapter, Scope, others};
+        use board_integrations::{Adapter, Scope, Server, others};
+        let server = if editor {
+            Server::Editor
+        } else {
+            Server::Board
+        };
         let scope = match scope {
             "project" => Scope::Project,
             _ => Scope::User,
@@ -196,9 +202,11 @@ mod with_board {
                 home: home.clone(),
                 project: project.clone(),
                 vyne: vyne.clone(),
+                server,
             }),
         )];
-        for tool in others::all(&home, &project, &vyne) {
+        for mut tool in others::all(&home, &project, &vyne) {
+            tool.server = server;
             adapters.push((tool.kind.slug(), Box::new(tool)));
         }
         if agent != "all" && !adapters.iter().any(|(slug, _)| *slug == agent) {
@@ -210,6 +218,16 @@ mod with_board {
             if agent != "all" && agent != *slug {
                 continue;
             }
+            // Not every agent has a file of this server's to write.
+            let nothing = adapter
+                .config_diff(scope, true)
+                .is_ok_and(|changes| changes.is_empty());
+            if editor && nothing {
+                if agent != "all" {
+                    println!("{}: cannot be set up for the editor here", adapter.name());
+                }
+                continue;
+            }
             // `all` does not write config for a tool that is not on this machine.
             if agent == "all" && action == "install" && !adapter.detect().is_found() {
                 println!("{}: not found on this machine, skipped", adapter.name());
@@ -218,11 +236,32 @@ mod with_board {
             if let Err(error) = integrate(adapter.as_ref(), action, scope, dry_run) {
                 failed.push(format!("{}: {}", adapter.name(), error.why));
             }
+            if editor && action == "status" {
+                println!("{}: {}", adapter.name(), granted(slug));
+            }
+        }
+        if editor && action == "install" && !dry_run {
+            println!(
+                "Each may read. To let one edit or run commands, give a grant its name \
+                 (such as `codex`) with M-x grant-outside-access."
+            );
         }
         if failed.is_empty() {
             Ok(())
         } else {
             Err(failed.join("\n").into())
+        }
+    }
+
+    /// What the agent `slug` may do in the editor.
+    fn granted(slug: &str) -> String {
+        let grants = vyne_core::outside::grants();
+        match grants.iter().find(|grant| grant.name == slug) {
+            Some(grant) => {
+                let may: Vec<_> = grant.scopes.iter().map(|scope| scope.name()).collect();
+                format!("granted {} (as {slug})", may.join(", "))
+            }
+            None => format!("may only read (nothing granted as {slug})"),
         }
     }
 

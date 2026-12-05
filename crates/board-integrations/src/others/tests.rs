@@ -31,6 +31,7 @@ impl Fixture {
             home: self.root.join("home"),
             project: self.root.join("work"),
             vyne: PathBuf::from(vyne),
+            server: crate::Server::Board,
         }
     }
 
@@ -268,4 +269,29 @@ fn opencode_writes_its_own_shape_and_leaves_commented_jsonc_alone() {
     let before = fixture.snapshot();
     assert!(tool.install(Scope::User).is_err());
     assert_eq!(fixture.snapshot(), before);
+}
+
+#[test]
+fn the_editors_entry_sits_beside_the_boards_and_goes_alone() {
+    let sandbox = Fixture::new("editor-beside-board");
+    for kind in [Kind::Codex, Kind::Gemini, Kind::OpenCode] {
+        let board = sandbox.tool(kind, "/opt/vyne");
+        let mut editor = sandbox.tool(kind, "/opt/vyne");
+        editor.server = Server::Editor;
+        board.install(Scope::User).unwrap();
+        let path = board.config_diff(Scope::User, true).unwrap()[0]
+            .path
+            .clone();
+        let alone = fs::read_to_string(&path).unwrap();
+        assert_eq!(editor.status(Scope::User).unwrap(), Status::NotInstalled);
+        editor.install(Scope::User).unwrap();
+        let both = fs::read_to_string(&path).unwrap();
+        for part in ["vyne-board", "vyne-editor", "--editor", "--as", kind.slug()] {
+            assert!(both.contains(part), "{kind:?} lacks {part}: {both}");
+        }
+        assert_eq!(editor.status(Scope::User).unwrap(), Status::Installed);
+        assert_eq!(board.status(Scope::User).unwrap(), Status::Installed);
+        editor.uninstall(Scope::User).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), alone, "{kind:?}");
+    }
 }

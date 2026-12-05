@@ -20,6 +20,35 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Map, Value, ser::PrettyFormatter};
 
+/// Which of Vyne's MCP servers an adapter writes an entry for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Server {
+    /// Vyne Board's `vyne mcp`, with its hooks and instructions.
+    #[default]
+    Board,
+    /// The editor's own API, `vyne mcp --editor`: an MCP entry and nothing else.
+    Editor,
+}
+
+impl Server {
+    /// The name of its entry.
+    pub fn name(self) -> &'static str {
+        match self {
+            Server::Board => claude_code::SERVER,
+            Server::Editor => "vyne-editor",
+        }
+    }
+
+    /// What `vyne` is run with in the configuration of the agent `slug`. The editor's
+    /// server takes the permissions the user granted under that name.
+    pub(crate) fn args(self, slug: &str) -> Vec<&str> {
+        match self {
+            Server::Board => vec!["mcp"],
+            Server::Editor => vec!["mcp", "--editor", "--as", slug],
+        }
+    }
+}
+
 /// Where a configuration applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -44,9 +73,9 @@ pub enum Error {
     Shape { path: PathBuf, what: &'static str },
     /// A hand-written entry of the same name: the board will not write a second one.
     #[error(
-        "{path} already has a `vyne-board` entry that Vyne did not write; remove or rename it first"
+        "{path} already has a `{name}` entry that Vyne did not write; remove or rename it first"
     )]
-    Foreign { path: PathBuf },
+    Foreign { path: PathBuf, name: &'static str },
     #[error("the path of vyne is not valid UTF-8: {0}")]
     Path(PathBuf),
 }

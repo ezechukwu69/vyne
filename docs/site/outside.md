@@ -47,9 +47,35 @@ command's prompts in turn. The exit status is not zero when a call is refused.
 
 ## As an MCP server
 
-`vyne mcp --editor` offers the same calls as tools on standard input and output. In a
-client's configuration, run `vyne` with the arguments `mcp --editor` and set
-`VYNE_TOKEN`.
+`vyne mcp --editor` offers the same calls as tools on standard input and output. Vyne
+must be running when the agent starts it.
+
+## Setting up agents
+
+```bash
+vyne integrations install --editor
+```
+
+This writes a `vyne-editor` MCP server into the configuration of each agent found on
+the machine: Claude Code (and Claude's desktop app), Codex, Gemini CLI, Copilot CLI,
+Cursor, Amp and OpenCode. Not Goose, and not Aider, which has no MCP. It prints what it
+changes; add `--dry-run` to only look. `--agent NAME` picks one, and `--scope project`
+writes the current project's files instead, which hold the path of this machine's
+`vyne`.
+
+- `vyne integrations status --editor` says where it is set up and what each agent may do.
+- `install` again repairs an entry, for example after `vyne` has moved.
+- `vyne integrations uninstall --editor` takes the entries out again.
+
+The [Board's entry](board.md) is separate and is left as it is.
+
+Each agent may only read until you grant more: `M-x grant-outside-access`, with the
+agent's name (`claude-code`, `codex`, `gemini`, `copilot`, `cursor`, `amp` or
+`opencode`). No token goes into its configuration: `--as NAME` in the entry makes Vyne
+look up the grant of that name. `M-x revoke-outside-access` takes it back.
+
+For another client, run `vyne` with the arguments `mcp --editor` and set `VYNE_TOKEN`,
+or add `--as NAME`.
 
 ## The protocol
 

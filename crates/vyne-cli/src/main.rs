@@ -27,7 +27,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne hook EVENT
        vyne engine --background
        vyne relay --remote
-       vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run]
+       vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne mergetool [--socket PATH] BASE LOCAL REMOTE MERGED
@@ -35,7 +35,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne askpass [--socket PATH] PROMPT
        vyne api [--json] [WORD...]
        vyne call [--socket PATH] WHAT [ARG...]
-       vyne mcp --editor [--socket PATH]
+       vyne mcp --editor [--socket PATH] [--as NAME]
        vyne --version | --help";
 
 const HELP: &str = "\
@@ -121,7 +121,10 @@ enum Asked {
         words: Vec<String>,
     },
     /// `vyne mcp --editor`: that API as an MCP server on standard input and output.
-    EditorMcp,
+    /// `agent` names the grant whose permissions it has, without `VYNE_TOKEN`.
+    EditorMcp {
+        agent: Option<String>,
+    },
     Version,
     Help,
     Server {
@@ -149,6 +152,8 @@ enum Asked {
         scope: String,
         dry_run: bool,
         agent: String,
+        /// The editor's own MCP server rather than the board's.
+        editor: bool,
     },
     /// The engine, kept running, with its tray icon.
     Engine,
@@ -204,12 +209,16 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         return (!words.is_empty()).then_some((Asked::Call { words }, socket));
     }
     if verb == "mcp" && rest.first().is_some_and(|first| first == "--editor") {
-        let socket = match &rest[1..] {
-            [] => None,
-            [option, path] if option == "--socket" => Some(PathBuf::from(path)),
-            _ => return None,
-        };
-        return Some((Asked::EditorMcp, socket));
+        let (mut socket, mut agent) = (None, None);
+        let mut options = rest[1..].iter();
+        while let Some(option) = options.next() {
+            match option.as_str() {
+                "--socket" if socket.is_none() => socket = Some(PathBuf::from(options.next()?)),
+                "--as" if agent.is_none() => agent = Some(options.next()?.clone()),
+                _ => return None,
+            }
+        }
+        return Some((Asked::EditorMcp { agent }, socket));
     }
     if verb == "api" {
         let (options, words): (Vec<&String>, Vec<&String>) =
@@ -223,7 +232,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     }
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
     let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
-    let (mut scope, mut dry_run) = (None, false);
+    let (mut scope, mut dry_run, mut editor) = (None, false, false);
     let (mut agent, mut http, mut rotate) = (None, None::<u16>, false);
     let mut files: Vec<PathBuf> = Vec::new();
     let mut rest = rest.iter();
@@ -245,6 +254,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
                 );
             }
             "--dry-run" if verb == "integrations" => dry_run = true,
+            "--editor" if verb == "integrations" => editor = true,
             "--agent" if verb == "integrations" && agent.is_none() => agent = Some(rest.next()?),
             "--http" if verb == "mcp" && http.is_none() => http = Some(rest.next()?.parse().ok()?),
             "--rotate-token" if verb == "mcp" => rotate = true,
@@ -292,7 +302,11 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             action: word?.to_owned(),
             scope: scope.cloned().unwrap_or_else(|| "user".to_owned()),
             dry_run,
-            agent: agent.cloned().unwrap_or_else(|| "claude-code".to_owned()),
+            // The editor is set up in every agent found; the board in one, unless asked.
+            agent: agent
+                .cloned()
+                .unwrap_or_else(|| if editor { "all" } else { "claude-code" }.to_owned()),
+            editor,
         },
         "attach" => Asked::Attach { session, file },
         "stop" => Asked::Stop { force },
@@ -425,7 +439,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
     let say = |text: String| writeln!(io::stdout(), "{text}").map_err(|error| error.to_string());
     match asked {
         Asked::Call { words } => say(outside::call(&socket()?, &words)?)?,
-        Asked::EditorMcp => outside::mcp(&socket()?)?,
+        Asked::EditorMcp { agent } => outside::mcp(&socket()?, agent)?,
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,
@@ -443,7 +457,8 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
             scope,
             dry_run,
             agent,
-        } => engine::integrations(&action, &scope, dry_run, &agent)?,
+            editor,
+        } => engine::integrations(&action, &scope, dry_run, &agent, editor)?,
         Asked::Relay => engine::relay_remote(socket_arg)?,
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -605,6 +620,7 @@ mod tests {
                     scope: "project".to_owned(),
                     dry_run: true,
                     agent: "claude-code".to_owned(),
+                    editor: false,
                 },
                 None,
             ),
@@ -615,6 +631,7 @@ mod tests {
                     scope: "user".to_owned(),
                     dry_run: false,
                     agent: "claude-code".to_owned(),
+                    editor: false,
                 },
                 None,
             ),
@@ -625,8 +642,27 @@ mod tests {
                     scope: "user".to_owned(),
                     dry_run: false,
                     agent: "codex".to_owned(),
+                    editor: false,
                 },
                 None,
+            ),
+            (
+                "integrations status --editor",
+                Asked::Integrations {
+                    action: "status".to_owned(),
+                    scope: "user".to_owned(),
+                    dry_run: false,
+                    agent: "all".to_owned(),
+                    editor: true,
+                },
+                None,
+            ),
+            (
+                "mcp --editor --as codex --socket s",
+                Asked::EditorMcp {
+                    agent: Some("codex".to_owned()),
+                },
+                socket.clone(),
             ),
             ("relay --remote", Asked::Relay, None),
             ("relay --remote --socket s", Asked::Relay, socket.clone()),

@@ -31,6 +31,7 @@ impl Fixture {
             home: self.root.join("home"),
             project: self.root.join("work"),
             vyne: PathBuf::from(vyne),
+            server: crate::Server::Board,
         }
     }
 
