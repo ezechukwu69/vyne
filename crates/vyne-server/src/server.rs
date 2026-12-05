@@ -1485,7 +1485,9 @@ impl Core {
         connection.outbox.push(ServerMessage::Welcome {
             version: VERSION,
             session,
-            accepts: vec!["ui".into(), "open-window".into()],
+            // shortcut: no client reads this for `advances`; one sends it only on a
+            // style that names a family, which an older server never sends.
+            accepts: vec!["ui".into(), "open-window".into(), "advances".into()],
         });
         // A control connection draws nothing.
         if session != 0 && connection.capabilities.style {

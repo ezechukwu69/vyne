@@ -5308,7 +5308,8 @@ impl Editor {
             false => count + 1,
         };
         let heads = open.buffer.selection(window.view)?.ranges().iter();
-        let top = self.top_of(window);
+        // Only paging reads the top.
+        let top = self.top_of(window).filter(|_| pages);
         let mut lines: Vec<usize> = heads
             .map(|range| range.head)
             .chain(top)

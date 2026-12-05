@@ -762,3 +762,29 @@ impl Editor {
         Some(made)
     }
 }
+
+#[cfg(test)]
+mod apart_tests {
+    use super::{Span, apart};
+
+    #[test]
+    fn spans_are_parted_with_the_largest_on_top() {
+        let span = |bytes, scale| Span {
+            bytes,
+            scale,
+            widths: None,
+        };
+        assert_eq!(
+            apart(&[span(0..10, 140), span(3..5, 200)]),
+            [span(0..3, 140), span(3..5, 200), span(5..10, 140)]
+        );
+        assert_eq!(
+            apart(&[span(0..2, 140), span(2..4, 140)]),
+            [span(0..4, 140)]
+        );
+        assert_eq!(
+            apart(&[span(0..0, 140), span(0..0, 120)]),
+            [span(0..0, 140)]
+        );
+    }
+}

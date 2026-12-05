@@ -1103,7 +1103,8 @@ terminal client, and a bad configuration can leave the editor unusable.
       text in prose and headings; (5) checked by capture and with typing timed in a long
       file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
       visual line moves, Evil's columns) must read positions from the layout instead
-      **Half done:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
+      **Built but for some places that were to use it** (Org and help headings, the start
+      screen and plugin surfaces): steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
       `scale` from 1.0 to 3.0, which the window of the app draws, each line as tall as its
       largest face, with the cursor, selections, line numbers and mouse hits following
       the real heights, and lines wrapped by their larger cells; the server fits lines to
@@ -1125,9 +1126,9 @@ terminal client, and a bad configuration can leave the editor unusable.
       count as the widest. Step 5 (2026-12-05): the window is checked by
       the `mixed-sizes` scenario of [the GUI check](docs/checks/gui.md) (scaled headings, a
       wrapped heading with inline code, prose in a proportional family, dark and light),
-      and `latency -- scaled` was run in a debug build at a load average of 5 to 7, twice:
-      with scaled faces the median was 5.6 to 7.3 ms a letter and 4.4 to 5.1 ms a `C-n`,
-      against 3.7 to 5.6 ms and 1.6 to 2.3 ms without. So `C-n` costs two to three times
+      and `latency -- scaled` was run in a debug build at a load average of 5 to 6, twice:
+      with scaled faces the median was 4.9 to 5.0 ms a letter and 3.4 to 3.6 ms a `C-n`,
+      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
       as much, more than the 1.5 times of decision 0009's release figures; a release
       build has not been timed, nor typing in a proportional family, which the latency
       example does not do. Not yet: Org and help headings, the start screen and plugin
@@ -3379,9 +3380,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       counting every face the window's fitting does, and Markdown's `#` and `##` headings
       at 1.4 and 1.2 (diff and help headings stay unscaled). F1d timed typing: 99th
       percentile 1.3 ms with scaled faces, 1.2 ms without, 20,000 lines, once the lines
-      were weighed with one syntax query for the window (painting not included). Left: `gj`/`gk` and paging in
-      a wrapped scaled line, which read no line weights (scripts and commands have none to
-      read); F1c, a family per face
+      were weighed with one syntax query for the window (painting not included). Steps 3 to 5, with
+      `gj`/`gk`, paging and a family per face (F1c), were built on 2026-12-05: see M14.
 - [x] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
