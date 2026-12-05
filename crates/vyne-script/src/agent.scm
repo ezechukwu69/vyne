@@ -886,7 +886,8 @@
     (cond
       [(equal? name "input")
        (hash-insert state (cond [(equal? key "project") 'project] [(equal? key "branch") 'branch]
-                                [(equal? key "host") 'host] [(equal? key "folder") 'folder] [else 'prompt])
+                                [(equal? key "host") 'host] [(equal? key "folder") 'folder]
+                                [(equal? key "user") 'user] [else 'prompt])
                     (ui-event-value event))]
       [(equal? name "choose") (hash-insert state 'agent (string->number (ui-event-value event)))]
       [(and (equal? name "toggle") (equal? key "worktree"))
@@ -909,7 +910,7 @@
       [(and (equal? name "activate") (equal? key "more")) (hash-insert state 'all #t)]
       [(and (equal? name "activate") (equal? key "cancel")) (ui-close! cx %agent-picker) state]
       [else state]))
-  (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note "" 'worktree #f 'branch "" 'host "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
+  (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note "" 'worktree #f 'branch "" 'host "" 'user "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
 
 ;; The branch a worktree of this agent is offered: agent/ and the name with dashes for spaces.
 (define (%agent-branch-of agents n)
@@ -943,8 +944,19 @@
          (vc-git-branch-act (list-ref made 0) "delete" (list-ref made 2) "" #f)
          (string-append " The new worktree and its branch " (list-ref made 2) " were removed.")))))
 
-;; The host the picker is to start the agent on, "" for this machine.
+;; The host chosen or typed in the picker, "" for this machine.
 (define (%agent-host state) (trim (or (hash-try-get state 'host) "")))
+
+;; The host to start the agent on, with the user in it when one is given: user@name.
+(define (%agent-login state)
+  (define host (%agent-host state))
+  (define user (trim (or (hash-try-get state 'user) "")))
+  (define (with prefix)
+    (string-append prefix user "@" (substring host (string-length prefix) (string-length host))))
+  (cond [(or (equal? host "") (equal? user "") (string-contains? host "@")) host]
+        [(starts-with? host "ssh:") (with "ssh:")]
+        [(starts-with? host "tailscale:") (with "tailscale:")]
+        [else (string-append user "@" host)]))
 
 ;; Starting waits for the agent, so it is a task; its answer is "ok" and the session's
 ;; number, or "failed", why, and the worktree made for it (as text) if one was.
@@ -1020,7 +1032,7 @@
   (lambda (cx)
     (ui-open! cx "agent-picker" %agent-picker)
     (ui-set-state! cx %agent-picker
-                   (hash 'agents (%agent-choices) 'agent 0 'project (%agent-default-project cx) 'prompt "" 'note "" 'worktree #f 'branch "" 'host "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
+                   (hash 'agents (%agent-choices) 'agent 0 'project (%agent-default-project cx) 'prompt "" 'note "" 'worktree #f 'branch "" 'host "" 'user "" 'hosts (list) 'folder "" 'clone #t 'carry #f))
     ;; Reading the tailnet runs a program: a task, so the picker opens at once.
     (ui-task! cx %agent-picker "hosts" "agent-hosts-listed"
               (lambda () (map (lambda (h) (string-join h "\t")) (remote-hosts))))))
@@ -1052,13 +1064,17 @@
                                (equal? host (car cells))))
                      (%agent-count-to (length hosts)) hosts)))
    (ui-field "Host         " (%agent-host state) 'key "host" 'width 50)
-   (text "ssh:name, tailscale:name or a name of ~/.ssh/config; keys or an ssh agent, not a password." 'face 'ui-muted 'wrap #t)))
+   (if (equal? host "")
+       (spacer 0)
+       (ui-field "User         " (or (hash-try-get state 'user) "") 'key "user" 'width 50))
+   (text "ssh:name, tailscale:name or a name of ~/.ssh/config. User: empty for the one ssh would use. A password, if the host asks for one, is asked for here when the agent starts."
+         'face 'ui-muted 'wrap #t)))
 
 ;; Starts the agent on another machine, all on a task: is it installed there, then the
 ;; folder (cloned, a new worktree, the uncommitted work carried), then the agent. A terminal
 ;; agent's terminal is started by agent-started, on this thread.
 (define (%agent-begin-remote! cx state choice)
-  (define host (%agent-host state))
+  (define host (%agent-login state))
   (define project (hash-ref state 'project))
   (define folder (trim (or (hash-try-get state 'folder) "")))
   (define clone (or (hash-try-get state 'clone) #f))

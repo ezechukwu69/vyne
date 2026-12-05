@@ -81,7 +81,8 @@ Both kinds of agent can run on another machine, reached with your own `ssh`, so 
 `~/.ssh/config`, keys, ssh agent and jump hosts apply. In the picker (`C-c a s`), **Machine**
 lists this machine, the hosts of `~/.ssh/config` and, when the `tailscale` program is there,
 the machines of your tailnet. Pick one, or type a host in the **Host** field: `ssh:name`,
-`tailscale:name` or just a name. A tailnet machine with Tailscale SSH on is reached with
+`tailscale:name` or just a name. **User** is the user to log in as there; empty is the one
+ssh would use (your `~/.ssh/config`'s `User`, else your own name). `ssh:user@name` works too. A tailnet machine with Tailscale SSH on is reached with
 `tailscale ssh`, any other with `ssh` to its MagicDNS name.
 
 - **Folder there** is the project's folder on that machine: empty means the same path as
@@ -98,15 +99,20 @@ the machines of your tailnet. Pick one, or type a host in the **Host** field: `s
 Before starting, Vyne checks that the agent's program is installed there (`command -v` in
 your login shell, which is also what starts it, so the PATH your profile sets applies). If
 ssh fails, the picker says why: the host is not known, it refused the login, it did not
-answer in time or its host key is not trusted yet. All of this runs beside the editor, so it
-never waits on the network. Vyne cannot type a password: use a key or an ssh agent.
+answer in time or its host key is not trusted. All of this runs beside the editor, so it
+never waits on the network.
+
+**Passwords.** Keys and an ssh agent are used first. If the host asks for a password, a key's
+passphrase, or whether to trust a host key it has not seen, Vyne asks you in a prompt that
+shows dots, as it does for Git's remotes ([how](vc.md)), once: that login opens the one
+shared connection, and everything after rides it without asking. The password is not kept.
 
 An **ACP agent** runs as `ssh -T host` with its output as the protocol. The files it reads
 and writes, the edits whose hunks you decide, and the commands it asks to run are all of that
 machine, through one shared connection (`ControlMaster`, kept 10 minutes). Its edits are
 written there once accepted; they do not go through the buffers here, so `u` does not undo
-them. A **terminal agent** runs in a Vyne terminal as `ssh -t host`, which can ask for a
-password itself. The sessions list (`C-c j`) shows the host beside the project, and the
+them. A **terminal agent** runs in a Vyne terminal as `ssh -t host`, on the shared connection when
+one is open, else asking for its password in the terminal itself. The sessions list (`C-c j`) shows the host beside the project, and the
 terminal's tab is named `*Agent @ host*`.
 
 Vyne does not copy your project to the machine on each start: it uses the folder there, and

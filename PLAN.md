@@ -2811,8 +2811,11 @@ needs its interface. Depends on M7 and M22.
       `command -v` there first, ssh failures said in words, all of it on tasks. Worktrees are
       made there with git there. Also asked for: clone the project there when the folder is
       missing, and carry the uncommitted work over as a git bundle of a snapshot commit,
-      never sending what the folder there has (`carry.rs`). Tested against a fake `ssh`, not
-      a real host. **Not as planned:** remote paths are checked by their words, not
+      never sending what the folder there has (`carry.rs`). A User field (`user@host`), and a
+      password, passphrase or host key asked through `vyne askpass` for the one login of the
+      shared connection (asked for on 2026-12-05). Tested against a fake `ssh`;
+      `VYNE_REMOTE_HOST=ssh:name` runs `tests/remote.rs` against a real host (its one try,
+      rex-vps, has no sshd on its tailnet address, which was said as such). **Not as planned:** remote paths are checked by their words, not
       resolved through links there; a remote agent's accepted edits are written there, not
       through buffers here, so they are not undone with `u`; work is carried only to a new
       clone or worktree

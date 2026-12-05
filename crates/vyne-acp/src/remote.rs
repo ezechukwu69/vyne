@@ -31,6 +31,10 @@ pub struct Remote {
     pub host: String,
     /// The program standing in for `ssh` (or `tailscale`): tests use a script.
     pub program: Option<PathBuf>,
+    /// Variables that make ssh ask for a password, passphrase or host key through the editor
+    /// (`SSH_ASKPASS`), for the one login of the shared connection; empty: keys or an agent
+    /// only. Every later call rides that connection and asks nothing.
+    pub askpass: Vec<(String, String)>,
 }
 
 /// Quotes `text` as one word for a POSIX shell.
@@ -74,13 +78,13 @@ pub fn login(script: &str) -> String {
 pub fn explain(host: &str, stderr: &str) -> String {
     let lower = stderr.to_lowercase();
     let why = if lower.contains("permission denied") {
-        "it refused the login (check your key or ssh agent; Vyne cannot type a password)"
+        "it refused the login (check the user, your key or ssh agent, or the password)"
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
         "the host is not known"
     } else if lower.contains("timed out") || lower.contains("timeout") {
         "it did not answer in time"
     } else if lower.contains("host key verification failed") {
-        "its host key is not trusted yet (connect once with ssh in a terminal)"
+        "its host key is not trusted (it was not accepted, or it changed)"
     } else if lower.contains("connection refused") {
         "it refused the connection (is sshd running?)"
     } else {
@@ -113,6 +117,7 @@ impl Remote {
             via,
             host: host.to_owned(),
             program: None,
+            askpass: Vec::new(),
         }))
     }
 
@@ -207,7 +212,7 @@ impl Remote {
         }
         let argv = self.argv(
             false,
-            true,
+            self.askpass.is_empty(),
             &[
                 "-o",
                 "ControlMaster=auto",
@@ -227,6 +232,7 @@ impl Remote {
         let file = std::fs::File::create(&log).map_err(|e| e.to_string())?;
         let status = Command::new(&argv[0])
             .args(&argv[1..])
+            .envs(self.askpass.iter().map(|(n, v)| (n, v)))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(file)

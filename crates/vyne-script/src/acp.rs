@@ -192,7 +192,7 @@ pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
 /// The same, on another machine: host is `ssh:name` or `tailscale:name`, and the folder is
 /// one there. The agent's program is looked for there first.
 pub(crate) fn acp_start_on(name: String, cwd: String, host: String) -> Result<isize, String> {
-    start(name, cwd, Remote::parse(&host)?)
+    start(name, cwd, remote_of(&host)?)
 }
 
 fn start(name: String, cwd: String, remote: Option<Remote>) -> Result<isize, String> {
@@ -568,6 +568,19 @@ pub(crate) fn acp_write_to_disk(id: isize, write: isize) -> Result<(), String> {
     agent(id)?.write_to_disk(number(write, "write")?)
 }
 
+/// The host of this text, whose login asks for a password, passphrase or host key in the
+/// editor (`vyne askpass`, as Git's remote commands do) when this server allows it.
+fn remote_of(host: &str) -> Result<Option<Remote>, String> {
+    Ok(Remote::parse(host)?.map(|mut remote| {
+        remote.askpass = crate::vcaskpass::environment()
+            .iter()
+            .filter_map(|set| set.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        remote
+    }))
+}
+
 /// The machines an agent can run on, as rows of the host (as `acp-start-on!` takes it), its
 /// name and what it is: the hosts of `~/.ssh/config`, then the tailnet's machines when the
 /// `tailscale` program is there. It runs `tailscale status`, so it is for a task.
@@ -616,7 +629,7 @@ pub(crate) fn remote_hosts() -> Vec<Vec<String>> {
 /// Whether the program is installed on the host, as its login shell finds it; an error says
 /// why not, or why the host could not be reached. It connects, so it is for a task.
 pub(crate) fn remote_check(host: String, program: String) -> Result<(), String> {
-    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    let remote = remote_of(&host)?.ok_or("say which host")?;
     remote.open()?;
     remote.check_program(&program)
 }
@@ -634,7 +647,7 @@ pub(crate) fn remote_prepare(
     carry: bool,
     branch: String,
 ) -> Result<Vec<String>, String> {
-    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    let remote = remote_of(&host)?.ok_or("say which host")?;
     remote.open()?;
     let named = if folder.trim().is_empty() {
         &project
@@ -667,6 +680,6 @@ pub(crate) fn remote_unmake_worktree(
     folder: String,
     branch: String,
 ) -> Result<(), String> {
-    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    let remote = remote_of(&host)?.ok_or("say which host")?;
     carry::unmake_worktree(&remote, &root, &folder, &branch)
 }

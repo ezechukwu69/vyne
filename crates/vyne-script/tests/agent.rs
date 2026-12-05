@@ -469,7 +469,13 @@ fn an_agent_for_a_terminal_on_a_host_runs_through_ssh_in_its_folder_there() {
                         (string-contains? script "claude") (string-contains? script "--x"))
              (error "the script" script))
            (unless (member (list tab "running" "devbox") (agent-terminals)) (error "the host is not kept"))
-           (unless (equal? (%agent-where "proj" "devbox") "proj @ devbox") (error "where"))"#,
+           (unless (equal? (%agent-where "proj" "devbox") "proj @ devbox") (error "where"))
+           (define (login host user) (%agent-login (hash 'host host 'user user)))
+           (unless (equal? (login "ssh:box" "ada") "ssh:ada@box") (error "ssh user"))
+           (unless (equal? (login "tailscale:pi.ts.net" "ada") "tailscale:ada@pi.ts.net") (error "tailscale user"))
+           (unless (equal? (login "box" "ada") "ada@box") (error "plain user"))
+           (unless (equal? (login "ssh:bo@box" "ada") "ssh:bo@box") (error "a user typed stays"))
+           (unless (equal? (login "ssh:box" "") "ssh:box") (error "no user"))"#,
     )
     .unwrap();
     assert!(

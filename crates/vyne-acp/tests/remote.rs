@@ -25,7 +25,7 @@ fn fake_ssh(dir: &Path) -> (Remote, PathBuf) {
     let log = dir.join("ssh.log");
     let program = dir.join("ssh");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \" $* \" in *' -N '*) exit 0;; esac\nfor last; do :; done\nSHELL=/bin/sh exec /bin/sh -c \"$last\"\n",
+        "#!/bin/sh\nprintf '%s askpass=%s\\n' \"$*\" \"$SSH_ASKPASS\" >> '{}'\ncase \" $* \" in *' -N '*) exit 0;; esac\nfor last; do :; done\nSHELL=/bin/sh exec /bin/sh -c \"$last\"\n",
         log.display()
     );
     std::fs::write(&program, script).unwrap();
@@ -37,6 +37,7 @@ fn fake_ssh(dir: &Path) -> (Remote, PathBuf) {
         via: Via::Ssh,
         host: "box".into(),
         program: Some(program),
+        askpass: vec![("SSH_ASKPASS".into(), "/bin/echo".into())],
     };
     (remote, log)
 }
@@ -130,7 +131,10 @@ fn an_acp_agent_runs_through_ssh_and_its_files_and_commands_are_served_there() {
 
     let calls = std::fs::read_to_string(&log).unwrap();
     let quoted = |p: &Path| format!("'{}'", p.display());
-    assert!(calls.contains("ControlMaster=auto"), "{calls}");
+    // The login asks through the editor, not refusing in batch mode; nothing else asks.
+    let login = calls.lines().find(|l| l.contains(" -N ")).unwrap();
+    assert!(login.contains("ControlMaster=auto") && login.ends_with("askpass=/bin/echo"));
+    assert!(!login.contains("BatchMode"), "{login}");
     assert!(calls.contains("fake-acp-agent'\\'' '\\''1'\\''"), "{calls}");
     assert!(
         calls.contains(&format!("cat -- {}", quoted(&file))),
@@ -249,4 +253,73 @@ fn the_project_is_cloned_there_with_unpushed_commits_and_uncommitted_work() {
     assert_eq!(read(elsewhere.join("b.txt")), "unpushed\n");
     assert_eq!(read(elsewhere.join("a.txt")), "changed\n");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Against a real machine, only when `VYNE_REMOTE_HOST` names one (`ssh:name` or
+/// `tailscale:name`): the connection, the program check, a file written and read back, and a
+/// throwaway project cloned there with its uncommitted work, all in `~/vyne-smoke-<pid>`,
+/// which is taken away after. `VYNE_REMOTE_ACP` (an agent's command line, such as
+/// `opencode acp`) also starts that agent there and sees it answer.
+#[test]
+fn a_real_host_when_one_is_named() {
+    let Ok(spec) = std::env::var("VYNE_REMOTE_HOST") else {
+        return;
+    };
+    let remote = Remote::parse(&spec).unwrap().unwrap();
+    if let Err(why) = remote.open() {
+        panic!("{why}");
+    }
+    remote.check_program("sh").unwrap();
+    assert!(
+        remote
+            .check_program("surely-not-installed-anywhere")
+            .is_err()
+    );
+    let home = remote.expand("~").unwrap();
+    let there = format!("{home}/vyne-smoke-{}", std::process::id());
+    let dir = scratch("real");
+    let local = dir.join("local");
+    git(&dir, &["init", "-q", "local"]);
+    std::fs::write(local.join("a.txt"), "one\n").unwrap();
+    git(&local, &["add", "."]);
+    git(&local, &["commit", "-q", "-m", "first"]);
+    std::fs::write(local.join("a.txt"), "changed\n").unwrap();
+    let plan = Plan {
+        clone: true,
+        carry: true,
+        worktree: None,
+    };
+    let done = prepare(&remote, &local, &there, &plan);
+    let read = remote.read(&format!("{there}/a.txt"));
+    let wrote = remote.write(&format!("{there}/b.txt"), "written\n");
+    let back = remote.read(&format!("{there}/b.txt"));
+    let agent = std::env::var("VYNE_REMOTE_ACP").ok().map(|line| {
+        let mut words = line.split_whitespace().map(str::to_owned);
+        let config = Config {
+            name: "real".into(),
+            command: words.next().unwrap(),
+            args: words.collect(),
+            env: vec![],
+            v2: true,
+        };
+        remote.check_program(&config.command)?;
+        let options = Options {
+            remote: Some(remote.clone()),
+            ..Options::new(&there)
+        };
+        let agent = Agent::spawn(&config, options).map_err(|e| e.to_string())?;
+        agent.new_session().map_err(|e| e.to_string())?;
+        let version = agent.with(|s| s.version.number());
+        agent.stop();
+        Ok::<u32, String>(version)
+    });
+    let _ = remote.run(&format!("rm -rf {}", vyne_acp::remote::quote(&there)), b"");
+    std::fs::remove_dir_all(&dir).unwrap();
+    done.unwrap();
+    assert_eq!(read.unwrap(), "changed\n");
+    wrote.unwrap();
+    assert_eq!(back.unwrap(), "written\n");
+    if let Some(agent) = agent {
+        eprintln!("the agent there settled on ACP v{}", agent.unwrap());
+    }
 }
