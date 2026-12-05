@@ -35,6 +35,7 @@ mod pairs;
 pub mod project;
 mod project_search;
 mod prompt;
+pub mod remote;
 mod scan;
 mod script;
 mod search;

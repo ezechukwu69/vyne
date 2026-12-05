@@ -1,0 +1,239 @@
+//! Reading a repository on GitHub or GitLab without cloning it (M23): names such as
+//! `/github:owner/repo:/path`, with `ref@` before the repository for a branch, tag or
+//! commit. The user's own `gh` and `glab` ask the API with their logins, and are never
+//! prompted. Nothing can be written, and no shell or program runs there.
+
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::Value;
+use vyne_core::remote::{At, Name};
+
+use crate::repository;
+
+/// The largest answer taken.
+const MOST: usize = 16 << 20;
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// An entry of a directory: its name, whether it is a directory, and its size if told.
+pub struct Entry {
+    pub name: String,
+    pub directory: bool,
+    pub size: u64,
+}
+
+/// What asks a forge's tool: the program and its arguments, to what it prints.
+type Ask<'a> = &'a dyn Fn(&str, &[String]) -> Result<Vec<u8>, String>;
+
+fn tool(program: &str, arguments: &[String]) -> Result<Vec<u8>, String> {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GLAB_NO_PROMPT", "1")
+        // `glab` would else take its host from the repository it is run in.
+        .current_dir(std::env::temp_dir());
+    repository::run(command, MOST, PATIENCE)
+}
+
+/// Everything but what a URL takes as it is, and `/` if `parts`.
+fn encoded(text: &str, parts: bool) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b) || (parts && b == b'/');
+    text.bytes()
+        .map(|b| match plain(b) {
+            true => char::from(b).to_string(),
+            false => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// The path in the repository: no `/` at either end, and nothing that climbs out of it.
+fn within(name: &Name) -> Result<&str, String> {
+    let path = name.path.trim_matches('/');
+    match path.split('/').any(|part| part == "." || part == "..") {
+        true => Err("a path in a repository has no . or .. in it".to_owned()),
+        false => Ok(path),
+    }
+}
+
+/// The host and the repository: a first part with a dot, before at least two more, is a
+/// host other than the one the tool uses by default.
+fn hosted(text: &str) -> (Option<&str>, &str) {
+    match text.split_once('/') {
+        Some((host, rest)) if host.contains('.') && rest.contains('/') => (Some(host), rest),
+        _ => (None, text),
+    }
+}
+
+/// `api`, the host if one is named, the options, then what is asked for.
+fn arguments(host: Option<&str>, more: &[&str], url: &str) -> Vec<String> {
+    let mut arguments = vec!["api"];
+    if let Some(host) = host {
+        arguments.extend(["--hostname", host]);
+    }
+    arguments.extend(more);
+    arguments.push(url);
+    arguments.into_iter().map(str::to_owned).collect()
+}
+
+fn missing(error: &str) -> bool {
+    error.contains("404")
+}
+
+/// What is at a name, with the files of a directory.
+enum Found {
+    Nothing,
+    Directory(Vec<Entry>),
+    File(Vec<u8>),
+}
+
+fn entries(listed: &[Value], directory: &str) -> Vec<Entry> {
+    listed
+        .iter()
+        .filter_map(|entry| {
+            let name = entry["name"].as_str()?;
+            // Names from the other side are names and nothing else.
+            let fine = !matches!(name, "" | "." | "..")
+                && !name.chars().any(|c| c == '/' || c.is_control());
+            fine.then(|| Entry {
+                name: name.to_owned(),
+                directory: entry["type"].as_str() == Some(directory),
+                size: entry["size"].as_u64().unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+fn github(name: &Name, ask: Ask) -> Result<Found, String> {
+    let path = within(name)?;
+    let (host, repository) = hosted(&name.host);
+    let mut url = format!("repos/{repository}/contents/{}", encoded(path, true));
+    if let Some(reference) = &name.user {
+        url.push_str(&format!("?ref={}", encoded(reference, false)));
+    }
+    let api = |more: &[&str]| ask("gh", &arguments(host, more, &url));
+    let said = match api(&[]) {
+        Ok(said) => said,
+        Err(why) if missing(&why) && !path.is_empty() => return Ok(Found::Nothing),
+        Err(why) => return Err(why),
+    };
+    match serde_json::from_slice(&said).map_err(|why| why.to_string())? {
+        Value::Array(listed) => Ok(Found::Directory(entries(&listed, "dir"))),
+        about if about["type"] == "file" => {
+            api(&["-H", "Accept: application/vnd.github.raw+json"]).map(Found::File)
+        }
+        _ => Err("only files and directories of a repository can be read".to_owned()),
+    }
+}
+
+fn gitlab(name: &Name, ask: Ask) -> Result<Found, String> {
+    let path = within(name)?;
+    let (host, repository) = hosted(&name.host);
+    let project = encoded(repository, false);
+    let reference = encoded(name.user.as_deref().unwrap_or("HEAD"), false);
+    let api = |url: String, more: &[&str]| ask("glab", &arguments(host, more, &url));
+    if !path.is_empty() {
+        let file = encoded(path, false);
+        let url = format!("projects/{project}/repository/files/{file}/raw?ref={reference}");
+        match api(url, &[]) {
+            Ok(bytes) => return Ok(Found::File(bytes)),
+            Err(why) if missing(&why) => {}
+            Err(why) => return Err(why),
+        }
+    }
+    let url = format!(
+        "projects/{project}/repository/tree?per_page=100&ref={reference}&path={}",
+        encoded(path, false)
+    );
+    let said = match api(url, &["--paginate"]) {
+        Ok(said) => said,
+        Err(why) if missing(&why) && !path.is_empty() => return Ok(Found::Nothing),
+        Err(why) => return Err(why),
+    };
+    // One array for each page.
+    let mut listed = Vec::new();
+    for page in serde_json::Deserializer::from_slice(&said).into_iter::<Vec<Value>>() {
+        listed.extend(page.map_err(|why| why.to_string())?);
+    }
+    Ok(match listed.is_empty() && !path.is_empty() {
+        true => Found::Nothing,
+        false => Found::Directory(entries(&listed, "tree")),
+    })
+}
+
+fn find(name: &Name, ask: Ask) -> Result<Found, String> {
+    match name.method.as_str() {
+        "github" => github(name, ask),
+        _ => gitlab(name, ask),
+    }
+}
+
+/// As `vyne_core::remote::read`, for a repository on a forge.
+pub fn read(name: &Name) -> Result<(std::path::PathBuf, At), String> {
+    let at = match find(name, &tool)? {
+        Found::Nothing => At::Nothing,
+        Found::Directory(_) => At::Directory,
+        Found::File(bytes) => At::File(bytes),
+    };
+    let path = within(name)?;
+    Ok((name.at(&format!("/{path}")), at))
+}
+
+/// What is in a directory of a repository on a forge, none if there is no such one.
+pub fn list(name: &Name) -> Result<Vec<Entry>, String> {
+    match find(name, &tool)? {
+        Found::Directory(entries) => Ok(entries),
+        Found::Nothing => Ok(Vec::new()),
+        Found::File(_) => Err("it is not a directory".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repository_is_asked_of_the_api_and_names_are_encoded() {
+        let name = Name::parse("/github:feature/x@o/r:/a b/c?d").unwrap();
+        let ask = |program: &str, arguments: &[String]| {
+            assert_eq!(program, "gh");
+            let url = arguments.last().unwrap();
+            assert_eq!(url, "repos/o/r/contents/a%20b/c%3Fd?ref=feature%2Fx");
+            match arguments.len() {
+                2 => Ok(br#"{"type":"file"}"#.to_vec()),
+                _ => Ok(b"raw".to_vec()),
+            }
+        };
+        assert!(matches!(find(&name, &ask), Ok(Found::File(b)) if b == b"raw"));
+        let gone = |_: &str, _: &[String]| Err("gh: Not Found (HTTP 404)".to_owned());
+        assert!(matches!(find(&name, &gone), Ok(Found::Nothing)));
+
+        let name = Name::parse("/gitlab:group/sub/project:/").unwrap();
+        let ask = |program: &str, arguments: &[String]| {
+            assert_eq!(program, "glab");
+            let url = arguments.last().unwrap();
+            assert!(url.starts_with("projects/group%2Fsub%2Fproject/repository/tree?"));
+            Ok(br#"[{"name":"src","type":"tree"}][{"name":"a/b","type":"blob"}]"#.to_vec())
+        };
+        let Ok(Found::Directory(listed)) = find(&name, &ask) else {
+            panic!("a directory");
+        };
+        assert_eq!(listed.len(), 1, "a name with a / is left out");
+        assert!(listed[0].directory && listed[0].name == "src");
+        let climbing = Name::parse("/github:o/r:/../x").unwrap();
+        assert!(find(&climbing, &gone).is_err());
+    }
+
+    #[test]
+    #[ignore = "asks github.com and gitlab.com with the user's gh and glab"]
+    fn a_public_repository_is_read() {
+        let name = Name::parse("/github:rust-lang/rustlings:/README.md").unwrap();
+        assert!(matches!(read(&name), Ok((_, At::File(_)))));
+        let top = Name::parse("/github:rust-lang/rustlings:/").unwrap();
+        assert!(list(&top).unwrap().iter().any(|e| e.name == "README.md"));
+        let name = Name::parse("/gitlab:gitlab.com/gitlab-org/cli:/README.md").unwrap();
+        assert!(matches!(read(&name), Ok((_, At::File(_)))));
+        let top = Name::parse("/gitlab:gitlab.com/gitlab-org/cli:/").unwrap();
+        assert!(list(&top).unwrap().iter().any(|e| e.name == "README.md"));
+    }
+}

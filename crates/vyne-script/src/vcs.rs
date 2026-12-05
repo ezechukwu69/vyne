@@ -3,13 +3,16 @@
 //! The parsers are functions of bytes and text, so that they are tested alone. See
 //! `docs/features/vc.md`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
 use vyne_core::markdown::Rendered;
 use vyne_core::{COMPARED_BYTES, diff};
+
+use vyne_core::remote::{self, Name};
 
 use crate::repository;
 
@@ -242,6 +245,9 @@ pub(crate) fn parse_diff(text: &str) -> Vec<FileDiff> {
 /// The repository a path is in: its root, and "git", or "jj" if there is a `.jj`
 /// (a repository with both is Jujutsu's).
 fn find(path: &Path) -> Option<(String, &'static str)> {
+    if let Some(name) = Name::of(path) {
+        return find_there(path, &name);
+    }
     let root = path
         .ancestors()
         .find(|one| one.join(".jj").exists() || one.join(".git").exists())?;
@@ -251,6 +257,36 @@ fn find(path: &Path) -> Option<(String, &'static str)> {
         "git"
     };
     Some((root.to_str()?.to_owned(), kind))
+}
+
+/// As [`find`] on another machine, where only Git is looked for, once for a directory.
+// shortcut: Jujutsu's repositories there are not looked for, and a repository made or
+// removed while the editor runs is not noticed. Ask again after a while if that matters.
+fn find_there(path: &Path, name: &Name) -> Option<(String, &'static str)> {
+    static FOUND: Mutex<Vec<(PathBuf, Option<String>)>> = Mutex::new(Vec::new());
+    let found = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = found().iter().find(|(at, _)| at == path).cloned();
+    let root = match known {
+        Some((_, root)) => root,
+        None => {
+            // The directory above, if the name is of a file.
+            let script = format!(
+                r#"p={}
+[ -d "$p" ] || p=$(dirname "$p")
+cd "$p" && git rev-parse --show-toplevel"#,
+                name.shell_path()
+            );
+            let cancelled = || !crate::tasks::wanted();
+            let out = remote::run(name, &script, Vec::new(), &cancelled, remote::PATIENCE).ok()?;
+            let said = String::from_utf8(out.stdout).ok()?;
+            let said = said.trim_end_matches(['\n', '\r']);
+            let root = (out.code == 0 && said.starts_with('/'))
+                .then(|| name.at(said).display().to_string());
+            found().push((path.to_owned(), root.clone()));
+            root
+        }
+    };
+    Some((root?, "git"))
 }
 
 pub(crate) fn absolute(path: &str) -> Result<&Path, String> {
@@ -890,9 +926,31 @@ pub(crate) fn inside(path: &str) -> Result<&str, String> {
     }
 }
 
+/// As [`apply_patch`], once, on another machine, where the patch is Git's input.
+fn apply_there(root: &Path, patch: &str, flags: &[&str], check: bool) -> Result<(), String> {
+    let mut git = repository::git(root);
+    git.args(["apply", "--whitespace=nowarn"]).args(flags);
+    if check {
+        git.arg("--check");
+    }
+    git.arg("-");
+    let (machine, script) = repository::there(&git).ok_or("not on another machine")?;
+    let cancelled = || !crate::tasks::wanted();
+    let patch = patch.as_bytes().to_vec();
+    let out = remote::run(&machine, &script, patch, &cancelled, remote::PATIENCE)?;
+    match out.code {
+        0 => Ok(()),
+        _ => Err(format!("Git failed: {}", out.problem())),
+    }
+}
+
 /// Runs `git apply` of a patch twice: with `--check`, and then for real only if that
 /// passed. The patch is a file of its own, as the runner gives Git no input.
 fn apply_patch(root: &Path, patch: &str, flags: &[&str]) -> Result<(), String> {
+    if Name::of(root).is_some() {
+        return apply_there(root, patch, flags, true)
+            .and_then(|()| apply_there(root, patch, flags, false));
+    }
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let file = std::env::temp_dir().join(format!(
         "vyne-patch-{}-{}",

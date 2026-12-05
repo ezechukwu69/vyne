@@ -164,6 +164,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_copy_of_a_file_of_another_machine_stays_here_and_private() {
+        let directory = env::temp_dir().join(format!("vyne-r-there-{}", process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let copies = Copies::new(directory.clone());
+        copies
+            .keep(Path::new("/ssh:me@box:/etc/secret"), b"text")
+            .unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&directory), 0o700);
+        let kept: Vec<_> = fs::read_dir(&directory).unwrap().collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(mode(&kept[0].as_ref().unwrap().path()), 0o600);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
     fn a_run_keeps_its_own_copy_and_finds_only_those_of_others() {
         let directory = env::temp_dir().join(format!("vyne-r-{}", process::id()));
         let _ = fs::remove_dir_all(&directory);

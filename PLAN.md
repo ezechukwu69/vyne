@@ -3022,21 +3022,33 @@ machine, as in VS Code's remote development, is also wanted is not decided.
 **Risk:** a slow or dead connection can stall whatever waits on it; a broken save can
 destroy a file; credentials must not leak; some features expect a local filesystem.
 
-- [ ] Remote file names, parsed in one place and accepted wherever a file name is:
-      opening, saving, completion, recent files and the directory editor
-- [ ] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
+- [x] Remote file names, parsed in one place and accepted wherever a file name is:
+      opening, saving, completion, recent files and the directory editor (done:
+      [`/ssh:user@host#port:/path`](docs/site/remote.md), also `/tailscale:`;
+      `vyne_core::remote`)
+- [x] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
       jump hosts apply; share one connection per host; ask for passwords and unknown
       host keys in the minibuffer; store no passwords and never weaken host key checks
-- [ ] All remote work runs on workers with timeouts and cancellation
-- [ ] Safe saving: replace atomically, keep permissions and ownership, notice changes
+      (done: through the version control askpass; the prompt itself has not been tried
+      against a host that asks)
+- [x] All remote work runs on workers with timeouts and cancellation (done: threads of
+      their own in the server; finding a repository's root waits on the script thread)
+- [x] Safe saving: replace atomically, keep permissions and ownership, notice changes
       made on the other machine, and keep the buffer when the connection drops
-- [ ] Directory editor (M3) on remote directories
-- [ ] From a remote buffer, processes and compilation (M7), search (M17), version
-      control (M9) and the terminal (M22) run on that machine
-- [ ] Other methods, such as `sudo` and containers, can be added by Scheme packages
-- [ ] Autosave copies of remote files stay private on the local machine
-- [ ] Names and contents from the other machine are untrusted: they cannot run
-      anything locally
+- [x] Directory editor (M3) on remote directories (done: within one machine)
+- [x] From a remote buffer, processes and compilation (M7), search (M17), version
+      control (M9) and the terminal (M22) run on that machine (done: Git only, and
+      what reads a repository's own files, such as merge and rebase state, does not
+      work there; the remote terminal has no automatic test)
+- [x] Other methods, such as `sudo` and containers, can be added by Scheme packages
+      (done: `add-remote-method!`)
+- [x] Autosave copies of remote files stay private on the local machine
+- [x] Names and contents from the other machine are untrusted: they cannot run
+      anything locally (done: no language servers, `.editorconfig` or local Git for
+      them; paths printed there stay there)
+- [x] Read GitHub and GitLab repositories without cloning (asked for by the owner on
+      2026-12-05) (done: `/github:owner/repo:/path`, `/gitlab:group/project:/path`,
+      read-only, through `gh api` and `glab api`, no shell)
 
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays

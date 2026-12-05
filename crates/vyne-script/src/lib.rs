@@ -20,6 +20,8 @@ mod packages;
 mod pending;
 mod projects;
 mod redefine;
+mod remote_directories;
+pub mod remote_forge;
 pub mod repository;
 mod runtime;
 mod sources;
@@ -53,7 +55,7 @@ pub use terminals::{
     VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
     set_card_lookup,
 };
-pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request};
+pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request, ssh_askpass_variables};
 pub use vcjj::note_socket;
 pub use vcmerge::request_mergetool;
 pub use vcsplit::{check_tree, request_diffedit};

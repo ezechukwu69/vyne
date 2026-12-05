@@ -20,6 +20,10 @@ const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 /// Whether a file is shown as a picture, going by its extension.
 pub(super) fn is_picture(path: &std::path::Path) -> bool {
+    // A picture is read from this machine's disk, so one on another is not.
+    if crate::remote::Name::of(path).is_some() {
+        return false;
+    }
     let extension = path.extension().and_then(|extension| extension.to_str());
     extension.is_some_and(|extension| {
         PICTURES

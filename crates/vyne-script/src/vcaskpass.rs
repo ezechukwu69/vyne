@@ -227,6 +227,15 @@ pub(crate) fn environment() -> Vec<String> {
     }
 }
 
+/// [`environment`] as pairs, for the editor's own logins to other machines (M23).
+pub fn ssh_askpass_variables() -> Vec<(String, String)> {
+    environment()
+        .iter()
+        .filter_map(|set| set.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-askpass-next", next);
     engine.register_fn("vc-askpass-answer", |ticket: String, secret: String| {

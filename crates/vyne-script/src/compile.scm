@@ -276,7 +276,7 @@
                    (if (> (length place) 4) (list-ref place 4) "")))
   (set! %compile-ats (hash-insert %compile-ats name (string->number (car place))))
   (when beside (use-other-window! cx))
-  (open-file! cx (%compile-join directory file))
+  (open-file! cx (%remote-file directory (%compile-join directory file)))
   (if column
       (show-at-place! cx line (max 0 (- column 1)))
       (show-at-line! cx line)))

@@ -595,10 +595,15 @@ fn command(
         "GIT_SEQUENCE_EDITOR",
         sequence_editor.as_deref().unwrap_or("true"),
     );
+    // On another machine, Git asks nothing: its own keys and helpers are used there.
+    let here = vyne_core::remote::Name::of(root).is_none();
     if reaches {
         // The environment's list is the one that holds over the repository's own.
         git.env("GIT_ALLOW_PROTOCOL", PROTOCOLS.join(":"));
-        let asking = crate::vcaskpass::environment();
+        let asking = match here {
+            true => crate::vcaskpass::environment(),
+            false => Vec::new(),
+        };
         if asking.is_empty() {
             git.env("SSH_ASKPASS_REQUIRE", "never");
             // Empty, so that Git does not look for a program in its settings either.
@@ -633,6 +638,11 @@ fn command(
     line.extend(
         git.get_args()
             .map(|argument| argument.to_string_lossy().into_owned())
+            // The process runs in the repository's directory, on whichever machine.
+            .map(|argument| match vyne_core::remote::Name::parse(&argument) {
+                Some(name) => name.path,
+                None => argument,
+            })
             .filter(|argument| !(verb == "stash-push" && argument == "--literal-pathspecs")),
     );
     Ok(line)
