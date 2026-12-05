@@ -6,6 +6,7 @@ command agent-close
 command agent-edit-plan
 command agent-fold-step
 command agent-full-output
+command agent-hosts-listed
 command agent-mention
 command agent-mention-buffer
 command agent-mention-file
@@ -1183,6 +1184,7 @@ function (acp-set-config! session option value)
 function (acp-set-v2! name v2)
 function (acp-snapshot session)
 function (acp-start! name folder)
+function (acp-start-on! name folder host)
 function (acp-stop! session)
 function (acp-take-changed! session)
 function (acp-take-writes! session)
@@ -1195,6 +1197,7 @@ function (add-project-finder! name procedure)
 function (agent-terminal-ended! tab gone)
 function (agent-terminal-jump-asked)
 function (agent-terminal-launch! title program args directory)
+function (agent-terminal-launch-on! title program args directory host)
 function (agent-terminal-take!)
 function (agent-terminal-wakes-take!)
 function (agent-terminals)
@@ -1484,6 +1487,10 @@ function (refresh-buffer-text-faced-at! cx name text line specs)
 function (refresh-markdown-text! cx name markdown)
 function (regexp-lines patterns text)
 function (remember-project! root)
+function (remote-check! host program)
+function (remote-hosts)
+function (remote-prepare! host project folder clone carry branch)
+function (remote-unmake-worktree! host root folder branch)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)

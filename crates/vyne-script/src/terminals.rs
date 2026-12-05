@@ -27,6 +27,8 @@ struct Tabs {
     jump: Option<String>,
     /// Text to type into an agent's terminal, from the Board's wake-up: tab, text.
     wakes: Vec<(String, String)>,
+    /// The host each remote agent's tab runs on.
+    hosts: BTreeMap<String, String>,
     made: u64,
 }
 
@@ -35,6 +37,7 @@ static TABS: Mutex<Tabs> = Mutex::new(Tabs {
     known: BTreeMap::new(),
     jump: None,
     wakes: Vec::new(),
+    hosts: BTreeMap::new(),
     made: 0,
 });
 
@@ -174,6 +177,32 @@ pub(crate) fn agent_terminal_launch(
         .map_err(|e| e.to_string())
 }
 
+/// Queues an agent's command line for a terminal on another machine: `ssh -t host` (or
+/// `tailscale ssh`) runs it in the folder there. Returns the tab's name.
+pub(crate) fn agent_terminal_launch_on(
+    title: String,
+    program: String,
+    args: Vec<String>,
+    directory: String,
+    host: String,
+) -> Result<String, String> {
+    let Some(remote) = vyne_acp::remote::Remote::parse(&host)? else {
+        return agent_terminal_launch(title, program, args, directory);
+    };
+    let script = vyne_acp::remote::in_folder(&directory, &program, &args, &[]);
+    // A terminal can ask for a password, so no BatchMode.
+    let argv = remote.argv(true, false, &["-o", "ControlMaster=no"], &script);
+    let here = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
+    let tab = agent_terminal_launch(
+        format!("{title} @ {}", remote.host),
+        argv[0].clone(),
+        argv[1..].to_vec(),
+        here.display().to_string(),
+    )?;
+    tabs().hosts.insert(tab.clone(), remote.host);
+    Ok(tab)
+}
+
 /// What waits to be started, as rows of the tab, the directory and the command, and forgets it.
 pub(crate) fn agent_terminal_take() -> Vec<Vec<String>> {
     let taken = std::mem::take(&mut tabs().pending);
@@ -188,10 +217,10 @@ pub(crate) fn agent_terminal_take() -> Vec<Vec<String>> {
 }
 
 /// The terminals started for agents: the tab, the state (running, exited or gone) and the
-/// directory is not kept here.
+/// host it runs on ("" for this machine). The directory is not kept here.
 pub(crate) fn agent_terminals() -> Vec<Vec<String>> {
-    tabs()
-        .known
+    let held = tabs();
+    held.known
         .iter()
         .map(|(tab, status)| {
             let state = match status {
@@ -199,7 +228,8 @@ pub(crate) fn agent_terminals() -> Vec<Vec<String>> {
                 TerminalStatus::Exited(_) => "exited",
                 TerminalStatus::Gone => "gone",
             };
-            row([tab.as_str(), state])
+            let host = held.hosts.get(tab).map_or("", String::as_str);
+            row([tab.as_str(), state, host])
         })
         .collect()
 }

@@ -345,9 +345,9 @@ fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
                         (equal? (list-tail (car mine) 2)
                                 (list "env" (string-append "VYNE_BOARD_TERMINAL=" tab) "claude" "--x")))
              (error "not queued as an env command" mine))
-           (unless (member (list tab "running") (agent-terminals)) (error "not known"))
+           (unless (member (list tab "running" "") (agent-terminals)) (error "not known"))
            (agent-terminal-ended! tab #f)
-           (unless (member (list tab "exited") (agent-terminals)) (error "not ended"))"#,
+           (unless (member (list tab "exited" "") (agent-terminals)) (error "not ended"))"#,
     )
     .unwrap();
     // A relative folder is refused.
@@ -452,4 +452,52 @@ fn a_worktree_made_for_an_agent_that_did_not_start_is_taken_away() {
     assert_ne!(git(&["branch", "--list", "agent/try"]), "");
     let _ = std::fs::remove_dir_all(made.parent().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_agent_for_a_terminal_on_a_host_runs_through_ssh_in_its_folder_there() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define tab (agent-terminal-launch-on! "Remote test" "claude" (list "--x") "~/my work" "ssh:devbox"))
+           (unless (string-contains? tab "@ devbox") (error "the tab names the host" tab))
+           (define mine (car (filter (lambda (r) (equal? (car r) tab)) (agent-terminal-take!))))
+           (define command (list-tail mine 2))
+           (unless (and (member "ssh" command) (member "-t" command) (member "devbox" command))
+             (error "not an ssh -t command" command))
+           (define script (car (reverse command)))
+           (unless (and (string-contains? script "HOME") (string-contains? script "/my work")
+                        (string-contains? script "claude") (string-contains? script "--x"))
+             (error "the script" script))
+           (unless (member (list tab "running" "devbox") (agent-terminals)) (error "the host is not kept"))
+           (unless (equal? (%agent-where "proj" "devbox") "proj @ devbox") (error "where"))"#,
+    )
+    .unwrap();
+    assert!(
+        s.eval(r#"(agent-terminal-launch-on! "x" "claude" (list) "~" "ssh:-oProxyCommand=x")"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_host_that_cannot_be_reached_is_said_in_the_picker() {
+    let mut s = Server::new();
+    s.command(
+        "t-begin",
+        "C-c 1",
+        r#"(ui-open! cx "agent-picker" %agent-picker)
+           (ui-set-state! cx %agent-picker
+             (%agent-begin! cx (hash 'agents (%agent-choices) 'agent 0 'project "/tmp" 'prompt "" 'note ""
+                                     'worktree #f 'branch "" 'host "ssh:vyne-test.invalid" 'hosts (list)
+                                     'folder "" 'clone #f 'carry #f)))"#,
+    );
+    s.run("C-c 1");
+    let note = |s: &mut Server| {
+        s.eval(r#"(unless (string-contains? (hash-ref (ui-state "*agent-start*") 'note) "Cannot reach vyne-test.invalid") (error (hash-ref (ui-state "*agent-start*") 'note)))"#)
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while let Err(why) = note(&mut s) {
+        assert!(Instant::now() < end, "{why}");
+        s.take_reports();
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

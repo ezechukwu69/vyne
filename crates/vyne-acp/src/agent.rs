@@ -22,6 +22,7 @@ use crate::hunks::Hunk;
 use crate::model::{
     Answer, Ask, AskKind, Entry, FileAsk, PermissionOption, Role, State, Turn, short,
 };
+use crate::remote::{Remote, in_folder, under};
 use crate::rpc::{Inbound, Rpc, RpcError};
 use crate::terminals::{Terminal, Terminals};
 use crate::version::{Refused, Version, initialize_params, settle};
@@ -55,6 +56,9 @@ pub struct Options {
     /// Write files that were accepted straight away. The editor says no and takes the writes
     /// (`Agent::take_writes`) so that they land in buffers as the agent's own undo step.
     pub write_through: bool,
+    /// The machine the agent runs on, when not this one: `cwd` is a folder there, and the
+    /// files and commands it asks for are read, written and run there.
+    pub remote: Option<Remote>,
 }
 
 impl Options {
@@ -65,6 +69,23 @@ impl Options {
             headless: false,
             mcp: Vec::new(),
             write_through: true,
+            remote: None,
+        }
+    }
+
+    /// The text of a file, here or on the remote.
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        match &self.remote {
+            Some(remote) => remote.read(&path.display().to_string()),
+            None => std::fs::read_to_string(path),
+        }
+    }
+
+    /// Writes a file, here or on the remote.
+    fn write(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        match &self.remote {
+            Some(remote) => remote.write(&path.display().to_string(), text),
+            None => std::fs::write(path, text),
         }
     }
 }
@@ -134,10 +155,28 @@ impl std::fmt::Display for StartError {
 impl Agent {
     /// Starts the program and talks to it.
     pub fn spawn(config: &Config, options: Options) -> Result<Agent, StartError> {
-        let mut child = Command::new(&config.command)
-            .args(&config.args)
-            .envs(config.env.iter().map(|(n, v)| (n, v)))
-            .current_dir(&options.cwd)
+        let mut command = match &options.remote {
+            // No terminal, so the agent's output is the protocol and nothing else.
+            Some(remote) => remote.command(
+                false,
+                true,
+                &in_folder(
+                    &options.cwd.display().to_string(),
+                    &config.command,
+                    &config.args,
+                    &config.env,
+                ),
+            ),
+            None => {
+                let mut command = Command::new(&config.command);
+                command
+                    .args(&config.args)
+                    .envs(config.env.iter().map(|(n, v)| (n, v)))
+                    .current_dir(&options.cwd);
+                command
+            }
+        };
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -345,6 +384,10 @@ impl Agent {
 
     /// Replaces the unsaved buffers the agent reads (`fs/read_text_file`) in place of files.
     pub fn set_overlay(&self, buffers: HashMap<String, String>) {
+        // This machine's buffers are not the remote's files, even at the same path.
+        if self.options.remote.is_some() {
+            return;
+        }
         *lock(&self.shared.overlay) = buffers;
     }
 
@@ -763,7 +806,7 @@ impl Agent {
     /// Writes an accepted file, or hands it to the editor to put in its buffer.
     fn put(&self, rpc_id: &Value, path: &str, text: String) -> Result<(), String> {
         if self.options.write_through {
-            let done = std::fs::write(path, &text);
+            let done = self.options.write(Path::new(path), &text);
             lock(&self.shared.overlay).remove(path);
             return self
                 .rpc
@@ -983,6 +1026,17 @@ fn permission(ctx: &Ctx, id: &Value, params: &Value) -> Option<Result<Value, Rpc
 /// Resolves a path the agent named: absolute, and under the project.
 fn inside(ctx: &Ctx, path: &str) -> Result<PathBuf, RpcError> {
     let path = Path::new(path);
+    // The remote's files are not here to resolve: they are checked by their words.
+    if ctx.options.remote.is_some() {
+        return if ctx.roots.iter().any(|root| under(root, path)) {
+            Ok(path.to_path_buf())
+        } else {
+            Err(RpcError::new(
+                RpcError::INVALID_PARAMS,
+                "the path must be absolute and inside the project",
+            ))
+        };
+    }
     if !path.is_absolute() {
         return Err(RpcError::new(
             RpcError::INVALID_PARAMS,
@@ -1018,7 +1072,10 @@ fn read_file(ctx: &Ctx, params: &Value) -> Result<Value, RpcError> {
     let real = inside(ctx, path)?;
     let text = match lock(&ctx.shared.overlay).get(path) {
         Some(text) => text.clone(),
-        None => std::fs::read_to_string(&real).map_err(|e| RpcError::new(-32002, e.to_string()))?,
+        None => ctx
+            .options
+            .read(&real)
+            .map_err(|e| RpcError::new(-32002, e.to_string()))?,
     };
     let from = params["line"]
         .as_u64()
@@ -1038,7 +1095,7 @@ fn write_file(ctx: &Ctx, id: &Value, params: &Value) -> Option<Result<Value, Rpc
     let old = lock(&ctx.shared.overlay)
         .get(path)
         .cloned()
-        .or_else(|| std::fs::read_to_string(&real).ok())
+        .or_else(|| ctx.options.read(&real).ok())
         .unwrap_or_default();
     let grant = lock(&ctx.shared.grants).remove(path);
     // A permission already said which hunks: only those are written.
@@ -1078,7 +1135,7 @@ fn write_file(ctx: &Ctx, id: &Value, params: &Value) -> Option<Result<Value, Rpc
 
 fn put_from(ctx: &Ctx, id: &Value, path: &str, text: String) -> Option<Result<Value, RpcError>> {
     if ctx.options.write_through {
-        let done = std::fs::write(path, &text);
+        let done = ctx.options.write(Path::new(path), &text);
         lock(&ctx.shared.overlay).remove(path);
         return Some(
             done.map(|()| Value::Null)
@@ -1173,8 +1230,17 @@ fn create_terminal(ctx: &Ctx, id: &Value, params: &Value) -> Result<(), RpcError
             None => ctx.options.cwd.clone(),
         };
         let limit = params["outputByteLimit"].as_u64().map(|l| l as usize);
-        let terminal = Terminal::start(command, &args, &env, &cwd, limit)
-            .map_err(|e| RpcError::new(-32000, format!("cannot run {command}: {e}")))?;
+        let terminal = match &ctx.options.remote {
+            Some(remote) => {
+                let script = in_folder(&cwd.display().to_string(), command, &args, &env);
+                let argv = remote.argv(false, true, &["-o", "ControlMaster=no"], &script);
+                // shortcut: killing the local ssh ends a command on the remote only when it
+                // stops at the closed connection; kill by its remote pid if one outlives it.
+                Terminal::start(&argv[0], &argv[1..], &[], &std::env::temp_dir(), limit)
+            }
+            None => Terminal::start(command, &args, &env, &cwd, limit),
+        }
+        .map_err(|e| RpcError::new(-32000, format!("cannot run {command}: {e}")))?;
         let terminal_id = lock(&ctx.shared.terminals).add(terminal);
         Ok(json!({"terminalId": terminal_id}))
     })();
@@ -1246,7 +1312,9 @@ impl Agent {
         };
         let ctx = self.ctx();
         let done = inside(&ctx, &write.path).and_then(|path| {
-            std::fs::write(path, &write.text).map_err(|e| RpcError::new(-32000, e.to_string()))
+            self.options
+                .write(&path, &write.text)
+                .map_err(|e| RpcError::new(-32000, e.to_string()))
         });
         let said = done.map(|_| ()).map_err(|e| e.to_string());
         self.wrote(id, said.clone());

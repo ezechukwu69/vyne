@@ -82,6 +82,7 @@ impl VyneAcpAgent for VyneAcp {
             headless: true,
             mcp: request.tools.clone(),
             write_through: false,
+            remote: None,
         };
         let agent = Agent::spawn(config, options)
             .map_err(|e: StartError| AcpError::Start(e.to_string()))?;

@@ -20,6 +20,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
 | `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
 | `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
+| `agent-hosts-listed` |  | Show the machines an agent can run on in the picker: the hosts of ~/.ssh/config and the tailnet's. |
 | `agent-mode` |  | Show this buffer as an agent surface. |
 | `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
 | `agent-model-chosen` |  | Set the model the user chose. |

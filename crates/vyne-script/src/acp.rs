@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use vyne_acp::carry::{self, Plan};
 use vyne_acp::model::{AskKind, Entry, Role, ToolStatus, Turn};
+use vyne_acp::remote::{self, Remote};
 use vyne_acp::{Agent, Answer, Config, Options, registry};
 
 use crate::monitor::{self, Stop, Tracked};
@@ -184,18 +186,40 @@ pub(crate) fn program_on_path(program: String) -> bool {
 /// Starts the agent of this name in this folder, and a session in it. It waits for the
 /// agent, so it is for a task, not a command. Returns the session's number.
 pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
+    start(name, cwd, None)
+}
+
+/// The same, on another machine: host is `ssh:name` or `tailscale:name`, and the folder is
+/// one there. The agent's program is looked for there first.
+pub(crate) fn acp_start_on(name: String, cwd: String, host: String) -> Result<isize, String> {
+    start(name, cwd, Remote::parse(&host)?)
+}
+
+fn start(name: String, cwd: String, remote: Option<Remote>) -> Result<isize, String> {
     let config = configs()
         .into_iter()
         .find(|c| c.name == name)
         .ok_or_else(|| format!("there is no agent named {name}"))?;
-    if !registry::on_path(&config.command) {
-        return Err(format!(
-            "{} is not on the PATH, so {name} cannot start",
-            config.command
-        ));
-    }
+    let (cwd, why) = match &remote {
+        Some(remote) => {
+            remote.open()?;
+            remote.check_program(&config.command)?;
+            let cwd = remote.expand(&cwd)?;
+            let why = format!("{name} in {cwd} on {}", remote.host);
+            (cwd, why)
+        }
+        None if !registry::on_path(&config.command) => {
+            return Err(format!(
+                "{} is not on the PATH, so {name} cannot start",
+                config.command
+            ));
+        }
+        None => (cwd.clone(), format!("{name} in {cwd}")),
+    };
     let options = Options {
-        write_through: false,
+        // The editor's buffers are of this machine: a remote agent's writes go there itself.
+        write_through: remote.is_some(),
+        remote,
         ..Options::new(PathBuf::from(&cwd))
     };
     let started = Agent::spawn(&config, options).map_err(|e| e.to_string())?;
@@ -213,7 +237,7 @@ pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
             name: config.command.clone(),
             kind: "ACP agent".to_owned(),
             started_by: "the agent panel".to_owned(),
-            why: format!("{name} in {cwd}"),
+            why,
             group: false,
             stop: Stop::Allowed("The agent's session ends; what it was doing is lost".to_owned()),
         });
@@ -376,7 +400,7 @@ pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
 }
 
 /// The sessions there are: number, agent name, version, state, folder, files changed, the
-/// question waiting, why it ended.
+/// question waiting, why it ended, seconds since it started, and the host ("" for this one).
 pub(crate) fn acp_sessions() -> Vec<Vec<String>> {
     registry::all()
         .iter()
@@ -407,6 +431,10 @@ pub(crate) fn acp_sessions() -> Vec<Vec<String>> {
                         _ => String::new(),
                     },
                     a.started.elapsed().as_secs().to_string(),
+                    a.options
+                        .remote
+                        .as_ref()
+                        .map_or_else(String::new, |r| r.host.clone()),
                 ]
             })
         })
@@ -538,4 +566,107 @@ pub(crate) fn acp_wrote(id: isize, write: isize, why: String) -> Result<(), Stri
 /// Writes an edit to the file itself, for a file no buffer holds.
 pub(crate) fn acp_write_to_disk(id: isize, write: isize) -> Result<(), String> {
     agent(id)?.write_to_disk(number(write, "write")?)
+}
+
+/// The machines an agent can run on, as rows of the host (as `acp-start-on!` takes it), its
+/// name and what it is: the hosts of `~/.ssh/config`, then the tailnet's machines when the
+/// `tailscale` program is there. It runs `tailscale status`, so it is for a task.
+pub(crate) fn remote_hosts() -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".ssh/config"))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| remote::ssh_config_hosts(&text))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|h| vec![format!("ssh:{h}"), h, "ssh config".to_owned()])
+        .collect();
+    // macOS's app keeps its program inside the app when it is not on the PATH.
+    let tailscale = [
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    ]
+    .into_iter()
+    .find(|p| registry::on_path(p) || std::path::Path::new(p).is_file());
+    let status = tailscale.and_then(|program| {
+        std::process::Command::new(program)
+            .args(["status", "--json"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+    });
+    if let Some(out) = status.filter(|o| o.status.success()) {
+        for peer in remote::tailscale_peers(&String::from_utf8_lossy(&out.stdout)) {
+            let (via, how) = if peer.ssh {
+                ("tailscale", "tailscale ssh")
+            } else {
+                ("ssh", "ssh")
+            };
+            let state = if peer.online { "online" } else { "offline" };
+            rows.push(vec![
+                format!("{via}:{}", peer.address),
+                peer.name,
+                format!("Tailscale, {state}, {}, {how}", peer.os),
+            ]);
+        }
+    }
+    rows
+}
+
+/// Whether the program is installed on the host, as its login shell finds it; an error says
+/// why not, or why the host could not be reached. It connects, so it is for a task.
+pub(crate) fn remote_check(host: String, program: String) -> Result<(), String> {
+    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    remote.open()?;
+    remote.check_program(&program)
+}
+
+/// Readies the folder on the host an agent works in: clones this machine's project there
+/// when it is missing and clone is #t, makes a new worktree there on branch when it is not
+/// "", and carries the uncommitted work over when carry is #t. Returns the folder the agent
+/// works in, the folder named (with `~` made whole), and the worktree's folder and branch
+/// ("" when none was made). It connects, so it is for a task.
+pub(crate) fn remote_prepare(
+    host: String,
+    project: String,
+    folder: String,
+    clone: bool,
+    carry: bool,
+    branch: String,
+) -> Result<Vec<String>, String> {
+    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    remote.open()?;
+    let named = if folder.trim().is_empty() {
+        &project
+    } else {
+        folder.trim()
+    };
+    let dir = remote.expand(named)?;
+    let worktree = (!branch.is_empty()).then(|| {
+        let at = format!(
+            "{}-wt/{}",
+            dir.trim_end_matches('/'),
+            branch.replace('/', "-")
+        );
+        (at, branch.clone())
+    });
+    let plan = Plan {
+        clone,
+        carry,
+        worktree: worktree.clone(),
+    };
+    let work = carry::prepare(&remote, std::path::Path::new(&project), &dir, &plan)?;
+    let (at, branch) = worktree.unwrap_or_default();
+    Ok(vec![work, dir, at, branch])
+}
+
+/// Takes away a worktree made on the host for an agent that did not start, and its branch.
+pub(crate) fn remote_unmake_worktree(
+    host: String,
+    root: String,
+    folder: String,
+    branch: String,
+) -> Result<(), String> {
+    let remote = Remote::parse(&host)?.ok_or("say which host")?;
+    carry::unmake_worktree(&remote, &root, &folder, &branch)
 }

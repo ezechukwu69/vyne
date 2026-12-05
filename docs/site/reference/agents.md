@@ -190,7 +190,7 @@ Example:
 (acp-sessions)
 ```
 
-Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, and how many seconds ago it was started.
+Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, how many seconds ago it was started, and the host it runs on ("" for this machine).
 
 Example:
 
@@ -252,6 +252,20 @@ Example:
 
 ```scheme
 (acp-start! "Claude" "/home/ada/work")
+```
+
+## `acp-start-on!`
+
+```scheme
+(acp-start-on! name folder host)
+```
+
+Start the agent of this name on another machine: host is ssh:name or tailscale:name (a plain name is ssh), and folder is a path there (~ is its home). Its program is run over ssh with no terminal, after checking it is installed there; the files it reads and writes and the commands it runs are those of that machine. It connects and waits, so call it from a task. Returns the session's number, or an error that says why, such as that the host could not be reached or refused the login.
+
+Example:
+
+```scheme
+(acp-start-on! "Claude" "~/work" "ssh:devbox")
 ```
 
 ## `acp-stop!`
@@ -366,6 +380,20 @@ Example:
 (agent-terminal-launch! "Claude Code" "claude" (list) "/home/ada/work")
 ```
 
+## `agent-terminal-launch-on!`
+
+```scheme
+(agent-terminal-launch-on! title program args directory host)
+```
+
+Queue a coding agent for a terminal that runs it on another machine: ssh -t host (or tailscale ssh) starts the program with its arguments in the folder there. A host of "" is this machine, as agent-terminal-launch!. Returns the name of the terminal's buffer, which names the host.
+
+Example:
+
+```scheme
+(agent-terminal-launch-on! "Claude Code" "claude" (list) "~/work" "ssh:devbox")
+```
+
 ## `agent-terminal-take!`
 
 ```scheme
@@ -400,7 +428,7 @@ Example:
 (agent-terminals)
 ```
 
-Return the terminals started for agents as rows of the buffer's name and its state: running, exited or gone.
+Return the terminals started for agents as rows of the buffer's name, its state (running, exited or gone) and the host it runs on ("" for this machine).
 
 Example:
 
@@ -448,4 +476,60 @@ Example:
 
 ```scheme
 (program-on-path? "claude")
+```
+
+## `remote-check!`
+
+```scheme
+(remote-check! host program)
+```
+
+Check that a program is installed on the host, as its login shell finds it. Returns nothing, or an error that says it is not, or why the host could not be reached. It connects, so call it from a task.
+
+Example:
+
+```scheme
+(remote-check! "ssh:devbox" "claude")
+```
+
+## `remote-hosts`
+
+```scheme
+(remote-hosts)
+```
+
+Return the machines an agent can run on, as rows of the host as acp-start-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.
+
+Example:
+
+```scheme
+(map car (remote-hosts))
+```
+
+## `remote-prepare!`
+
+```scheme
+(remote-prepare! host project folder clone carry branch)
+```
+
+Ready the folder on the host that an agent works in, for the project at the whole path here: with clone #t, a folder that is not there is cloned from the project's origin (or sent whole when it has none); a branch other than "" makes a new worktree beside the folder; carry #t brings the uncommitted work over, as uncommitted changes, to a new clone or worktree only. Commits the host has already are not sent again. Returns the folder the agent works in, the folder named with ~ made whole, and the new worktree's folder and branch ("" when none). It connects, so call it from a task.
+
+Example:
+
+```scheme
+(remote-prepare! "ssh:devbox" "/home/ada/work" "~/work" #t #f "")
+```
+
+## `remote-unmake-worktree!`
+
+```scheme
+(remote-unmake-worktree! host root folder branch)
+```
+
+Take away a worktree made on the host, and its branch, as for an agent that did not start. Git's checks stay: a worktree with changes is kept, and the error says so.
+
+Example:
+
+```scheme
+(remote-unmake-worktree! "ssh:devbox" "/home/ada/work" "/home/ada/work-wt/agent-x" "agent/x")
 ```

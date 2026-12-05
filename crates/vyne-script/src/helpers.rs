@@ -640,6 +640,21 @@ helpers! {
     crate::acp::acp_start => "acp-start!", "agents", "name folder",
         "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
         "(acp-start! \"Claude\" \"/home/ada/work\")";
+    crate::acp::acp_start_on => "acp-start-on!", "agents", "name folder host",
+        "Start the agent of this name on another machine: host is ssh:name or tailscale:name (a plain name is ssh), and folder is a path there (~ is its home). Its program is run over ssh with no terminal, after checking it is installed there; the files it reads and writes and the commands it runs are those of that machine. It connects and waits, so call it from a task. Returns the session's number, or an error that says why, such as that the host could not be reached or refused the login.",
+        "(acp-start-on! \"Claude\" \"~/work\" \"ssh:devbox\")";
+    crate::acp::remote_hosts => "remote-hosts", "agents", "",
+        "Return the machines an agent can run on, as rows of the host as acp-start-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.",
+        "(map car (remote-hosts))";
+    crate::acp::remote_check => "remote-check!", "agents", "host program",
+        "Check that a program is installed on the host, as its login shell finds it. Returns nothing, or an error that says it is not, or why the host could not be reached. It connects, so call it from a task.",
+        "(remote-check! \"ssh:devbox\" \"claude\")";
+    crate::acp::remote_prepare => "remote-prepare!", "agents", "host project folder clone carry branch",
+        "Ready the folder on the host that an agent works in, for the project at the whole path here: with clone #t, a folder that is not there is cloned from the project's origin (or sent whole when it has none); a branch other than \"\" makes a new worktree beside the folder; carry #t brings the uncommitted work over, as uncommitted changes, to a new clone or worktree only. Commits the host has already are not sent again. Returns the folder the agent works in, the folder named with ~ made whole, and the new worktree's folder and branch (\"\" when none). It connects, so call it from a task.",
+        "(remote-prepare! \"ssh:devbox\" \"/home/ada/work\" \"~/work\" #t #f \"\")";
+    crate::acp::remote_unmake_worktree => "remote-unmake-worktree!", "agents", "host root folder branch",
+        "Take away a worktree made on the host, and its branch, as for an agent that did not start. Git's checks stay: a worktree with changes is kept, and the error says so.",
+        "(remote-unmake-worktree! \"ssh:devbox\" \"/home/ada/work\" \"/home/ada/work-wt/agent-x\" \"agent/x\")";
     crate::acp::acp_revision => "acp-revision", "agents", "session",
         "Return how many times the state of this agent session has changed, to see whether to draw it again.",
         "(acp-revision 1)";
@@ -647,7 +662,7 @@ helpers! {
         "Return all that the panel of an agent session shows as rows of text whose first cell says what the row is: meta, msg, tool, change, note, plan, ask, hunk, config, choice or auth. See agent.scm for the cells of each.",
         "(length (acp-snapshot 1))";
     crate::acp::acp_sessions => "acp-sessions", "agents", "",
-        "Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, and how many seconds ago it was started.",
+        "Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, why it ended, how many seconds ago it was started, and the host it runs on (\"\" for this machine).",
         "(length (acp-sessions))";
     crate::acp::acp_prompt => "acp-prompt!", "agents", "session text attachments",
         "Send the agent a prompt. Attachments are lists of a file's path and its text. Returns at once; the answer arrives in the session's state.",
@@ -697,11 +712,14 @@ helpers! {
     crate::terminals::agent_terminal_launch => "agent-terminal-launch!", "agents", "title program args directory",
         "Queue a coding agent for a terminal: the program with its arguments (a list of texts), started in the folder at the whole path directory with the variable that tells `vyne mcp` the board session is of a Vyne terminal. Returns the name of the terminal's buffer; agent-terminal-take! gives what to start.",
         "(agent-terminal-launch! \"Claude Code\" \"claude\" (list) \"/home/ada/work\")";
+    crate::terminals::agent_terminal_launch_on => "agent-terminal-launch-on!", "agents", "title program args directory host",
+        "Queue a coding agent for a terminal that runs it on another machine: ssh -t host (or tailscale ssh) starts the program with its arguments in the folder there. A host of \"\" is this machine, as agent-terminal-launch!. Returns the name of the terminal's buffer, which names the host.",
+        "(agent-terminal-launch-on! \"Claude Code\" \"claude\" (list) \"~/work\" \"ssh:devbox\")";
     crate::terminals::agent_terminal_take => "agent-terminal-take!", "agents", "",
         "Return the agent terminals that wait to be started, as rows of the buffer's name, the folder and the command, and forget them. Start each with start-terminal!.",
         "(agent-terminal-take!)";
     crate::terminals::agent_terminals => "agent-terminals", "agents", "",
-        "Return the terminals started for agents as rows of the buffer's name and its state: running, exited or gone.",
+        "Return the terminals started for agents as rows of the buffer's name, its state (running, exited or gone) and the host it runs on (\"\" for this machine).",
         "(agent-terminals)";
     crate::terminals::agent_terminal_ended => "agent-terminal-ended!", "agents", "tab gone",
         "Record that the agent terminal of this buffer name ended (gone is #f) or that its buffer is no longer open (gone is #t).",

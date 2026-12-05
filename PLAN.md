@@ -2801,6 +2801,22 @@ needs its interface. Depends on M7 and M22.
       surface's outermost column may `'follow #t`, which shows its end when it is taller than
       its window; the panel follows, seen in the window and the terminal at half height
 
+- [x] **Remote agents** (asked for by the owner on 2026-12-05): both kinds start on another
+      machine from the picker's Machine section: `~/.ssh/config` hosts, typed hosts, and
+      tailnet machines from `tailscale status --json` (`tailscale ssh` where Tailscale SSH is
+      on, else `ssh` to the MagicDNS name) (L). ACP agents run as `ssh -T host` through the
+      login shell; `fs/*` and `terminal/*` are served there over one `ControlMaster`
+      connection, and hunks come from the files there (`vyne-acp` `remote.rs`). Terminal
+      agents run as `ssh -t host` in a Vyne terminal; the sessions list shows the host.
+      `command -v` there first, ssh failures said in words, all of it on tasks. Worktrees are
+      made there with git there. Also asked for: clone the project there when the folder is
+      missing, and carry the uncommitted work over as a git bundle of a snapshot commit,
+      never sending what the folder there has (`carry.rs`). Tested against a fake `ssh`, not
+      a real host. **Not as planned:** remote paths are checked by their words, not
+      resolved through links there; a remote agent's accepted edits are written there, not
+      through buffers here, so they are not undone with `u`; work is carried only to a new
+      clone or worktree
+
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
 

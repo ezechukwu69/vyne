@@ -75,6 +75,44 @@ server set up. `C-c a o` shows the terminal of an agent (the Board's Agents scre
 one with `t`). `C-c b b`, `C-c b n` and `C-c b k` dock the Board, Needs You and Knowledge
 panels below the text of the window; press them again to take the panel away.
 
+## Agents on another machine
+
+Both kinds of agent can run on another machine, reached with your own `ssh`, so your
+`~/.ssh/config`, keys, ssh agent and jump hosts apply. In the picker (`C-c a s`), **Machine**
+lists this machine, the hosts of `~/.ssh/config` and, when the `tailscale` program is there,
+the machines of your tailnet. Pick one, or type a host in the **Host** field: `ssh:name`,
+`tailscale:name` or just a name. A tailnet machine with Tailscale SSH on is reached with
+`tailscale ssh`, any other with `ssh` to its MagicDNS name.
+
+- **Folder there** is the project's folder on that machine: empty means the same path as
+  here, and `~` is the home there.
+- **Clone the project there if the folder is missing** clones this project's `origin` into
+  it and checks out the commit you are on (with no `origin`, the whole history is sent).
+- **Bring my uncommitted work** carries your changes and new files (those `.gitignore`
+  lets in) over, as uncommitted changes on the same commit, together with commits you have
+  not pushed. Your own files and index here are not touched. Work is only carried to a new
+  clone or a new worktree, so nothing there is overwritten, and what the folder there
+  already has is not sent again.
+- **Use a new worktree** makes the worktree there, with git on that machine.
+
+Before starting, Vyne checks that the agent's program is installed there (`command -v` in
+your login shell, which is also what starts it, so the PATH your profile sets applies). If
+ssh fails, the picker says why: the host is not known, it refused the login, it did not
+answer in time or its host key is not trusted yet. All of this runs beside the editor, so it
+never waits on the network. Vyne cannot type a password: use a key or an ssh agent.
+
+An **ACP agent** runs as `ssh -T host` with its output as the protocol. The files it reads
+and writes, the edits whose hunks you decide, and the commands it asks to run are all of that
+machine, through one shared connection (`ControlMaster`, kept 10 minutes). Its edits are
+written there once accepted; they do not go through the buffers here, so `u` does not undo
+them. A **terminal agent** runs in a Vyne terminal as `ssh -t host`, which can ask for a
+password itself. The sessions list (`C-c j`) shows the host beside the project, and the
+terminal's tab is named `*Agent @ host*`.
+
+Vyne does not copy your project to the machine on each start: it uses the folder there, and
+clones or carries only when you ask. Each new worktree is a checkout that stays until you
+remove it (`git worktree remove` there).
+
 ## What is left out
 
 The panel updates once a second while it is shown (changed files are read again then too);
