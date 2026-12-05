@@ -114,23 +114,41 @@ pub fn message_area(view: &View, error: Option<&str>, composing: &str, slow: boo
         let documentation = view.documentation.as_deref();
         shown.extend(documentation.map(|line| words(line.replace(['\r', '\n'], " "), "muted")));
     }
-    if shown.is_empty() {
-        shown.extend(key_row(view));
-    }
     shown
 }
 
-/// The buffer's keys as the design draws them: each key a cap, then what it does.
-fn key_row(view: &View) -> Vec<Words> {
-    let mut shown = Vec::new();
-    for (n, key) in view.key_row.iter().enumerate() {
-        if n > 0 {
-            shown.push(words("   ", "text"));
-        }
-        shown.push(words(format!(" {} ", one_line(&key.key)), "key"));
-        shown.push(words(format!(" {}", one_line(&key.label)), "text"));
+/// The fewest columns a row of keys is laid out in as the design has them, and how many
+/// lines that makes: six to a line, two lines at the most.
+pub fn key_grid(count: usize) -> (usize, usize) {
+    match count {
+        0 => (0, 0),
+        1..=6 => (count, 1),
+        _ => (count.div_ceil(2).max(1), 2),
     }
-    shown
+}
+
+/// The columns of a row of keys in a width of so many columns of text: six where the
+/// words fit in a sixth, else the fewest there are.
+pub fn key_columns(keys: &[vyne_protocol::KeyAction], width: usize) -> usize {
+    let longest = keys
+        .iter()
+        .map(|key| key.key.chars().count() + key.label.chars().count() + 4)
+        .max()
+        .unwrap_or(1);
+    key_grid(keys.len())
+        .0
+        .max((width / longest.max(1)).clamp(1, 6))
+}
+
+/// The caps a key sequence is drawn as: one for each key, but a sequence that starts with
+/// a chord such as `C-c C-s` or `C-c a f` is one, as the design has it.
+pub fn caps(keys: &str) -> Vec<&str> {
+    let chord = |key: &str| key.len() > 2 && key.as_bytes()[1] == b'-';
+    if keys.split_whitespace().next().is_some_and(chord) {
+        vec![keys.trim()]
+    } else {
+        keys.split_whitespace().collect()
+    }
 }
 
 /// The least of a window's height a scrollbar's mark takes, so that it can be seen.
@@ -436,15 +454,13 @@ mod tests {
             key_row: Vec::new(),
         };
         assert_eq!(message_area(&view, None, "", false), []);
-        // With nothing to say, the buffer's keys are shown.
-        view.key_row = vec![vyne_protocol::KeyAction {
-            key: "g".to_owned(),
-            label: "refresh".to_owned(),
-        }];
-        assert_eq!(
-            message_area(&view, None, "", false),
-            [words(" g ", "key"), words(" refresh", "text")]
-        );
+        assert_eq!(key_grid(3), (3, 1));
+        assert_eq!(caps("C-c C-s"), ["C-c C-s"]);
+        assert_eq!(caps("C-c a f"), ["C-c a f"]);
+        assert_eq!(caps("n C-g"), ["n", "C-g"]);
+        assert_eq!(key_grid(12), (6, 2));
+        assert_eq!(key_grid(8), (4, 2));
+        assert_eq!(key_grid(14), (7, 2));
         view.documentation = Some("(f x): Do.".to_owned());
         assert_eq!(message_area(&view, None, "", false)[0].text, "(f x): Do.");
         // A command not yet waited for long takes nothing's place.

@@ -106,6 +106,8 @@ impl Hits {
 pub struct Shared {
     size: AtomicU32,
     bar: AtomicBool,
+    /// The lines the message area takes less one: a grid of keys is two.
+    extra: AtomicU32,
     hits: Mutex<Hits>,
 }
 
@@ -132,11 +134,19 @@ impl Shared {
         self.bar.store(bar, Ordering::Relaxed);
     }
 
+    /// How many lines the message area takes.
+    pub fn set_lines(&self, lines: usize) {
+        self.extra
+            .store(lines.saturating_sub(1) as u32, Ordering::Relaxed);
+    }
+
     /// The lines of text that fit: the screen less the bar of workspaces, the message
     /// area and the last window's status line.
     pub fn rows(&self) -> u32 {
         let (_, height) = self.size();
-        let taken = 2 + usize::from(self.bar.load(Ordering::Relaxed));
+        let taken = 2
+            + usize::from(self.bar.load(Ordering::Relaxed))
+            + self.extra.load(Ordering::Relaxed) as usize;
         height.saturating_sub(taken).max(1) as u32
     }
 

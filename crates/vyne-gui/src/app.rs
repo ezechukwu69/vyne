@@ -1002,7 +1002,8 @@ impl Render for Editor {
         } else {
             viewport
         };
-        let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces);
+        let keys = view.map_or(0, |view| view.key_row.len());
+        let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces, keys);
         self.frontend.handle(Event::Resize(rows), Instant::now());
         let palette = Palette::new(&self.frontend.model().style, dark);
         let font = editor_font(&metrics, &metrics.interface_font);
@@ -1027,6 +1028,7 @@ impl Render for Editor {
             missing,
             themes,
             workspaces,
+            keys,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
         let editor = painter

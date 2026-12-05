@@ -4,10 +4,10 @@ Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │State          Agent    Kind    Project    Files    Running    Waiting for     Card    Actions                │
-│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
-│ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test  ▭ link   RET  open   k  stop   │
-│ ● running     fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
-│ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop   │
+│ ○ idle        fake     ACP v1  vyne       0        4 s                        ▭ link   RET  open   k  stop   │
+│ ⏸ needs you   fake     ACP v1  vyne       0        4 s        Run cargo test  ▭ link   RET  open   k  stop   │
+│ ● running     fake     ACP v1  vyne       0        4 s                        ▭ link   RET  open   k  stop   │
+│ ○ idle        fake     ACP v1  vyne       0        4 s                        ▭ link   RET  open   k  stop   │
 │ ✕ ended       fake     ACP v1  vyne       0        ended      end of output   ▭ link   RET  open   x  close  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
@@ -33,4 +33,4 @@ Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
 
  *agents*                                                           1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you
-  RET    open        s    start another        k    stop…        x    close        TAB    next control
+  RET  open             s  start another      k  stop…              x  close              TAB  next control

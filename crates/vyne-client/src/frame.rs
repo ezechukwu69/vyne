@@ -62,6 +62,9 @@ pub struct Frame<'a> {
     pub hints: Option<Grid<'a>>,
     /// The message area's words, if it is shown.
     pub messages: Option<Vec<Words>>,
+    /// The keys of the buffer, drawn as a grid in the message area when it has nothing
+    /// to say.
+    pub keys: &'a [vyne_protocol::KeyAction],
 }
 
 /// The windows, each dividing its room from here down.
@@ -536,6 +539,7 @@ impl Frontend {
             prompt: asked.map(|asked| prompt(asked, self.composing(), space)),
             hints,
             messages,
+            keys: view.map_or(&[], |view| &view.key_row),
         }
     }
 }

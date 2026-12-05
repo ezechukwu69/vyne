@@ -461,6 +461,7 @@ list that `C-x r l` shows.
 | `vc-cf-theirs` | `t` | Take theirs for the conflict at point: take their file, or delete it if they have none. |
 | `vc-checks-browse` | `o` | Open the page of the check at point on its forge. |
 | `vc-checks-done` |  | Show the log a task has read, under the checks that asked. |
+| `vc-checks-log-mode` |  | Read the log of a check, errors first. RET on an error shows it in the diff, n and p go between errors and l shows the whole log. |
 | `vc-checks-mode` |  | Read a pull request's checks, and the log of one of them, errors first. |
 | `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
 | `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
@@ -474,6 +475,7 @@ list that `C-x r l` shows.
 | `vc-commit-menu` | `c` | Make a commit from the status buffer. |
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-commits-mode` |  | The commits of a pull request, beside the changes of the one the review shows. |
 | `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
 | `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
 | `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
@@ -681,7 +683,7 @@ list that `C-x r l` shows.
 | `vc-review-batch` | `B` | Put the suggestion of the thread at point in the batch, or take it out if it is in: C-c C-a applies the whole batch at once, as vc-review-apply-all does for every suggestion, with the same checks. Nothing is sent. |
 | `vc-review-browse` | `o` | Open the pull request on its forge's page, in Vyne's browser or the system's, as you choose. |
 | `vc-review-changes-done` |  | Show the changes a task has read, in the review buffer that asked. |
-| `vc-review-checks` | `K` | Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff. |
+| `vc-review-checks` | `C`, `K` | Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff. |
 | `vc-review-comment` | `c` | Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing. |
 | `vc-review-commits` | `m` | Step through the pull request one commit at a time, from its first: n and p go to the next and the previous commit, A shows the whole pull request again, and RET on a commit in the details shows that one. Comments and suggestions go on the lines of the whole pull request, so they are for A's view. |
 | `vc-review-compose-cancel` | `C-c C-k` | Close what is being written without adding it. The text is kept, and comes back when you write at the same place again. |

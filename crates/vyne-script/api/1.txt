@@ -783,6 +783,7 @@ command vc-cf-refresh
 command vc-cf-theirs
 command vc-checks-browse
 command vc-checks-done
+command vc-checks-log-mode
 command vc-checks-mode
 command vc-checks-next
 command vc-checks-open
@@ -796,6 +797,7 @@ command vc-commit-hooks
 command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
+command vc-commits-mode
 command vc-conflict-menu
 command vc-conflicts
 command vc-conflicts-mode
@@ -1191,6 +1193,11 @@ face terminal-yellow
 face text
 face type
 face ui-heading
+face vc-avatar-0
+face vc-avatar-1
+face vc-avatar-2
+face vc-avatar-3
+face vc-avatar-4
 face vc-blame-age-1
 face vc-blame-age-2
 face vc-blame-hash-1
@@ -1867,8 +1874,10 @@ mode universal-argument input
 mode vc-bisect-mode major
 mode vc-blame-mode minor
 mode vc-branches-mode major
+mode vc-checks-log-mode major
 mode vc-checks-mode major
 mode vc-commit-mode major
+mode vc-commits-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
 mode vc-file-history-mode major

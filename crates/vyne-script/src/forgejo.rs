@@ -171,6 +171,7 @@ impl Forgejo {
                     },
                     id: String::new(),
                     url: text(&status["target_url"]),
+                    seconds: String::new(),
                 }
             })
             .collect())

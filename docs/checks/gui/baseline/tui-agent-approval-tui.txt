@@ -31,6 +31,6 @@ Agent sessions   1 needs you              │YOU
                                           │
                                           │
                                           │
-                                          │
  *agents* 1:1  Agent   ⏸ 1 agent needs …  │ *agent*                 1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you
-  RET    send        C-c C-k    stop        C-c a f    fold a step        C-c a p    pause        C-c a u    und
+  RET  send             C-c C-k  stop         C-c a f  fold a step  C-c a p  pause        C-c a u  undo turn
+  C-c m  model          C-c j  sessions

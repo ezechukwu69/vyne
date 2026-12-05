@@ -777,15 +777,22 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       file, RET the commit, r restore) with a timeline of the versions, a picture's zoom keys
       (`+ - 0 1` on a surface with a zoom state), the blame card with styled spans, the debug
       console under the code, and the key row of the review
+- [x] The eighth comparison with the design (2026-12-05): the key bar as a grid (six columns, two lines at
+      most, a chord such as `C-c C-s` as one cap; fewer columns where the words are long) in the GUI and
+      the terminal UI, which both leave room for it in the rows that fit; the review's keys g and h; the
+      review header with a bold title, padded state and forge chips, the forge and address at the right
+      edge, the checks at the right of the branch line with a `C` checks cap (`C` opens the checks as
+      `K` does), author avatars on the author line and on thread cards; review-checks as a list with
+      durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
+      (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
 - [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, the key bar as a grid of two rows (the review's keys g and h
-      are cut), the start screen's drawn logo mark (a glyph stands in), the picker's `m` choices
-      for ACP agents (their mode is set in the panel), review-checks as a split with a log pane
-      and durations, review-commits as a split with the commit's diff, the review's avatars and
-      state colours on thread cards, and the scenarios the design pass has not yet been through:
-      review-compose, -details, -finish, -signin, -since-last, -suggest, diagnostics, explorer,
-      terminal, agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees,
-      git-conflicts, git-merge-editor, git-push-rejected and the tui-* captures
+      flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), intra-line word highlights
+      on changed lines, the review header's details block as the design's labelled card, the
+      sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
+      the design pass has not yet been through in detail: diagnostics, explorer, terminal,
+      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

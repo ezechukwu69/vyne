@@ -321,9 +321,12 @@ fn a_script_can_define_themes_and_change_settings() {
     // The blame margin's, the card's and the start screen title's faces are given to every theme too.
     let mut faces = theme.faces.clone();
     let own = |name: &String| {
-        name.starts_with("vc-blame-") || name.starts_with("vc-card") || name.starts_with("vc-title")
+        name.starts_with("vc-blame-")
+            || name.starts_with("vc-card")
+            || name.starts_with("vc-title")
+            || name.starts_with("vc-avatar-")
     };
-    assert_eq!(faces.keys().filter(|name| own(name)).count(), 16);
+    assert_eq!(faces.keys().filter(|name| own(name)).count(), 21);
     faces.retain(|name, _| !own(name));
     assert_eq!(
         faces,
