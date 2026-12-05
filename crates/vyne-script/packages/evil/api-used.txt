@@ -2,8 +2,10 @@
 api 1
 accept-any-input!
 add-hook!
+ask-language-server!
 bind-key-in
 bookmarks
+buffer-directory
 buffer-file
 buffer-id
 buffer-major-mode
@@ -36,6 +38,7 @@ diagnostics
 discard-buffer!
 disconnect!
 display-buffer
+display-rule!
 enclosing-pair
 enclosing-tag
 end-process-input!
@@ -75,6 +78,7 @@ prompt-answer
 prompt-candidates
 prompt-selected
 prompt-text!
+prompt-with-data!
 read-key!
 redo!
 regexp-lines
@@ -92,6 +96,7 @@ save-buffer-by-id!
 search-regexp
 search-regexp-backward
 select!
+select-window!
 select-window-beside!
 selections
 send-to-process!
@@ -119,6 +124,8 @@ text-size
 theme-names
 unbind-key-in
 undo!
+use-other-window!
+window-buffer
 window-first-line
 window-height
 window-ids

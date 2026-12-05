@@ -1,24 +1,24 @@
- *scratch* ×   main.rs ×   *agents* ×     │fake  0.0.1  ○ idle   C-c C-k  stop
-──────────────────────────────────────────│
-Agent sessions   1 idle                   │Plan  1 done · 1 in progress · 1 to go
-                                          │Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
-╭────────────────────────────────────────╮│✓ Read it
-│State     Agent    Kin  P  F  R  W  C  A││◐ Change it
-│ ○ idle   fake     ACP  v  0  1     ▭   ││○ Test it
-╰────────────────────────────────────────╯│[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
+ *scratch* ×   main.rs ×   *agents* ×     │
+──────────────────────────────────────────│ fake  0.0.1  ○ idle   C-c C-k  stop
                                           │
-╭────────────────────────────────────────╮│YOU
-│SELECTED · fake, vyne                   ││plan
-│○ idle.                                 ││
-│ RET  open its panel                    ││FAKE
-╰────────────────────────────────────────╯│planned
+ Agent sessions   1 idle                  │ Plan  1 done · 1 in progress · 1 to go
+                                          │ Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
+ ╭──────────────────────────────────────╮ │ ✓ Read it
+ │State     Agent    K  P  F  R  W  C  A│ │ ◐ Change it
+ │ ○ idle   fake     A  v  0  1     ▭   │ │ ○ Test it
+ ╰──────────────────────────────────────╯ │ [ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
                                           │
-╭────────────────────────────────────────╮│╭───────────────────────────────────────────────────────────────────╮
-│Mode line shows it from any buffer:   no…││[Tell fake something…                                        ]     │
-╰────────────────────────────────────────╯││Mode: ‹ Ask ›                                                      │
-                                          ││ @  mention    RET  send    C-c m  model                           │
-[ Open (RET) ] [ Start another (s) ] [ St…│╰───────────────────────────────────────────────────────────────────╯
+ ╭──────────────────────────────────────╮ │ YOU
+ │SELECTED · fake, vyne                 │ │ plan
+ │○ idle.                               │ │
+ │ RET  open its panel                  │ │ FAKE
+ ╰──────────────────────────────────────╯ │ planned
                                           │
+ ╭──────────────────────────────────────╮ │ ╭─────────────────────────────────────────────────────────────────╮
+ │Mode line shows it from any buffer:   n…│ │[Tell fake something…                    ]                       │
+ ╰──────────────────────────────────────╯ │ │Mode: ‹ Ask ›                                                    │
+                                          │ │ @  mention    RET  send    C-c m  model                         │
+ [ Open (RET) ] [ Start another (s) ] [ S…│ ╰─────────────────────────────────────────────────────────────────╯
                                           │
                                           │
                                           │
