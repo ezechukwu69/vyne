@@ -715,6 +715,9 @@ helpers! {
     crate::terminals::agent_terminal_take => "agent-terminal-take!", "agents", "",
         "Return the agent terminals that wait to be started, as rows of the buffer's name, the folder and the command, and forget them. Start each with start-terminal!.",
         "(agent-terminal-take!)";
+    crate::terminals::agent_cards => "%agent-cards", "internal", "",
+        "Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.",
+        "(%agent-cards)";
     crate::terminals::agent_terminals => "agent-terminals", "agents", "",
         "Return the terminals started for agents as rows of the buffer's name, its state (running, exited or gone) and the host it runs on (\"\" for this machine).",
         "(agent-terminals)";
@@ -905,8 +908,8 @@ helpers! {
         "Give the next key the user types to the command of a name, as read-key-sequence! gives a sequence, but one key alone, even where keys bound would go on after it. The command's command-data is then a list of the key and an empty string. C-g gives up.",
         "(read-key! cx \"evil-take-key\")";
     Context::open_menu => "%open-menu!", "internal", "cx command title entries data",
-        "Show a menu when the command ends: see define-menu. Each entry is a list of five strings: the heading it is under, its keys, its description, a value shown after that, and anything if it is set or an empty string. Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.",
-        "(%open-menu! cx \"help-menu\" \"Title\" (list (list \"Group\" \"a\" \"An entry\" \"\" \"\")) (list))";
+        "Show a menu when the command ends: see define-menu. Each entry is a list of six strings: the heading it is under, its keys, its description, a value shown after that, anything if it is set or an empty string, and the note of an entry that destroys something (empty for the others). Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.",
+        "(%open-menu! cx \"help-menu\" \"Title\" (list (list \"Group\" \"a\" \"An entry\" \"\" \"\" \"\")) (list))";
     Context::major_mode => "major-mode", "modes", "cx",
         "Return the name of the buffer's major mode, or #f if it has none.",
         "(or (major-mode cx) \"no mode\")";

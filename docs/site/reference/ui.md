@@ -195,7 +195,7 @@ Example:
 (framed options-or-element . elements)
 ```
 
-Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border, 'width n for how many columns it takes (all there are if not given), which a column with 'align 'center centres.
+Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border, 'face for the face whose colour the border is drawn in (the border colour if not given), 'grow #t to take a share of the width the others of its row leave (cards side by side), 'width n for how many columns it takes (all there are if not given), which a column with 'align 'center centres.
 
 Example:
 
@@ -279,7 +279,7 @@ Example:
 (ui-button label . options)
 ```
 
-Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names.
+Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string and a face) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content.
 
 Example:
 
@@ -419,7 +419,7 @@ Example:
 (ui-field label value . options)
 ```
 
-Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
+Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
 
 Example:
 
@@ -755,7 +755,7 @@ Example:
 (ui-table-row key . cells)
 ```
 
-Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row.
+Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row. A cell after it is text, a list of its text and a face, or a list of such lists, which is spans in their own faces (key caps beside their labels); the text of that cell is the spans' joined.
 
 Example:
 

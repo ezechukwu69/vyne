@@ -81,8 +81,8 @@ An agent that runs in a terminal (Claude Code, Codex and the others of `C-c a t`
 another machine, reached with your own `ssh`, so your
 `~/.ssh/config`, keys, ssh agent and jump hosts apply. In the picker (`C-c a s`), **Machine**
 lists this machine, the hosts of `~/.ssh/config` and, when the `tailscale` program is there,
-the machines of your tailnet. Pick one, or type a host in the **Host** field: `ssh:name`,
-`tailscale:name` or just a name. **User** is the user to log in as there; empty is the one
+the machines of your tailnet. Pick one, or press `h` and type a host in the **Host** row: `ssh:name`,
+`tailscale:name` or just a name. **User** (`u`) is the user to log in as there; empty is the one
 ssh would use (your `~/.ssh/config`'s `User`, else your own name). `ssh:user@name` works too. A tailnet machine with Tailscale SSH on is reached with
 `tailscale ssh`, any other with `ssh` to its MagicDNS name. Tailscale SSH needs no keys,
 passwords or sshd there: the tailnet's identity lets you in. It is on for a machine once
@@ -91,23 +91,22 @@ passwords or sshd there: the tailnet's identity lets you in. It is on for a mach
 machine then advertises its host key, which is how Vyne knows. Typed as `tailscale:name`
 for a machine where it is off, the picker says so.
 
-- **Folder there** is the project's folder on that machine: empty means the same path as
+- **Folder there** (`f`) is the project's folder on that machine: empty means the same path as
   here, and `~` is the home there.
-- **Clone the project there if the folder is missing** clones this project's `origin` into
+- **Clone it there** (`c`), when the folder is missing, clones this project's `origin` into
   it and checks out the commit you are on (with no `origin`, the whole history is sent).
-- **Bring my uncommitted work** carries your changes and new files (those `.gitignore`
+- **Bring my work** (`b`) carries your changes and new files (those `.gitignore`
   lets in) over, as uncommitted changes on the same commit, together with commits you have
   not pushed. Your own files and index here are not touched. Work is only carried to a new
   clone or a new worktree, so nothing there is overwritten, and what the folder there
   already has is not sent again.
 - **Use a new worktree** makes the worktree there, with git on that machine.
 
-**Browse…** beside **Project** and **Folder there** asks for the folder in the minibuffer
-instead of the field. Beside **Project** it is the file prompt of this machine. Beside
-**Folder there** the candidates are the folders on the host (hidden ones left out), listed
+**Project** (`p`) and **Folder there** (`f`) ask for the folder in the minibuffer. For
+**Project** it is the file prompt of this machine. For **Folder there** the candidates are the folders on the host (hidden ones left out), listed
 over the connection the agent will use as you type: the folder typed so far, then those in
 it. `TAB` goes into one, `RET` picks it, and a folder that is not there yet can be typed
-(ending with `/`) for **Clone** to make.
+(ending with `/`) for **Clone it there** to make.
 
 Before starting, Vyne checks that the agent's program is installed there (`command -v` in
 your login shell, which is also what starts it, so the PATH your profile sets applies). If

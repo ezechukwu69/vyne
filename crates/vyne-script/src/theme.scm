@@ -191,7 +191,7 @@
 ;; Zero is the editor's size.
 (define-setting 'interface-font-size 0)
 (define-setting 'font-size 14)
-(define-setting 'line-height 22)
+(define-setting 'line-height 24)
 (define-setting 'ligatures #f)
 ;; "platform", "grayscale" or "subpixel". Empty is the platform's choice.
 (define-setting 'text-rendering 'system)
@@ -344,7 +344,26 @@
 (define (%back name colour . attributes)
   (append (list name "background" colour) attributes))
 
+;; The faces of the blame margin and of the card under a line: each piece of the margin has the
+;; tint of its group (1 or 2, alternating) behind it; the card's rows have its fill.
+(define (%blame tints hash who age pr new card muted info mark)
+  (define (pieces n tint)
+    (list (list (string-append "vc-blame-hash-" n) "foreground" hash "background" tint)
+          (list (string-append "vc-blame-who-" n) "foreground" who "background" tint)
+          (list (string-append "vc-blame-age-" n) "foreground" age "background" tint)
+          (list (string-append "vc-blame-pr-" n) "foreground" pr "background" tint)
+          (list (string-append "vc-blame-new-" n) "foreground" new "background" tint)))
+  (append (pieces "1" (car tints)) (pieces "2" (cadr tints))
+          (list (list "vc-card" "foreground" who "background" card)
+                (list "vc-card-muted" "foreground" muted "background" card)
+                (list "vc-card-info" "foreground" info "background" card)
+                (list "vc-card-bold" "foreground" who "background" card "bold")
+                ;; The start screen's title and the mark before it, larger than the text.
+                (list "vc-title" "foreground" who "bold" "scale" "1.7")
+                (list "vc-title-mark" "foreground" mark "scale" "1.7"))))
+
 (define-theme "vyne-night" "dark"
+  (append
   (list (%back "bg" "#0f1115")
         (%back "surface" "#151821")
         (%back "raised" "#1c2029")
@@ -413,6 +432,12 @@
         (%fore "mention" "#ff9ecf" "bold")
         (%fore "ui-heading" "#e4e7ee" "bold")
         (list "vc-keycap" "foreground" "#ffab7a" "background" "#1c2029")
+        ;; A state as a chip with a border in its own colour, as the design's lists have them.
+        (list "chip-success" "foreground" "#6ee7a8" "background" "#132b22")
+        (list "chip-warning" "foreground" "#f2c97d" "background" "#1c2029")
+        (list "chip-info" "foreground" "#74b8ff" "background" "#142439")
+        (list "chip-error" "foreground" "#ff7a85" "background" "#2a1a20")
+        (list "chip-muted" "foreground" "#868fa2" "background" "#1c2029")
         (%fore "vc-heading" "#74b8ff" "bold")
         (%fore "link" "#74b8ff" "underline")
         (%fore "compile-place" "#74b8ff" "underline")
@@ -421,9 +446,12 @@
         (%fore "diagnostic-info" "#74b8ff" "underline")
         (%fore "diagnostic-unused" "#868fa2" "underline")
         (%back "isearch" "#2a2140" "underline")
-        (%back "lazy-highlight" "#142439")))
+        (%back "lazy-highlight" "#142439"))
+  (%blame (list "#151821" "#1a1f2b") "#ffab7a" "#e4e7ee" "#6f788a" "#74b8ff" "#f2c97d"
+          "#151821" "#6f788a" "#74b8ff" "#6ee7a8")))
 
 (define-theme "vyne-day" "light"
+  (append
   (list (%back "bg" "#ffffff")
         (%back "surface" "#f5f6f8")
         (%back "raised" "#eef0f4")
@@ -491,6 +519,11 @@
         (%fore "mention" "#96135f" "bold")
         (%fore "ui-heading" "#1a1e27" "bold")
         (list "vc-keycap" "foreground" "#9a420a" "background" "#eef0f4")
+        (list "chip-success" "foreground" "#0f7048" "background" "#e2f5ea")
+        (list "chip-warning" "foreground" "#805000" "background" "#fbf3df")
+        (list "chip-info" "foreground" "#1857b0" "background" "#e5effd")
+        (list "chip-error" "foreground" "#b4232c" "background" "#fbe5e7")
+        (list "chip-muted" "foreground" "#5d6679" "background" "#eef0f4")
         (%fore "vc-heading" "#1857b0" "bold")
         (%fore "link" "#1857b0" "underline")
         (%fore "compile-place" "#1857b0" "underline")
@@ -499,9 +532,23 @@
         (%fore "diagnostic-info" "#1857b0" "underline")
         (%fore "diagnostic-unused" "#5a6272" "underline")
         (%back "isearch" "#efe5fb" "underline")
-        (%back "lazy-highlight" "#e5effd")))
+        (%back "lazy-highlight" "#e5effd"))
+  (%blame (list "#f5f6f8" "#eef0f4") "#9a420a" "#1a1e27" "#737c8d" "#1857b0" "#805000"
+          "#f5f6f8" "#737c8d" "#1857b0" "#0f7048")))
 
 ;; What Markdown marks, where it is shown formatted: see set-markdown-text!.
+;; A state as a chip: for a theme that has none of its own, the colours of the night theme.
+(define-face 'chip-success 'foreground "#6ee7a8" 'background "#132b22")
+(define-face 'chip-warning 'foreground "#f2c97d" 'background "#1c2029")
+(define-face 'chip-info 'foreground "#74b8ff" 'background "#142439")
+(define-face 'chip-error 'foreground "#ff7a85" 'background "#2a1a20")
+(define-face 'chip-muted 'foreground "#868fa2" 'background "#1c2029")
+;; The faces of the blame margin, its card and the start screen's title, for a theme that has none
+;; of its own: the colours of the night theme.
+(for-each
+ (lambda (face) (apply define-face face))
+ (%blame (list "#151821" "#1a1f2b") "#ffab7a" "#e4e7ee" "#6f788a" "#74b8ff" "#f2c97d"
+         "#151821" "#6f788a" "#74b8ff" "#6ee7a8"))
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
 (define-face 'markdown-emphasis 'italic)

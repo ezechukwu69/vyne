@@ -422,7 +422,7 @@ such as text for a number, stops the file as any error does.
 | `font-family` | `""` | The editor font; empty for the platform's monospace font |
 | `interface-font-family` | `""` | The font of everything else; empty for the editor font |
 | `font-size` | `14` | In pixels |
-| `line-height` | `22` | In pixels |
+| `line-height` | `24` | In pixels |
 | `font-weight` | `400` | From 100 to 900 |
 | `font-style` | `"normal"` | `"normal"` or `"italic"`, for all text |
 | `font-fallbacks`, `font-features` | `""` | [Fallback fonts and OpenType features](configuration.md#fonts) |

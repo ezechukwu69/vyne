@@ -188,13 +188,19 @@ fn the_wheel_runs_the_hook_for_movement_and_a_hook_may_start_a_task() {
              (start-task! cx \"t\" \"say\" (lambda () \"done\"))))",
     )
     .unwrap();
+    // What is said by the time the hook and its task have both spoken (two messages), or
+    // after ten seconds; then a little longer, for any that should not come.
     let heard = |s: &mut Server| {
         let mut said = Vec::new();
-        for _ in 0..6 {
-            thread::sleep(Duration::from_millis(100));
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while said.len() < 2 && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
             s.take_reports();
             said.extend(s.heard());
         }
+        thread::sleep(Duration::from_millis(200));
+        s.take_reports();
+        said.extend(s.heard());
         said
     };
     // The cursor moved, and the hook began a task, whose command ran.

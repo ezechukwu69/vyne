@@ -381,6 +381,12 @@ impl Editor {
             return false;
         };
         let plain = !key.control && !key.meta;
+        if plain
+            && let KeyCode::Char(c) = key.code
+            && self.zoom_picture(id, c)
+        {
+            return true;
+        }
         let typing = self
             .surfaces
             .get(id)
@@ -503,6 +509,48 @@ impl Editor {
             effects.push(Effect::Message { session, text });
         }
         self.surface_pressed(session, id, pressed, effects)
+    }
+
+    /// What the zoom keys do to a picture: `+` and `-` take the next size, `0` fits the window
+    /// and `1` shows it at its own size. The zoom is a percent in the surface's `zoom`, 0 for a fit.
+    fn zoom_picture(&mut self, id: u64, key: char) -> bool {
+        const STEPS: [i64; 9] = [10, 25, 50, 75, 100, 150, 200, 400, 800];
+        let Some(surface) = self.surfaces.get(id) else {
+            return false;
+        };
+        if surface.owner != "vyne" || surface.component != "image" {
+            return false;
+        }
+        let now = match surface.tree.attributes.get("zoom") {
+            Some(UiData::Integer(percent)) if *percent > 0 => *percent,
+            _ => 0,
+        };
+        // A fit counts as the size it is: the next step up or down from the usual one.
+        let from = if now == 0 { 100 } else { now };
+        let next = match key {
+            '+' | '=' => STEPS
+                .iter()
+                .copied()
+                .find(|step| *step > from)
+                .unwrap_or(from),
+            '-' => STEPS
+                .iter()
+                .rev()
+                .copied()
+                .find(|step| *step < from)
+                .unwrap_or(from),
+            '0' => 0,
+            '1' => 100,
+            _ => return false,
+        };
+        let (name, state, mut tree) = (
+            surface.name.clone(),
+            surface.state.clone(),
+            surface.tree.clone(),
+        );
+        tree.attributes
+            .insert("zoom".to_owned(), UiData::Integer(next));
+        self.surfaces.update(&name, state, tree).is_ok()
     }
 
     /// Tells a plugin what happened to an element and says whether the key was taken.

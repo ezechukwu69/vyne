@@ -112,6 +112,11 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
                         } else {
                             one.row.cell_faces.get(n - 1).cloned().unwrap_or_default()
                         },
+                        spans: if n == 0 {
+                            Vec::new()
+                        } else {
+                            one.row.cell_spans.get(n - 1).cloned().unwrap_or_default()
+                        },
                     })
                     .collect(),
             })

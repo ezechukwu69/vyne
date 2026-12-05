@@ -618,6 +618,48 @@ Example:
 (lambda () (vc-git-file-hunks "/work/vyne" "README.md" #f))
 ```
 
+## `vc-git-file-restore`
+
+```scheme
+(vc-git-file-restore root rev path)
+```
+
+Put a file of the Git repository at a full path back to the text it has in a commit, in the working tree only: nothing is staged or committed. Return the full hash of the commit. A buffer that visits the file reads it again. It asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-file-restore "/work/vyne" "HEAD" "src/lib.rs"))
+```
+
+## `vc-git-file-version-lines`
+
+```scheme
+(vc-git-file-version-lines root rev path whole)
+```
+
+Return the lines of a file of the Git repository at a full path in a commit, drawn as the review of a pull request draws a patch, as a list of lists of four strings: the text of the line (led by its number and its sign), its faces as "start end face" triples joined by spaces, its number in the old text and its number in the new ("" for none). With whole false they are what the commit changed in the file against its first parent (nothing, for a first commit), each hunk led by its \`@@\` line, which has no faces or numbers; with whole true, every line of the file as the commit has it. An error for a file that is not text. It asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-file-version-lines "/work/vyne" "HEAD" "src/lib.rs" #f))
+```
+
+## `vc-git-file-versions`
+
+```scheme
+(vc-git-file-versions root path)
+```
+
+Return the versions of a file of the Git repository at a full path, newest first, up to a hundred, as a list of lists of strings: for each commit that changed it, its hash, its short hash, its author, its date (as 2026-12-02), its subject and the name the file had in it (a rename is followed). It asks Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-file-versions "/work/vyne" "src/lib.rs"))
+```
+
 ## `vc-git-hook-text`
 
 ```scheme

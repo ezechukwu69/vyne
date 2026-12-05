@@ -713,7 +713,7 @@ fn with_details(s: &mut Server, name: &str) -> String {
 fn region(s: &mut Server, from: &str, to: &str) {
     goto(s, from);
     let text = s.text();
-    let at = |wanted: &str| text.lines().position(|l| l == wanted).unwrap();
+    let at = |wanted: &str| text.lines().position(|l| bare(l) == wanted).unwrap();
     let down = at(to) - at(from);
     s.run("C-SPC");
     s.run(&vec!["C-n"; down].join(" "));
@@ -774,7 +774,7 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
     );
     assert!(text.contains("▾ f102.txt  ○ not viewed\n"), "{text}");
     assert!(
-        text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"),
+        text.contains("@@ -1,3 +1,5 @@\n   1    fn a() {}\n   2  − fn b() {}\n"),
         "{text}"
     );
     // The outdated thread is listed under its file heading, in the thread format.
@@ -790,7 +790,7 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
 
     // Threads are lines of the buffer, under the line they are on: the open one under the
     // new line 2, the resolved one, folded to a line, under the old line 2.
-    let at = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
+    let at = |wanted: &str| lines.iter().position(|line| bare(line) == wanted).unwrap();
     let old_two = at("  − fn b() {}");
     assert_eq!(
         lines[old_two + 1],
@@ -809,7 +809,7 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
         "{text}"
     );
     assert_eq!(lines[new_two + 5], "  ┃       ok");
-    assert_eq!(lines[new_two + 6], "  + fn c() {}");
+    assert_eq!(lines[new_two + 6], "   3  + fn c() {}");
     // No decorations are left: everything is in the text.
     let buffer = s
         .editor
@@ -990,11 +990,22 @@ fn the_network_may_not_be_waited_for_in_a_command() {
 
 // R1b: writing a review.
 
+/// A drawn line without the number that leads it: the tests name lines by their text.
+fn bare(line: &str) -> &str {
+    let lead: String = line.chars().take(4).collect();
+    let numbered = lead.chars().all(|c| c == ' ' || c.is_ascii_digit())
+        && lead.chars().any(|c| c.is_ascii_digit());
+    match line.get(4..) {
+        Some(rest) if numbered && rest.starts_with("  ") => rest,
+        _ => line,
+    }
+}
+
 fn goto(s: &mut Server, line: &str) {
     let text = s.text();
     let at = text
         .lines()
-        .position(|l| l == line)
+        .position(|l| bare(l) == line)
         .unwrap_or_else(|| panic!("no line {line:?} in {text}"));
     s.command(
         "probe-to",
@@ -1079,7 +1090,7 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     // They are lines of the review under their lines, marked as pending: the reply in the
     // thread, the comment after it, the comment on two lines under the second.
     let text = buffer_text(&s, "*vc-diff: #7*").unwrap();
-    let wanted = "  ┃   ↳ Y you  pending\n  ┃       Agreed\n  ┃ Y you  on line 2 · pending\n  ┃   Use a constant\n  + fn c() {}\n  ┃ Y you  on lines 2–3 · pending\n  ┃   These two belong together\n";
+    let wanted = "  ┃   ↳ Y you  pending\n  ┃       Agreed\n  ┃ Y you  on line 2 · pending\n  ┃   Use a constant\n   3  + fn c() {}\n  ┃ Y you  on lines 2–3 · pending\n  ┃   These two belong together\n";
     assert!(text.contains(wanted), "{wanted}: {text}");
     // Nothing has gone to the forge, and the file in the git directory holds them.
     assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
@@ -1506,7 +1517,7 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     assert!(text.contains("▾ old.rs → new.rs  ○ not viewed"), "{text}");
     assert!(text.contains("▾ f102.txt  ○ not viewed"), "{text}");
     assert!(
-        text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"),
+        text.contains("@@ -1,3 +1,5 @@\n   1    fn a() {}\n   2  − fn b() {}\n"),
         "{text}"
     );
     // An outdated thread is listed under its file; a general discussion under the header,
@@ -1524,7 +1535,7 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     assert!(!text.contains("added 1 commit"), "{text}");
 
     // A line thread, a thread on a range (under its last line) and a resolved one on the old text.
-    let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
+    let line_of = |wanted: &str| lines.iter().position(|line| bare(line) == wanted).unwrap();
     let one = line_of("  + fn b() { 1 }");
     assert!(
         lines[one + 1].starts_with("  ┃ B bob  on line 2 · "),
@@ -1900,10 +1911,13 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     assert!(text.contains("▾ old.rs → new.rs  ○ not viewed"), "{text}");
     assert!(text.contains("▾ f102.txt  ○ not viewed"), "{text}");
     assert!(
-        text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"),
+        text.contains("@@ -1,3 +1,5 @@\n   1    fn a() {}\n   2  − fn b() {}\n"),
         "{text}"
     );
-    assert!(text.contains("@@ -1 +1 @@\n  − a\n  + b\n"), "{text}");
+    assert!(
+        text.contains("@@ -1 +1 @@\n   1  − a\n   1  + b\n"),
+        "{text}"
+    );
     // An outdated comment is listed under its file; a review's own text is a discussion.
     assert!(
         text.contains("  ┃ E erin  on an earlier push · outdated"),
@@ -1916,7 +1930,7 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     );
 
     // Two comments on a line are a thread; one with a resolver is resolved, on the old text.
-    let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
+    let line_of = |wanted: &str| lines.iter().position(|line| bare(line) == wanted).unwrap();
     let one = line_of("  + fn b() { 1 }");
     assert!(
         lines[one + 1].starts_with("  ┃ B bob  on line 2 · "),
@@ -2818,7 +2832,7 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
     let review_text = buffer_text(&s, NAME).unwrap();
     let wanted = review_text
         .lines()
-        .position(|line| line == "  + fn b() { 1 }")
+        .position(|line| bare(line) == "  + fn b() { 1 }")
         .unwrap();
     s.eval(&format!(
         "(unless (equal? (hash-ref (hash-ref vc-reviews \"*vc-diff: #7*\") \"line\") {wanted}) (error! \"the review is not at the place\"))"
@@ -2897,7 +2911,7 @@ fn commit_by_commit_and_since_your_review_show_other_changes_and_leave_comments_
         "{text}"
     );
     assert!(
-        text.contains("▾ README.md  ○ not viewed\n@@ -0,0 +1 @@\n  + first\n"),
+        text.contains("▾ README.md  ○ not viewed\n@@ -0,0 +1 @@\n   1  + first\n"),
         "{text}"
     );
     assert!(
@@ -2926,7 +2940,10 @@ fn commit_by_commit_and_since_your_review_show_other_changes_and_leave_comments_
         NAME,
         "Showing what changed since your last review (c1aaaaa → c3) · 2 commits",
     );
-    assert!(text.contains("  + fn f() {}\n  + fn g() {}\n"), "{text}");
+    assert!(
+        text.contains("   5  + fn f() {}\n   6  + fn g() {}\n"),
+        "{text}"
+    );
     assert!(!text.contains("  + fn b() { 1 }"), "{text}");
     s.run("w");
     until_text(&mut s, NAME, "  + fn b() { 1 }");

@@ -467,6 +467,99 @@ fn unmerged_hunks(root: &Path, path: &str) -> Result<Vec<Hunk>, String> {
     Ok(hunks)
 }
 
+/// The versions of a file, newest first: for each commit that changed it, rows of the full hash,
+/// the short one, the author, the date, the subject and the file's name in that commit
+/// (`--follow` goes back across renames).
+fn file_versions(root: &Path, path: &str) -> Result<Vec<Vec<String>>, String> {
+    let said = repository::query(
+        root,
+        &[
+            "log",
+            "--follow",
+            "-M",
+            "-100",
+            "--no-color",
+            "--name-status",
+            "--format=%x01%H%x00%h%x00%an%x00%as%x00%s",
+            "--",
+            inside(path)?,
+        ],
+    )?;
+    let mut rows = Vec::new();
+    for entry in String::from_utf8_lossy(&said).split('\x01') {
+        let mut lines = entry.lines();
+        let fields: Vec<&str> = lines.next().unwrap_or_default().split('\0').collect();
+        if fields.len() < 5 {
+            continue;
+        }
+        let name = lines
+            .filter_map(|line| line.split('\t').next_back())
+            .find(|name| !name.is_empty())
+            .unwrap_or(path);
+        let mut row: Vec<String> = fields.iter().map(|field| (*field).to_owned()).collect();
+        row.push(name.to_owned());
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+/// A file's lines in a commit, drawn as `patch_lines` draws a review's: what the commit changed in
+/// it, against its first parent (or nothing, for a first commit), or the whole file, each line
+/// as text, faces, number in the old text and number in the new.
+fn file_version_lines(
+    root: &Path,
+    rev: &str,
+    path: &str,
+    whole: bool,
+) -> Result<Vec<Vec<String>>, String> {
+    let rev = resolve(root, rev)?;
+    let patch = if whole {
+        let bytes = side_text(root, &Side::Rev(rev), inside(path)?)?;
+        let text = String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text"))?;
+        let count = text.lines().count();
+        let mut patch = format!("@@ -1,{count} +1,{count} @@\n");
+        for line in text.lines() {
+            patch.push(' ');
+            patch.push_str(line);
+            patch.push('\n');
+        }
+        patch
+    } else {
+        let before = resolve(root, &format!("{rev}^1")).or_else(|_| empty_tree(root))?;
+        let said = repository::query(
+            root,
+            &[
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--no-prefix",
+                &before,
+                &rev,
+                "--",
+                inside(path)?,
+            ],
+        )?;
+        let text = String::from_utf8(said).map_err(|_| format!("{path} is not UTF-8 text"))?;
+        text.find("@@")
+            .map_or(String::new(), |at| text[at..].to_owned())
+    };
+    let lines = patch_lines(path, &patch);
+    let skip = usize::from(whole);
+    Ok(lines.into_iter().skip(skip).map(Vec::from).collect())
+}
+
+/// Puts a file back to the text it has in a commit, in the working tree only.
+fn file_restore(root: &Path, rev: &str, path: &str) -> Result<String, String> {
+    let rev = resolve(root, rev)?;
+    let bytes = side_text(root, &Side::Rev(rev.clone()), inside(path)?)?;
+    std::fs::write(root.join(path), bytes)
+        .map_err(|error| format!("cannot write {path}: {error}"))?;
+    Ok(rev)
+}
+
 /// A hunk as Scheme holds it: its `@@` line, its four numbers, then its lines.
 pub(crate) fn hunk_row(hunk: &Hunk) -> Vec<String> {
     let mut row = vec![hunk.header.clone()];
@@ -581,10 +674,6 @@ pub(crate) fn patch_lines(path: &str, patch: &str) -> Vec<[String; 4]> {
             .iter()
             .zip(diff::hunk_lines(&lines, grammar_of(path)))
         {
-            let spec: Vec<String> = faces
-                .iter()
-                .map(|(r, face)| format!("{} {} {face}", r.start, r.end))
-                .collect();
             let take = |n: &mut usize| {
                 *n += 1;
                 (*n - 1).to_string()
@@ -595,7 +684,23 @@ pub(crate) fn patch_lines(path: &str, patch: &str) -> Vec<[String; 4]> {
                 '\\' => (String::new(), String::new()),
                 _ => (take(&mut old), take(&mut new)),
             };
-            out.push([drawn, spec.join(" "), o, n]);
+            // The line's number leads it, as the design's review has it; a face over the whole
+            // line stays over the whole line.
+            let shown = if n.is_empty() { &o } else { &n };
+            let lead = format!("{shown:>4}");
+            let whole = drawn.len();
+            let spec: Vec<String> = faces
+                .iter()
+                .map(|(r, face)| {
+                    let start = if r.start == 0 && r.end >= whole {
+                        0
+                    } else {
+                        r.start + lead.len()
+                    };
+                    format!("{start} {} {face}", r.end + lead.len())
+                })
+                .collect();
+            out.push([format!("{lead}{drawn}"), spec.join(" "), o, n]);
         }
     }
     out
@@ -1702,6 +1807,19 @@ pub(crate) fn register(engine: &mut Engine) {
                     .collect::<Vec<_>>(),
             )
         },
+    );
+    engine.register_fn("vc-git-file-versions", |root: String, path: String| {
+        file_versions(full(&root)?, &path)
+    });
+    engine.register_fn(
+        "vc-git-file-version-lines",
+        |root: String, rev: String, path: String, whole: bool| {
+            file_version_lines(full(&root)?, &rev, &path, whole)
+        },
+    );
+    engine.register_fn(
+        "vc-git-file-restore",
+        |root: String, rev: String, path: String| file_restore(full(&root)?, &rev, &path),
     );
     // The functions below change the repository. A hunk is named by its place in the
     // file's diff and the hunk as it was read (a row of vc-git-file-hunks); each path is

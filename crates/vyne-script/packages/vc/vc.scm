@@ -1052,7 +1052,7 @@
                           (set! vc-diff-pending (hash "root" root "options" arguments))
                           (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
          (menu-action "f" "the history of the file at point"
-                      (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-history! cx))))))
+                      (lambda (cx arguments) (vc-fh-open-here! cx))))))
 
 (bind-key-in "vc-status-mode" "d" "vc-diff-menu")
 (for-each
@@ -2227,10 +2227,10 @@
                       (lambda (cx arguments) (run-command! cx "vc-branch-spin-off"))))
    (list "Do"
          (menu-action "m" "rename..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "rename")))
-         (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset")))
+         (menu-destructive (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset"))))
          (menu-action "u" "set upstream..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "upstream")))
-         (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete")))
-         (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force"))))
+         (menu-destructive (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete"))))
+         (menu-destructive (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force")))))
    (list "Show"
          (menu-action "B" "branch list"
                       (lambda (cx arguments)
@@ -2591,14 +2591,14 @@
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root (vc-g7-with-tree! cx root "unlock"))))
-         (menu-action "k" "remove..."
+         (menu-destructive (menu-action "k" "remove..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-with-tree! cx root "remove"))))
-         (menu-action "K" "remove, even with changes..."
+                        (when root (vc-g7-with-tree! cx root "remove")))))
+         (menu-destructive (menu-action "K" "remove, even with changes..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-with-tree! cx root "remove-force"))))
+                        (when root (vc-g7-with-tree! cx root "remove-force")))))
          (menu-action "P" "prune stale"
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
@@ -3091,14 +3091,14 @@
                         (define root (vc-g7-root cx))
                         (when root (vc-g8-sync! cx root "push" arguments "elsewhere")))))
    (list "Replace what is there"
-         (menu-action "f" "force with lease, to the upstream..."
+         (menu-destructive (menu-action "f" "force with lease, to the upstream..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (define upstream (and root (vc-g8-upstream root)))
                         (cond
                           [(not root) #f]
                           [upstream (vc-g8-force! cx root (car upstream) (cadr upstream))]
-                          [else (message! cx "This branch has no upstream to replace commits on")]))))))
+                          [else (message! cx "This branch has no upstream to replace commits on")])))))))
 
 (define-menu 'vc-merge-menu "Merge" "Bring another branch into this one, or go on with a merge that stopped."
   (list
@@ -3117,8 +3117,8 @@
    (list "When it stopped"
          (menu-action "c" "continue, once the conflicts are staged"
                       (lambda (cx arguments) (vc-g8-operation! cx "continue")))
-         (menu-action "a" "abort..."
-                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+         (menu-destructive (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort")))))))
 
 (define-menu 'vc-rebase-menu "Rebase" "Move this branch's commits onto another, or go on with a rebase that stopped."
   (list
@@ -3148,8 +3148,8 @@
                       (lambda (cx arguments) (vc-g8-operation! cx "continue")))
          (menu-action "s" "skip this commit..."
                       (lambda (cx arguments) (vc-g8-operation! cx "skip")))
-         (menu-action "a" "abort..."
-                      (lambda (cx arguments) (vc-g8-operation! cx "abort"))))))
+         (menu-destructive (menu-action "a" "abort..."
+                      (lambda (cx arguments) (vc-g8-operation! cx "abort")))))))
 
 (define-command "vc-g8-target-chosen" "vc" "Merge or rebase onto the branch that was chosen."
   "M-x v c - g 8 - t a r g e t - c h o s e n RET"
@@ -3698,6 +3698,278 @@
 
 (define-status-segment! "vc-rebase" 'right 3 vc-rebase-segment)
 
+;;; File history
+
+;; `*vc-file: <path>*` steps through the versions of a file, newest from: a line of the version's
+;; facts, the versions as a timeline, and what the version changed in the file (d: the whole file).
+;; Rust reads the versions and draws the lines (vcs.rs); the buffer says what is read and when.
+(define-major-mode "vc-file-history-mode" "File history"
+  "Step through the versions of a file, newest from: n shows a newer one and p an older, d switches between what the version changed and the whole file, RET shows the commit, r puts the file back to this version and q leaves."
+  (list))
+
+;; By buffer name: the root, the path, the versions (six strings each), the one shown, whether it
+;; is shown whole, and the lines read of versions (by hash and kind).
+(define vc-fh-views (hash))
+(define (vc-fh-view name) (hash-try-get vc-fh-views name))
+(define (vc-fh-put! name key value)
+  (set! vc-fh-views (hash-insert vc-fh-views name (hash-insert (hash-ref vc-fh-views name) key value))))
+(define (vc-fh-name path) (string-append "*vc-file: " path "*"))
+
+;; A timeline column is this wide, with its mark or its hash in the middle.
+(define vc-fh-cell 11)
+(define (vc-fh-spaces n) (if (<= n 0) "" (string-append " " (vc-fh-spaces (- n 1)))))
+(define (vc-fh-centre text)
+  (vc-pad (string-append (vc-fh-spaces (quotient (- vc-fh-cell (string-length text)) 2)) text) vc-fh-cell))
+
+(define (vc-fh-lines-key version whole) (string-append (list-ref version 0) (if whole "w" "d")))
+
+;; The text of the buffer and its faces, as refresh-buffer-text-faced-at! takes them.
+(define (vc-fh-layout cx view)
+  (define versions (hash-ref view "versions"))
+  (define at (hash-ref view "at"))
+  (define whole (hash-ref view "whole"))
+  (define lines (list))
+  (define specs (list))
+  (define (add! line . spec)
+    (unless (null? spec)
+      (set! specs (cons (car spec) (cons (number->string (length lines)) specs))))
+    (set! lines (cons line lines)))
+  (define (size text) (number->string (text-size cx text)))
+  (define (muted line) (string-append "0 " (size line) " muted"))
+  (cond
+    [(null? versions) (add! "Reading the versions...")]
+    [else
+     (define version (list-ref versions at))
+     (define count (length versions))
+     (define path (hash-ref view "path"))
+     (define head
+       (string-append path "  at " (list-ref version 1) " · version " (number->string (+ at 1)) " of "
+                      (number->string count) " · " (list-ref version 2) " · " (list-ref version 3) " · "
+                      (list-ref version 4)))
+     (add! head (string-append "0 " (size path) " ui-heading " (size path) " " (size head) " muted"))
+     (define from (max 0 (min (- at 3) (- count 7))))
+     (define shown (let loop ([k from] [out (list)])
+                     (if (or (>= k count) (>= k (+ from 7))) (reverse out) (loop (+ k 1) (cons k out)))))
+     (define dots
+       (string-append (apply string-append (map (lambda (k) (vc-fh-centre (if (= k at) "●" "○"))) shown))
+                      "  newer ← → older"))
+     ;; A mark is three bytes in a cell of thirteen, five of them blank before it.
+     (define mark-at (+ (* (- at from) 13) 5))
+     (add! dots (string-append (muted dots) " " (number->string mark-at) " " (number->string (+ mark-at 3)) " success"))
+     (define hashes
+       (apply string-append (map (lambda (k) (vc-fh-centre (list-ref (list-ref versions k) 1))) shown)))
+     (add! hashes (string-append (muted hashes) " " (number->string (* (- at from) vc-fh-cell)) " "
+                                 (number->string (* (+ (- at from) 1) vc-fh-cell)) " text"))
+     (add! "")
+     (define note
+       (cond
+         [whole (string-append "The whole file as it was at " (list-ref version 1) " · d shows what the version changed")]
+         [(< (+ at 1) count)
+          (string-append "Changes from the version before (" (list-ref (list-ref versions (+ at 1)) 1)
+                         ") shown · d shows the whole file")]
+         [else "The from version of the file, so all of it is new · d shows the whole file"]))
+     (add! note (muted note))
+     (define rows (hash-try-get (hash-ref view "lines") (vc-fh-lines-key version whole)))
+     (cond
+       [(not rows) (add! "Reading the lines...")]
+       [else
+        (for-each
+         (lambda (row)
+           (define text (car row))
+           (cond
+             [(and (equal? (cadr row) "") (equal? (caddr row) "") (equal? (cadddr row) ""))
+              (add! text (string-append "0 " (size text) " diff-heading"))]
+             [else (add! text (string-append (cadr row) (if (equal? (cadr row) "") "" " ") "0 4 muted"))]))
+         rows)])])
+  (list (string-join (reverse lines) "\n") (reverse specs)))
+
+(define (vc-fh-draw! cx name)
+  (define view (vc-fh-view name))
+  (define laid (vc-fh-layout cx view))
+  (%declare-mode-files! name "vc-file-history-mode")
+  (refresh-buffer-text-faced-at! cx name (car laid) 0 (cadr laid))
+  (define versions (hash-ref view "versions"))
+  (when (pair? versions)
+    (define version (list-ref versions (hash-ref view "at")))
+    (define whole (hash-ref view "whole"))
+    (unless (hash-try-get (hash-ref view "lines") (vc-fh-lines-key version whole))
+      (start-task! cx "vc file history lines" "vc-file-history-lines"
+                   (lambda ()
+                     (with-handler
+                      (lambda (failure) (list name (vc-fh-lines-key version whole) "failed" (vc-g7-plain failure)))
+                      (cons name
+                            (cons (vc-fh-lines-key version whole)
+                                  (cons "ok"
+                                        (apply append
+                                               (vc-git-file-version-lines (hash-ref view "root") (list-ref version 0)
+                                                                          (list-ref version 5) whole)))))))))))
+
+(define (vc-fh-open! cx root path)
+  (define name (vc-fh-name path))
+  (set! vc-fh-views
+        (hash-insert vc-fh-views name
+                     (hash "root" root "path" path "versions" (list) "at" 0 "whole" #f "lines" (hash))))
+  (%declare-mode-files! name "vc-file-history-mode")
+  (set-buffer-text! cx name "Reading the versions...\n")
+  (display-buffer cx name)
+  (start-task! cx "vc file history" "vc-file-history-listed"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name "failed" (vc-g7-plain failure)))
+                  (cons name (cons "ok" (apply append (vc-git-file-versions root path))))))))
+
+(define-command "vc-file-history-listed" "vc"
+  "Show the versions of a file a task has read."
+  "M-x v c - f i l e - h i s t o r y - l i s t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-fh-view name))
+    (cond
+      [(not view) #f]
+      [(equal? (cadr data) "failed")
+       (set-buffer-text! cx name (string-append "Cannot read the versions: " (caddr data) "\n"))]
+      [(null? (cddr data))
+       (set-buffer-text! cx name "No commit has changed this file yet\n")]
+      [else
+       (vc-fh-put! name "versions" (vc-log-chunks (cddr data) 6))
+       (vc-fh-draw! cx name)])))
+
+(define-command "vc-file-history-lines" "vc"
+  "Show the lines of a version a task has read."
+  "M-x v c - f i l e - h i s t o r y - l i n e s RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-fh-view name))
+    (when view
+      (define rows
+        (if (equal? (caddr data) "failed")
+            (list (list (string-append "Cannot read it: " (cadddr data)) "" "" ""))
+            (vc-log-chunks (cdddr data) 4)))
+      (vc-fh-put! name "lines" (hash-insert (hash-ref view "lines") (cadr data) rows))
+      (vc-fh-draw! cx name))))
+
+(define (vc-fh-here cx)
+  (define name (buffer-name cx))
+  (define view (vc-fh-view name))
+  (and view (pair? (hash-ref view "versions")) view))
+
+(define (vc-fh-open-here! cx)
+  (define name (buffer-name cx))
+  (define status (vc-view name))
+  (define row (and status (vc-row cx)))
+  (define id (buffer-id cx name))
+  (define file (and id (buffer-file cx id)))
+  (define found (and file (with-handler (lambda (failure) #f) (vc-root (default-directory cx)))))
+  (define root (and found (car found)))
+  (define prefix (and root (if (ends-with? root "/") root (string-append root "/"))))
+  (cond
+    [(and row (member (car row) (list "file" "hunk" "hunk-line" "note")))
+     (vc-fh-open! cx (hash-ref status "root") (list-ref row 2))]
+    [(vc-fh-view name) (message! cx "The history is on: n and p step through it")]
+    [(and file root (starts-with? file prefix))
+     (vc-fh-open! cx root (substring file (string-length prefix) (string-length file)))]
+    [else (message! cx "The history is of a file: this is not one, nor a file in a status buffer")]))
+
+(define-command "vc-file-history" "vc"
+  "Step through the versions of the file of this buffer, or of the row of a status buffer: each version's changes to the file, or the whole file, with the commits as a timeline. n and p go to a newer and an older, d shows the changes or the whole file, RET the commit and r puts the file back to the version."
+  "C-x v h"
+  (lambda (cx) (vc-fh-open-here! cx)))
+(bind-key "C-x v h" "vc-file-history")
+
+(define (vc-fh-step! cx step)
+  (define view (vc-fh-here cx))
+  (cond
+    [(not view) (message! cx "Not a file history")]
+    [else
+     (define target (+ (hash-ref view "at") step))
+     (cond
+       [(< target 0) (message! cx "This is the newest version")]
+       [(>= target (length (hash-ref view "versions"))) (message! cx "This is the oldest version")]
+       [else
+        (vc-fh-put! (buffer-name cx) "at" target)
+        (vc-fh-draw! cx (buffer-name cx))])]))
+
+(define-command "vc-file-history-newer" "vc" "Show the version of the file after this one." "n"
+  (lambda (cx) (vc-fh-step! cx -1)))
+(define-command "vc-file-history-older" "vc" "Show the version of the file before this one." "p"
+  (lambda (cx) (vc-fh-step! cx 1)))
+
+(define-command "vc-file-history-whole" "vc"
+  "Switch between what the version changed in the file and the whole file as it was."
+  "d"
+  (lambda (cx)
+    (define view (vc-fh-here cx))
+    (cond
+      [(not view) (message! cx "Not a file history")]
+      [else
+       (vc-fh-put! (buffer-name cx) "whole" (not (hash-ref view "whole")))
+       (vc-fh-draw! cx (buffer-name cx))])))
+
+(define (vc-fh-version view) (list-ref (hash-ref view "versions") (hash-ref view "at")))
+
+(define-command "vc-file-history-commit" "vc" "Show the commit of this version." "RET"
+  (lambda (cx)
+    (define view (vc-fh-here cx))
+    (if view
+        (vc-diff-start! cx (hash-ref view "root") "commit" (list-ref (vc-fh-version view) 0) (list)
+                        (list-ref (vc-fh-version view) 1))
+        (message! cx "Not a file history"))))
+
+(define-command "vc-file-history-restore" "vc"
+  "Put the file back to the version shown, in the working tree, after asking. Nothing is staged or committed, and a buffer that visits the file reads it again."
+  "r"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not answer)
+       (define view (vc-fh-here cx))
+       (if view
+           (prompt-with-data!
+            cx (string-append "Put " (hash-ref view "path") " back to " (list-ref (vc-fh-version view) 1) "? ")
+            "vc-file-history-restore"
+            (list (list "no" "keep the file as it is" "" "" "")
+                  (list "yes" "replace its text with that version" "" "" ""))
+            (list (hash-ref view "root") (list-ref (vc-fh-version view) 0) (list-ref (vc-fh-version view) 5)
+                  (list-ref (vc-fh-version view) 1)))
+           (message! cx "Not a file history"))]
+      [(or (not (equal? answer "yes")) (null? data)) (message! cx "Nothing changed")]
+      [else
+       (message! cx "Putting the file back...")
+       (start-task! cx "vc file restore" "vc-file-history-restored"
+                    (lambda ()
+                      (with-handler
+                       (lambda (failure) (list "failed" (vc-g7-plain failure)))
+                       (begin (vc-git-file-restore (list-ref data 0) (list-ref data 1) (list-ref data 2))
+                              (list "ok" (list-ref data 2) (list-ref data 3))))))])))
+
+(define-command "vc-file-history-restored" "vc" "Say that a file was put back."
+  "M-x v c - f i l e - h i s t o r y - r e s t o r e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "ok")
+       (message! cx (string-append (cadr data) " is back to its version at " (caddr data)))]
+      [else (message! cx (string-append "Cannot put the file back: " (cadr data)))])))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-file-history-mode" (car binding) (cadr binding)))
+ (list (list "n" "vc-file-history-newer")
+       (list "p" "vc-file-history-older")
+       (list "d" "vc-file-history-whole")
+       (list "RET" "vc-file-history-commit")
+       (list "r" "vc-file-history-restore")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-file-history-mode) 'line-numbers 'off)
+(define-status-segment! "vc-file-history" 'right 3
+  (lambda (cx)
+    (define view (vc-fh-here cx))
+    (and view (string-append (number->string (+ 1 (hash-ref view "at"))) " / " (number->string (length (hash-ref view "versions")))))))
+
 ;;; Stashes (G8b)
 
 ;; `*vc-stashes: <repo>*` lists the stashes, with the changes of the one shown below. Rust
@@ -3714,6 +3986,12 @@
 (define (vc-stash-put! name key value)
   (set! vc-stash-views (hash-insert vc-stash-views name (hash-insert (hash-ref vc-stash-views name) key value))))
 (define (vc-stashes-name root) (string-append "*vc-stashes: " (vc-repo-name root) "*"))
+
+;; What the stash at point holds is shown in a pane of its own, beside the list.
+(define vc-stash-pane-name "*vc-stash*")
+(define-major-mode "vc-stash-pane-mode" "Git stash" "Read what a stash holds." (list))
+(set-setting-for! (list 'mode 'vc-stash-pane-mode) 'line-numbers 'off)
+(display-rule! "vc-stash-pane" (list "name" vc-stash-pane-name) (list "reuse-window" "split-right") 50 #f)
 
 (define (vc-pad text width)
   (cond [(> (string-length text) width) (string-append (substring text 0 (- width 1)) "…")]
@@ -3749,19 +4027,54 @@
   (for-each
    (lambda (row)
      (add! (string-append (if (equal? (list-ref row 1) at) "▸ " "  ")
-                          (vc-pad (list-ref row 1) 11) "  " (vc-pad (list-ref row 2) 60) "  " (list-ref row 4))
+                          (vc-pad (list-ref row 1) 11) "  " (vc-pad (list-ref row 2) 44) "  " (list-ref row 4))
            (list "stash" (list-ref row 1))))
    rows)
-  (when at
-    (add! "" (list "blank"))
-    (cond
-      [(not pre) (add! "Reading what it holds..." (list "note"))]
-      [else
-       (add! (vc-stash-head pre) (list "head"))
-       (if (equal? (list-ref pre 7) "")
-           (add! "  (no changes to tracked files)" (list "note"))
-           (for-each (lambda (line) (add! line (list "diff"))) (split-many (list-ref pre 7) "\n")))]))
   (list (string-join (reverse lines) "\n") (reverse meta)))
+
+;; What a stash holds, for the pane beside the list: its head, then each file with its hunks
+;; drawn as status draws them. Returns the text and its faces, as refresh-buffer-text-faced-at!
+;; takes them.
+(define (vc-stash-pane-layout pre)
+  (define lines (list))
+  (define specs (list))
+  (define (add! line . spec)
+    (unless (null? spec)
+      (set! specs (cons (car spec) (cons (number->string (length lines)) specs))))
+    (set! lines (cons line lines)))
+  (define (whole line face) (string-append "0 " (number->string (string-length line)) " " face))
+  (cond
+    [(not pre) (add! "Reading what it holds...")]
+    [else
+     (define head (vc-stash-head pre))
+     (define name (string-length (list-ref pre 0)))
+     (add! head (string-append "0 " (number->string name) " number " (number->string name) " "
+                               (number->string (string-length head)) " muted"))
+     (add! "")
+     (if (equal? (list-ref pre 7) "")
+         (add! "  (no changes to tracked files)" (whole "  (no changes to tracked files)" "muted"))
+         (let loop ([left (split-many (list-ref pre 7) "\n")] [path ""])
+           (unless (null? left)
+             (define line (car left))
+             (cond
+               [(starts-with? line "▾ ")
+                (add! line (whole line "vc-heading"))
+                (loop (cdr left) (car (split-many (substring line 2 (string-length line)) "  ")))]
+               [(starts-with? line "@@")
+                (add! line (whole line "diff-heading"))
+                (loop (cdr left) path)]
+               [else
+                ;; The lines of one hunk, up to the next heading, are drawn together.
+                (let take ([rest left] [body (list)])
+                  (if (or (null? rest) (starts-with? (car rest) "▾ ") (starts-with? (car rest) "@@"))
+                      (begin
+                        (let draw ([drawn (vc-hunk-draw path (reverse body))])
+                          (unless (null? drawn)
+                            (add! (car drawn) (cadr drawn))
+                            (draw (cddr drawn))))
+                        (loop rest path))
+                      (take (cdr rest) (cons (car rest) body))))]))))])
+  (list (string-join (reverse lines) "\n") (reverse specs)))
 
 (define (vc-stashes-draw! cx name)
   (define view (vc-stash-view name))
@@ -3770,7 +4083,10 @@
   (vc-stash-put! name "meta" (cadr laid))
   (define found (and at (vc-index-of (cadr laid) (list "stash" at))))
   (%declare-mode-files! name "vc-stashes-mode")
-  (refresh-buffer-text-faced-at! cx name (car laid) (or found 2) (list)))
+  (refresh-buffer-text-faced-at! cx name (car laid) (or found 2) (list))
+  (define pane (vc-stash-pane-layout (and at (hash-try-get (hash-ref view "previews") at))))
+  (%declare-mode-files! vc-stash-pane-name "vc-stash-pane-mode")
+  (refresh-buffer-text-faced-at! cx vc-stash-pane-name (car pane) 0 (cadr pane)))
 
 (define (vc-stash-at cx)
   (define view (vc-stash-view (buffer-name cx)))
@@ -3814,6 +4130,10 @@
        (vc-stash-put! name "at" at)
        (vc-stash-put! name "previews" (hash))
        (vc-stashes-draw! cx name)
+       ;; The pane opens once the list is on screen, beside it.
+       (unless (hash-ref view "paned")
+         (vc-stash-put! name "paned" #t)
+         (display-buffer cx vc-stash-pane-name))
        (when at (vc-stashes-preview! cx root at))])))
 
 (define-command "vc-stashes-previewed" "vc"
@@ -3836,17 +4156,19 @@
   (set! vc-stash-views
         (hash-insert vc-stash-views name
                      (hash "root" root "rows" (list) "at" (and before (hash-ref before "at"))
-                           "previews" (hash) "meta" (list))))
+                           "previews" (hash) "meta" (list) "paned" #f)))
   (%declare-mode-files! name "vc-stashes-mode")
   (set-buffer-text! cx name "Reading the stashes...\n")
   (display-buffer cx name)
+  (%declare-mode-files! vc-stash-pane-name "vc-stash-pane-mode")
+  (set-buffer-text! cx vc-stash-pane-name "")
   (vc-stashes-load! cx root))
 
 ;; The Stashes section of the status buffer opens the list at the stash on that row.
 (define (vc-stashes-open-at! cx root ref)
   (set! vc-stash-views
         (hash-insert vc-stash-views (vc-stashes-name root)
-                     (hash "root" root "rows" (list) "at" ref "previews" (hash) "meta" (list))))
+                     (hash "root" root "rows" (list) "at" ref "previews" (hash) "meta" (list) "paned" #f)))
   (vc-stashes-open! cx root))
 
 (define-command "vc-stashes" "vc"
@@ -3995,7 +4317,7 @@
    (list "A stash"
          (menu-action "a" "apply" (lambda (cx arguments) (vc-stash-act! cx "apply")))
          (menu-action "p" "pop" (lambda (cx arguments) (vc-stash-act! cx "pop")))
-         (menu-action "k" "drop..." (lambda (cx arguments) (vc-stash-act! cx "drop")))
+         (menu-destructive (menu-action "k" "drop..." (lambda (cx arguments) (vc-stash-act! cx "drop"))))
          (menu-action "b" "branch from..." (lambda (cx arguments) (vc-stash-act! cx "branch"))))))
 
 (bind-key-in "vc-status-mode" "z" "vc-stash-menu")
@@ -4022,16 +4344,13 @@
   (apply font-lock! name (list "mode" "vc-stashes-mode") pattern face group))
 (vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?)|stash@\\{[0-9]+\\} on .*)$" 'muted)
 (vc-stashes-colour "vc-stashes-name" "^(?:[▸ ] )?(stash@\\{[0-9]+\\})(?: on |  )" 'number 1)
-(vc-stashes-colour "vc-stashes-age" "^[▸ ] stash@\\{[0-9]+\\} +.{60}  (.+)$" 'subtle 1)
+(vc-stashes-colour "vc-stashes-age" "^[▸ ] stash@\\{[0-9]+\\} +.{44}  (.+)$" 'subtle 1)
 ;; The mode line: the repository and how many stashes.
 (define-status-segment! "vc-stashes" 'right 3
   (lambda (cx)
     (define view (vc-stash-view (buffer-name cx)))
     (and view (hash-try-get view "rows")
          (let ([n (length (hash-ref view "rows"))]) (string-append (number->string n) (if (= n 1) " stash" " stashes"))))))
-(vc-stashes-colour "vc-stashes-file" "^(▾ .*|@@.*)$" 'link)
-(vc-stashes-colour "vc-stashes-added" "^\\+.*$" 'git-added)
-(vc-stashes-colour "vc-stashes-removed" "^-.*$" 'git-removed)
 
 (bind-key-in "vc-status-mode" "f" "vc-fetch-menu")
 (bind-key-in "vc-status-mode" "F" "vc-pull-menu")
@@ -4429,7 +4748,7 @@
    (list "Rebase"
          (menu-action "c" "mark resolved, then continue" (lambda (cx arguments) (vc-mg-finish! cx)))
          (menu-action "S" "skip commit..." (lambda (cx arguments) (vc-g8-operation! cx "skip")))
-         (menu-action "A" "abort..." (lambda (cx arguments) (vc-g8-operation! cx "abort")))
+         (menu-destructive (menu-action "A" "abort..." (lambda (cx arguments) (vc-g8-operation! cx "abort"))))
          (menu-action "u" "undo choice" (lambda (cx arguments) (feed-keys! cx "C-/"))))))
 
 ;; Marking resolved: the markers left are said first, and asked about.
@@ -5175,7 +5494,7 @@
           (if (null? found)
               #f
               (let ([drawn (vc-rf (car found) 0)])
-                (loop (+ n 1) (string-append out (substring drawn 4 (string-length drawn)) "\n"))))))))
+                (loop (+ n 1) (string-append out (substring drawn 8 (string-length drawn)) "\n"))))))))
 
 ;; How the review is laid out (D2a). Threads are lines of the buffer, under the changed
 ;; line they are on; each line has a row, which says what it stands for, so that keys act
@@ -7360,6 +7679,15 @@
   (apply font-lock! name (list "mode" "vc-review-mode") pattern face group))
 (vc-review-colour "vcr-ref" "^([#!][0-9]+)" 'info 1)
 (vc-review-colour "vcr-branch" "^\\S+ → \\S+  by .*$" 'muted)
+(vc-review-colour "vcr-state-open" "^[#!][0-9]+  .*?  (open)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-success 1)
+(vc-review-colour "vcr-state-merged" "^[#!][0-9]+  .*?  (merged)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-info 1)
+(vc-review-colour "vcr-state-closed" "^[#!][0-9]+  .*?  (closed)(?: draft)?  [A-Za-z]+ \\S+$" 'chip-error 1)
+(vc-review-colour "vcr-forge" "^[#!][0-9]+  .*  ([A-Za-z]+) \\S+/\\S+$" 'chip-muted 1)
+;; A thread is a card: its lines, next to each other, are one box, with its bar down the left.
+(vc-review-colour "vcr-card" "^  (?:┃|[▾▸] (?:✓ Resolved|Open)).*$" 'vc-card)
+(vc-review-colour "vcr-card-bar" "^  (┃)" 'warning 1)
+(vc-review-colour "vcr-card-bar-resolved" "^  [▾▸] (✓ Resolved)" 'success 1)
+(vc-review-colour "vcr-number" "^( *[0-9]+)  [+−  ]" 'muted 1)
 (vc-review-colour "vcr-passed" "^(✓ [0-9]+)" 'success 1)
 (vc-review-colour "vcr-failed" "^(?:✓ [0-9]+  )?(✗ [^●]*[^● ])" 'error 1)
 (vc-review-colour "vcr-running" "^.*(● [0-9]+ running)(?: · .*)?$" 'warning 1)
@@ -7889,8 +8217,10 @@
 (define (vc-blame-pad-left text width)
   (if (>= (string-length text) width) text (vc-blame-pad-left (string-append " " text) width)))
 
-(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted)
-  (decorate-line! cx name key line 'margin (substring margin from-column to-column) (if uncommitted 'warning face)))
+(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted tint)
+  (define which (if uncommitted "new" face))
+  (decorate-line! cx name key line 'margin (substring margin from-column to-column)
+                  (string->symbol (string-append "vc-blame-" which "-" tint))))
 
 (define (vc-blame-margins! cx name center)
   (define view (vc-blame-view name))
@@ -7901,8 +8231,11 @@
   (define digits (max 3 (string-length (number->string total))))
   (define blank (hash-ref view "blank"))
   (for-each (lambda (key) (undecorate! cx name key)) vc-blame-keys)
+  (define parity 0)
   (for-each
    (lambda (group)
+     (set! parity (- 3 parity))
+     (define tint (if (= parity 3) "1" "2"))
      (define start (string->number (car group)))
      (define end (+ start (string->number (cadr group))))
      (define margin (list-ref group 11))
@@ -7913,11 +8246,12 @@
        (when (and (< line end) (< line to))
          (if (= line start)
              (begin
-               (vc-blame-piece! cx name "blame-hash" line margin 0 8 'number uncommitted)
-               (vc-blame-piece! cx name "blame-who" line margin 8 author 'text uncommitted)
-               (vc-blame-piece! cx name "blame-age" line margin author age 'subtle uncommitted)
-               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) 'function uncommitted))
-             (decorate-line! cx name "blame-hash" line 'margin blank 'muted))
+               (vc-blame-piece! cx name "blame-hash" line margin 0 8 "hash" uncommitted tint)
+               (vc-blame-piece! cx name "blame-who" line margin 8 author "who" uncommitted tint)
+               (vc-blame-piece! cx name "blame-age" line margin author age "age" uncommitted tint)
+               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) "pr" uncommitted tint))
+             (decorate-line! cx name "blame-hash" line 'margin blank
+                             (string->symbol (string-append "vc-blame-who-" tint))))
          (decorate-line! cx name "blame-num" line 'margin
                          (string-append (vc-blame-pad-left (number->string (+ line 1)) digits) "  ") 'subtle)
          (loop (+ line 1)))))
@@ -7941,12 +8275,17 @@
           [(<= (string-length (car left)) (- width 1)) (car left)]
           [else (loop (cdr left))])))
 
+;; Words in a face of their own in a row drawn below a line (the client reads the two marks).
+(define (vc-span face words)
+  (string-append (string (integer->char 1)) face (string (integer->char 2)) words))
+
 (define (vc-blame-detail-text group)
   (cond
     [(vc-blame-uncommitted? group) "  Not committed yet: this line is new or changed in the buffer"]
     [else
-     (string-append "  " (list-ref group 3) "  " (list-ref group 4) " · " (list-ref group 5)
-                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6))))]))
+     (string-append "  " (vc-span "number" (list-ref group 3)) " " (vc-span "vc-card-bold" (list-ref group 4))
+                    "  " (vc-span "vc-card-muted" (list-ref group 5))
+                    (if (equal? (list-ref group 6) "") "" (string-append "  " (vc-span "info" (list-ref group 6)))))]))
 
 ;; Under the cursor's line, what its commit was: its id, author, age and pull request, the
 ;; subject, and the keys, each on a row of its own.
@@ -7957,12 +8296,17 @@
   (undecorate! cx name "blame-subject")
   (undecorate! cx name "blame-hints")
   (when group
-    (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)
+    ;; The card stands right of the margin and the number, as a box of rows in one fill.
+    (define pad (vc-blame-pad-left "" (+ (string-length (hash-ref view "blank"))
+                                         (max 3 (string-length (number->string (hash-ref view "lines"))))
+                                         2)))
+    (decorate-line! cx name "blame-detail" line 'below (string-append pad (vc-blame-detail-text group)) 'vc-card)
     (unless (vc-blame-uncommitted? group)
-      (decorate-line! cx name "blame-subject" line 'below (string-append "  " (list-ref group 7)) 'text)
-      (let ([hints (vc-blame-hints group (or (window-width cx (current-window cx)) 100))])
+      (decorate-line! cx name "blame-subject" line 'below (string-append pad "  " (list-ref group 7)) 'vc-card-bold)
+      (let ([hints (vc-blame-hints group (max 20 (- (or (window-width cx (current-window cx)) 100)
+                                                    (string-length pad))))])
         (unless (equal? hints "")
-          (decorate-line! cx name "blame-hints" line 'below hints 'muted))))))
+          (decorate-line! cx name "blame-hints" line 'below (string-append pad hints) 'vc-card-muted))))))
 
 ;; From the key bar's tick: the detail follows the cursor, and the margins go with it when
 ;; it nears the end of those drawn.
@@ -8727,10 +9071,14 @@
     [(equal? mode "vc-branches-mode")
      (list (list (list "RET" "check out") (list "b" "branch menu") (list "/" "filter") (list "s" "sort") (list "k" "delete…") (list "q" "leave"))
            (list))]
+    [(equal? mode "vc-file-history-mode")
+     (list (list (list "n" "newer") (list "p" "older") (list "d" "diff / whole file") (list "RET" "show commit")
+                 (list "r" "restore this version…") (list "q" "leave"))
+           (list))]
     [(equal? mode "vc-stashes-mode")
-     (list (list (list "a" "apply") (list "p" "pop") (list "k" "drop…") (list "b" "branch from it…")
-                 (list "RET" "show it") (list "M-n M-p" "stashes") (list "g" "refresh") (list "q" "leave"))
-           (list (list "z" "stash menu") (list "?" "all actions")))]
+     (list (list (list "a" "apply") (list "p" "pop") (list "k" "drop…") (list "b" "branch from it")
+                 (list "z" "stash now") (list "q" "leave"))
+           (list))]
     [(equal? mode "vc-rebase-todo-mode")
      (list (list (list "p" "pick") (list "r" "reword") (list "e" "edit") (list "s" "squash") (list "f" "fixup")
                  (list "d" "drop") (list "M-p M-n" "move") (list "RET" "show") (list "u" "undo") (list "t" "type"))
@@ -8758,11 +9106,13 @@
              [(equal? mode "since")
               (list (list "w" "whole PR") (list "A" "all changes") (list "m" "commits") (list "K" "checks") (list "] [" "files"))]
              [else
-              (list (list "c" "comment") (list "S" "suggest") (list "B" "batch") (list "r" "reply") (list "R" "resolve")
-                    (list "v" "mark viewed") (list "n p" "threads") (list "] [" "files") (list "m" "commits")
-                    (list "w" "since my review") (list "K" "checks")
-                    (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge"))))])
-           (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions")))]
+              (list (list "c" "comment") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
+                    (list "n p" "threads") (list "] [" "files") (list "RET" "open thread")
+                    (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge")))
+                    (list "C-c C-s" "submit…") (list "?" "all actions"))])
+           (if (member mode (list "commit" "since"))
+               (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions"))
+               (list)))]
     [(equal? mode "vc-checks-mode")
      (list (list (list "RET" "log, or the line in the diff") (list "n p" "errors") (list "l" "whole log") (list "o" "open page") (list "q" "leave"))
            (list))]
@@ -8801,7 +9151,7 @@
 (define (vc-buffer? cx)
   (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
+                                  "vc-stashes-mode" "vc-file-history-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
@@ -10509,7 +10859,7 @@
          (menu-action "I" "squash by lines, hunks, syntax items or files (jj squash -i)" (lambda (cx arguments) (run-command! cx "vc-jj-squash-interactive")))
          (menu-action "e" "edit the change" (lambda (cx arguments) (run-command! cx "vc-jj-edit")))
          (menu-action "r" "rebase it: onto, after or before a chosen change..." (lambda (cx arguments) (run-command! cx "vc-jj-rebase-menu")))
-         (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon"))))
+         (menu-destructive (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon")))))
    (list "Bookmarks and remotes"
          (menu-action "b" "bookmarks: create, move, delete, follow..." (lambda (cx arguments) (run-command! cx "vc-jj-bookmark-menu")))
          (menu-action "f" "git fetch" (lambda (cx arguments) (run-command! cx "vc-jj-fetch")))

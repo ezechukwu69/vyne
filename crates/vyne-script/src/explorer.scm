@@ -834,3 +834,12 @@
 (define-key-row! "*explorer*"
   (list (list "RET" "open") (list "h" "close folder") (list "n p" "move") (list "a" "new") (list "r" "rename")
         (list "d" "delete…") (list "/" "filter") (list "." "root here") (list "q" "leave")))
+
+;; A picture opened in a window: its zoom keys are the core's (the picture's surface takes them).
+(define-key-row!
+  (lambda (cx)
+    (define name (string-downcase (buffer-name cx)))
+    (and (member #t (map (lambda (extension) (ends-with? name extension))
+                         (list ".png" ".jpg" ".jpeg" ".gif" ".webp" ".bmp")))
+         #t))
+  (list (list "+ -" "zoom") (list "0" "fit") (list "1" "actual size")))

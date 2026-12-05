@@ -210,6 +210,22 @@ def git_blame(base):
     return {"file": d / "src" / "util.rs", "cwd": d}
 
 
+def git_history(base):
+    """One file with seven versions, by two authors, for stepping through."""
+    d = repo(base)
+    lines = ["pub fn register(engine: &mut Engine) {\n", "}\n"]
+    subjects = ["feat: register the first command", "feat: the status buffer", "fix: a leading space", "feat: file hunks",
+                "refactor: group the names", "feat: stash names", "fix: the stash count"]
+    for i, subject in enumerate(subjects):
+        lines.insert(len(lines) - 1, f"    engine.register_fn(\"vc-step-{i}\", step_{i});\n")
+        who = {"GIT_AUTHOR_NAME": "Sam Rivera", "GIT_AUTHOR_EMAIL": "sam@example.org"} if i % 2 else {}
+        when = f"2026-11-{20 + i}T12:00:00+00:00"
+        write(d / "src" / "vcs.rs", "".join(lines))
+        git(d, "add", "-A")
+        run(["git", "commit", "-q", "-m", subject], d, dict(who, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when))
+    return {"file": d / "src" / "vcs.rs", "cwd": d}
+
+
 def git_rebase(base):
     d = repo(base)
     hist(d, 6)
@@ -299,6 +315,32 @@ def agent_terminal(name):
     return make
 
 
+def packages_updates(base):
+    """Installed packages from file:// repositories: one with a newer commit, one whose newer commit wants another API."""
+    fx = project(base)
+    lock = "# Vyne's packages, written by Vyne.\n"
+    for name, newer in (("notes-sync", "api 1"), ("rust-extras", "api 2")):
+        d = Path(base) / "pkgs" / name
+        d.mkdir(parents=True)
+        git(d, "init", "-q")
+        write(d / "vyne-package", f"name {name}\napi 1\nload {name}.scm\n")
+        write(d / f"{name}.scm", "")
+        git(d, "add", "-A")
+        git(d, "commit", "-q", "-m", "first")
+        first = git(d, "rev-parse", "HEAD").stdout.strip()
+        checkout = Path(base) / "data" / "packages" / name / first
+        checkout.mkdir(parents=True)
+        run(f"git archive {first} | tar -x -C {checkout}", d, shell=True)
+        if newer:
+            write(d / "vyne-package", f"name {name}\n{newer}\nload {name}.scm\n")
+            write(d / f"{name}.scm", "; second\n")
+            git(d, "add", "-A")
+            git(d, "commit", "-q", "-m", "second")
+        lock += f"{name} on {first} file://{d} -\n"
+    write(Path(base) / "config" / "packages.lock", lock)
+    return fx
+
+
 def agent_picker(base):
     """The picker with one terminal agent installed (a link named claude on the PATH, never run)."""
     fx = agent(["plan"])(base)
@@ -320,8 +362,8 @@ def agent_picker_remote(base):
 
 
 def agent_picker_browse(base):
-    """The picker docked, and the project's folder asked in the minibuffer, as Browse…
-    beside Project asks it, on a home of a few folders."""
+    """The picker docked, and the project's folder asked in the minibuffer, as its p row
+    asks it, on a home of a few folders."""
     fx = agent_picker(base)
     for name in ["code", "notes", "work/demo", "work/site", ".cache"]:
         (base / "home" / name).mkdir(parents=True, exist_ok=True)
@@ -411,9 +453,9 @@ def nofile(base):
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
-            "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
+            "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}
 
 

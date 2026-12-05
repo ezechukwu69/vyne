@@ -173,6 +173,33 @@ pub fn host(engine: Arc<board_sync::Engine>) -> crate::host::Running {
     crate::host::start(engine, scratch, home, vyne)
 }
 
+/// The cards that agents hold, as rows of the folder and tab of the session that holds each,
+/// and the card's label, from the engine's cards and live sessions.
+pub fn held_cards(engine: &board_sync::Engine) -> Vec<[String; 3]> {
+    let (Ok(cards), Ok(sessions)) = (
+        engine.call("board.cards", serde_json::json!({})),
+        engine.call("board.sessions", serde_json::json!({})),
+    ) else {
+        return Vec::new();
+    };
+    let sessions = sessions["sessions"].as_array().cloned().unwrap_or_default();
+    cards["cards"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|card| {
+            let holder = &card["claim"]["session"];
+            let session = sessions.iter().find(|one| &one["id"] == holder)?;
+            let label = format!("#{} {}", card["id"], card["title"].as_str().unwrap_or(""));
+            Some([
+                session["cwd"].as_str().unwrap_or("").to_owned(),
+                session["tab"].as_str().unwrap_or("").to_owned(),
+                label,
+            ])
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

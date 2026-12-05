@@ -34,17 +34,45 @@ pub(super) fn draw(
 ) -> AnyElement {
     let line = px(drawing.metrics.line_height);
     let placed = surface::layout(&shown.root, columns, rows, count);
+    // A flat row of a list is a quarter of a line taller than its cell, as the design's lists
+    // are, with what is below it moved down; only as much as the room left under the content
+    // has space for, so that nothing is pushed out of the surface.
+    let is_flat = |one: &Placed| matches!(one.paint, Paint::Control { flat: true, .. });
+    let mut flat_rows: Vec<u32> = placed
+        .iter()
+        .filter(|one| is_flat(one))
+        .map(|one| one.y)
+        .collect();
+    flat_rows.sort_unstable();
+    flat_rows.dedup();
+    let used = placed
+        .iter()
+        .map(|one| one.y + one.height)
+        .max()
+        .unwrap_or(0);
+    let spare = (rows.saturating_sub(used)) as f32 * line;
+    let pad = (line * 0.25).min(spare / flat_rows.len().max(1) as f32);
     let pieces: Vec<AnyElement> = placed
         .into_iter()
         .map(|one| {
+            let shift = pad * flat_rows.iter().filter(|&&row| row < one.y).count() as f32;
+            let flat = is_flat(&one);
             let control = match &one.paint {
                 Paint::Control { element, .. } => Some(*element),
                 _ => None,
             };
             let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
-            let (x, y) = (cell * one.x as f32, line * one.y as f32);
+            let (x, y) = (cell * one.x as f32, line * one.y as f32 + shift);
             let (w, h) = (cell * one.width as f32, line * one.height as f32);
-            let drawn = piece(drawing, pages, shown, one);
+            let h = if flat { h + pad } else { h };
+            let drawn = piece(drawing, pages, shown, one, pad);
+            let drawn = div()
+                .absolute()
+                .left(px(0.))
+                .top(shift)
+                .size_full()
+                .child(drawn)
+                .into_any_element();
             let Some(element) = control else {
                 return drawn;
             };
@@ -86,6 +114,7 @@ fn piece(
     pages: &Pages,
     shown: &vyne_protocol::Surface,
     one: Placed,
+    pad: Pixels,
 ) -> AnyElement {
     let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
     let palette = drawing.palette;
@@ -98,6 +127,7 @@ fn piece(
             .h(h)
             .overflow_hidden()
             .flex()
+            .items_center()
             .when(one.height <= 1, |text| text.whitespace_nowrap())
             // With rows to wrap into, a span may be no wider than the box, so its words wrap.
             .when(one.height > 1, |text| text.flex_wrap())
@@ -108,11 +138,15 @@ fn piece(
                     .child(words(drawing, span))
             }))
             .into_any_element(),
-        Paint::Frame { title, border } => {
+        Paint::Frame {
+            title,
+            border,
+            face,
+        } => {
             if border == Border::None {
                 return div().into_any_element();
             }
-            let colour = rgb(palette.foreground("border"));
+            let colour = rgb(palette.foreground(if face.is_empty() { "border" } else { &face }));
             let card = palette.background("surface");
             // The line runs along the middle of the top and bottom rows, so that the
             // title sits on it.
@@ -164,6 +198,7 @@ fn piece(
             path,
             label,
             caption,
+            zoom,
         } => {
             match vyne_client::image::probe(std::path::Path::new(&path)) {
                 // GPUI decodes the file; it was checked against the limits first.
@@ -171,16 +206,32 @@ fn piece(
                     // A picture file's size and format, on a line under it.
                     let line = px(drawing.metrics.line_height);
                     let below = if caption { line * 2. } else { px(0.) };
-                    let picture = gpui::img(std::path::PathBuf::from(path))
-                        .w(w)
-                        .h(h - below)
-                        .object_fit(gpui::ObjectFit::Contain);
+                    // A zoom is a percent of the picture's own size; none fits the box.
+                    let picture = gpui::img(std::path::PathBuf::from(path));
+                    let picture = if zoom == 0 {
+                        picture
+                            .w(w)
+                            .h(h - below)
+                            .object_fit(gpui::ObjectFit::Contain)
+                    } else {
+                        let scaled = |side: u32| px(side as f32 * zoom as f32 / 100.);
+                        picture
+                            .flex_none()
+                            .w(scaled(info.width))
+                            .h(scaled(info.height))
+                            .object_fit(gpui::ObjectFit::Fill)
+                    };
                     let words = format!(
-                        "{} × {} px · {} · {}",
+                        "{} × {} px · {} · {} · {}",
                         info.width,
                         info.height,
                         info.format.name(),
-                        vyne_client::image::size(info.bytes)
+                        vyne_client::image::size(info.bytes),
+                        if zoom == 0 {
+                            "fit".to_owned()
+                        } else {
+                            format!("{zoom}%")
+                        }
                     );
                     spot()
                         .w(w)
@@ -188,6 +239,7 @@ fn piece(
                         .flex()
                         .flex_col()
                         .items_center()
+                        .justify_center()
                         .child(picture)
                         .when(caption, |shown| {
                             shown.child(
@@ -233,6 +285,9 @@ fn piece(
             label,
             value,
             hint,
+            flat,
+            left,
+            right,
         } => {
             let focused = shown.focus == Some(element);
             let metrics = drawing.palette.metrics();
@@ -241,12 +296,36 @@ fn piece(
             let raised = rgb(palette.either_background("raised", "surface"));
             let base = spot()
                 .w(w)
-                .h(h)
+                .h(if flat { h + pad } else { h })
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .flex()
                 .items_center();
             match kind.as_str() {
+                // A row of a list: no border, the whole width highlighted when chosen, its
+                // left spans at the left and its right spans against the right edge.
+                "button" if flat => base
+                    .justify_between()
+                    .px(px(metrics.spacing * 2.))
+                    .rounded(px(metrics.spacing))
+                    .when(focused, |row| {
+                        row.bg(rgb(palette.either_background("ui-selected", "selection")))
+                    })
+                    .text_color(rgb(palette.look(Some("ui-text")).foreground))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .children(left.into_iter().map(|span| words(drawing, span))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_none()
+                            .children(right.into_iter().map(|span| words(drawing, span))),
+                    )
+                    .into_any_element(),
                 // A chip as wide as the cells the terminal's `[ label ]` takes.
                 "button" => base
                     .justify_center()
@@ -395,8 +474,8 @@ fn piece(
                     cell.face.as_str()
                 };
                 let look = drawing.palette.look(Some(face));
-                // Under the cursor a row is in one face; otherwise each cell is in its own.
-                let runs = (table && cursor != Some(n)).then(|| surface::runs(&row.cells, &widths));
+                // Each cell is in its own face, a chip as wide as its text; under the cursor the row is behind them.
+                let runs = table.then(|| surface::runs(&row.cells, &widths));
                 let by_cell = runs.is_some();
                 div()
                     .w(w)
@@ -416,7 +495,17 @@ fn piece(
                             .text_color(rgb(look.foreground))
                             // A cell in a face with a colour behind it is a chip.
                             .when_some(look.background, |cell, back| {
-                                cell.bg(rgb(back)).rounded(px(3.))
+                                // Bordered in its own colour, a state's chip.
+                                // A key cap's border is the usual one.
+                                let edge = if face.starts_with("chip-") {
+                                    look.foreground
+                                } else {
+                                    drawing.palette.foreground("border")
+                                };
+                                cell.bg(rgb(back))
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(rgb(edge))
                             })
                             .child(SharedString::from(text))
                     }))
@@ -498,6 +587,10 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
         })
         .when(look.bold, |text| text.font_weight(FontWeight::BOLD))
         .when(look.italic, |text| text.italic())
+        // A face of a larger size, such as a title's, is drawn at it.
+        .when_some(look.scale, |text, scale| {
+            text.text_size(px(drawing.metrics.font_size * f32::from(scale) / 100.))
+        })
         .child(SharedString::from(span.text))
         .into_any_element()
 }

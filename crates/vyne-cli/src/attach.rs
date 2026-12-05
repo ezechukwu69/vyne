@@ -242,6 +242,9 @@ fn printed(menu: &Menu) -> String {
         if !entry.value.is_empty() {
             shown.push_str(&format!(" ({})", printable(&entry.value)));
         }
+        if !entry.danger.is_empty() {
+            shown.push_str(&format!(" [{}]", printable(&entry.danger)));
+        }
     }
     shown
 }
@@ -603,6 +606,7 @@ mod tests {
             description: format!("Does {keys}"),
             value: value.into(),
             active,
+            danger: String::new(),
         };
         let menu = Menu {
             title: "Greet\u{1b}".into(),
@@ -611,6 +615,7 @@ mod tests {
                 entry("How", "g", "", false),
                 entry("Menu", "?", "", false),
             ],
+            selected: 0,
         };
         assert_eq!(
             printed(&menu),

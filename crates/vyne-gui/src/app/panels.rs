@@ -124,6 +124,8 @@ struct Edges {
     top: bool,
     /// Whether the status line at their bottom is the bottom of that room.
     bottom: bool,
+    /// Whether the window is a card: a surface in a float, which has no status line.
+    card: bool,
 }
 
 /// How wide a scrollbar's mark is.
@@ -132,6 +134,7 @@ const SCROLLBAR: f32 = 4.;
 const TOP_AND_BOTTOM: Edges = Edges {
     top: true,
     bottom: true,
+    card: false,
 };
 
 /// Room left of the title for the window's buttons, and as much right of it.
@@ -243,6 +246,7 @@ impl Renderer for Painter<'_> {
         let rows = frame.panes.as_ref().map_or(0, Panes::rows);
         let spaces = frame.workspaces;
         let space_segments = frame.workspace_segments;
+        let hinted = frame.hints.is_some();
         let bar = (!spaces.is_empty()).then(|| self.workspace_bar(spaces, &space_segments));
         div()
             .size_full()
@@ -273,12 +277,27 @@ impl Renderer for Painter<'_> {
                         frame
                             .float
                             .map(|float| self.float(float, rows, drawing.width.as_f32())),
-                    ),
+                    )
+                    .children(frame.menu.map(|menu| drawing.menu(menu))),
             )
             .children(below)
-            .children(frame.menu.map(|menu| drawing.menu(menu)))
-            .children(frame.hints.map(|hints| drawing.hints(hints)))
-            .children(frame.messages.map(|words| drawing.message_area(words)))
+            .children(frame.hints.map(|hints| {
+                // The keys typed so far head the list of what can follow them.
+                let typed = frame.messages.as_ref().map(|words| {
+                    words
+                        .iter()
+                        .map(|one| one.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("")
+                });
+                drawing.hints(hints, typed)
+            }))
+            .children(
+                frame
+                    .messages
+                    .filter(|_| !hinted)
+                    .map(|words| drawing.message_area(words)),
+            )
     }
 }
 
@@ -405,9 +424,13 @@ impl Painter<'_> {
         let inset = (metrics.popup_radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil();
         let text = metrics.padding + lines * metrics.line_height;
         let high = text + 2. * (metrics.border + inset);
+        // A surface floats as a card, as the design draws one: no status line, a border in the
+        // colour of borders and a surface behind it.
+        let card = float.pane.text.window.surface.is_some();
         let inside = Edges {
             top: true,
             bottom: false,
+            card,
         };
         let part = f32::from(float.wide) / 10_000.;
         let window = float.pane.text.window.id;
@@ -449,9 +472,17 @@ impl Painter<'_> {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .bg(rgb(palette.base()))
+                    .bg(rgb(if card {
+                        palette.either_background("menu", "surface")
+                    } else {
+                        palette.base()
+                    }))
                     .border(px(metrics.border.max(1.)))
-                    .border_color(rgb(palette.foreground("accent")))
+                    .border_color(rgb(palette.foreground(if card {
+                        "border"
+                    } else {
+                        "accent"
+                    })))
                     .rounded(px(metrics.popup_radius))
                     .p(px(inset))
                     .shadow_lg()
@@ -750,11 +781,12 @@ impl Painter<'_> {
                     )
                     .children(mark),
             )
-            .children(match metrics.status_line > 0. {
-                true => Some(self.drawing.status_line(pane.status, high, &self.editor)),
+            .children(match (edges.card, metrics.status_line > 0.) {
+                (true, _) => None,
+                (false, true) => Some(self.drawing.status_line(pane.status, high, &self.editor)),
                 // The server leaves a line between windows one above the other,
                 // which is left empty but for the division.
-                false => (!edges.bottom).then(|| {
+                (false, false) => (!edges.bottom).then(|| {
                     div()
                         .flex_none()
                         .h(px(high))
@@ -1042,7 +1074,7 @@ impl Drawing<'_> {
     }
 
     /// What can follow a prefix, in columns.
-    fn hints(&self, grid: Grid<'_>) -> AnyElement {
+    fn hints(&self, grid: Grid<'_>, typed: Option<String>) -> AnyElement {
         let palette = self.palette;
         let columns = grid.columns.iter().map(|column| {
             let entries = column.iter().map(|hint| {
@@ -1079,8 +1111,14 @@ impl Drawing<'_> {
                 .text_color(rgb(palette.foreground("subtle")))
                 .child(format!("{} more", grid.hidden))
         });
+        let typed = typed.filter(|typed| !typed.is_empty()).map(|typed| {
+            self.row()
+                .text_color(rgb(palette.foreground("warning")))
+                .child(one_line(&typed))
+        });
         self.panel()
             .py(px(self.metrics.spacing))
+            .children(typed)
             .child(
                 div()
                     .flex()
@@ -1095,76 +1133,141 @@ impl Drawing<'_> {
             .into_any_element()
     }
 
-    /// A menu: its title, then its groups side by side, as many to a row as fit.
+    /// A menu: a card at the top right of the windows, its title and how to leave it, its
+    /// arguments as switches, then its actions as caps and labels, two to a row.
     fn menu(&self, menu: &Menu) -> AnyElement {
         let palette = self.palette;
-        let row = |keys: String, colour: u32| {
+        let spacing = self.metrics.spacing;
+        let row = self.metrics.menu_row;
+        let cap = |keys: &str| {
+            div()
+                .flex_none()
+                .min_w(self.cell * 2.)
+                .flex()
+                .justify_center()
+                .px(px(1.5 * spacing))
+                .rounded(px(spacing))
+                .bg(rgb(palette.either_background("raised", "surface")))
+                .border(px(self.metrics.border))
+                .border_color(rgb(palette.foreground("border")))
+                .text_color(rgb(palette.either_foreground("key", "number")))
+                .child(one_line(keys))
+        };
+        let heading = |text: &str| {
             div()
                 .flex()
                 .items_center()
-                .h(px(self.metrics.menu_row))
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w(self.cell * 4.)
-                        .pr(self.cell)
-                        .text_color(rgb(colour))
-                        .child(keys),
-                )
+                .h(px(row))
+                .mt(px(spacing))
+                .text_color(rgb(palette.foreground("muted")))
+                .child(one_line(text))
         };
+        let mut before = 0;
         let groups = menu
             .entries
             .chunk_by(|a, b| a.group == b.group)
             .map(|group| {
-                let heading = div()
-                    .flex()
-                    .items_center()
-                    .h(px(self.metrics.menu_row))
-                    .text_color(rgb(palette.foreground("keyword")))
-                    .child(one_line(&group[0].group));
-                let entries = group.iter().map(|entry| {
-                    let key = palette.either_foreground("key", "number");
+                let arguments = group[0].group == "Arguments";
+                let first = before;
+                before += group.len();
+                let entries = group.iter().enumerate().map(|(n, entry)| {
+                    let chosen = (first + n) as u64 == menu.selected;
+                    let danger = !entry.danger.is_empty();
                     let value = (!entry.value.is_empty()).then(|| {
-                        let colour = if entry.active {
-                            self.asked()
-                        } else {
-                            palette.foreground("subtle")
-                        };
                         div()
                             .pl(self.cell)
-                            .text_color(rgb(colour))
+                            .text_color(rgb(palette.foreground("subtle")))
                             .child(one_line(&format!("({})", entry.value)))
                     });
-                    row(one_line(&entry.keys).to_string(), key)
-                        .child(div().child(one_line(&entry.description)))
+                    let keys = if arguments {
+                        entry.keys.replace(' ', "")
+                    } else {
+                        entry.keys.clone()
+                    };
+                    let switch = arguments.then(|| {
+                        let (text, colour) = if entry.active {
+                            ("[x]", palette.foreground("success"))
+                        } else {
+                            ("[ ]", palette.text())
+                        };
+                        div().pl(self.cell).text_color(rgb(colour)).child(text)
+                    });
+                    let note = danger.then(|| {
+                        div()
+                            .pl(self.cell)
+                            .text_color(rgb(palette.foreground("subtle")))
+                            .child(one_line(&entry.danger))
+                    });
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(row))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .rounded(px(spacing))
+                        .when(!arguments, |one| one.w(relative(0.5)))
+                        .when(chosen, |one| {
+                            one.bg(rgb(palette.either_background("menu-selected", "selection")))
+                        })
+                        .child(cap(&keys))
+                        .children(switch)
+                        .child(
+                            div()
+                                .pl(self.cell)
+                                .when(danger, |one| {
+                                    one.text_color(rgb(palette.foreground("error")))
+                                })
+                                .child(one_line(&entry.description)),
+                        )
+                        .children(note)
                         .children(value)
                 });
                 div()
                     .flex()
                     .flex_col()
-                    .flex_none()
-                    .child(heading)
-                    .children(entries)
+                    .child(heading(&group[0].group))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .when(arguments, |list| list.flex_col())
+                            .children(entries),
+                    )
             });
-        self.panel()
-            .py(px(self.metrics.spacing))
+        div()
+            .absolute()
+            .top(px(3. * spacing))
+            .right(px(6. * spacing))
+            .w(px(self.cell.as_f32() * 72.))
+            .flex()
+            .flex_col()
+            .py(px(3. * spacing))
+            .px(px(4. * spacing))
+            .bg(rgb(palette.either_background("menu", "raised")))
+            .border(px(self.metrics.border))
+            .border_color(rgb(palette.foreground("border")))
+            .rounded(px(2.5 * spacing))
             .child(
-                self.row()
-                    .text_color(rgb(self.asked()))
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(row))
+                    .font_weight(gpui::FontWeight::BOLD)
                     .child(one_line(&menu.title)),
             )
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .px(px(2. * self.metrics.spacing))
-                    .gap_x(self.cell * 4.)
-                    .gap_y(px(2. * self.metrics.spacing))
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .children(groups),
+                    .items_center()
+                    .h(px(row))
+                    .gap(px(spacing))
+                    .text_color(rgb(palette.foreground("subtle")))
+                    .child(cap("C-g"))
+                    .child(div().pr(self.cell * 2.).child("leave"))
+                    .child(cap("?"))
+                    .child("help for an entry"),
             )
+            .children(groups)
             .into_any_element()
     }
 

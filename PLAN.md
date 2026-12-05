@@ -739,10 +739,53 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       key caps; explorer files with their size at the right; the debug panel's sections
       as headed blocks with rules, not boxes; search file headings in the heading style;
       branch and worktree counts as chips; the rebase scenario shows fixup, reword and drop
-- [ ] The rest of the design: updates available and blocked packages (the package system
-      has no notion of an update to show), the agent table's Card column, flat picker and
-      menu rows with caps at the right, a blame margin in columns, and a picture's zoom
-      keys (+, -, 0 fit, 1 actual size); a taller line than the cell grid has is left out
+- [x] The design's capabilities the core lacked (2026-12-05): a flat button (`'flat #t`
+      with `'spans` at the left and `'right` at the right: no border, the whole width
+      highlighted when chosen) drawn by the window and the terminal, used for the agent
+      picker, the start screen's tiles and recent projects, and the packages actions;
+      a default `line-height` of 24 (the setting already scaled the cell grid in the window
+      only); packages check, beside the editor, the branch each followed for a newer commit
+      and the package list has an Updates available section (`update`, and `blocked` when
+      the newest wants another plugin API); the agent table's Card column (the board card
+      that an agent holds, from the engine the server hosts) and state chips bordered in
+      their colour
+- [x] The fifth comparison with the design (2026-12-05): a flat row is a quarter of a line
+      taller than its cell in the window (as far as the room under the content allows, the
+      rows below moved down); the transient menu is a card at the top right of the windows
+      (its title, `C-g` leave and `?` help, Arguments as `[x]` switches with caps, actions
+      as caps and labels two to a row); the which-key list is headed by the keys typed so
+      far; a flat button in a row takes the width the others leave, or only its content
+      with `'fit #t` (a recent project's board is a control of its own again); a table's
+      chip is as wide as its text and the selected row keeps it; the start screen's mark
+      and rule; the agent picker's header, numbered caps, descriptions and a Start row that
+      names the agent; the package list's API column, Updates available listing a package
+      once, and its actions as a card; the chip faces are given to every theme
+- [x] The sixth comparison with the design (2026-12-05): the agent picker as a card with its Where block (the project and its branch, a new
+      worktree and its branch field, the approval mode of an agent that takes one on its
+      command line, the first prompt; `p w m t i` and `1`-`9` are bound while it is open, and
+      `i` says how to install an agent that is not found), the agent sessions' Actions
+      column (key caps in a table cell of several spans), their Selected and Error cards side
+      by side and the mode-line card, the transient menu's chosen row (arrows, `C-n` `C-p`,
+      `RET`) and destructive entries (`menu-destructive`: label in the error colour with
+      "asks first"), the terminal UI's menu as a card, a blame margin in tinted columns with
+      the commit as a card under the line (a `vc-card` row fill drawn as a bordered box), and
+      a start screen heading in a larger face (`'rows` and a face's `scale` on a surface's text)
+- [x] The seventh comparison with the design (2026-12-05): the review buffer's numbered diff gutter, state chips
+      and thread cards with a bar, project search as `▾ path  N matches` headings with numbered
+      lines and muted context, stashes as a list beside a pane of what the stash holds
+      (`*vc-stash*`), a file's history as a stepper (`C-x v h`: n newer, p older, d diff or whole
+      file, RET the commit, r restore) with a timeline of the versions, a picture's zoom keys
+      (`+ - 0 1` on a surface with a zoom state), the blame card with styled spans, the debug
+      console under the code, and the key row of the review
+- [ ] The rest of the design: the which-key list's caps beside each other in four columns,
+      flat rows of exactly 30 pixels, the key bar as a grid of two rows (the review's keys g and h
+      are cut), the start screen's drawn logo mark (a glyph stands in), the picker's `m` choices
+      for ACP agents (their mode is set in the panel), review-checks as a split with a log pane
+      and durations, review-commits as a split with the commit's diff, the review's avatars and
+      state colours on thread cards, and the scenarios the design pass has not yet been through:
+      review-compose, -details, -finish, -signin, -since-last, -suggest, diagnostics, explorer,
+      terminal, agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees,
+      git-conflicts, git-merge-editor, git-push-rejected and the tui-* captures
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

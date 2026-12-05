@@ -569,10 +569,16 @@ impl Painter<'_> {
             }
             if let Some(face) = row.filled() {
                 let style = self.style(&[face]);
+                // A card starts a cell before its text, not at the window's side.
+                let lead = if layout::is_card(face) {
+                    (row.text.len() - row.text.trim_start().len()).saturating_sub(1)
+                } else {
+                    0
+                };
                 self.grid.fill(
-                    text_x,
+                    text_x + lead,
                     y,
-                    across,
+                    across.saturating_sub(lead),
                     1,
                     Style {
                         foreground: None,
@@ -787,7 +793,13 @@ impl Painter<'_> {
             let (w, h) = (one.width as usize, one.height as usize);
             match one.paint {
                 Paint::Text(spans) => self.surface_text(&spans, (x, y, w, h)),
-                Paint::Frame { title, border } => self.surface_frame(&title, border, (x, y, w, h)),
+                Paint::Frame {
+                    title,
+                    border,
+                    face,
+                } => {
+                    self.surface_frame(&title, border, &face, (x, y, w, h));
+                }
                 Paint::Rule { across } => {
                     let style = self.border();
                     if across {
@@ -830,6 +842,41 @@ impl Painter<'_> {
                     let style = self.style(&["ui-muted"]);
                     let line = format!("[web page: {label}] {url}");
                     self.grid.put(x, y, &shortened(&line, w), style, 0, x + w);
+                }
+                Paint::Control {
+                    element,
+                    flat: true,
+                    left,
+                    right,
+                    ..
+                } => {
+                    // A row of a list: the chosen one is reversed across the whole width.
+                    let mut plain = self.style(&["ui-text"]);
+                    if surface.focus == Some(element) {
+                        plain.reverse = true;
+                        plain.bold = true;
+                    }
+                    self.grid.fill(x, y, w, 1, plain);
+                    let after = right.iter().map(|span| width(&span.text)).sum::<usize>();
+                    let from = x + w.saturating_sub(after);
+                    // The chosen row is in one style, so that its reversal shows throughout.
+                    let side = |painter: &mut Self,
+                                spans: &[surface::Span],
+                                at: usize,
+                                room: usize| {
+                        if surface.focus == Some(element) {
+                            let all: String = spans.iter().map(|span| span.text.as_str()).collect();
+                            painter
+                                .grid
+                                .put(at, y, &shortened(&all, room), plain, 0, at + room);
+                        } else {
+                            painter.surface_text(spans, (at, y, room, 1));
+                        }
+                    };
+                    side(self, &left, x, w.saturating_sub(after + 1));
+                    if from > x {
+                        side(self, &right, from, after);
+                    }
                 }
                 Paint::Control { element, text, .. } => {
                     let mut style = self.style(&["ui-button"]);
@@ -999,12 +1046,16 @@ impl Painter<'_> {
         &mut self,
         title: &str,
         border: Border,
+        face: &str,
         (x, y, w, h): (usize, usize, usize, usize),
     ) {
         if border == Border::None || w < 2 || h < 2 {
             return;
         }
-        let style = self.border();
+        let mut style = self.border();
+        if !face.is_empty() {
+            style.foreground = Some(self.palette.foreground(face));
+        }
         let [tl, tr, bl, br] = match border {
             Border::Rounded => ["╭", "╮", "╰", "╯"],
             _ => ["┌", "┐", "└", "┘"],
@@ -1304,30 +1355,71 @@ impl Painter<'_> {
         panel
     }
 
+    /// A menu as a card: a rounded box, right of the screen and above the message area, with
+    /// its title in the top edge, its chosen row highlighted and destructive entries in the
+    /// error colour with their note.
     fn menu(&mut self, menu: &Menu, message: usize, above: usize) {
-        let mut lines: Vec<(Option<&str>, Option<&vyne_protocol::MenuEntry>)> = Vec::new();
+        type Line<'a> = (
+            Option<&'a str>,
+            Option<(usize, &'a vyne_protocol::MenuEntry)>,
+        );
+        let mut lines: Vec<Line> = Vec::new();
         let mut group = "";
-        for entry in &menu.entries {
+        for (n, entry) in menu.entries.iter().enumerate() {
             if entry.group != group {
                 group = &entry.group;
                 if !group.is_empty() {
                     lines.push((Some(group), None));
                 }
             }
-            lines.push((None, Some(entry)));
+            lines.push((None, Some((n, entry))));
         }
-        let panel = self.panel(&menu.title, lines.len(), message, above);
-        let back = self.raised();
-        let plain = self.colours(self.palette.text(), back);
         let keys = menu
             .entries
             .iter()
             .map(|entry| width(&entry.keys))
             .max()
             .unwrap_or(0);
+        let wide = |entry: &vyne_protocol::MenuEntry| {
+            let said = |text: &str| if text.is_empty() { 0 } else { width(text) + 2 };
+            keys + 2 + width(&entry.description) + said(&entry.value) + said(&entry.danger)
+        };
+        let inside = menu.entries.iter().map(wide).max().unwrap_or(0);
+        let inside = inside.max(width(&menu.title) + 2) + 2;
+        let across = (inside + 2).min(self.width);
+        let high = (lines.len() + 2).min(above.max(3));
+        let (left, top) = (self.width - across, message.saturating_sub(high));
+        let back = self.raised();
+        let plain = self.colours(self.palette.text(), back);
+        self.grid.fill(left, top, across, high, plain);
+        let edge = Style {
+            foreground: Some(self.palette.foreground("border")),
+            ..plain
+        };
+        let bar = "─".repeat(across.saturating_sub(2));
+        let put_edge = |this: &mut Self, y: usize, one: &str, two: &str| {
+            let line = format!("{one}{bar}{two}");
+            this.grid.put(left, y, &line, edge, 0, this.width);
+        };
+        put_edge(self, top, "╭", "╮");
+        put_edge(self, top + high - 1, "╰", "╯");
+        for y in top + 1..top + high - 1 {
+            self.grid.put(left, y, "│", edge, 0, self.width);
+            self.grid
+                .put(left + across - 1, y, "│", edge, 0, self.width);
+        }
+        let heading = Style {
+            foreground: Some(self.palette.foreground("accent")),
+            bold: true,
+            ..plain
+        };
+        let title = format!(" {} ", one_line(&menu.title));
+        self.grid.put(left + 2, top, &title, heading, 0, self.width);
         let key = self.palette.either_foreground("key", "number");
-        for (line, (heading, entry)) in lines.iter().take(panel.height).enumerate() {
-            let y = panel.y + line;
+        let chosen = self.palette.either_background("menu-selected", "selection");
+        for (line, (heading, entry)) in lines.iter().take(high.saturating_sub(2)).enumerate() {
+            let y = top + 1 + line;
+            let x = left + 2;
             if let Some(heading) = heading {
                 let style = Style {
                     foreground: Some(self.palette.foreground("keyword")),
@@ -1335,39 +1427,64 @@ impl Painter<'_> {
                     ..plain
                 };
                 self.grid
-                    .put(1, y, &one_line(heading), style, 0, self.width);
+                    .put(x, y, &one_line(heading), style, 0, self.width);
             }
-            if let Some(entry) = entry {
-                let key_style = Style {
-                    foreground: Some(key),
-                    ..plain
-                };
-                let after = self
-                    .grid
-                    .put(2, y, &one_line(&entry.keys), key_style, 0, self.width);
-                let description = Style {
-                    bold: entry.active,
-                    ..plain
-                };
-                let x = 2 + keys + 2;
-                let end = self.grid.put(
-                    x.max(after),
+            let Some((n, entry)) = entry else { continue };
+            let row = if *n as u64 == menu.selected {
+                self.grid.fill(
+                    left + 1,
                     y,
-                    &one_line(&entry.description),
-                    description,
-                    0,
-                    self.width,
-                );
-                if !entry.value.is_empty() {
-                    let value = Style {
-                        foreground: Some(self.palette.foreground("muted")),
+                    across - 2,
+                    1,
+                    Style {
+                        background: Some(chosen),
                         ..plain
-                    };
-                    self.grid
-                        .put(end + 2, y, &one_line(&entry.value), value, 0, self.width);
+                    },
+                );
+                Style {
+                    background: Some(chosen),
+                    ..plain
+                }
+            } else {
+                plain
+            };
+            let key_style = Style {
+                foreground: Some(key),
+                ..row
+            };
+            self.grid
+                .put(x, y, &one_line(&entry.keys), key_style, 0, self.width);
+            let danger = !entry.danger.is_empty();
+            let description = Style {
+                bold: entry.active,
+                foreground: danger
+                    .then(|| self.palette.foreground("error"))
+                    .or(row.foreground),
+                ..row
+            };
+            let mut end = self.grid.put(
+                x + keys + 2,
+                y,
+                &one_line(&entry.description),
+                description,
+                0,
+                self.width,
+            );
+            let muted = Style {
+                foreground: Some(self.palette.foreground("muted")),
+                ..row
+            };
+            for said in [&entry.value, &entry.danger] {
+                if !said.is_empty() {
+                    end = self
+                        .grid
+                        .put(end + 2, y, &one_line(said), muted, 0, self.width);
                 }
             }
         }
+        self.hits
+            .hits
+            .push((self.rect(left, top, across, high), Action::Nothing));
     }
 
     fn hints(&mut self, hints: &vyne_client::menu::Grid<'_>, message: usize, above: usize) {

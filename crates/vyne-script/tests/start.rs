@@ -130,7 +130,7 @@ fn a_long_path_is_cut_at_the_left_to_fit_the_card() {
     let surface = s.editor.surfaces().by_name("*start*").expect("it is open");
     let text = format!("{:?}", surface.tree);
     assert!(
-        text.contains("\"…/levels/than/the/card/has/room/for/proj\""),
+        text.contains("\"…s/than/the/card/has/room/for/proj\""),
         "{text}"
     );
 }

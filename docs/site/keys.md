@@ -18,15 +18,36 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `self-insert-command` |  | Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection. |
 | `agent-accept-all` | `A` | Accept every hunk of the edit the agent waits on. |
 | `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
+| `agent-cards-read` |  | Keep the cards the agents hold, for the sessions list to show: what the task that asks the board runs. |
 | `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
-| `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
 | `agent-folder-chosen` |  | Put the folder chosen at the prompt in the agent picker's Folder there field. |
+| `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
 | `agent-hosts-listed` |  | Show the machines an agent can run on in the picker: the hosts of ~/.ssh/config and the tailnet's. |
 | `agent-mode` |  | Show this buffer as an agent surface. |
 | `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
 | `agent-model-chosen` |  | Set the model the user chose. |
 | `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
 | `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
+| `agent-picker-approval` | `m` | Choose the approval mode the agent starts in, where it takes one at its start. |
+| `agent-picker-carry` | `b` | Turn on or off bringing the uncommitted work to the other machine. |
+| `agent-picker-clone` | `c` | Turn on or off cloning the project to the other machine when the folder is missing. |
+| `agent-picker-folder` | `f` | Choose the folder on the other machine, in the minibuffer from the folders there. |
+| `agent-picker-host` | `h` | Edit the machine the picker starts the agent on: ssh:name, tailscale:name or a name of ~/.ssh/config. |
+| `agent-picker-install` | `i` | Say how to install the agent chosen, when it is not on the PATH. |
+| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent; on another machine h the host, u the user, f the folder there, c cloning it there, b bringing your work. |
+| `agent-picker-pick-1` | `1` | Choose agent 1 of the picker's list. |
+| `agent-picker-pick-2` | `2` | Choose agent 2 of the picker's list. |
+| `agent-picker-pick-3` | `3` | Choose agent 3 of the picker's list. |
+| `agent-picker-pick-4` | `4` | Choose agent 4 of the picker's list. |
+| `agent-picker-pick-5` | `5` | Choose agent 5 of the picker's list. |
+| `agent-picker-pick-6` | `6` | Choose agent 6 of the picker's list. |
+| `agent-picker-pick-7` | `7` | Choose agent 7 of the picker's list. |
+| `agent-picker-pick-8` | `8` | Choose agent 8 of the picker's list. |
+| `agent-picker-pick-9` | `9` | Choose agent 9 of the picker's list. |
+| `agent-picker-project` | `p` | Edit the project the picker starts the agent in. |
+| `agent-picker-prompt` | `t` | Edit the first prompt of an agent in the panel. |
+| `agent-picker-user` | `u` | Edit the user the agent runs as on another machine. |
+| `agent-picker-worktree` | `w` | Turn on or off a new worktree for the agent, and name its branch. |
 | `agent-project-chosen` |  | Put the folder chosen at the prompt in the agent picker's Project field. |
 | `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
@@ -492,6 +513,16 @@ list that `C-x r l` shows.
 | `vc-diffedit-start` |  | Open the diff editor on the trees that `vyne diffedit` asked for. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is moved to the system's Trash (or, where there is none to use, deleted after asking twice). A staged section is discarded whole too: its new files leave with it. |
 | `vc-fetch-menu` | `f` | Get the commits of a remote, changing none of your branches. |
+| `vc-file-history` | `C-x v h` | Step through the versions of the file of this buffer, or of the row of a status buffer: each version's changes to the file, or the whole file, with the commits as a timeline. n and p go to a newer and an older, d shows the changes or the whole file, RET the commit and r puts the file back to the version. |
+| `vc-file-history-commit` | `RET` | Show the commit of this version. |
+| `vc-file-history-lines` |  | Show the lines of a version a task has read. |
+| `vc-file-history-listed` |  | Show the versions of a file a task has read. |
+| `vc-file-history-mode` |  | Step through the versions of a file, newest from: n shows a newer one and p an older, d switches between what the version changed and the whole file, RET shows the commit, r puts the file back to this version and q leaves. |
+| `vc-file-history-newer` | `n` | Show the version of the file after this one. |
+| `vc-file-history-older` | `p` | Show the version of the file before this one. |
+| `vc-file-history-restore` | `r` | Put the file back to the version shown, in the working tree, after asking. Nothing is staged or committed, and a buffer that visits the file reads it again. |
+| `vc-file-history-restored` |  | Say that a file was put back. |
+| `vc-file-history-whole` | `d` | Switch between what the version changed in the file and the whole file as it was. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
 | `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
 | `vc-g7-named` |  | Ask what the new branch starts from. |
@@ -711,6 +742,7 @@ list that `C-x r l` shows.
 | `vc-stash-chosen` |  | Go on with the stash that was chosen. |
 | `vc-stash-drop` | `k` | Drop the stash at point, after asking; it cannot be undone. |
 | `vc-stash-menu` | `z` | Put changes away for later, and bring them back. |
+| `vc-stash-pane-mode` |  | Read what a stash holds. |
 | `vc-stash-pop` | `p` | Apply the stash at point and drop it; if it conflicts it is kept. |
 | `vc-stash-pushed` |  | Stash the changes, with the message that was typed. |
 | `vc-stashes` |  | Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch. |
@@ -1093,6 +1125,7 @@ See [packages](packages.md).
 
 | Command | Keys | Does |
 |---|---|---|
+| `package-checked` |  | Show the packages that have a newer commit, or one that wants another API: what the task that asks the remotes runs. |
 | `package-continue` |  | Fetch what a package being installed requires, after asking, and then install them together. |
 | `package-disable` |  | Turn a package off in packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. Works in safe start, to get past a broken package. |
 | `package-enable` |  | Turn a package on again, and load it. |

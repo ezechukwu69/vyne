@@ -565,6 +565,9 @@ pub struct Row {
     pub cells: Vec<String>,
     /// The face of each of those cells (empty for the row's own), as far as it names them.
     pub cell_faces: Vec<String>,
+    /// The spans of each of those cells that is drawn in several faces, as text and face
+    /// (empty for a cell of one face); `cells` holds their text joined.
+    pub cell_spans: Vec<Vec<(String, String)>>,
     /// Whether it has children, loaded or not: a tree marks it as one to open.
     pub children: bool,
 }
@@ -1459,6 +1462,7 @@ mod tests {
             icon: String::new(),
             cells: Vec::new(),
             cell_faces: Vec::new(),
+            cell_spans: Vec::new(),
             children,
         };
         let s = surfaces.by_name_mut("s").unwrap();
@@ -1531,6 +1535,7 @@ mod tests {
                 icon: String::new(),
                 cells: Vec::new(),
                 cell_faces: Vec::new(),
+                cell_spans: Vec::new(),
                 children: false,
             })
             .collect();
@@ -1551,6 +1556,7 @@ mod tests {
             icon: String::new(),
             cells: Vec::new(),
             cell_faces: Vec::new(),
+            cell_spans: Vec::new(),
             children: head,
         };
         let rows = vec![

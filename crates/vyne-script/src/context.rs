@@ -2419,8 +2419,8 @@ impl Context {
         self.act(Action::Matched(rules))
     }
 
-    /// Each entry is a list of its group, keys, description, value and, if it is
-    /// set, anything.
+    /// Each entry is a list of its group, keys, description, value, anything if it is
+    /// set, and what it says of a destructive entry (empty for the others).
     pub(crate) fn open_menu(
         self,
         command: String,
@@ -2431,9 +2431,8 @@ impl Context {
         let entries = entries
             .into_iter()
             .map(|parts| {
-                let [group, keys, description, value, active]: [String; 5] = parts
-                    .try_into()
-                    .map_err(|_| "a menu entry has five parts")?;
+                let [group, keys, description, value, active, danger]: [String; 6] =
+                    parts.try_into().map_err(|_| "a menu entry has six parts")?;
                 let keys = Key::sequence(&keys).map_err(|error| error.to_string())?;
                 Ok(MenuEntry {
                     group,
@@ -2441,6 +2440,7 @@ impl Context {
                     description,
                     value,
                     active: !active.is_empty(),
+                    danger,
                 })
             })
             .collect::<Result<_, String>>()?;
@@ -2449,6 +2449,7 @@ impl Context {
             command,
             entries,
             data,
+            selected: 0,
         })))
     }
 

@@ -509,6 +509,9 @@ pub struct Menu {
     pub title: String,
     /// In order; those of a heading follow one another.
     pub entries: Vec<MenuEntry>,
+    /// The entry the arrow keys have chosen, which RET runs: an index of `entries`.
+    #[serde(default)]
+    pub selected: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,6 +524,10 @@ pub struct MenuEntry {
     pub value: String,
     /// Whether it is set, such as a switch that is on.
     pub active: bool,
+    /// What the menu says of an entry that destroys something ("asks first"), empty for the
+    /// others; a client draws its label in the error colour and this beside it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub danger: String,
 }
 
 /// A key that can follow those typed of a sequence not yet complete.
@@ -755,6 +762,10 @@ pub struct Cell {
     /// The name of a face of the theme, or empty for the usual.
     #[serde(default)]
     pub face: String,
+    /// A cell drawn in several faces: its stretches as text and face, whose text is `text`
+    /// joined. Empty for a cell of one face.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<(String, String)>,
 }
 
 /// The colour of a terminal cell, packed so that a screen stays shallow on the wire:

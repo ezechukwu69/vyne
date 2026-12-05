@@ -33,19 +33,19 @@ types and blocks around each match and a line either side. They appear as they c
 buffer named `*search*` (`*search<2>*` and so on for others, up to nine):
 
 ```text
-  Search: needle  (3 matches in 2 files)
-src/a.rs
+Search "needle" in ~/work/src · 2 files · 3 matches
+▾ src/a.rs  2 matches
      2    impl A {
      3        fn one() {
-     4:          needle(1);
+     4    needle(1);
        ⋯
-    40:    needle
-src/b.txt
-     2: needle here
+    40    needle
+▾ src/b.txt  1 match
+     2  needle here
 ```
 
-Each file is a header with its name over stretches of its lines. A line starts with its
-number, and a `:` after the number marks a match; the lines without one are context. The
+Each file is a heading with its name and how many matches it holds, over stretches of its
+lines. A line starts with its number; the lines that are only context are quieter, and the
 matches are lit. Stretches that meet are joined; `⋯` marks a gap. It is text in a buffer,
 so a terminal shows it as it is, and it is the same in the window.
 

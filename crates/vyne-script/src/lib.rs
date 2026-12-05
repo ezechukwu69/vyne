@@ -51,7 +51,7 @@ pub use runtime::Runtime;
 pub use steel;
 pub use terminals::{
     VyneTerminals, queue_agent_terminal, queue_agent_terminal_on, queue_wake, request_jump,
-    running_agent_tabs,
+    running_agent_tabs, set_card_lookup,
 };
 pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request};
 pub use vcjj::note_socket;

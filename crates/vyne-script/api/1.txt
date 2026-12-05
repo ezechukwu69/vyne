@@ -2,6 +2,7 @@
 # See docs/decisions/0012-api-stability.md.
 command agent-accept-all
 command agent-always
+command agent-cards-read
 command agent-close
 command agent-edit-plan
 command agent-fold-step
@@ -18,6 +19,26 @@ command agent-model-chosen
 command agent-no
 command agent-panel
 command agent-pause
+command agent-picker-approval
+command agent-picker-carry
+command agent-picker-clone
+command agent-picker-folder
+command agent-picker-host
+command agent-picker-install
+command agent-picker-mode
+command agent-picker-pick-1
+command agent-picker-pick-2
+command agent-picker-pick-3
+command agent-picker-pick-4
+command agent-picker-pick-5
+command agent-picker-pick-6
+command agent-picker-pick-7
+command agent-picker-pick-8
+command agent-picker-pick-9
+command agent-picker-project
+command agent-picker-prompt
+command agent-picker-user
+command agent-picker-worktree
 command agent-plan-edited
 command agent-project-chosen
 command agent-reject-all
@@ -519,6 +540,7 @@ command open-link
 command open-link-clicked
 command open-link-run
 command other-window
+command package-checked
 command package-continue
 command package-disable
 command package-enable
@@ -813,6 +835,16 @@ command vc-diff-visit
 command vc-diffedit-start
 command vc-discard
 command vc-fetch-menu
+command vc-file-history
+command vc-file-history-commit
+command vc-file-history-lines
+command vc-file-history-listed
+command vc-file-history-mode
+command vc-file-history-newer
+command vc-file-history-older
+command vc-file-history-restore
+command vc-file-history-restored
+command vc-file-history-whole
 command vc-g7-acted
 command vc-g7-confirm
 command vc-g7-named
@@ -1031,6 +1063,7 @@ command vc-stash-branched
 command vc-stash-chosen
 command vc-stash-drop
 command vc-stash-menu
+command vc-stash-pane-mode
 command vc-stash-pop
 command vc-stash-pushed
 command vc-stashes
@@ -1085,6 +1118,11 @@ command yank-pop
 face accent
 face bg
 face border
+face chip-error
+face chip-info
+face chip-muted
+face chip-success
+face chip-warning
 face code-lens
 face comment
 face compile-place
@@ -1161,9 +1199,25 @@ face terminal-yellow
 face text
 face type
 face ui-heading
+face vc-blame-age-1
+face vc-blame-age-2
+face vc-blame-hash-1
+face vc-blame-hash-2
+face vc-blame-new-1
+face vc-blame-new-2
+face vc-blame-pr-1
+face vc-blame-pr-2
+face vc-blame-who-1
+face vc-blame-who-2
+face vc-card
+face vc-card-bold
+face vc-card-info
+face vc-card-muted
 face vc-heading
 face vc-keycap
 face vc-section
+face vc-title
+face vc-title-mark
 face warning
 function (accept-any-input! cx)
 function (accept-candidate! cx)
@@ -1402,6 +1456,7 @@ function (marker-position cx name)
 function (matching-style cx)
 function (maximize-window! cx side)
 function (menu-action keys description procedure)
+function (menu-destructive entry . note)
 function (menu-option keys description argument)
 function (menu-submenu keys description name)
 function (menu-switch keys description argument)
@@ -1661,6 +1716,9 @@ function (vc-git-diff-with root kind spec paths options)
 function (vc-git-discard-files root paths staged)
 function (vc-git-discard-staged root paths setting)
 function (vc-git-file-hunks root path staged)
+function (vc-git-file-restore root rev path)
+function (vc-git-file-version-lines root rev path whole)
+function (vc-git-file-versions root path)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
 function (vc-git-log root kind target options skip count lanes)
@@ -1770,6 +1828,7 @@ hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
 mode agent-mode major
+mode agent-picker-mode major
 mode bookmark-list-mode major
 mode c++-mode major
 mode c-mode major
@@ -1825,6 +1884,7 @@ mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
+mode vc-file-history-mode major
 mode vc-jj-mode major
 mode vc-jj-ops-mode major
 mode vc-jj-show-mode major
@@ -1840,6 +1900,7 @@ mode vc-review-mode major
 mode vc-review-submit-mode major
 mode vc-signin-mode major
 mode vc-split-mode major
+mode vc-stash-pane-mode major
 mode vc-stashes-mode major
 mode vc-status-mode major
 mode vc-worktrees-mode major

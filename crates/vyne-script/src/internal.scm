@@ -956,6 +956,12 @@
             "Return a setting's value in the command's buffer: see buffer-setting."
             "(%buffer-setting cx \"font-size\")")
 
+(%document! "%blame"
+            "internal"
+            "tints hash who age pr new card muted info mark"
+            "Return the faces of the blame margin (each piece of it over the tint of its group, 1 and 2), of the card under a line, and of the start screen's title, from the colours of a theme."
+            "(%blame (list \"#151821\" \"#1a1f2b\") \"#ffab7a\" \"#e4e7ee\" \"#6f788a\" \"#74b8ff\" \"#f2c97d\" \"#151821\" \"#6f788a\" \"#74b8ff\" \"#6ee7a8\")")
+
 (%document! "%fore"
             "internal"
             "name colour attribute ..."
@@ -2041,6 +2047,12 @@
             ""
             "As %package-lock, with the packages that come with Vyne, and for each also how it stands and then the names it requires."
             "(%package-status)")
+
+(%document! "%package-updates"
+            "internal"
+            ""
+            "Fetch the branch or tag each locked package with an address follows, and return a line for each that has a newer commit, \"update\", the name and the commit, or that wants another API than this Vyne has, \"blocked\", the name and why. Nothing of a package is run. It can take minutes: call it in a task."
+            "(lambda () (%package-updates))")
 
 (%document! "%package-write-lock!"
             "internal"

@@ -383,7 +383,7 @@
       [else (message! cx "There is nothing to roll back")])))
 
 ;; The list is a table, as the other lists are: one row to a package, its name the key.
-(define %package-columns (list "" "Name" "Version" "Source" "Standing" "State"))
+(define %package-columns (list "" "Name" "Version" "API" "Source" "State"))
 
 ;; A section's heading, as the version control package draws its own: a blue bold line that
 ;; opens and closes the table under it.
@@ -397,42 +397,76 @@
               (ui-table model %package-columns 'label model 'rows (max 1 (min 16 rows))))
       (spacer 0)))
 
+;; Whether the checked updates (each a list of the kind, the name and the detail) name a package.
+(define (%package-updating? updates row)
+  (not (null? (filter (lambda (words) (equal? (list-ref words 1) (%package-row-name row))) updates))))
+
+;; The two lists of packages under the updates: those that are on, and those that are not.
+(define (%package-fill! cx rows updates)
+  (define (listed on?)
+    (map (lambda (row) (%package-table-row row (%packages-loaded)))
+         (filter (lambda (row)
+                   (and (eq? on? (equal? (%package-row-state row) "on"))
+                        (not (%package-updating? updates row))))
+                 rows)))
+  (ui-model-set! cx %package-buffer "packages" (listed #t))
+  (ui-model-set! cx %package-buffer "packages-off" (listed #f)))
+
 (define-component "package-list"
   (lambda (state)
     (define rows (hash-ref state 'rows))
     (define closed (hash-ref state 'closed))
-    (define on (filter (lambda (r) (equal? (%package-row-state r) "on")) rows))
-    (define off (filter (lambda (r) (not (equal? (%package-row-state r) "on"))) rows))
+    (define updates (hash-ref state 'updates))
+    ;; A package with an update is listed under the updates only.
+    (define quiet (filter (lambda (r) (not (%package-updating? updates r))) rows))
+    (define on (filter (lambda (r) (equal? (%package-row-state r) "on")) quiet))
+    (define off (filter (lambda (r) (not (equal? (%package-row-state r) "on"))) quiet))
     (define (open? name) (not (member name closed)))
     (column
      (list 'gap 0)
      (row (list 'gap 2)
           (text "Packages" 'face 'ui-heading)
           (text (string-append (number->string (length rows)) " installed · "
-                               (number->string (length on))
+                               (number->string (length (filter (lambda (r) (equal? (%package-row-state r) "on")) rows)))
                                " on · "
-                               (number->string (length (%packages-loaded))) " loaded")
+                               (number->string (length (%packages-loaded))) " loaded · plugin API "
+                               (number->string (vyne-api-version)))
                 'face 'ui-muted))
      (spacer 1)
      (if (%package-safe?)
          (text "Safe start: no package is loaded." 'face 'ui-heading)
          (spacer 0))
+     (if (null? updates) (spacer 0) (%package-section "Updates available" (open? "Updates available") (length updates)))
+     (if (null? updates) (spacer 0) (%package-section-table "packages-updates" (open? "Updates available") (length updates)))
      (if (null? rows) (text "No packages." 'face 'ui-muted) (%package-section "Installed" (open? "Installed") (length on)))
      (%package-section-table "packages" (open? "Installed") (length on))
      (if (null? off) (spacer 0) (%package-section "Off" (open? "Off") (length off)))
      (%package-section-table "packages-off" (open? "Off") (length off))
-     (spacer 1)
-     ;; The actions, as the design's menu has them: the key, what it does.
-     (framed (list 'title "Packages" 'border 'rounded 'padding 1 'width 48)
-             (column
-              (list 'gap 0)
-              (text "Actions" 'face 'ui-muted)
-              (ui-button "i  install a package" 'key "install")
-              (ui-button "u  update the package at point" 'key "update")
-              (ui-button "e  enable one" 'key "enable")
-              (ui-button "d  disable one" 'key "disable")
-              (ui-button "x  remove one, asking first" 'key "remove")
-              (ui-button "z  roll packages.lock back" 'key "rollback")))))
+     ;; The actions, as the design's menu has them: a card with its title and how to leave it,
+     ;; each action as its key as a cap and what it does, the one that removes in red.
+     (framed (list 'border 'rounded 'padding 1 'width 60)
+             (apply column (list 'gap 0)
+                    (row (list 'gap 1)
+                         (text "Packages" 'face 'ui-heading)
+                         (%ui-grow)
+                         (text (%ui-keycaps "C-g") 'face 'ui-muted)
+                         (text "leave   " 'face 'ui-muted)
+                         (text (%ui-keycaps "?") 'face 'ui-muted)
+                         (text "help for an entry" 'face 'ui-muted))
+                    (text "Actions" 'face 'ui-muted)
+                    (map (lambda (action)
+                           (%ui-flat (list-ref action 2)
+                                     (append (%ui-keycaps (list-ref action 1))
+                                             (list (list (list-ref action 2) (if (equal? (list-ref action 0) "remove") "error" "ui-text"))
+                                                   (list (if (equal? (list-ref action 0) "remove") "  asks first" "") "ui-muted")))
+                                     (list)
+                                     'key (list-ref action 0)))
+                         (list (list "install" "i" "install a package")
+                               (list "update" "u" "update the package at point")
+                               (list "enable" "e" "enable one")
+                               (list "disable" "d" "disable one")
+                               (list "remove" "x" "remove the package at point")
+                               (list "rollback" "z" "roll packages.lock back")))))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define commands
@@ -450,7 +484,7 @@
                         (filter (lambda (n) (not (equal? n name))) closed)
                         (cons name closed)))]
       [else state]))
-  (hash 'rows (list) 'closed (list)))
+  (hash 'rows (list) 'closed (list) 'updates (list)))
 
 (define (%package-table-row row loaded)
   (define name (%package-row-name row))
@@ -464,9 +498,13 @@
   (list name "" (if on "✓" "○") "" #f (if on "success" "muted")
         name
         (if (equal? commit "-") "—" (%package-short commit))
+        (number->string (vyne-api-version))
         (if (equal? url "-") "built in" (%package-url-short url))
-        (list-ref row 5)
-        (list state (cond [(not on) "muted"] [(member name loaded) "success"] [else "warning"]))))
+        ;; A package that is not as it should be says how, where the state goes.
+        (let ([how (list-ref row 5)])
+          (if (starts-with? how "broken")
+              (list how "error")
+              (list state (cond [(not on) "muted"] [(member name loaded) "success"] [else "warning"]))))))
 
 ;; An address without its scheme, as the list shows it.
 (define (%package-url-short url)
@@ -480,13 +518,57 @@
   (lambda (cx)
     (define rows (%package-status))
     (ui-open! cx "package-list" %package-buffer)
-    (ui-set-state! cx %package-buffer (hash 'rows rows 'closed (list)))
-    (define (listed on?)
-      (map (lambda (row) (%package-table-row row (%packages-loaded)))
-           (filter (lambda (row) (eq? on? (equal? (%package-row-state row) "on"))) rows)))
-    (ui-model-set! cx %package-buffer "packages" (listed #t))
-    (ui-model-set! cx %package-buffer "packages-off" (listed #f))
-    (display-buffer cx %package-buffer)))
+    (ui-set-state! cx %package-buffer (hash 'rows rows 'closed (list) 'updates (list)))
+    (%package-fill! cx rows (list))
+    (display-buffer cx %package-buffer)
+    ;; Whether newer commits are there is asked of the remotes beside the editor, never in it.
+    (unless (%package-safe?)
+      (start-task! cx "package-updates" "package-checked"
+                   ;; A server that keeps no packages has no remotes to ask, and no updates.
+                   (lambda () (with-handler (lambda (failure) (list)) (%package-updates)))))))
+
+;; "2 (needs it)" from "it needs API 2; this Vyne has 1": the API a package wants.
+(define (%package-needed-api why)
+  (define words (split-many why " "))
+  (define after (member "API" words))
+  (if (and after (pair? (cdr after)))
+      (string-append (car (split-many (cadr after) ";")) " (not this Vyne's)")
+      why))
+
+;; An update's row, as the list shows it: the commits it goes between, and where it stands.
+(define (%package-update-row row kind detail)
+  (define blocked (equal? kind "blocked"))
+  (list (%package-row-name row) "" (if blocked "✕" "▲") "" #f (if blocked "error" "warning")
+        (%package-row-name row)
+        (if blocked "—" (string-append (%package-short (%package-row-commit row)) " → " (%package-short detail)))
+        (if blocked (%package-needed-api detail) (number->string (vyne-api-version)))
+        (%package-url-short (%package-row-url row))
+        (list (if blocked "blocked" "update") (if blocked "error" "warning"))))
+
+(define-command "package-checked" "packages"
+  "Show the packages that have a newer commit, or one that wants another API: what the task that asks the remotes runs."
+  "M-x p a c k a g e - c h e c k e d RET"
+  (lambda (cx)
+    (define found (map (lambda (line) (split-many line " ")) (command-data cx)))
+    (define rows (%package-status))
+    (define pairs
+      (filter (lambda (pair) (car pair))
+              (map (lambda (words)
+                     (cons (%package-named rows (list-ref words 1)) words))
+                   found)))
+    (unless (null? pairs)
+      (with-handler
+       (lambda (failure) #f)
+       (begin
+         (ui-model-set! cx %package-buffer "packages-updates"
+                        (map (lambda (pair)
+                               (define words (cdr pair))
+                               (%package-update-row (car pair) (car words)
+                                                    (string-join (list-tail words 2) " ")))
+                             pairs))
+         (%package-fill! cx rows (map cdr pairs))
+         (ui-update! cx %package-buffer
+                     (lambda (state) (hash-insert state 'updates (map cdr pairs)))))))))
 
 (%document! "loaded-packages"
             "packages"

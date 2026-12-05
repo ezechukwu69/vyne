@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 189] = [
+const RETURNED: [(&str, &str); 193] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -142,6 +142,9 @@ const RETURNED: [(&str, &str); 189] = [
     ("vc-git-summary", "list of strings"),
     ("vc-git-stashes", "list of lists of strings"),
     ("vc-git-stash-preview", "list of strings"),
+    ("vc-git-file-versions", "list of lists of strings"),
+    ("vc-git-file-version-lines", "list of lists of strings"),
+    ("vc-git-file-restore", "string"),
     ("vc-merge-files", "list of lists of strings"),
     ("vc-merge-open", "list of strings"),
     ("vc-merge-labels", "list of strings"),
@@ -197,6 +200,7 @@ const RETURNED: [(&str, &str); 189] = [
     ("listing-entries", "list of lists of strings"),
     ("listing-entry", "list of strings or #f"),
     ("menu-action", "menu entry"),
+    ("menu-destructive", "menu entry"),
     ("menu-option", "menu entry"),
     ("menu-submenu", "menu entry"),
     ("menu-switch", "menu entry"),

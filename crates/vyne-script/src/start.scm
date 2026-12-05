@@ -27,45 +27,35 @@
 
 ;; How wide the cards of the start screen are, in columns.
 (define %start-width 64)
-;; The tiles' buttons are all of one width, their labels at the left, so they line up.
-(define %start-label-width 40)
-
-;; A label with blanks after it, to the width of the tiles.
-(define (%start-pad label)
-  (define room (max 0 (- %start-label-width (string-length label))))
-  (string-append " " label (make-string room #\space)))
-
-;; A tile: a button with a mark and a label, which a click or RET presses, and the keys
-;; that do the same anywhere.
-(define (%start-tile mark label key keys)
-  (row (list 'gap 3)
-       (ui-button (%start-pad (string-append mark "  " label)) 'key key 'on-activate "start-activate")
-       (text (%start-keycaps keys))))
-
-;; "C-x C-f" as one cap for each key, as the design has them.
-(define (%start-keycaps keys)
-  (apply append
-         (map (lambda (key) (list (list (string-append " " key " ") "vc-keycap") (list " " "ui-text")))
-              (split-many keys " "))))
+;; A tile: a flat row with a mark and a label, which a click or RET presses, and the keys
+;; that do the same anywhere as caps at its right.
+(define (%start-tile mark face label key keys)
+  (%ui-flat label
+            (list (list (string-append mark "  ") face) (list label "ui-text"))
+            (%ui-keycaps keys)
+            'key key 'on-activate "start-activate"))
 
 ;; The end of a path, cut at the left to at most `most` characters, so the row fits.
 (define (%start-fit path most)
   (define size (string-length path))
   (if (<= size most) path (string-append "…" (substring path (- size (- most 1)) size))))
 
-;; A row's columns beside its path: the number, the name and its arrow, the Board
-;; button and the gaps, out of the card's width less its border and padding.
-(define (%start-path-room name)
-  (max 8 (- %start-width 4 1 (+ (string-length name) 2) 7 6)))
-
+;; A recent project: a flat row, the project's name and where it is at the left, and at the
+;; right a control of its own, the keys that open its board.
 (define (%start-project-row number root)
   (define name (project-name root))
-  (row (list 'gap 2)
-       (text (number->string number) 'face 'ui-muted)
-       (ui-link name root 'key (string-append "project:" root)
-                'on-activate "start-activate")
-       (text (%start-fit root (%start-path-room name)) 'face 'ui-muted)
-       (ui-button "Board" 'key (string-append "board:" root) 'on-activate "start-activate")))
+  (row (list 'gap 1)
+       (%ui-flat name
+                 (list (list "▭  " "ui-muted")
+                       (list name "ui-text")
+                       (list (make-string (max 2 (- 14 (string-length name))) #\space) "ui-text")
+                       (list (%start-fit root 34) "ui-muted"))
+                 (list)
+                 'key (string-append "project:" root) 'on-activate "start-activate")
+       (%ui-flat (string-append "Board of " name)
+                 (append (list (list " board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
+                 (list)
+                 'fit #t 'key (string-append "board:" root) 'on-activate "start-activate")))
 
 (define (%start-rows projects)
   (let loop ([rest projects] [n 1])
@@ -83,14 +73,18 @@
     (column
      (list 'gap 1 'align 'center)
      (spacer 1)
-     (text "Vyne" 'face 'ui-heading)
-     (text "Files, terminals, agents and the Board, in one editor" 'face 'ui-muted)
+     (framed (list 'border 'none 'width %start-width)
+             (column (list 'gap 0)
+                     (row (list 'gap 0)
+                          (text "◆  " 'face 'vc-title-mark 'rows 2)
+                          (text "Vyne" 'face 'vc-title 'rows 2))
+                     (separator)))
      (framed (list 'border 'none 'width %start-width)
              (column (list 'gap 1)
-                     (%start-tile "▦" "Open Board" "board" "C-c v")
-                     (%start-tile "▤" "Open file" "file" "C-x C-f")
-                     (%start-tile "▭" "Open project" "choose" "C-x p p")
-                     (%start-tile "◉" "Start an agent" "agent" "C-c a s")))
+                     (%start-tile "▦" "accent" "Open Board" "board" "C-c v")
+                     (%start-tile "▤" "link" "Open file" "file" "C-x C-f")
+                     (%start-tile "▭" "warning" "Open project" "choose" "C-x p p")
+                     (%start-tile "◉" "accent" "Start an agent" "agent" "C-c a s")))
      (if (null? projects)
          (%start-card "RECENT PROJECTS"
                       (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))

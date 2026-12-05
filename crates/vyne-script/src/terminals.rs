@@ -118,6 +118,25 @@ pub fn queue_wake(tab: &str, text: &str) {
     tabs().wakes.push((tab.to_owned(), text.to_owned()));
 }
 
+/// What says which board card each agent works on, as rows of the folder, the terminal's tab
+/// and the card's label (`#12 title`). The server that hosts the board's engine sets it.
+type CardLookup = Box<dyn Fn() -> Vec<[String; 3]> + Send + Sync>;
+static CARDS: std::sync::OnceLock<CardLookup> = std::sync::OnceLock::new();
+
+/// Sets what `agent_cards` asks. Only the first is kept.
+pub fn set_card_lookup(lookup: impl Fn() -> Vec<[String; 3]> + Send + Sync + 'static) {
+    let _ = CARDS.set(Box::new(lookup));
+}
+
+/// The cards the agents hold, as rows of the folder, the tab and the label; none where no
+/// board is hosted. It asks the engine, so a task calls it.
+pub(crate) fn agent_cards() -> Vec<Vec<String>> {
+    CARDS
+        .get()
+        .map(|lookup| lookup().into_iter().map(Vec::from).collect())
+        .unwrap_or_default()
+}
+
 /// The agent terminals not known to have ended.
 pub fn running_agent_tabs() -> Vec<String> {
     tabs()

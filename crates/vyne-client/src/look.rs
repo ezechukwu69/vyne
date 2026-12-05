@@ -395,7 +395,7 @@ impl<'a> Palette<'a> {
         };
         // A line is high enough for its text, whatever the settings say.
         let line = self
-            .size("line-height", 22., 6., 200.)
+            .size("line-height", 24., 6., 200.)
             .max((size * 1.2).round());
         let fits = |row: f32, text: f32| scaled(row).max(scaled(text * 1.2));
         let mut features = features(self.written("font-features").unwrap_or_default());
@@ -596,7 +596,7 @@ mod tests {
         assert_eq!((dark.base(), dark.text()), (0x000000, 0xffffff));
         let metrics = dark.metrics();
         assert_eq!(metrics.font, PLATFORM_FONT);
-        assert_eq!((metrics.font_size, metrics.line_height), (14., 22.));
+        assert_eq!((metrics.font_size, metrics.line_height), (14., 24.));
     }
 
     #[test]

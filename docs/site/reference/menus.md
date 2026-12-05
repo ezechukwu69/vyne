@@ -50,6 +50,20 @@ Example:
 (menu-action "c" "Count" (lambda (cx arguments) (message! cx (to-string (length arguments)))))
 ```
 
+## `menu-destructive`
+
+```scheme
+(menu-destructive entry . note)
+```
+
+Return the menu entry marked as one that destroys something, which a menu shows with its label in the error colour and the note beside it ("asks first" if none is given). Say "asks first" only of an action that asks before it does anything.
+
+Example:
+
+```scheme
+(menu-destructive (menu-action "k" "Drop" (lambda (cx arguments) (message! cx "dropped"))))
+```
+
 ## `menu-option`
 
 ```scheme

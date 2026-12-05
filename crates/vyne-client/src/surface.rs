@@ -40,7 +40,12 @@ pub enum Paint {
     /// Spans written from the top left of the box, cut at its right edge.
     Text(Vec<Span>),
     /// A border round the box, with a title set in its top edge.
-    Frame { title: String, border: Border },
+    Frame {
+        title: String,
+        border: Border,
+        /// A face whose colour the border is drawn in; empty for the usual.
+        face: String,
+    },
     /// A line along the width of the box, or down its height.
     Rule { across: bool },
     /// A drawing, or what is wrong with it.
@@ -52,6 +57,8 @@ pub enum Paint {
         path: String,
         label: String,
         caption: bool,
+        /// A percent of the picture's own size, or 0 for as large as the box lets it be.
+        zoom: u32,
     },
     /// A web page: its address and what to read out for it. Only a client that declared
     /// `browser` is sent one; the window shows the page there.
@@ -75,6 +82,12 @@ pub enum Paint {
         /// A field's placeholder ('placeholder), shown dimmed while it is empty, in place of
         /// its label, which is still what is read out.
         hint: String,
+        /// A flat button (`flat`): a row of a list of choices, drawn without a border, its
+        /// `left` spans from the left edge, its `right` spans (key caps, a state) against the
+        /// right edge, and the whole width highlighted while it has the keyboard.
+        flat: bool,
+        left: Vec<Span>,
+        right: Vec<Span>,
     },
     Rows {
         element: u64,
@@ -141,26 +154,39 @@ pub fn icon_face(icon: &str, name: &str) -> &'static str {
 }
 
 /// One line of a table as runs of text, each in the face of its cell: the cells cut or padded to
-/// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's).
+/// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's);
+/// the blanks that pad a cell are a run of their own.
 #[must_use]
 pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(String, &'a str)> {
     let row = cells.first().map_or("", |cell| cell.face.as_str());
     widths
         .iter()
         .enumerate()
-        .map(|(n, &width)| {
+        .flat_map(|(n, &width)| {
             let cell = cells.get(n);
-            let text: String = cell
-                .map_or("", |cell| cell.text.as_str())
-                .chars()
-                .take(width)
-                .collect();
-            let gap = if n + 1 < widths.len() { "  " } else { "" };
             let face = cell.map_or("", |cell| cell.face.as_str());
-            (
-                format!("{text:<width$}{gap}"),
-                if face.is_empty() { row } else { face },
-            )
+            let whole = [(cell.map_or("", |cell| cell.text.as_str()), face)];
+            // A cell of several spans is one run for each, cut together at the column's width.
+            let spans: Vec<(&str, &str)> = match cell {
+                Some(cell) if !cell.spans.is_empty() => cell
+                    .spans
+                    .iter()
+                    .map(|(text, face)| (text.as_str(), face.as_str()))
+                    .collect(),
+                _ => whole.to_vec(),
+            };
+            let mut left = width;
+            let mut pieces: Vec<(String, &str)> = Vec::new();
+            for (text, face) in spans {
+                let text: String = text.chars().take(left).collect();
+                left -= text.chars().count();
+                pieces.push((text, if face.is_empty() { row } else { face }));
+            }
+            let gap = if n + 1 < widths.len() { "  " } else { "" };
+            // The padding is a run of its own, in no face, so that a chip (a face with a colour
+            // behind it) is as wide as its text and not as its column.
+            pieces.push((format!("{:<1$}{gap}", "", left), ""));
+            pieces
         })
         .collect()
 }
@@ -186,6 +212,19 @@ pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String 
 fn control_text(node: &Node) -> String {
     let label = text_of(node, "label").unwrap_or_default();
     match node.kind.as_str() {
+        "button" if flat(node) => {
+            let (left, right) = flat_sides(node);
+            let join = |side: &[Span]| {
+                side.iter()
+                    .map(|span| span.text.as_str())
+                    .collect::<String>()
+            };
+            if right.is_empty() {
+                join(&left)
+            } else {
+                format!("{}  {}", join(&left), join(&right))
+            }
+        }
         "button" => format!("[ {label} ]"),
         "link" => format!("{label} →"),
         "toggle" => {
@@ -315,30 +354,71 @@ fn stacked_nodes(node: &Node) -> impl Iterator<Item = &Node> {
     })
 }
 
+fn span_list(list: &[Value]) -> Vec<Span> {
+    list.iter()
+        .filter_map(|span| match span {
+            Value::List(parts) => match &parts[..] {
+                [Value::Text(text), Value::Text(face)] => Some(Span {
+                    text: text.clone(),
+                    face: face.clone(),
+                }),
+                [Value::Text(text)] => Some(Span {
+                    text: text.clone(),
+                    face: String::new(),
+                }),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 fn spans(node: &Node) -> Vec<Span> {
     if let Some(Value::List(list)) = node.attributes.get("spans") {
-        return list
-            .iter()
-            .filter_map(|span| match span {
-                Value::List(parts) => match &parts[..] {
-                    [Value::Text(text), Value::Text(face)] => Some(Span {
-                        text: text.clone(),
-                        face: face.clone(),
-                    }),
-                    [Value::Text(text)] => Some(Span {
-                        text: text.clone(),
-                        face: String::new(),
-                    }),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
+        return span_list(list);
     }
     vec![Span {
         text: text_of(node, "text").unwrap_or_default().to_owned(),
         face: text_of(node, "face").unwrap_or_default().to_owned(),
     }]
+}
+
+/// Whether a node is a flat button: a row of a list of choices, not a bordered chip.
+fn flat(node: &Node) -> bool {
+    node.kind == "button" && node.attributes.get("flat") == Some(&Value::Bool(true))
+}
+
+/// Whether a box is told to `grow`: it takes its share of the width the others of its row leave,
+/// as cards side by side do.
+fn grows(node: &Node) -> bool {
+    matches!(node.kind.as_str(), "box" | "field")
+        && node.attributes.get("grow") == Some(&Value::Bool(true))
+}
+
+/// A flat button in a row takes the width the others leave, unless it is told to `fit` its
+/// content (a small control at the end of the row, such as a board button).
+fn stretching_flat(node: &Node) -> bool {
+    flat(node) && node.attributes.get("fit") != Some(&Value::Bool(true))
+}
+
+/// The spans a flat button has at its left (`spans`, else its label) and at its right
+/// (`right`).
+fn flat_sides(node: &Node) -> (Vec<Span>, Vec<Span>) {
+    let right = match node.attributes.get("right") {
+        Some(Value::List(list)) => span_list(list),
+        _ => Vec::new(),
+    };
+    (spans_or_label(node), right)
+}
+
+fn spans_or_label(node: &Node) -> Vec<Span> {
+    match node.attributes.get("spans") {
+        Some(Value::List(list)) => span_list(list),
+        _ => vec![Span {
+            text: text_of(node, "label").unwrap_or_default().to_owned(),
+            face: String::new(),
+        }],
+    }
 }
 
 fn border(node: &Node) -> Border {
@@ -357,11 +437,16 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    // A row with something that stretches in it takes the width too, or that has none.
-    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
-        // A box takes the width unless it is told its own.
+    // A flat button is a row of a list: it takes the whole width.
+    flat(node)
+        // So does a column of them, which is a list's rows.
+        || (node.kind == "column" && nodes(node).any(flat))
+        // A row with something that stretches in it takes the width too, or that has none.
+        || matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+        // A box takes the width unless it is told its own, and so does what is told to grow.
         || (node.kind == "box" && number(node, "width", 0) == 0)
-        || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0)))
+        || grows(node)
+        || (node.kind == "row" && nodes(node).any(|child| stretching_flat(child) || matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0) || grows(child)))
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -374,7 +459,9 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
                 let room = across.max(1);
                 (width.min(room), width.div_ceil(room).max(1))
             } else {
-                (width, 1)
+                // A line of a larger face is told its rows.
+                let rows = number(node, "rows", 1).max(1);
+                (width * rows, rows)
             }
         }
         "spacer" => {
@@ -490,7 +577,12 @@ fn place(
     };
     match node.kind.as_str() {
         "text" => {
-            let height = if wraps(node) { height } else { height.min(1) };
+            let rows = number(node, "rows", 1).max(1);
+            let height = if wraps(node) {
+                height
+            } else {
+                height.min(rows)
+            };
             out.push(Placed {
                 x,
                 y,
@@ -511,6 +603,7 @@ fn place(
             path: text_of(node, "path").unwrap_or_default().to_owned(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
             caption: node.attributes.get("caption") == Some(&Value::Bool(true)),
+            zoom: number(node, "zoom", 0),
         }),
         "list" | "tree" | "table" => put(Paint::Rows {
             element: u64::from(number(node, "id", 0)),
@@ -539,6 +632,17 @@ fn place(
                 _ => String::new(),
             },
             hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
+            flat: flat(node),
+            left: if flat(node) {
+                flat_sides(node).0
+            } else {
+                Vec::new()
+            },
+            right: if flat(node) {
+                flat_sides(node).1
+            } else {
+                Vec::new()
+            },
         }),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
@@ -656,12 +760,15 @@ fn place(
             // A canvas in a row takes the width that the others leave, shared, and so does
             // a box with nothing in it that has a width of its own (a card of a chart).
             let stretches = |child: &Node| {
-                matches!(
-                    child.kind.as_str(),
-                    "canvas" | "image" | "browser" | "list" | "tree" | "table"
-                ) || (child.kind == "box"
-                    && number(child, "width", 0) == 0
-                    && natural(child, width, true, measure).0 <= 2 * edge(child))
+                stretching_flat(child)
+                    || matches!(
+                        child.kind.as_str(),
+                        "canvas" | "image" | "browser" | "list" | "tree" | "table"
+                    )
+                    || (child.kind == "box"
+                        && number(child, "width", 0) == 0
+                        && natural(child, width, true, measure).0 <= 2 * edge(child))
+                    || grows(child)
             };
             let fixed: u32 = children
                 .iter()
@@ -716,6 +823,7 @@ fn place(
             put(Paint::Frame {
                 title: text_of(node, "title").unwrap_or_default().to_owned(),
                 border: border(node),
+                face: text_of(node, "face").unwrap_or_default().to_owned(),
             });
             let edge = edge(node);
             let inside = (
@@ -860,6 +968,35 @@ mod tests {
     }
 
     #[test]
+    fn a_field_told_to_grow_takes_the_width_of_its_column_and_its_share_of_a_row() {
+        let field = |grow: bool| {
+            node(
+                "field",
+                &[
+                    ("label", Value::Text("Message".into())),
+                    ("width", Value::Integer(10)),
+                    ("grow", Value::Bool(grow)),
+                ],
+                vec![],
+            )
+        };
+        let widths = |tree: &Node| -> Vec<u32> {
+            layout(tree, 40, 4, count)
+                .iter()
+                .filter(|p| matches!(&p.paint, Paint::Control { kind, .. } if kind == "field"))
+                .map(|p| p.width)
+                .collect()
+        };
+        assert_eq!(widths(&node("column", &[], vec![field(true)])), [40]);
+        let fixed = widths(&node("column", &[], vec![field(false)]))[0];
+        assert!(fixed < 40);
+        assert_eq!(
+            widths(&node("row", &[], vec![text("hi"), field(true)])),
+            [38]
+        );
+    }
+
+    #[test]
     fn an_empty_spacer_takes_no_gap() {
         let nothing = || node("spacer", &[("size", Value::Integer(0))], vec![]);
         let gap = [("gap", Value::Integer(1))];
@@ -883,6 +1020,7 @@ mod tests {
         let frame = Paint::Frame {
             title: "Load".into(),
             border: Border::Line,
+            face: String::new(),
         };
         assert_eq!(placed[0].paint, frame);
         assert_eq!((placed[0].width, placed[0].height), (30, 3));
@@ -924,6 +1062,7 @@ mod tests {
                 path: "/a.png".into(),
                 label: "logo".into(),
                 caption: false,
+                zoom: 0,
             }
         );
         assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));
@@ -1112,6 +1251,135 @@ mod table_tests {
             placed
                 .iter()
                 .any(|p| p.paint == Paint::Rule { across: false } && p.x == 3)
+        );
+    }
+}
+
+#[cfg(test)]
+mod flat_tests {
+    use super::tests::{count, node};
+    use super::*;
+
+    #[test]
+    fn a_flat_button_is_a_row_of_the_whole_width_with_its_spans_at_each_end() {
+        let span = |text: &str| Value::List(vec![Value::Text(text.into())]);
+        let row = node(
+            "button",
+            &[
+                ("label", Value::Text("Open".into())),
+                ("flat", Value::Bool(true)),
+                ("spans", Value::List(vec![span("Open")])),
+                ("right", Value::List(vec![span("C-x")])),
+            ],
+            vec![],
+        );
+        let tree = node("column", &[], vec![row]);
+        let placed = layout(&tree, 30, 5, count);
+        let [one] = placed.as_slice() else {
+            panic!("one box: {placed:?}");
+        };
+        assert_eq!((one.x, one.y, one.width, one.height), (0, 0, 30, 1));
+        let Paint::Control {
+            flat,
+            left,
+            right,
+            text,
+            ..
+        } = &one.paint
+        else {
+            panic!("a control");
+        };
+        assert!(flat);
+        assert_eq!(
+            (left[0].text.as_str(), right[0].text.as_str()),
+            ("Open", "C-x")
+        );
+        assert_eq!(text, "Open  C-x");
+    }
+}
+
+#[cfg(test)]
+mod hug_tests {
+    use super::tests::{count, node};
+    use super::*;
+
+    #[test]
+    fn a_flat_button_that_fits_leaves_the_width_to_the_one_beside_it() {
+        let flat = |label: &str, fit: bool| {
+            let mut attributes = vec![
+                ("label", Value::Text(label.into())),
+                ("flat", Value::Bool(true)),
+            ];
+            if fit {
+                attributes.push(("fit", Value::Bool(true)));
+            }
+            node("button", &attributes, vec![])
+        };
+        let tree = node(
+            "row",
+            &[],
+            vec![flat("project", false), flat("board", true)],
+        );
+        let placed = layout(&tree, 30, 2, count);
+        let widths: Vec<(u32, u32)> = placed.iter().map(|one| (one.x, one.width)).collect();
+        assert_eq!(widths, [(0, 25), (25, 5)]);
+    }
+
+    #[test]
+    fn a_cell_of_several_spans_is_a_run_for_each_cut_together_at_the_columns_width() {
+        let cells = [vyne_protocol::Cell {
+            text: "RET open".into(),
+            face: "vc-keycap".into(),
+            spans: vec![
+                ("RET".into(), "vc-keycap".into()),
+                (" open".into(), "ui-muted".into()),
+            ],
+        }];
+        assert_eq!(
+            runs(&cells, &[6]),
+            [
+                ("RET".to_owned(), "vc-keycap"),
+                (" op".to_owned(), "ui-muted"),
+                (String::new(), ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_told_its_rows_takes_them_and_its_width_grows_with_them() {
+        let rows = [("rows", Value::Integer(2))];
+        let tree = node(
+            "text",
+            &[("text", Value::Text("Vyne".into())), rows[0].clone()],
+            vec![],
+        );
+        let placed = layout(&tree, 30, 5, count);
+        assert_eq!(placed[0].height, 2);
+        assert_eq!(natural(&tree, 30, false, count).0, 8);
+    }
+
+    #[test]
+    fn the_padding_of_a_cell_is_a_run_of_its_own_so_that_a_chip_is_as_wide_as_its_text() {
+        let cells = [
+            vyne_protocol::Cell {
+                text: "ab".into(),
+                face: "chip-info".into(),
+                spans: Vec::new(),
+            },
+            vyne_protocol::Cell {
+                text: "c".into(),
+                face: String::new(),
+                spans: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            runs(&cells, &[5, 2]),
+            [
+                ("ab".to_owned(), "chip-info"),
+                ("     ".to_owned(), ""),
+                ("c".to_owned(), "chip-info"),
+                (" ".to_owned(), "")
+            ]
         );
     }
 }

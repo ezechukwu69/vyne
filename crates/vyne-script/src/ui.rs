@@ -119,12 +119,37 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
         None => Ok(String::new()),
         Some(other) => Err(format!("{other} is not text")),
     };
-    // A cell: its text, and the face it asks for, if it is a list of the two.
+    // A cell: its text, and the face it asks for, if it is a list of the two; or a list of
+    // such pairs, which is several spans in their own faces (the text is theirs joined).
     let cell = |value: &SteelVal| match value {
-        SteelVal::ListV(pair) if pair.len() == 2 => {
-            Ok((text(pair.iter().next())?, text(pair.iter().nth(1))?))
+        SteelVal::ListV(spans)
+            if spans
+                .iter()
+                .next()
+                .is_some_and(|one| matches!(one, SteelVal::ListV(_))) =>
+        {
+            let spans = spans
+                .iter()
+                .map(|span| match span {
+                    SteelVal::ListV(pair) if pair.len() == 2 => {
+                        Ok((text(pair.iter().next())?, text(pair.iter().nth(1))?))
+                    }
+                    other => Err(format!("{other} is not a span: a list of text and a face")),
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let joined: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+            let face = spans
+                .first()
+                .map(|(_, face)| face.clone())
+                .unwrap_or_default();
+            Ok((joined, face, spans))
         }
-        other => Ok((text(Some(other))?, String::new())),
+        SteelVal::ListV(pair) if pair.len() == 2 => Ok((
+            text(pair.iter().next())?,
+            text(pair.iter().nth(1))?,
+            Vec::new(),
+        )),
+        other => Ok((text(Some(other))?, String::new(), Vec::new())),
     };
     list.iter()
         .map(|row| {
@@ -148,8 +173,9 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
                 icon: text(parts.get(3).copied())?,
                 children: matches!(parts.get(4), Some(SteelVal::BoolV(true))),
                 face: text(parts.get(5).copied())?,
-                cell_faces: cells.iter().map(|(_, face)| face.clone()).collect(),
-                cells: cells.into_iter().map(|(text, _)| text).collect(),
+                cell_faces: cells.iter().map(|(_, face, _)| face.clone()).collect(),
+                cell_spans: cells.iter().map(|(_, _, spans)| spans.clone()).collect(),
+                cells: cells.into_iter().map(|(text, ..)| text).collect(),
             })
         })
         .collect()
