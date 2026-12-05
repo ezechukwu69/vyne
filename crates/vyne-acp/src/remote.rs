@@ -379,7 +379,10 @@ pub fn tailscale_peers(json: &str) -> Vec<Peer> {
             if address.is_empty() {
                 return None;
             }
-            let name = p["HostName"].as_str().filter(|n| !n.is_empty());
+            // By its MagicDNS name, which is the tailnet's own and unique; two machines may
+            // share a host name.
+            let short = dns.split('.').next().filter(|n| !n.is_empty());
+            let name = short.or(p["HostName"].as_str().filter(|n| !n.is_empty()));
             Some(Peer {
                 name: name.unwrap_or(address).to_owned(),
                 address: address.to_owned(),
@@ -479,11 +482,13 @@ mod tests {
     #[test]
     fn tailnet_peers_and_ssh_config_hosts_are_read() {
         let json = r#"{"Self":{"HostName":"me"},"Peer":{
-            "a":{"HostName":"box","DNSName":"box.tail1.ts.net.","TailscaleIPs":["100.1.1.1"],"Online":true,"sshHostKeys":["ssh-ed25519 AAA"],"OS":"linux"},
+            "a":{"HostName":"box-1","DNSName":"box.tail1.ts.net.","TailscaleIPs":["100.1.1.1"],"Online":true,"sshHostKeys":["ssh-ed25519 AAA"],"OS":"linux"},
             "b":{"HostName":"phone","DNSName":"","TailscaleIPs":["100.1.1.2"],"Online":false,"sshHostKeys":null,"OS":"iOS"}}}"#;
         let peers = tailscale_peers(json);
         assert_eq!(peers.len(), 2);
         assert_eq!(peers[0].address, "box.tail1.ts.net");
+        assert_eq!(peers[0].name, "box");
+        assert_eq!(peers[1].name, "phone");
         assert!(peers[0].ssh && peers[0].online);
         assert_eq!(peers[1].address, "100.1.1.2");
         assert!(!peers[1].ssh);
