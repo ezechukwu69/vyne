@@ -2815,7 +2815,8 @@ needs its interface. Depends on M7 and M22.
       password, passphrase or host key asked through `vyne askpass` for the one login of the
       shared connection (asked for on 2026-12-05). Tested against a fake `ssh`;
       `VYNE_REMOTE_HOST=ssh:name` runs `tests/remote.rs` against a real host (passed against
-      the owner's vps over plain ssh, on the connection the owner's own `ControlPath` shares).
+      the owner's vps over plain ssh, on the connection the owner's own `ControlPath` shares,
+      and over Tailscale SSH once it was on there, with no password).
       The picker is docked at the right, and Browse… asks for the folder in the minibuffer: the
       file prompt for Project, and for Folder there a prompt whose candidates the host lists
       as the input changes (`folder-list`), asked for on 2026-12-05. The Board's `s` starts a card's agent on
