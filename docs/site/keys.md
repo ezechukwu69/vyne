@@ -20,15 +20,21 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
 | `agent-cards-read` |  | Keep the cards the agents hold, for the sessions list to show: what the task that asks the board runs. |
 | `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
+| `agent-folder-chosen` |  | Put the folder chosen at the prompt in the agent picker's Folder there field. |
 | `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
+| `agent-hosts-listed` |  | Show the machines an agent can run on in the picker: the hosts of ~/.ssh/config and the tailnet's. |
 | `agent-mode` |  | Show this buffer as an agent surface. |
 | `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
 | `agent-model-chosen` |  | Set the model the user chose. |
 | `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
 | `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
 | `agent-picker-approval` | `m` | Choose the approval mode the agent starts in, where it takes one at its start. |
+| `agent-picker-carry` | `b` | Turn on or off bringing the uncommitted work to the other machine. |
+| `agent-picker-clone` | `c` | Turn on or off cloning the project to the other machine when the folder is missing. |
+| `agent-picker-folder` | `f` | Choose the folder on the other machine, in the minibuffer from the folders there. |
+| `agent-picker-host` | `h` | Edit the machine the picker starts the agent on: ssh:name, tailscale:name or a name of ~/.ssh/config. |
 | `agent-picker-install` | `i` | Say how to install the agent chosen, when it is not on the PATH. |
-| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent. |
+| `agent-picker-mode` |  | Choose an agent to start: p the project, w a new worktree, m the approval mode, t the first prompt, i how to install, 1 to 9 the agent; on another machine h the host, u the user, f the folder there, c cloning it there, b bringing your work. |
 | `agent-picker-pick-1` | `1` | Choose agent 1 of the picker's list. |
 | `agent-picker-pick-2` | `2` | Choose agent 2 of the picker's list. |
 | `agent-picker-pick-3` | `3` | Choose agent 3 of the picker's list. |
@@ -40,7 +46,9 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-picker-pick-9` | `9` | Choose agent 9 of the picker's list. |
 | `agent-picker-project` | `p` | Edit the project the picker starts the agent in. |
 | `agent-picker-prompt` | `t` | Edit the first prompt of an agent in the panel. |
+| `agent-picker-user` | `u` | Edit the user the agent runs as on another machine. |
 | `agent-picker-worktree` | `w` | Turn on or off a new worktree for the agent, and name its branch. |
+| `agent-project-chosen` |  | Put the folder chosen at the prompt in the agent picker's Project field. |
 | `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |

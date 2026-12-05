@@ -6,7 +6,9 @@ command agent-cards-read
 command agent-close
 command agent-edit-plan
 command agent-fold-step
+command agent-folder-chosen
 command agent-full-output
+command agent-hosts-listed
 command agent-mention
 command agent-mention-buffer
 command agent-mention-file
@@ -18,6 +20,10 @@ command agent-no
 command agent-panel
 command agent-pause
 command agent-picker-approval
+command agent-picker-carry
+command agent-picker-clone
+command agent-picker-folder
+command agent-picker-host
 command agent-picker-install
 command agent-picker-mode
 command agent-picker-pick-1
@@ -31,8 +37,10 @@ command agent-picker-pick-8
 command agent-picker-pick-9
 command agent-picker-project
 command agent-picker-prompt
+command agent-picker-user
 command agent-picker-worktree
 command agent-plan-edited
+command agent-project-chosen
 command agent-reject-all
 command agent-resume
 command agent-resume-chosen
@@ -1267,6 +1275,7 @@ function (add-project-finder! name procedure)
 function (agent-terminal-ended! tab gone)
 function (agent-terminal-jump-asked)
 function (agent-terminal-launch! title program args directory)
+function (agent-terminal-launch-on! title program args directory host)
 function (agent-terminal-take!)
 function (agent-terminal-wakes-take!)
 function (agent-terminals)
@@ -1399,6 +1408,7 @@ function (feed-keys! cx keys)
 function (file-mode! pattern mode)
 function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
+function (folder-list host folder)
 function (folds cx)
 function (font-lock! name where pattern face . group)
 function (forge-ago created)
@@ -1557,6 +1567,9 @@ function (refresh-buffer-text-faced-at! cx name text line specs)
 function (refresh-markdown-text! cx name markdown)
 function (regexp-lines patterns text)
 function (remember-project! root)
+function (remote-check! host program)
+function (remote-hosts)
+function (remote-prepare! host project folder clone carry branch)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)

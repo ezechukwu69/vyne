@@ -451,8 +451,12 @@ fn execute(
             model,
             directory,
             prompt,
+            remote,
         } => vec![Reply::Done(match host {
-            Some(host) => (host.start)(&agent, model.as_deref(), &directory, &prompt),
+            Some(host) => {
+                let remote = remote.as_ref().map(|(h, r)| (h.as_str(), r.as_str()));
+                (host.start)(&agent, model.as_deref(), &directory, &prompt, remote)
+            }
             None => Err("this window has no Vyne editor to start the agent in".to_owned()),
         })],
         Job::Diff { slug, install } => vec![Reply::Diff {
@@ -973,6 +977,10 @@ fn prompt(target: Target) -> &'static str {
         Target::AttachLink(_) => "link to attach (http or https):",
         Target::Needs(_) => "needs cards (numbers, blank for none):",
         Target::Model(_) => "model (blank for the agent's own default):",
+        Target::Text("agent_host") => {
+            "host (ssh:name, tailscale:name or user@name; blank for this machine):"
+        }
+        Target::Text(_) => "folder there that projects are cloned into (blank for ~):",
     }
 }
 

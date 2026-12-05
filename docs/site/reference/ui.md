@@ -419,7 +419,7 @@ Example:
 (ui-field label value . options)
 ```
 
-Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
+Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
 
 Example:
 

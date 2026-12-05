@@ -354,6 +354,32 @@ def agent_picker(base):
     return fx
 
 
+def agent_picker_remote(base):
+    """The picker set to start an agent on another machine: two hosts in ~/.ssh/config (never
+    connected to), and a command that fills the host, user and folder as typing them would."""
+    fx = agent_picker(base)
+    write(base / "home" / ".ssh" / "config", "Host devbox\n  HostName devbox.example\nHost staging\n")
+    fx["init"] += (
+        '(define-command "gc-remote" "agents" "Fill the picker for a host." "M-x g c - r e m o t e RET"\n'
+        '  (lambda (cx) (ui-update! cx "*agent-start*" (lambda (s)\n'
+        "    (%agent-remote-ready (hash-insert (hash-insert (hash-insert (hash-insert s 'host \"ssh:devbox\") 'user \"ada\") 'folder \"~/work/demo\") 'carry #t))))))\n"
+    )
+    return fx
+
+
+def agent_picker_browse(base):
+    """The picker docked, and the project's folder asked in the minibuffer, as its p row
+    asks it, on a home of a few folders."""
+    fx = agent_picker(base)
+    for name in ["code", "notes", "work/demo", "work/site", ".cache"]:
+        (base / "home" / name).mkdir(parents=True, exist_ok=True)
+    fx["init"] += (
+        '(define-command "gc-browse" "agents" "Ask for the project." "M-x g c - b r o w s e RET"\n'
+        f'  (lambda (cx) (prompt-file! cx "Project: " "agent-project-chosen" "{base / "home"}/")))\n'
+    )
+    return fx
+
+
 def agent(prompts):
     """The fake ACP agent started at launch, once for each prompt, in the project."""
     def make(base):
@@ -432,7 +458,7 @@ def nofile(base):
 
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
-            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
+            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,

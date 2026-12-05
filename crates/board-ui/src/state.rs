@@ -121,6 +121,8 @@ pub enum Target {
     Needs(CardId),
     /// The model an agent runs with by default, by agent.
     Model(&'static str),
+    /// A text setting, by key (`agent_host` or `agent_root`).
+    Text(&'static str),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -207,12 +209,14 @@ pub enum Job {
     Detect,
     /// Show the terminal this session runs in.
     Jump(Session),
-    /// Start `agent` in a Vyne terminal in `directory`, given `prompt` to begin with.
+    /// Start `agent` in a Vyne terminal in `directory`, given `prompt` to begin with; on
+    /// `remote`, a host and the folder there projects go in, when it is set.
     Start {
         agent: String,
         model: Option<String>,
         directory: std::path::PathBuf,
         prompt: String,
+        remote: Option<(String, String)>,
     },
     Diff {
         slug: &'static str,
@@ -312,6 +316,8 @@ pub enum SettingRow {
     MaxAgents,
     /// The model this agent (`claude-code` or `codex`) runs with when Vyne starts it.
     Model(&'static str),
+    /// A setting typed as text: `agent_host` or `agent_root`.
+    Text(&'static str),
     Launchers,
     Port,
     Rotate,
@@ -518,11 +524,13 @@ impl State {
             .filter(|a| a.agent == agent)
             .and_then(|a| a.model.clone());
         let model = picked.or_else(|| self.default_model(&agent));
+        let remote = self.agent_host().map(|host| (host, self.agent_root()));
         self.jobs.push(Job::Start {
             agent,
             model,
             directory: card.project.0.clone().into(),
             prompt: start_prompt(card),
+            remote,
         });
         self.message = "starting the agent…".to_owned();
     }
@@ -553,6 +561,20 @@ impl State {
     pub fn default_model(&self, agent: &str) -> Option<String> {
         let set = self.snapshot.settings.get(&format!("model.{agent}"));
         set.filter(|m| !m.is_empty()).cloned()
+    }
+
+    /// The host `s` starts a card's agent on (the Agents run on setting), if not this machine.
+    pub fn agent_host(&self) -> Option<String> {
+        let set = self.snapshot.settings.get("agent_host");
+        set.filter(|h| !h.is_empty()).cloned()
+    }
+
+    /// The folder on that host projects are cloned into, by their folder's name; `~` if unset.
+    pub fn agent_root(&self) -> String {
+        let set = self.snapshot.settings.get("agent_root");
+        set.filter(|r| !r.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "~".to_owned())
     }
 
     /// The board's Agents at once setting.
@@ -658,6 +680,8 @@ impl State {
             SettingRow::MaxAgents,
             SettingRow::Model("claude-code"),
             SettingRow::Model("codex"),
+            SettingRow::Text("agent_host"),
+            SettingRow::Text("agent_root"),
         ]);
         rows
     }
@@ -911,6 +935,19 @@ impl State {
                 self.call(
                     "board.set_setting",
                     json!({ "key": format!("model.{agent}"), "value": text }),
+                    done,
+                );
+            }
+            Target::Text(key) => {
+                let done = match (key, text.is_empty()) {
+                    ("agent_host", true) => "agents start on this machine".to_owned(),
+                    ("agent_host", false) => format!("s starts agents on {text}"),
+                    (_, true) => "projects go in the home folder there".to_owned(),
+                    (_, false) => format!("projects go in {text} there"),
+                };
+                self.call(
+                    "board.set_setting",
+                    json!({ "key": key, "value": text }),
                     done,
                 );
             }
@@ -1489,6 +1526,10 @@ impl State {
             SettingRow::Model(agent) => {
                 let now = self.default_model(agent).unwrap_or_default();
                 self.mode = Mode::Typing(Target::Model(agent), Input(now));
+            }
+            SettingRow::Text(key) => {
+                let now = self.snapshot.settings.get(key).cloned().unwrap_or_default();
+                self.mode = Mode::Typing(Target::Text(key), Input(now));
             }
             _ => {}
         }

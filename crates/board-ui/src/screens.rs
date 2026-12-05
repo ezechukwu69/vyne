@@ -1184,6 +1184,18 @@ impl Board {
                                 .unwrap_or_else(|| "its default".to_owned()),
                             p.text,
                         )),
+                    SettingRow::Text(key) => {
+                        let (label, empty) = if *key == "agent_host" {
+                            ("Agents run on: s starts a card's agent on this host over ssh", "this machine")
+                        } else {
+                            ("Projects there: the folder a project is cloned into on that host", "~")
+                        };
+                        let now = state.snapshot.settings.get(*key).filter(|v| !v.is_empty());
+                        line.child(div().flex_1().child(label)).child(value(
+                            now.cloned().unwrap_or_else(|| empty.to_owned()),
+                            p.text,
+                        ))
+                    }
                     SettingRow::Rotate => line
                         .child(
                             div()

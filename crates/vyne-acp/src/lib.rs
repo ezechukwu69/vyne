@@ -36,10 +36,12 @@
 
 pub mod agent;
 pub mod board;
+pub mod carry;
 pub mod fake;
 pub mod hunks;
 pub mod model;
 pub mod registry;
+pub mod remote;
 pub mod rpc;
 mod terminals;
 mod v1;

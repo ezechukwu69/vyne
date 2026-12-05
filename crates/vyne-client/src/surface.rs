@@ -391,7 +391,8 @@ fn flat(node: &Node) -> bool {
 /// Whether a box is told to `grow`: it takes its share of the width the others of its row leave,
 /// as cards side by side do.
 fn grows(node: &Node) -> bool {
-    node.kind == "box" && node.attributes.get("grow") == Some(&Value::Bool(true))
+    matches!(node.kind.as_str(), "box" | "field")
+        && node.attributes.get("grow") == Some(&Value::Bool(true))
 }
 
 /// A flat button in a row takes the width the others leave, unless it is told to `fit` its
@@ -442,8 +443,9 @@ fn fills(node: &Node) -> bool {
         || (node.kind == "column" && nodes(node).any(flat))
         // A row with something that stretches in it takes the width too, or that has none.
         || matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
-        // A box takes the width unless it is told its own.
+        // A box takes the width unless it is told its own, and so does what is told to grow.
         || (node.kind == "box" && number(node, "width", 0) == 0)
+        || grows(node)
         || (node.kind == "row" && nodes(node).any(|child| stretching_flat(child) || matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0) || grows(child)))
 }
 
@@ -963,6 +965,35 @@ mod tests {
         );
         // In 40 columns the box starts at 15; its border puts the text one further in.
         assert_eq!(at(&layout(&tree, 40, 10, count), "hi"), (16, 1, 2, 1));
+    }
+
+    #[test]
+    fn a_field_told_to_grow_takes_the_width_of_its_column_and_its_share_of_a_row() {
+        let field = |grow: bool| {
+            node(
+                "field",
+                &[
+                    ("label", Value::Text("Message".into())),
+                    ("width", Value::Integer(10)),
+                    ("grow", Value::Bool(grow)),
+                ],
+                vec![],
+            )
+        };
+        let widths = |tree: &Node| -> Vec<u32> {
+            layout(tree, 40, 4, count)
+                .iter()
+                .filter(|p| matches!(&p.paint, Paint::Control { kind, .. } if kind == "field"))
+                .map(|p| p.width)
+                .collect()
+        };
+        assert_eq!(widths(&node("column", &[], vec![field(true)])), [40]);
+        let fixed = widths(&node("column", &[], vec![field(false)]))[0];
+        assert!(fixed < 40);
+        assert_eq!(
+            widths(&node("row", &[], vec![text("hi"), field(true)])),
+            [38]
+        );
     }
 
     #[test]

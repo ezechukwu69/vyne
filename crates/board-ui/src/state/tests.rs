@@ -530,6 +530,7 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
             model,
             directory,
             prompt,
+            remote: None,
         },
     ] = jobs.as_slice()
     else {
@@ -549,6 +550,17 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
     press(&mut s, "s");
     assert!(s.take_jobs().is_empty());
     assert!(s.message.contains("waits for an agent"), "{}", s.message);
+    // With Agents run on set, on that host, in the folder there (~ when unset).
+    s.snapshot
+        .settings
+        .insert("agent_host".into(), "ssh:root@devbox".into());
+    open(&mut s, 1);
+    press(&mut s, "s");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Start { remote: Some((h, r)), .. }] if h == "ssh:root@devbox" && r == "~"),
+        "{jobs:?}"
+    );
 }
 
 // ---- moving cards, drafts and the mouse ----

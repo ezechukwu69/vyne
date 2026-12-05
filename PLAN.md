@@ -2860,6 +2860,38 @@ needs its interface. Depends on M7 and M22.
       surface's outermost column may `'follow #t`, which shows its end when it is taller than
       its window; the panel follows, seen in the window and the terminal at half height
 
+- [x] **Remote agents** (asked for by the owner on 2026-12-05): terminal agents start on
+      another machine from the picker's Machine section: `~/.ssh/config` hosts, typed hosts,
+      and tailnet machines from `tailscale status --json` (`tailscale ssh` where Tailscale SSH
+      is on, else `ssh` to the MagicDNS name) (L). They run as `ssh -t host` in a Vyne
+      terminal, through the login shell there; the sessions list shows the host. ACP agents
+      stay on this machine (the owner's call on 2026-12-05, after remote ACP was built: serving
+      `fs/*` and `terminal/*` over ssh was more than it was worth, and was taken out).
+      `command -v` there first, ssh failures said in words, all of it on tasks. Worktrees are
+      made there with git there. Also asked for: clone the project there when the folder is
+      missing, and carry the uncommitted work over as a git bundle of a snapshot commit,
+      never sending what the folder there has (`carry.rs`). A User field (`user@host`), and a
+      password, passphrase or host key asked through `vyne askpass` for the one login of the
+      shared connection (asked for on 2026-12-05). Tested against a fake `ssh`;
+      `VYNE_REMOTE_HOST=ssh:name` runs `tests/remote.rs` against a real host (passed against
+      the owner's vps over plain ssh, on the connection the owner's own `ControlPath` shares,
+      and over Tailscale SSH once it was on there, with no password).
+      The picker is docked at the right, and Browse… asks for the folder in the minibuffer: the
+      file prompt for Project, and for Folder there a prompt whose candidates the host lists
+      as the input changes (`folder-list`), asked for on 2026-12-05. The Board's `s` starts a card's agent on
+      a host when Settings' Agents run on (`agent_host`) is set, in a clone of the project in
+      Projects there (`agent_root`), asked for on 2026-12-05; the wake starts stay here.
+      The Board's connect and clone ask a password through `vyne askpass` too (asked for on
+      2026-12-05). A remote terminal agent runs in a tmux session there when tmux is
+      installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
+      else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
+      the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
+- [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
+      reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
+      `Session` (the `vyne` build installed there, the engine's socket tunnelled with
+      `ssh -R`) opened when `s` starts one, and its MCP command given to the agent; then the
+      wake starts can go there too. Installing on the host needs the owner's yes
+
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
 

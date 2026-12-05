@@ -19,7 +19,7 @@ nothing is run, until you accept it.**
 | `u` | In the panel: undo the agent's last turn of edits, also the **Undo turn** button |
 
 The panel opens beside the code you are in, at the right edge, as a [panel](display-rules.md#panels)
-(60 columns), and the picker of `C-c a s` floats over it. Change either with `display-rule!` for
+(60 columns), and the picker of `C-c a s` is docked there too (86 columns). Change either with `display-rule!` for
 `*agent*` and `*agent-start*`.
 
 Every button of the panel can be clicked, or reached with `TAB` and pressed with `RET`.
@@ -74,6 +74,69 @@ saving over it is still refused.
 server set up. `C-c a o` shows the terminal of an agent (the Board's Agents screen asks for
 one with `t`). `C-c b b`, `C-c b n` and `C-c b k` dock the Board, Needs You and Knowledge
 panels below the text of the window; press them again to take the panel away.
+
+## Agents on another machine
+
+An agent that runs in a terminal (Claude Code, Codex and the others of `C-c a t`) can run on
+another machine, reached with your own `ssh`, so your
+`~/.ssh/config`, keys, ssh agent and jump hosts apply. In the picker (`C-c a s`), **Machine**
+lists this machine, the hosts of `~/.ssh/config` and, when the `tailscale` program is there,
+the machines of your tailnet. Pick one, or press `h` and type a host in the **Host** row: `ssh:name`,
+`tailscale:name` or just a name. **User** (`u`) is the user to log in as there; empty is the one
+ssh would use (your `~/.ssh/config`'s `User`, else your own name). `ssh:user@name` works too. A tailnet machine with Tailscale SSH on is reached with
+`tailscale ssh`, any other with `ssh` to its MagicDNS name. Tailscale SSH needs no keys,
+passwords or sshd there: the tailnet's identity lets you in. It is on for a machine once
+`sudo tailscale set --ssh` was run on that machine (`tailscale debug prefs` there says
+`RunSSH: true`) and the tailnet policy has an ssh rule allowing you as that user; the
+machine then advertises its host key, which is how Vyne knows. Typed as `tailscale:name`
+for a machine where it is off, the picker says so.
+
+- **Folder there** (`f`) is the project's folder on that machine: empty means the same path as
+  here, and `~` is the home there.
+- **Clone it there** (`c`), when the folder is missing, clones this project's `origin` into
+  it and checks out the commit you are on (with no `origin`, the whole history is sent).
+- **Bring my work** (`b`) carries your changes and new files (those `.gitignore`
+  lets in) over, as uncommitted changes on the same commit, together with commits you have
+  not pushed. Your own files and index here are not touched. Work is only carried to a new
+  clone or a new worktree, so nothing there is overwritten, and what the folder there
+  already has is not sent again.
+- **Use a new worktree** makes the worktree there, with git on that machine.
+
+**Project** (`p`) and **Folder there** (`f`) ask for the folder in the minibuffer. For
+**Project** it is the file prompt of this machine. For **Folder there** the candidates are the folders on the host (hidden ones left out), listed
+over the connection the agent will use as you type: the folder typed so far, then those in
+it. `TAB` goes into one, `RET` picks it, and a folder that is not there yet can be typed
+(ending with `/`) for **Clone it there** to make.
+
+Before starting, Vyne checks that the agent's program is installed there (`command -v` in
+your login shell, which is also what starts it, so the PATH your profile sets applies). If
+ssh fails, the picker says why: the host is not known, it refused the login, it did not
+answer in time or its host key is not trusted. All of this runs beside the editor, so it
+never waits on the network.
+
+**Passwords.** Keys and an ssh agent are used first. If the host asks for a password, a key's
+passphrase, or whether to trust a host key it has not seen, Vyne asks you in a prompt that
+shows dots, as it does for Git's remotes ([how](vc.md)), once: that login opens the one
+shared connection, and everything after rides it without asking. The password is not kept.
+
+With a host chosen, the picker lists only those agents: an ACP agent (the agent panel) runs
+on this machine only, as the files, edits and commands it asks of the panel would otherwise
+all have to be served over ssh. The agent runs in a Vyne terminal as `ssh -t host`, in your
+login shell there, so the files it reads and writes and the commands it runs are all of that
+machine. It rides the shared connection (`ControlMaster`, kept 10 minutes) when one is open,
+else asks for its password in the terminal itself.
+
+**Surviving a dropped connection.** When `tmux` is installed there, the agent runs in a tmux
+session named `vyne-<program>-<folder>`, so a dropped connection, a closed tab or a sleeping
+laptop leaves it running. Starting the same agent in the same folder again attaches to that
+session, with the agent as it was, rather than starting a second one. Without tmux, or when
+tmux cannot open your terminal, it runs in a plain session, which ends with the connection.
+To stop it for good, quit the agent, or run `tmux kill-session -t vyne-…` there. The sessions list (`C-c j`) shows the host beside the project, and the
+terminal's tab is named `*Agent @ host*`.
+
+Vyne does not copy your project to the machine on each start: it uses the folder there, and
+clones or carries only when you ask. Each new worktree is a checkout that stays until you
+remove it (`git worktree remove` there).
 
 ## What is left out
 

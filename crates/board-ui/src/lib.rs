@@ -186,8 +186,19 @@ pub struct AcpAgent {
 /// takes nothing from Vyne's own crates.
 /// What shows the terminal of an agent session.
 pub type Jump = Arc<dyn Fn(&Session) -> Result<String, String> + Send + Sync>;
-pub type Start =
-    Arc<dyn Fn(&str, Option<&str>, &std::path::Path, &str) -> Result<String, String> + Send + Sync>;
+/// The agent, its model, the project's directory, the first prompt, and the host to run on
+/// with the folder there that projects go in (the Board's Agents run on setting), if any.
+pub type Start = Arc<
+    dyn Fn(
+            &str,
+            Option<&str>,
+            &std::path::Path,
+            &str,
+            Option<(&str, &str)>,
+        ) -> Result<String, String>
+        + Send
+        + Sync,
+>;
 
 #[derive(Clone)]
 pub struct Host {
@@ -195,7 +206,9 @@ pub struct Host {
     /// `vyne_terminal`). Returns what to tell the user, or why it could not.
     pub jump: Jump,
     /// Starts an agent (by kind, such as `claude-code`), with a model or its own default, in
-    /// a Vyne terminal in a directory, with a first prompt. Returns what to tell the user, or why it could not.
+    /// a Vyne terminal in a directory, with a first prompt; on a host over ssh, in a clone
+    /// of the project there, when one is given. Returns what to tell the user, or why it
+    /// could not.
     pub start: Start,
     /// The ACP agents Vyne can start, with the version each was given.
     pub acp: Arc<dyn Fn() -> Vec<AcpAgent> + Send + Sync>,

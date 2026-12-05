@@ -204,6 +204,10 @@ pub enum Request {
         program: String,
         args: Vec<String>,
         directory: String,
+        /// The host it runs on over ssh, as `agent-terminal-launch-on!` takes it, with
+        /// `directory` a folder there; "" for this machine.
+        #[serde(default)]
+        host: String,
     },
     /// Asks the editor to open its merge editor on the four files Git's merge tool gives
     /// (`vyne mergetool`), in the window of one of its sessions. The paths must be

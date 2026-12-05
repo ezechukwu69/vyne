@@ -358,6 +358,18 @@ fixture = "agent-picker"
 keys = "wait:1000 ctrl-c a s wait:1000"
 
 [[scenario]]
+name = "agent-picker-remote"
+about = "Starting an agent on another machine: the host, the user, the folder there"
+fixture = "agent-picker-remote"
+keys = "wait:1000 ctrl-c a s wait:1500 alt-x type(gc-remote) enter wait:1000"
+
+[[scenario]]
+name = "agent-picker-browse"
+about = "The agent picker docked, its project asked in the minibuffer's file prompt"
+fixture = "agent-picker-browse"
+keys = "wait:1000 ctrl-c a s wait:1500 alt-x type(gc-browse) enter wait:1500"
+
+[[scenario]]
 name = "review-diff"
 design = "ReviewDiff.dc.html"
 about = "A pull request in the diff view: header, files, review threads, checks"
