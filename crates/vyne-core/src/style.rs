@@ -175,6 +175,11 @@ impl Style {
         own.or_else(themed).and_then(|face| face.scale)
     }
 
+    /// Whether a face changes how wide text is.
+    pub fn sizes(&self, name: &str) -> bool {
+        self.scale_of(name).is_some()
+    }
+
     /// Whether any theme gives a face of this name a look.
     pub fn has_face(&self, name: &str) -> bool {
         let mut themes = self.themes.values();

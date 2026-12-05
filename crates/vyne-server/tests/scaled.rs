@@ -124,3 +124,65 @@ fn a_scaled_face_of_syntax_keeps_the_cursor_in_sight_as_one_of_font_lock_does() 
     assert!(sum > 1000, "the heading counted for two: {sum}");
     server.stop().unwrap();
 }
+
+/// Wrapping, `wrapped-rows`, the goal of next-line and paging go by how wide and
+/// tall what is drawn is.
+#[test]
+fn larger_text_is_wrapped_moved_over_and_paged_by_its_own_size() {
+    let d = Directory::new();
+    let path = d.path("w.md");
+    fs::write(&path, "AAAA bbbb cccc dddd eeee\nabcdefghij").unwrap();
+    let long = d.path("h.md");
+    fs::write(&long, file()).unwrap();
+    let server = common::isolated(Options {
+        scheme: Some(
+            "(define-face 'big 'scale \"2.0\")
+             (set-setting! 'wrap #t)
+             (font-lock! \"big\" (list \"any\") \"^AAAA|^# .*$\" 'big)
+             (define-command \"second-row\" \"test\" \"To the second row.\" \"(second-row cx)\"
+               (lambda (cx)
+                 (define at (list-ref (wrapped-rows cx 0 20 8) 1))
+                 (select! cx (list (list at at)) 0)))
+             (bind-key \"C-t\" \"second-row\")"
+                .to_owned(),
+        ),
+        ..Options::default()
+    })
+    .unwrap();
+    for (scaled, second, below) in [(false, 20, 2), (true, 15, 4)] {
+        let mut client = client(&server, scaled);
+        client.send(Request::Resize { rows: 12 });
+        client.show(&path);
+        let window = client.window().id;
+        client.send(Request::Columns {
+            window,
+            columns: 20,
+            margin: 0,
+        });
+        client.until(|client| {
+            let window = client.window();
+            window.lines.len() > 2 && !window.font_lock.is_empty()
+        });
+        assert_eq!(client.window().lines[1].start, second, "scaled: {scaled}");
+        client.run("C-t");
+        client.until(|client| client.window().cursor.column == second);
+        client.run("M-< C-f C-f C-n");
+        client.until(|client| client.window().cursor.line == 1);
+        assert_eq!(client.window().cursor.column, below, "scaled: {scaled}");
+        client.run("C-p");
+        client.until(|client| client.window().cursor.line == 0);
+        assert_eq!(client.window().cursor.column, 2);
+
+        // The headings count for two, so a page is shorter, and following the cursor
+        // leaves it where paging put it.
+        client.show(&long);
+        client.until(|client| client.window().line_count == 31);
+        client.until(|client| !client.window().font_lock.is_empty());
+        client.run("C-v");
+        client.until(|client| client.window().first_line > 0);
+        // The first heading, twice as wide as written, takes two rows.
+        let first = if scaled { 7 } else { 10 };
+        assert_eq!(client.window().first_line, first, "scaled: {scaled}");
+    }
+    server.stop().unwrap();
+}

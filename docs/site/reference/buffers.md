@@ -614,7 +614,7 @@ Example:
 (wrapped-rows cx line columns tab)
 ```
 
-Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start.
+Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them.
 
 Example:
 

@@ -59,7 +59,7 @@ use crate::status::{Segment, SegmentChange};
 use crate::style::{Setting, Style, StyleChange};
 use crate::syntax::{GRAMMAR_SETTING, ParseJob, Parsing};
 use crate::text::Text;
-use crate::wrap::{Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING};
+use crate::wrap::{Hidden, Rows, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, weight_of};
 
 /// Closing buffers, and saving one a command was not run in.
 mod answers;
@@ -1485,6 +1485,17 @@ fn grammar(
     }
 }
 
+/// How many of the rows above, of these weights from the nearest, fit in the height
+/// of so many rows of the base size.
+fn held_above(room: usize, weights: impl Iterator<Item = u16>) -> usize {
+    let mut used = 0;
+    let fits = weights.take_while(|&weight| {
+        used += usize::from(weight);
+        used <= room * 100
+    });
+    fits.count()
+}
+
 /// How many columns apart a buffer's tab stops are.
 fn tab_width(locals: &Locals, style: &Style, open: &OpenBuffer) -> usize {
     let own = locals.of(open).get(TAB_WIDTH_SETTING).copied();
@@ -1565,6 +1576,9 @@ pub struct Context<'a> {
     pub(crate) hidden: Hidden,
     /// How many columns apart tab stops are.
     pub(crate) tab_width: usize,
+    /// For a command that moves by what is drawn, in a client that draws scaled
+    /// faces: what is drawn larger.
+    pub(crate) spans: Option<Spans>,
     /// Whether the prompt asks for a file.
     pub(crate) files: bool,
     /// In a file prompt, what `~` stands for, if that is known.
@@ -4045,6 +4059,7 @@ impl Editor {
                 margin,
                 wrap,
                 hidden,
+                spans: None,
                 session,
                 author: Author::User(state.user),
                 command: &command,
@@ -5163,22 +5178,93 @@ impl Editor {
         });
     }
 
+    /// What is drawn larger of the lines within `reach` of the cursor, for a script
+    /// that asks where wrapped lines part: nothing for a client that draws no larger.
+    fn script_spans(&self, session: SessionId) -> Spans {
+        let Some(state) = self.sessions.get(&session) else {
+            return Spans::new();
+        };
+        let window = &state.window;
+        let open = &self.buffers[&window.buffer];
+        let wraps = rows_of(&self.locals, &self.style, open, window).0.is_some();
+        if !state.scaled || !wraps || state.prompt.is_some() {
+            return Spans::new();
+        }
+        let head = open.buffer.selection(window.view);
+        let head = head.map_or(0, |selection| selection.primary().head);
+        let line = open.buffer.text().line_of(head);
+        let reach = window.rows;
+        self.line_spans(window.buffer, line.saturating_sub(reach)..line + reach + 1)
+    }
+
+    /// What is drawn larger of the lines a command that moves by what is drawn may
+    /// reach: those about the cursors and the top. None for any other command, and for
+    /// a client that draws no larger.
+    fn command_spans(&self, session: SessionId, name: &str) -> Option<Spans> {
+        let state = self.sessions.get(&session)?;
+        let moves = matches!(
+            name,
+            "next-line" | "previous-line" | "scroll-up-command" | "scroll-down-command"
+        );
+        if !moves || !state.scaled || state.prompt.is_some() {
+            return None;
+        }
+        let window = &state.window;
+        let open = &self.buffers[&window.buffer];
+        let argument = state.argument.map_or(1, |argument| argument.value());
+        // shortcut: an argument of more than this many lines goes by the base size
+        // beyond them.
+        let reach =
+            2 * window.rows + usize::try_from(argument.unsigned_abs()).map_or(0, |n| n.min(1000));
+        let heads = open.buffer.selection(window.view)?.ranges().iter();
+        let top = self.top_of(window);
+        let mut lines: Vec<usize> = heads
+            .map(|range| range.head)
+            .chain(top)
+            .map(|at| open.buffer.text().line_of(at))
+            .collect();
+        lines.sort_unstable();
+        let mut spans = Spans::new();
+        let mut done = 0;
+        for line in lines {
+            let (from, to) = (line.saturating_sub(reach).max(done), line + reach + 1);
+            if from < to {
+                spans.extend(self.line_spans(window.buffer, from..to));
+                done = to;
+            }
+        }
+        Some(spans)
+    }
+
     /// Moves what a window shows as little as brings the cursor wholly into view, with
     /// the lines [`SCROLL_MARGIN_SETTING`] asks for around it, as far as the text goes.
     pub(crate) fn follow(&mut self, session: SessionId) {
-        self.follow_rows(session);
-        if self
-            .sessions
-            .get(&session)
-            .is_some_and(|state| state.scaled)
-        {
-            self.follow_scaled(session);
+        // A cursor is never left out of sight.
+        self.reveal(session);
+        // One question of what is drawn larger serves both.
+        let spans = self.spans_about(session);
+        self.follow_rows(session, spans.as_ref());
+        if let Some(spans) = spans {
+            self.follow_scaled(session, &spans);
         }
+    }
+
+    /// For a client that draws scaled faces, what is drawn larger of the lines a
+    /// window may show with the cursor.
+    fn spans_about(&self, session: SessionId) -> Option<Spans> {
+        let state = self.sessions.get(&session)?;
+        let window = &state.window;
+        let buffer = &self.buffers.get(&window.buffer)?.buffer;
+        let head = buffer.selection(window.view)?.primary().head;
+        let line = buffer.text().line_of(head);
+        let low = line.saturating_sub(window.rows);
+        let lines = low..line + window.rows + 1;
+        state.scaled.then(|| self.line_spans(window.buffer, lines))
     }
 
     /// Moves the top on until the cursor's line, with the lines before it, fits the
     /// rows of the window by their weights.
-    fn follow_scaled(&mut self, session: SessionId) {
+    fn follow_scaled(&mut self, session: SessionId, spans: &Spans) {
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
         };
@@ -5205,10 +5291,9 @@ impl Editor {
         if text.line_of(top) < low {
             top = text.line_range(low).start;
         }
-        let weights = self.line_weights(window.buffer, low..line + 1);
-        let by_line = |at: usize| match at.checked_sub(low).and_then(|n| weights.get(n)) {
-            Some(&weight) => weight,
-            None => self.line_weight(window.buffer, at),
+        let by_line = |at: usize| match at >= low && at <= line {
+            true => weight_of(spans, at),
+            false => self.line_weight(window.buffer, at),
         };
         let weight = |at: usize| usize::from(by_line(at));
         let to = if let Some(columns) = columns {
@@ -5217,7 +5302,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
-                weight: Some(&by_line),
+                spans: Some(spans),
             };
             // Rows from the top to the one holding the cursor, each its line's weight.
             let (mut top, cursor) = (wrapped.start(top), wrapped.start(head));
@@ -5253,9 +5338,7 @@ impl Editor {
         }
     }
 
-    fn follow_rows(&mut self, session: SessionId) {
-        // A cursor is never left out of sight.
-        self.reveal(session);
+    fn follow_rows(&mut self, session: SessionId, spans: Option<&Spans>) {
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
         };
@@ -5281,7 +5364,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
-                weight: None,
+                spans,
             };
             let top = buffer
                 .selection(window.anchor)
@@ -5335,7 +5418,8 @@ impl Editor {
             .expect("a window's view is attached to its buffer")
             .primary()
             .head;
-        let row = row.min(window.rows.saturating_sub(1));
+        let mut row = row.min(window.rows.saturating_sub(1));
+        let spans = self.spans_about(session);
         let open = &self.buffers[&window.buffer];
         let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
         if let Some(columns) = columns {
@@ -5345,13 +5429,21 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
-                weight: None,
+                spans: spans.as_ref(),
             };
+            if let Some(spans) = &spans {
+                let above = (1..=row).map(|by| text.line_of(wrapped.back(head, by)));
+                row = held_above(row, above.map(|line| weight_of(spans, line)));
+            }
             let top = wrapped.back(head, row);
             self.show_at(session, top);
             return;
         }
         let line = buffer.text().line_of(head);
+        if let Some(spans) = &spans {
+            let above = (1..=row.min(line)).map(|by| weight_of(spans, line - by));
+            row = held_above(row, above);
+        }
         self.show_from(session, line.saturating_sub(row));
     }
 
@@ -5366,6 +5458,12 @@ impl Editor {
         let open = &self.buffers[&id];
         let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
         let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
+        // shortcut: a scroll of more than this many lines goes by the base size beyond.
+        let reach = window.rows + by.min(1000);
+        let top_line = self.first_line(session).unwrap_or(0);
+        let scaled = columns.is_some() && self.sessions[&session].scaled;
+        let spans = scaled
+            .then(|| self.line_spans(id, top_line.saturating_sub(reach)..top_line + reach + 1));
         if let Some(columns) = columns {
             // Where lines are wrapped or folded, it is rows that are moved by.
             let text = open.buffer.text();
@@ -5374,7 +5472,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
-                weight: None,
+                spans: spans.as_ref(),
             };
             let top = self.top_of(window).expect("a window shows an open buffer");
             let top = wrapped.start(top);
@@ -5730,6 +5828,12 @@ impl Editor {
         if script && self.sessions.get(&session).is_some_and(prompted) {
             self.refresh_prompts(effects);
         }
+        let spans = self.command_spans(session, name);
+        let drawn = if script {
+            self.script_spans(session)
+        } else {
+            Spans::new()
+        };
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -5895,6 +5999,7 @@ impl Editor {
                     comparison: self.git_comparison(buffer_id, false),
                     debug: self.debug_view(),
                     cursors: Arc::new(self.surfaces.cursor_keys()),
+                    spans: drawn,
                 })));
                 return;
             }
@@ -5912,6 +6017,7 @@ impl Editor {
             margin,
             wrap,
             hidden,
+            spans,
             session,
             author: Author::User(state.user),
             command: name,

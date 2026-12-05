@@ -1115,11 +1115,12 @@ terminal client, and a bad configuration can leave the editor unusable.
       by the size of the text at them), made the cursor-following count the faces of
       syntax, language servers and decorations as the window's fitting does, and gave
       `#` and `##` headings in Markdown files the scales 1.4 and 1.2 in the default
-      theme. Not yet: steps 3 to 5; visual line moves (`gj`, `gk`) and paging in a
-      wrapped scaled line, which count by the editor's size; a family per face (F1c), set
-      aside on 2026-12-03: proportional text's widths are not a scale of the cell, so the
-      server could no longer wrap or count columns by itself, and the app's window would
-      have to send each line's widths back; that belongs with step 3.
+      theme. Step 3 (2026-12-05): wrapping, `next-line` and
+      `previous-line` and their goal, paging, scrolling, cursor-following and Evil's `gj`
+      and `gk` go by the width of each stretch of a line and by lines' heights, in a client
+      that draws scaled faces; rectangles, tab stops, Evil's `|`, block selection and the
+      columns Evil keeps count characters, and what is more than a few windows off is
+      reckoned at the editor's size. Not yet: steps 4 and 5.
       F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
       lines, scrolling through them (`latency -- scaled`, recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled

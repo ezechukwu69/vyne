@@ -298,7 +298,8 @@ A face can have a size relative to `font-size`, written as text from `"1.0"` to 
 ```
 
 The window draws text in such a face that much larger, and a line is as tall as its
-largest face, so lines differ in height; a line is also wrapped by its larger cells.
+largest face, so lines differ in height. Wrapping goes by the width of each stretch of a
+line, so a large word in a line takes no more room than it is drawn in.
 Line numbers, signs and notes stay at the editor's size. Only the window of the app
 does this: the terminal ignores a scale. The status screen of `vc` uses it for its
 section headings, and the default theme makes the `#` and `##` headings of a Markdown file
@@ -306,8 +307,15 @@ section headings, and the default theme makes the `#` and `##` headings of a Mar
 end of a line, line breaks, indent guides, whitespace marks and text being composed by an
 input method are drawn by the size of the text they are at. Faces from syntax, from
 language servers and from decorations count, as those of font lock do, when the cursor is
-kept in sight. Not yet: visual line moves and paging in a wrapped scaled line count by the
-editor's size.
+kept in sight. `next-line` and `previous-line` keep to the same place across the window,
+not the same number of characters; paging counts the lines' heights; and Evil's `gj` and
+`gk` go by the rows as they are drawn.
+
+Some things count characters whatever size they are drawn at, as in Emacs with a font of
+varying widths: rectangles, tab stops, Evil's `|` and block selection, the column Evil's
+`j` and `k` keep, and how far along its row `gj` and `gk` keep. Moving more than a few
+windows' height in one command (a count of more than 1,000 lines, or `gj` past the rows
+about the cursor) goes by the editor's size for what is further off.
 
 ## Line numbers
 

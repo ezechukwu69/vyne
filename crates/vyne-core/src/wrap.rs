@@ -1,6 +1,7 @@
 //! Where a line too long for its window goes on to another row. See
 //! `docs/decisions/0017-wrapping.md`.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -61,34 +62,119 @@ pub(crate) fn columns_with(text: &str, tab: usize) -> usize {
 /// columns. A row ends after its last space or tab, or where it is full if it has
 /// none. One space may hang past the end.
 pub fn breaks(line: &str, columns: usize, tab: usize) -> Vec<usize> {
-    let columns = columns.max(1);
+    parted(line, columns.max(1), tab, |_, _, cells| cells)
+}
+
+/// [`breaks`] of a line parts of which are drawn larger than the others, in rows of
+/// so many columns of the base size.
+pub fn breaks_spanned(line: &str, columns: usize, tab: usize, spans: &[Span]) -> Vec<usize> {
+    if spans.is_empty() {
+        return breaks(line, columns, tab);
+    }
+    let budget = columns.max(1).saturating_mul(100);
+    parted(line, budget, tab, |at, first, cells| {
+        advance(spans, at, first, cells)
+    })
+}
+
+/// [`breaks`] by what each cluster costs of a row's budget, told its byte, its first
+/// character and the columns it counts as, which is what tab stops go by.
+fn parted(
+    line: &str,
+    budget: usize,
+    tab: usize,
+    cost: impl Fn(usize, char, usize) -> usize,
+) -> Vec<usize> {
     let mut found = Vec::new();
-    let (mut start, mut column) = (0, 0);
-    // The byte after the row's last blank, and the column there.
-    let mut after_blank = None;
+    // Of the row: where it begins, its columns and what they cost.
+    let (mut start, mut column, mut used) = (0, 0, 0);
+    // The byte after the row's last blank, and the columns and cost there.
+    let mut after_blank: Option<(usize, usize, usize)> = None;
     for (at, cluster) in line.grapheme_indices(true) {
         let first = cluster.chars().next().expect("a cluster has a character");
         let blank = matches!(first, ' ' | '\t');
-        let hangs = first == ' ' && column == columns;
-        if column + width(first, column, tab) > columns && !hangs && at > start {
-            if let Some((byte, before)) = after_blank.take().filter(|&(byte, _)| byte > start) {
+        let over = |column, used| used + cost(at, first, width(first, column, tab)) > budget;
+        let hangs = first == ' ' && used <= budget;
+        if over(column, used) && !hangs && at > start {
+            if let Some((byte, before, cost)) =
+                after_blank.take().filter(|&(byte, ..)| byte > start)
+            {
                 start = byte;
                 column -= before;
+                used -= cost;
                 found.push(start);
             }
             // The word alone may be wider than a row.
-            if column + width(first, column, tab) > columns && at > start {
+            if over(column, used) && at > start {
                 start = at;
-                column = 0;
+                (column, used) = (0, 0);
                 found.push(start);
             }
         }
-        column += width(first, column, tab);
+        let cells = width(first, column, tab);
+        column += cells;
+        used += cost(at, first, cells);
         if blank {
-            after_blank = Some((at + cluster.len(), column));
+            after_blank = Some((at + cluster.len(), column, used));
         }
     }
     found
+}
+
+/// A part of a line drawn at a size other than the base one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// In bytes of the line.
+    pub bytes: Range<usize>,
+    /// The size, in hundredths of the base one.
+    pub scale: u16,
+}
+
+/// The parts of lines drawn larger, by line number: in order and apart. A line not
+/// named is all of the base size.
+pub type Spans = BTreeMap<usize, Vec<Span>>;
+
+/// How wide a cluster is in hundredths of a base cell: its first character, at a byte
+/// of the line, counting as so many columns.
+pub fn advance(spans: &[Span], at: usize, _first: char, cells: usize) -> usize {
+    let after = spans.partition_point(|span| span.bytes.end <= at);
+    let span = spans.get(after).filter(|span| span.bytes.start <= at);
+    cells * span.map_or(100, |span| usize::from(span.scale))
+}
+
+/// How tall a line is, in hundredths of a base line: see
+/// [`line_weight`](crate::line_weight).
+pub fn weight_of(spans: &Spans, line: usize) -> u16 {
+    let found = spans.get(&line).into_iter().flatten();
+    crate::line_weight(found.map(|span| Some(span.scale)))
+}
+
+/// How far along its line an offset is, in hundredths of a base cell, each character
+/// counting as one column of the size it is drawn at.
+pub fn along(text: &Text, spans: &[Span], at: usize) -> usize {
+    let start = text.line_range(text.line_of(at)).start;
+    let held = text.slice(start..at.max(start)).unwrap_or_default();
+    let held = held.to_string();
+    let clusters = held.grapheme_indices(true);
+    clusters.fold(0, |x, (byte, cluster)| {
+        let first = cluster.chars().next().expect("a cluster has a character");
+        x + advance(spans, byte, first, 1)
+    })
+}
+
+/// The last offset of a line no further along it than `x`, as [`along`] measures.
+pub fn at_along(text: &Text, spans: &[Span], line: usize, x: usize) -> usize {
+    let range = text.line_range(line);
+    let held = text.slice(range.clone()).unwrap_or_default().to_string();
+    let mut gone = 0;
+    for (byte, cluster) in held.grapheme_indices(true) {
+        let first = cluster.chars().next().expect("a cluster has a character");
+        gone += advance(spans, byte, first, 1);
+        if gone > x {
+            return range.start + byte;
+        }
+    }
+    range.end
 }
 
 /// Lines folded away: stretches of them, in order and apart. A stretch has a line
@@ -172,9 +258,10 @@ pub struct Rows<'a> {
     pub hidden: &'a Hidden,
     /// How many columns apart tab stops are.
     pub tab: usize,
-    /// A line's weight in hundredths, for a window drawn with scaled faces: a line of
-    /// weight w takes rows of columns / w cells.
-    pub weight: Option<&'a dyn Fn(usize) -> u16>,
+    /// What is drawn larger, for a window of a client that draws scaled faces.
+    // shortcut: a line not worked out is taken to be all of the base size, which only
+    // movements of many windows' height at once reach.
+    pub spans: Option<&'a Spans>,
 }
 
 impl Rows<'_> {
@@ -184,11 +271,9 @@ impl Rows<'_> {
         let mut rows = vec![range.start];
         if range.len() <= WRAPPED_BYTES && self.columns < usize::MAX {
             let text = self.text.slice(range.clone()).expect("a line of the text");
-            let columns = match self.weight {
-                Some(weight) => self.columns * 100 / usize::from(weight(line).max(100)),
-                None => self.columns,
-            };
-            let found = breaks(&text, columns, self.tab);
+            let spans = self.spans.and_then(|spans| spans.get(&line));
+            let spans = spans.map_or(&[][..], Vec::as_slice);
+            let found = breaks_spanned(&text, self.columns, self.tab, spans);
             rows.extend(found.into_iter().map(|byte| range.start + byte));
         }
         rows
@@ -254,7 +339,7 @@ impl Rows<'_> {
 mod tests {
     use super::*;
 
-    fn parted(line: &str, columns: usize) -> Vec<&str> {
+    fn rows_of(line: &str, columns: usize) -> Vec<&str> {
         let mut starts = vec![0];
         starts.extend(breaks(line, columns, TAB_WIDTH));
         let ends = starts.iter().skip(1).copied().chain([line.len()]);
@@ -267,20 +352,42 @@ mod tests {
 
     #[test]
     fn rows_end_after_a_blank_or_where_they_are_full() {
-        assert_eq!(parted("", 4), [""]);
-        assert_eq!(parted("abcd", 4), ["abcd"]);
-        assert_eq!(parted("one two three", 8), ["one two ", "three"]);
-        assert_eq!(parted("abcd efgh", 4), ["abcd ", "efgh"]);
-        assert_eq!(parted("abcdefghij", 4), ["abcd", "efgh", "ij"]);
-        assert_eq!(parted("a bcdefg", 4), ["a ", "bcde", "fg"]);
-        assert_eq!(parted("日本語", 4), ["日本", "語"]);
+        assert_eq!(rows_of("", 4), [""]);
+        assert_eq!(rows_of("abcd", 4), ["abcd"]);
+        assert_eq!(rows_of("one two three", 8), ["one two ", "three"]);
+        assert_eq!(rows_of("abcd efgh", 4), ["abcd ", "efgh"]);
+        assert_eq!(rows_of("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+        assert_eq!(rows_of("a bcdefg", 4), ["a ", "bcde", "fg"]);
+        assert_eq!(rows_of("日本語", 4), ["日本", "語"]);
         assert_eq!(
-            parted("e\u{301}e\u{301}e\u{301}", 2),
+            rows_of("e\u{301}e\u{301}e\u{301}", 2),
             ["e\u{301}e\u{301}", "e\u{301}"]
         );
-        assert_eq!(parted("ab\tc", 8), ["ab\t", "c"]);
+        assert_eq!(rows_of("ab\tc", 8), ["ab\t", "c"]);
         // Narrower than a character still gets on.
-        assert_eq!(parted("日本", 1), ["日", "本"]);
+        assert_eq!(rows_of("日本", 1), ["日", "本"]);
+    }
+
+    #[test]
+    fn larger_text_takes_more_of_a_row() {
+        let spans = [Span {
+            bytes: 0..4,
+            scale: 200,
+        }];
+        // "ab c" counts two columns a character, so the word goes to the next row.
+        assert_eq!(breaks_spanned("ab cdefghij", 10, 8, &spans), [3]);
+        assert_eq!(breaks_spanned("ab cd", 10, 8, &spans), Vec::<usize>::new());
+        assert_eq!(breaks_spanned("abcdefgh", 4, 8, &spans), [2, 4]);
+        assert_eq!(
+            breaks_spanned("one two three", 8, 8, &[]),
+            breaks("one two three", 8, 8)
+        );
+        let text = Text::from("abcdef\nabcdef");
+        assert_eq!(along(&text, &spans, 3), 600);
+        assert_eq!(along(&text, &[], 10), 300);
+        assert_eq!(at_along(&text, &[], 1, 300), 10);
+        assert_eq!(at_along(&text, &spans, 0, 300), 1);
+        assert_eq!(at_along(&text, &spans, 0, 9000), 6);
     }
 
     #[test]
@@ -299,7 +406,7 @@ mod tests {
             columns: usize::MAX,
             hidden: &hidden,
             tab: TAB_WIDTH,
-            weight: None,
+            spans: None,
         };
         assert_eq!(rows.forward(0, 9), (6, 1));
         assert_eq!(rows.back(6, 9), 0);
@@ -316,7 +423,7 @@ mod tests {
             columns: 3,
             hidden: &Hidden::default(),
             tab: TAB_WIDTH,
-            weight: None,
+            spans: None,
         };
         assert_eq!(rows.of(0), [0, 3, 6]);
         assert_eq!(rows.start(5), 3);

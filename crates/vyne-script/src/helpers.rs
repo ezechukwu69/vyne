@@ -947,7 +947,7 @@ helpers! {
         "Return the start and end of the smallest element, from its opening tag such as <p> to its closing one, that holds a position, or with inner true what is between the tags; #f if none does. A tag never closed is passed over.",
         "(enclosing-tag cx 0 #t)";
     Context::wrapped_rows => "wrapped-rows", "buffers", "cx line columns tab",
-        "Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start.",
+        "Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them.",
         "(wrapped-rows cx 0 80 8)";
     Context::search_regexp_backward => "search-regexp-backward", "searching", "cx id pattern before",
         "As search-regexp, for the last stretch that begins before a position.",
