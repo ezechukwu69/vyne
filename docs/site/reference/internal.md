@@ -2290,7 +2290,7 @@ Return, for each line of what a linter printed that a regular expression fits, t
 Example:
 
 ```scheme
-(%lint-lines "^(\d+):(\d+): (\w+): (.*)$" "1:2: warning: odd")
+(%lint-lines "^(\\d+):(\\d+): (\\w+): (.*)$" "1:2: warning: odd")
 ```
 
 ## `%load-built-grammar!`
