@@ -199,7 +199,8 @@ pub fn read(request: RequestId, path: impl Into<PathBuf>, contents: &str) -> Eve
         stamp: FileStamp::of(contents.as_bytes()),
     };
     let result = Ok(Loaded {
-        settings: Vec::new(),
+        new_format: Default::default(),
+        settings: Default::default(),
         path: path.into(),
         file: Some(file),
         recovery: None,
@@ -210,7 +211,8 @@ pub fn read(request: RequestId, path: impl Into<PathBuf>, contents: &str) -> Eve
 /// The answer to a read of a path where there is no file.
 pub fn missing(request: RequestId, path: impl Into<PathBuf>) -> Event {
     let result = Ok(Loaded {
-        settings: Vec::new(),
+        new_format: Default::default(),
+        settings: Default::default(),
         path: path.into(),
         file: None,
         recovery: None,

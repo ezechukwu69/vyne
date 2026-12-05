@@ -611,13 +611,15 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
 
 /// How a buffer's file is written.
 fn encoding(format: FileFormat) -> String {
+    let charset = format.charset.name();
     let marked = if format.byte_order_mark { " BOM" } else { "" };
     let ending = match format.line_ending {
         LineEnding::Lf => "LF",
         LineEnding::CrLf => "CRLF",
+        LineEnding::Cr => "CR",
         LineEnding::Mixed => "mixed",
     };
-    format!("UTF-8{marked} {ending}")
+    format!("{charset}{marked} {ending}")
 }
 
 /// `seen` is the number of the last request taken from the client. What procedures of

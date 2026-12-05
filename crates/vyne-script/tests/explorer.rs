@@ -27,7 +27,8 @@ fn answer(s: &mut Server) {
             }
         });
         let result = Ok(Loaded {
-            settings: Vec::new(),
+            new_format: Default::default(),
+            settings: Default::default(),
             path,
             recovery: None,
             file,

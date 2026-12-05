@@ -256,7 +256,8 @@ fn another_window_is_another_whatever_the_rule_says() {
     s.send(Event::FileRead {
         request: request.expect("the file is asked for"),
         result: Ok(Loaded {
-            settings: Vec::new(),
+            new_format: Default::default(),
+            settings: Default::default(),
             path: "/b".into(),
             recovery: None,
             file: None,

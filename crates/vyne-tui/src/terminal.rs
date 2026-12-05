@@ -43,7 +43,10 @@ impl Terminal {
             EnableMouseCapture
         )?;
         if kitty {
-            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+            // Releases are for programs in Vyne's own terminals that ask for them; text
+            // typed alone is sent as text and has none.
+            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES;
             queue!(out, PushKeyboardEnhancementFlags(flags))?;
             PUSHED.store(true, Ordering::SeqCst);
         }

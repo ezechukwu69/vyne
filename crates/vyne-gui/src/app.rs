@@ -26,10 +26,10 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
     App, AssetSource, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent,
-    MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
-    StrikethroughStyle, Task, TextRenderingMode, TextRun, TitlebarOptions, UTF16Selection,
-    UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, font, point, prelude::*, px, rgb, size,
+    KeyUpEvent, MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
+    SharedString, StrikethroughStyle, Task, TextRenderingMode, TextRun, TitlebarOptions,
+    UTF16Selection, UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance,
+    WindowBounds, WindowOptions, font, point, prelude::*, px, rgb, size,
 };
 use vyne_client::connection::{Connection, Incoming, capabilities};
 use vyne_client::icons::Icon;
@@ -785,6 +785,8 @@ impl Editor {
             typed: keystroke.key_char.clone(),
             control: modifiers.control,
             meta: modifiers.alt,
+            shift: modifiers.shift,
+            repeat: event.is_held,
         };
         // The cursor holds still, and lit, while keys come.
         self.blinking = None;
@@ -797,6 +799,11 @@ impl Editor {
             }
             cx.stop_propagation();
         }
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.clone();
+        self.happened(Event::KeyUp { key }, cx);
     }
 
     /// Moves the division being dragged to where the pointer is, if the button is
@@ -1035,6 +1042,7 @@ impl Render for Editor {
             .draw(&self.frontend, frame)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_mouse_move(cx.listener(Self::drag_to))
             .on_mouse_up(
                 MouseButton::Left,

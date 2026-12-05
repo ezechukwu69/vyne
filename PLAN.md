@@ -398,7 +398,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
 | M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Done 2026-12-03: `terminal-yank`, which waits for the clipboard as `yank` does (tested in `vyne-server/tests/terminal.rs`) |
-| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Flag 1 (disambiguate escape codes) done 2026-12-04, in both emulators, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); not built: the higher flags, which need shift, super and key releases on the wire (`Key` carries only control and meta), a larger follow-up |
+| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core`, `vyne-server`, `vyne-protocol`, `vyne-client`, `vyne-gui`, `vyne-tui` | Done 2026-12-05: all five flags in both emulators, with repeats and releases from both clients (a `TerminalKey` request), and OSC 8 links under Ghostty, see [Programs in a Vyne terminal](docs/site/terminal.md#programs-in-a-vyne-terminal); modifier keys alone, Super, lock keys and the base layout key are not reported |
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
@@ -1215,10 +1215,13 @@ terminal client, and a bad configuration can leave the editor unusable.
       around the text, showing or hiding which-key, and, seen in a drawn image on
       2026-11-29, [a scrollbar that marks the lines shown, prompts above or below the
       windows, and the width and colour of
-      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
-      which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts, and so is
-      left to its own change to the protocol)
+      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); 2026-12-05:
+      [hiding the status line](docs/site/status-line.md#colours-and-hiding) with the
+      `status-line` setting gives its row to the window in both clients, a line being
+      left between windows one above the other; not yet: the rest, of which the status
+      line's contents are M18's, with tabs, and hiding the message area, which changes
+      how many lines the server counts, and so is left to its own change to the
+      protocol)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its
@@ -2426,12 +2429,13 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       (`C-]`, `C-] C-]` sends it) reaches editor commands, and a copy mode moves by rows and
       copies them (done in Rust, as it must not wait for Scheme; it is not a buffer, so
       search and region commands are not in it)
-- [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
+- [x] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
       programs ask for (done: faces, shapes, text links by click, a click and the wheel
       sent to a program that asked for the mouse; 2026-12-03: the release, drags and motion
       (the `Mouse` request), OSC 8 links to web addresses only, whose target the question
-      shows, and `r` reruns an ended terminal; left: the Kitty keyboard protocol, and OSC 8
-      under Ghostty's emulator)
+      shows, and `r` reruns an ended terminal; 2026-12-05: the Kitty keyboard protocol's
+      five flags and OSC 8 under Ghostty's emulator; not reported to programs: modifier
+      keys alone, Super, lock keys, base layout keys)
 - [x] A program in the terminal cannot run editor commands or read the clipboard
       without permission (output only changes the screen and a cleaned title; no
       clipboard or command path exists; tested in `vyne-core::terminal`)
@@ -3100,7 +3104,10 @@ process API, and will find what those lack.
 
 - [ ] Each part is installed, updated and removed as a package, and the editor works
       without it
-- [ ] Each part documents the API it uses and the API version it needs
+- [x] Each part documents the API it uses and the API version it needs (done
+      2026-12-05 for the packages there are, browse-url, Evil, search and vc:
+      [`api` in the manifest and `api-used.txt`](docs/site/packages.md#what-vynes-packages-use),
+      kept by a test which holds parts packaged later to the same)
 
 Suggested order: M6, M15, M9, M21 (which follows M9), M16, M11. Org's folding and
 editing of outlines needs M4 and M7, as before.
@@ -3141,11 +3148,21 @@ tools configured by a project can execute that project's code.
 - [ ] Run linters on workers on save, on idle or on demand
 - [ ] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them
-- [ ] Respect project configuration files, including EditorConfig (started 2026-11-30:
+- [x] Respect project configuration files, including EditorConfig (started 2026-11-30:
       how a file is indented is read from its .editorconfig files; since 2026-12-03 the
-      final newline and trailing spaces too, on saving; not line endings or the charset,
-      nor other tools' files)
-- [ ] Ask before running tools from a project the user has not trusted
+      final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`
+      and `charset`, [for new files and on saving](docs/site/syntax.md#editorconfig);
+      other tools' files, such as a formatter's, are read by those tools themselves)
+- [x] Ask before running tools from a project the user has not trusted (done
+      2026-12-05: a project's debug launch files, with their build command, program and
+      arguments, are [asked about once for each
+      project](docs/site/debugging.md#trusting-a-project), revocable with
+      project-revoke-trust. That is the one way a project's files name something to
+      run: `.vyne-settings` cannot, tested, and Vyne reads no tasks, compile commands,
+      servers or formatters from a project. [Not asked
+      about](docs/site/projects.md#running-what-a-project-configures), being the user's
+      own: typed command lines, declared language servers and adapters, which may run a
+      project's code, and Git's and Jujutsu's hooks)
 
 **Done when:** Rust and at least two other languages lint and format from default
 configs; a slow or hung tool never blocks typing or saving; a result from an old

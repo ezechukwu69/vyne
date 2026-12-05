@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use vyne_core::terminal::{KeyEvent, KeyPress};
 
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
@@ -1027,7 +1028,9 @@ impl Core {
             .session(session)
             .map_or(0, |state| state.waiting());
         // C-g is how to get out, so it always gets in.
-        if held >= HELD && !matches!(&request, Request::Key { key } if key == "C-g") {
+        let quits = matches!(&request, Request::Key { key } if key == "C-g")
+            || matches!(&request, Request::TerminalKey { key, event: 1 | 2, .. } if key == "C-g");
+        if held >= HELD && !quits {
             return Err("too much is waiting for the command; C-g gives up on it".to_owned());
         }
         match request {
@@ -1037,6 +1040,21 @@ impl Core {
                     let shown = &key[..key.floor_char_boundary(ECHOED)];
                     Err(format!("not a key: {shown:?}"))
                 }
+            },
+            Request::TerminalKey { key, shift, event } => match Key::sequence(&key).as_deref() {
+                Ok([key]) => Ok(Event::TerminalKey {
+                    session,
+                    key: *key,
+                    press: KeyPress {
+                        shift,
+                        event: match event {
+                            2 => KeyEvent::Repeat,
+                            3 => KeyEvent::Release,
+                            _ => KeyEvent::Press,
+                        },
+                    },
+                }),
+                _ => Err("not a key".to_owned()),
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
             Request::Divide {
@@ -2144,7 +2162,12 @@ impl Core {
                     return Ok(());
                 };
                 match contents {
-                    Some((snapshot, format)) => {
+                    Some((snapshot, mut format)) => {
+                        // A copy is read back as UTF-8, which holds any text.
+                        format.charset = vyne_core::Charset::Utf8;
+                        if format.line_ending == vyne_core::LineEnding::Cr {
+                            format.line_ending = vyne_core::LineEnding::Lf;
+                        }
                         let mut bytes = Vec::with_capacity(snapshot.text.len());
                         encode(&snapshot.text, format, &mut bytes)
                             .map_err(|error| error.to_string())?;
@@ -2334,13 +2357,13 @@ const STATUSES: Duration = Duration::from_secs(10);
 /// The longest `.editorconfig` that is read.
 const EDITORCONFIG_BYTES: usize = 64 * 1024;
 
-/// What the `.editorconfig` files from a file's directory up, to the first that is
-/// the root, say of how it is indented. One that cannot be read says nothing.
-fn project_indentation(
+/// The `.editorconfig` files from a file's directory up, to the first that is the
+/// root, each with its directory. One that cannot be read says nothing.
+fn project_files(
     files: &dyn FileStore,
     path: &std::path::Path,
     cancel: &Cancel,
-) -> Vec<(String, vyne_core::Setting)> {
+) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     for directory in path.ancestors().skip(1) {
         let Ok((_, Some(bytes))) = files.read(&directory.join(".editorconfig"), cancel) else {
@@ -2356,7 +2379,7 @@ fn project_indentation(
             break;
         }
     }
-    vyne_core::editorconfig(&found, path)
+    found
 }
 
 fn load(
@@ -2380,10 +2403,13 @@ fn load(
             None
         })
     });
+    let project = project_files(files, &path, cancel);
+    let asked = vyne_core::editorconfig_format(&project, &path);
     let file = match contents {
         None => None,
         Some(bytes) => {
-            let (text, format) = decode(&bytes).map_err(|error| error.to_string())?;
+            let (text, format) =
+                vyne_core::decode_as(&bytes, asked).map_err(|error| error.to_string())?;
             Some(LoadedFile {
                 text,
                 format,
@@ -2391,9 +2417,10 @@ fn load(
             })
         }
     };
-    let settings = project_indentation(files, &path, cancel);
+    let settings = vyne_core::editorconfig(&project, &path).into();
     Ok(Loaded {
         settings,
+        new_format: asked.new_file(),
         path,
         file,
         recovery,

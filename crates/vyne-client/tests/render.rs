@@ -95,6 +95,8 @@ fn key(key: &str, control: bool, meta: bool) -> Event {
         typed,
         control,
         meta,
+        shift: false,
+        repeat: false,
     }
 }
 

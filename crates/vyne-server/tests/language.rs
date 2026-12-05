@@ -2196,6 +2196,31 @@ fn a_files_editorconfig_says_what_saving_tidies() {
 }
 
 #[test]
+fn a_files_editorconfig_says_how_it_is_written() {
+    let d = Directory::new();
+    d.file(
+        ".editorconfig",
+        "root = true\n[*.txt]\nend_of_line = crlf\ncharset = latin1\n",
+    );
+    let old = d.file("a.txt", "one\ntwo\n");
+    let new = std::path::Path::new(&old).with_file_name("new.txt");
+    let new = new.to_str().unwrap().to_owned();
+    let (server, _started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&old);
+    // The status line says how it is to be written.
+    a.until(|client| {
+        let status = &client.window().status;
+        status.iter().any(|segment| segment.text == "Latin-1 CRLF")
+    });
+    a.run("M-> x C-x C-s");
+    a.until(|_| std::fs::read(&old).unwrap() == b"one\r\ntwo\r\nx");
+    a.show(&new);
+    a.run("y RET C-x C-s");
+    a.until(|_| std::fs::read(&new).is_ok_and(|bytes| bytes == b"y\r\n"));
+}
+
+#[test]
 fn a_server_may_change_a_file_before_it_is_written_but_not_hold_it_up() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

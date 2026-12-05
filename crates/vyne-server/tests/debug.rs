@@ -346,6 +346,7 @@ fn saving_a_dart_file_hot_reloads_the_flutter_app_of_its_project() {
     a.show(&file);
     a.run("M-x d e b u g - s t a r t RET");
     a.run("a p p RET");
+    a.run("y e s RET");
     a.hear("Starting app");
     a.run("C-x b * d e b u g SPC a p p * RET");
     a.until(|client| client.text().contains("launched"));
@@ -514,8 +515,24 @@ fn a_configuration_builds_first_and_starts_only_if_that_succeeds() {
     let server = server(scheme.to_owned());
     let mut a = TestClient::new(&server);
     a.show(&file);
+    let asked = |client: &TestClient| {
+        let view = client.view.as_ref();
+        view.is_some_and(|view| view.prompt.is_some())
+    };
+    // The project's own file is asked about, and refusing, the default, runs nothing.
     a.run("C-c d d");
     a.run("f a i l s RET");
+    a.until(asked);
+    a.run("RET");
+    a.settle();
+    assert!(
+        !a.said.iter().any(|said| said.contains("Compilation")),
+        "{:?}",
+        a.said
+    );
+    a.run("C-c d d");
+    a.run("f a i l s RET");
+    a.run("y e s RET");
     a.hear("Compilation exited with code 3");
     assert!(
         !a.said.iter().any(|said| said.contains("Starting")),
@@ -530,6 +547,13 @@ fn a_configuration_builds_first_and_starts_only_if_that_succeeds() {
     a.run("C-c d o");
     a.run("C-x o");
     a.until(|client| client.text().contains("launched"));
+    // Trust taken back, the project is asked about again.
+    a.run("C-x b m a i n . r s RET");
+    a.run("M-x p r o j e c t - r e v o k e - t r u s t RET");
+    a.hear("No longer trusted");
+    a.run("C-c d d");
+    a.run("b u i l d s RET");
+    a.until(asked);
 }
 
 #[test]

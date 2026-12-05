@@ -494,6 +494,8 @@ fn run_example(command: &Command) {
             | "workspace-for-project"
             | "project-kill-buffers"
             | "project-reload-settings" => Some("/ is in no project"),
+            // Nothing was trusted where the example runs.
+            "project-revoke-trust" => Some("/ was not trusted"),
             _ => None,
         };
         let complaints: Vec<String> = s

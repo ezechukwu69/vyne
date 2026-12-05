@@ -125,10 +125,32 @@ of a directory a setting without a file in it:
 (set-setting-for! (list 'under "/home/ada/work") 'indent-unit "\t")
 ```
 
+## Running what a project configures
+
+A project's files can make Vyne run a command in one way, which asks first:
+
+| From the project | What happens |
+|---|---|
+| `.vyne-launch.json` and `.vscode/launch.json`, with their `vyneBuild`, program and arguments | [Asked once for each project](debugging.md#trusting-a-project) before the first runs, and by `debug-restart` after `M-x project-revoke-trust` takes that back |
+| `.vyne-settings` | Cannot name a program: only settings that can differ by buffer apply, none of Vyne's such names one, and it can turn language servers off but not on. Applied once [agreed to](#settings-of-a-project) |
+
+Vyne reads no tasks, compile commands, language servers or formatters from a project.
+Not asked about, as the project does not configure them:
+
+- Command lines you type (`compile`, `project-run-command`), such as `make`, which then
+  reads the project's files.
+- Language servers and debug adapters you declare in your own Scheme, which run in the
+  project and may run its code: `rust-analyzer` runs build scripts, and `python3 -m`
+  looks in the project first. [Turn language servers off](language-servers.md#safety)
+  for a project you do not trust.
+- Git and Jujutsu, when you commit, check out or the like: hooks in a repository's own
+  `.git` run. A clone brings none, but a copied or unpacked directory may.
+
 ## Where it is kept
 
-The known projects, those you added and the files you have agreed to are in `projects`,
-`added-projects` and `trusted-projects` in Vyne's state directory (`~/.local/state/vyne`, unless
+The known projects, those you added, the files you have agreed to and the projects trusted
+to run what they configure are in `projects`, `added-projects`, `trusted-projects` and
+`trusted-tools` in Vyne's state directory (`~/.local/state/vyne`, unless
 `VYNE_STATE_DIR` or `XDG_STATE_HOME` say otherwise), or in the directory the setting
 `project-state-directory` names.
 

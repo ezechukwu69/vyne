@@ -265,6 +265,31 @@ fn a_project_s_settings_change_nothing_until_agreed_to() {
     assert_eq!(told(&mut s, "C-c n"), "relative");
 }
 
+#[test]
+fn a_project_s_settings_cannot_choose_what_runs() {
+    let state = Directory::with("project-runs-state", &[]);
+    let d = project("project-runs", &["a.rs"]);
+    let settings = "compile-shell /tmp/theirs\nlanguage-servers true\n";
+    fs::write(d.0.join(".vyne-settings"), settings).unwrap();
+    let mut s = server(&state);
+    s.command(
+        "shell",
+        "C-c s",
+        r#"(message! cx (string-append (buffer-setting cx 'compile-shell) " "
+                                      (to-string (buffer-setting cx 'language-servers))))"#,
+    );
+    s.eval("(set-setting! 'language-servers #f)").unwrap();
+    open_in(&mut s, &d, "a.rs");
+    s.enter(A, "yes");
+    // Agreed to: still no program of its choosing, and no servers brought back.
+    let heard = told(&mut s, "RET");
+    assert!(
+        heard.contains("compile-shell is the same in every buffer"),
+        "{heard}"
+    );
+    assert_eq!(told(&mut s, "C-c s"), "/bin/sh #false");
+}
+
 /// The measure of the milestone: typing in the prompt of a large project.
 #[test]
 #[ignore = "makes 50,000 files; run by hand"]
