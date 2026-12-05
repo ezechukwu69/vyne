@@ -700,6 +700,9 @@ helpers! {
     crate::terminals::agent_terminal_take => "agent-terminal-take!", "agents", "",
         "Return the agent terminals that wait to be started, as rows of the buffer's name, the folder and the command, and forget them. Start each with start-terminal!.",
         "(agent-terminal-take!)";
+    crate::terminals::agent_cards => "%agent-cards", "internal", "",
+        "Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.",
+        "(%agent-cards)";
     crate::terminals::agent_terminals => "agent-terminals", "agents", "",
         "Return the terminals started for agents as rows of the buffer's name and its state: running, exited or gone.",
         "(agent-terminals)";

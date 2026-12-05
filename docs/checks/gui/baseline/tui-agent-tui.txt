@@ -3,8 +3,8 @@
 Agent sessions   1 idle                   │Plan  1 done · 1 in progress · 1 to go
                                           │Plan progress ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
 ╭────────────────────────────────────────╮│✓ Read it
-│State     Agent    Kind    P  F  R  W  A││◐ Change it
-│ ○ idle   fake     ACP v1  v  0  1     R││○ Test it
+│State     Agent    Kin  P  F  R  W  C  A││◐ Change it
+│ ○ idle   fake     ACP  v  0  1     ▭  R││○ Test it
 ╰────────────────────────────────────────╯│[ C-c a p  Pause after this step ] [ C-c a e  Edit plan ]
                                           │
 ╭─ Selected ─────────────────────────────╮│YOU

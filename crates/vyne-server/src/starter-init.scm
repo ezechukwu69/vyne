@@ -15,7 +15,7 @@
 (set-setting! 'font-size 14)
 (set-setting! 'font-weight 400)
 (set-setting! 'font-style 'normal)    ; or "italic"
-(set-setting! 'line-height 22)
+(set-setting! 'line-height 24)
 (set-setting! 'ligatures #f)
 ;; The font of menus and the status line: empty and 0 follow the editor's.
 (set-setting! 'interface-font-family "")

@@ -82,7 +82,7 @@ What you define this way lasts until the server stops, which by default is when 
 | `font-weight` | `400` | From 100 (thin) to 900 (black), if the font has it |
 | `font-style` | `"normal"` | `"normal"` or `"italic"` |
 | `font-size` | `14` | In pixels |
-| `line-height` | `22` | In pixels; raised if the font would not fit |
+| `line-height` | `24` | In pixels; raised if the font would not fit |
 | `font-fallbacks` | `""` | Fonts tried for characters the font lacks, separated by commas |
 | `ligatures` | `#f` | Whether the font may join characters |
 | `font-features` | `""` | OpenType features, such as `"ss01, zero, cv05=2"` |

@@ -18,6 +18,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `self-insert-command` |  | Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection. |
 | `agent-accept-all` | `A` | Accept every hunk of the edit the agent waits on. |
 | `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
+| `agent-cards-read` |  | Keep the cards the agents hold, for the sessions list to show: what the task that asks the board runs. |
 | `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
 | `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
 | `agent-mode` |  | Show this buffer as an agent surface. |
@@ -1090,6 +1091,7 @@ See [packages](packages.md).
 
 | Command | Keys | Does |
 |---|---|---|
+| `package-checked` |  | Show the packages that have a newer commit, or one that wants another API: what the task that asks the remotes runs. |
 | `package-continue` |  | Fetch what a package being installed requires, after asking, and then install them together. |
 | `package-disable` |  | Turn a package off in packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. Works in safe start, to get past a broken package. |
 | `package-enable` |  | Turn a package on again, and load it. |

@@ -128,8 +128,10 @@ fn the_themes_are_the_colours_of_the_design() {
         // These give no colour: they are the weight and slant of what Markdown marks,
         // and the line through what is deprecated; and the sizes of headings.
         theme.faces.retain(|name, _| {
-            // The version control package's own faces, which it defines for every theme.
-            let sized = name.starts_with("syntax.") || name.starts_with("vc-");
+            // The version control package's own faces and the chips of states, which have a text and a
+            // background colour of their own and which every theme is given.
+            let sized =
+                name.starts_with("syntax.") || name.starts_with("vc-") || name.starts_with("chip-");
             !(name.starts_with("markdown-") || sized || name == "terminal-bold")
                 && name != "deprecated"
         });
@@ -238,7 +240,7 @@ fn the_settings_are_the_sizes_of_the_design() {
     let setting = |name: &str| server.editor.style().setting(name).cloned();
     for (name, value) in [
         ("font-size", 14),
-        ("line-height", 22),
+        ("line-height", 24),
         ("spacing", 4),
         ("border-width", 1),
         ("popup-radius", 10),
@@ -311,9 +313,18 @@ fn a_script_can_define_themes_and_change_settings() {
         background: Some(0x1c2029),
         ..Face::default()
     };
+    let chip = |foreground, background| Face {
+        foreground: Some(foreground),
+        background: Some(background),
+        ..Face::default()
+    };
     assert_eq!(
         theme.faces,
         BTreeMap::from([
+            ("chip-warning".to_owned(), chip(0xf2c97d, 0x1c2029)),
+            ("chip-info".to_owned(), chip(0x74b8ff, 0x142439)),
+            ("chip-error".to_owned(), chip(0xff7a85, 0x2a1a20)),
+            ("chip-muted".to_owned(), chip(0x868fa2, 0x1c2029)),
             ("deprecated".to_owned(), struck),
             ("text".to_owned(), text),
             ("bg".to_owned(), bg),
@@ -347,8 +358,11 @@ fn a_script_can_define_themes_and_change_settings() {
     assert!(
         theme.dark
             && given.all(|name| {
-                // The version control package's own faces, which it defines for every theme.
-                let sized = name.starts_with("syntax.") || name.starts_with("vc-");
+                // The version control package's own faces and the chips of states, which have a text and a
+                // background colour of their own and which every theme is given.
+                let sized = name.starts_with("syntax.")
+                    || name.starts_with("vc-")
+                    || name.starts_with("chip-");
                 name.starts_with("markdown-") || name == "deprecated" || sized
             })
     );

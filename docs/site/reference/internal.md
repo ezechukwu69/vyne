@@ -114,6 +114,20 @@ Example:
 (%after-removing (list (list 0 2)) 5)
 ```
 
+## `%agent-cards`
+
+```scheme
+(%agent-cards)
+```
+
+Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.
+
+Example:
+
+```scheme
+(%agent-cards)
+```
+
 ## `%annotated`
 
 ```scheme
@@ -2879,6 +2893,20 @@ Example:
 
 ```scheme
 (%package-take-back! "words")
+```
+
+## `%package-updates`
+
+```scheme
+(%package-updates)
+```
+
+Fetch the branch or tag each locked package with an address follows, and return a line for each that has a newer commit, "update", the name and the commit, or that wants another API than this Vyne has, "blocked", the name and why. Nothing of a package is run. It can take minutes: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (%package-updates))
 ```
 
 ## `%package-when`

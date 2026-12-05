@@ -739,10 +739,33 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       key caps; explorer files with their size at the right; the debug panel's sections
       as headed blocks with rules, not boxes; search file headings in the heading style;
       branch and worktree counts as chips; the rebase scenario shows fixup, reword and drop
-- [ ] The rest of the design: updates available and blocked packages (the package system
-      has no notion of an update to show), the agent table's Card column, flat picker and
-      menu rows with caps at the right, a blame margin in columns, and a picture's zoom
-      keys (+, -, 0 fit, 1 actual size); a taller line than the cell grid has is left out
+- [x] The design's capabilities the core lacked (2026-12-05): a flat button (`'flat #t`
+      with `'spans` at the left and `'right` at the right: no border, the whole width
+      highlighted when chosen) drawn by the window and the terminal, used for the agent
+      picker, the start screen's tiles and recent projects, and the packages actions;
+      a default `line-height` of 24 (the setting already scaled the cell grid in the window
+      only); packages check, beside the editor, the branch each followed for a newer commit
+      and the package list has an Updates available section (`update`, and `blocked` when
+      the newest wants another plugin API); the agent table's Card column (the board card
+      that an agent holds, from the engine the server hosts) and state chips bordered in
+      their colour
+- [x] The fifth comparison with the design (2026-12-05): a flat row is a quarter of a line
+      taller than its cell in the window (as far as the room under the content allows, the
+      rows below moved down); the transient menu is a card at the top right of the windows
+      (its title, `C-g` leave and `?` help, Arguments as `[x]` switches with caps, actions
+      as caps and labels two to a row); the which-key list is headed by the keys typed so
+      far; a flat button in a row takes the width the others leave, or only its content
+      with `'fit #t` (a recent project's board is a control of its own again); a table's
+      chip is as wide as its text and the selected row keeps it; the start screen's mark
+      and rule; the agent picker's header, numbered caps, descriptions and a Start row that
+      names the agent; the package list's API column, Updates available listing a package
+      once, and its actions as a card; the chip faces are given to every theme
+- [ ] The rest of the design: the transient menu's highlighted row, the which-key list's
+      caps beside each other in four columns, flat rows of exactly 30 pixels, the agent
+      picker's Where block (a project's branch, approval mode choices, single-key caps and
+      `i` for how to install), the agent sessions' caps in the Actions column and the
+      Selected and Error cards, a blame margin in columns and its card, the terminal UI's
+      menu card, and a picture's zoom keys (+, -, 0 fit, 1 actual size)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
 

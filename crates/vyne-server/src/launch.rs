@@ -105,6 +105,10 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     let listening = claim.listen(server.connector()).map_err(other)?;
     // With the lock held, a board socket left here belongs to no running engine.
     #[cfg(feature = "board")]
+    if let Some(engine) = engine.clone() {
+        vyne_script::set_card_lookup(move || crate::board::held_cards(&engine));
+    }
+    #[cfg(feature = "board")]
     let (_engine, _host) = {
         let path = board_ipc::socket_beside(socket);
         let host = engine.clone().map(crate::board::host);

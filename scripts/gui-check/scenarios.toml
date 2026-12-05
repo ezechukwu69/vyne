@@ -276,8 +276,8 @@ keys = "ctrl-h"
 name = "packages"
 design = "Packages.dc.html"
 about = "package-list: every package, whether it is on, how it stands"
-fixture = "project"
-keys = "alt-x type(package-disable) enter wait:600 type(browse-url) enter wait:800 alt-x type(package-list) enter wait:1500"
+fixture = "packages-updates"
+keys = "alt-x type(package-list) enter wait:4000"
 
 [[scenario]]
 name = "terminal"

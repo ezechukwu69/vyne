@@ -495,11 +495,24 @@
 (%document! "ui-button"
             "ui"
             "label . options"
-            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names."
+            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string and a face) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content."
             "(ui-button \"Refresh\" 'on-activate \"refresh-procs\")")
 
 (define (ui-button label . options)
   (%ui-node "button" (append (list (list "label" label)) (%ui-options options)) (list)))
+
+;; A flat row of a list: the label (read out), the spans at its left and at its right.
+(define (%ui-flat label left right . options)
+  (apply ui-button label 'flat #t 'spans left 'right right options))
+
+;; Nothing, which takes the width the others of a row leave, to put what follows it at the end.
+(define (%ui-grow) (framed (list 'border 'none)))
+
+;; A key cap for each key of a space-separated chord such as "C-x C-f", as spans.
+(define (%ui-keycaps keys)
+  (apply append
+         (map (lambda (key) (list (list (string-append " " key " ") "vc-keycap") (list " " "ui-text")))
+              (split-many keys " "))))
 
 (%document! "ui-link"
             "ui"

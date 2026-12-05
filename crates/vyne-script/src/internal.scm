@@ -2042,6 +2042,12 @@
             "As %package-lock, with the packages that come with Vyne, and for each also how it stands and then the names it requires."
             "(%package-status)")
 
+(%document! "%package-updates"
+            "internal"
+            ""
+            "Fetch the branch or tag each locked package with an address follows, and return a line for each that has a newer commit, \"update\", the name and the commit, or that wants another API than this Vyne has, \"blocked\", the name and why. Nothing of a package is run. It can take minutes: call it in a task."
+            "(lambda () (%package-updates))")
+
 (%document! "%package-write-lock!"
             "internal"
             "rows"

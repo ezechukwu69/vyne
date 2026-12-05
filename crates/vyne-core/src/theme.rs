@@ -165,7 +165,7 @@ impl Default for Settings {
         Self {
             font_family: None,
             font_size: 14,
-            line_height: 22,
+            line_height: 24,
         }
     }
 }

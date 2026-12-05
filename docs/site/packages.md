@@ -22,7 +22,7 @@ Run each with `M-x`. A change takes effect **at once**, with no restart: see
 | `package-disable` | Turn a package off |
 | `package-enable` | Turn it on again |
 | `package-rollback` | Put the lockfile back as it was before the last change; again to redo |
-| `package-list` | Show every package in a table (whether it is on, its version as the commit it is pinned to, where it is from or built in, how it stands, and enabled or disabled), with buttons for the commands above under it |
+| `package-list` | Show every package in a table (whether it is on, its version as the commit it is pinned to, where it is from or built in, how it stands, and enabled or disabled), with rows for the commands above under it. Beside the editor it fetches each package that has an address, and an Updates available section lists those with a newer commit (`update`) and those whose newest commit needs another API than this Vyne has (`blocked`) |
 
 `package-disable` and `package-remove` refuse a package that another one that is on
 requires: turn that one off first.

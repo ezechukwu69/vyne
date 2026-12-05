@@ -191,7 +191,7 @@
 ;; Zero is the editor's size.
 (define-setting 'interface-font-size 0)
 (define-setting 'font-size 14)
-(define-setting 'line-height 22)
+(define-setting 'line-height 24)
 (define-setting 'ligatures #f)
 ;; "platform", "grayscale" or "subpixel". Empty is the platform's choice.
 (define-setting 'text-rendering 'system)
@@ -413,6 +413,11 @@
         (%fore "mention" "#ff9ecf" "bold")
         (%fore "ui-heading" "#e4e7ee" "bold")
         (list "vc-keycap" "foreground" "#ffab7a" "background" "#1c2029")
+        ;; A state as a chip with a border in its own colour, as the design's lists have them.
+        (list "chip-warning" "foreground" "#f2c97d" "background" "#1c2029")
+        (list "chip-info" "foreground" "#74b8ff" "background" "#142439")
+        (list "chip-error" "foreground" "#ff7a85" "background" "#2a1a20")
+        (list "chip-muted" "foreground" "#868fa2" "background" "#1c2029")
         (%fore "vc-heading" "#74b8ff" "bold")
         (%fore "link" "#74b8ff" "underline")
         (%fore "compile-place" "#74b8ff" "underline")
@@ -491,6 +496,10 @@
         (%fore "mention" "#96135f" "bold")
         (%fore "ui-heading" "#1a1e27" "bold")
         (list "vc-keycap" "foreground" "#9a420a" "background" "#eef0f4")
+        (list "chip-warning" "foreground" "#805000" "background" "#fbf3df")
+        (list "chip-info" "foreground" "#1857b0" "background" "#e5effd")
+        (list "chip-error" "foreground" "#b4232c" "background" "#fbe5e7")
+        (list "chip-muted" "foreground" "#5d6679" "background" "#eef0f4")
         (%fore "vc-heading" "#1857b0" "bold")
         (%fore "link" "#1857b0" "underline")
         (%fore "compile-place" "#1857b0" "underline")
@@ -502,6 +511,11 @@
         (%back "lazy-highlight" "#e5effd")))
 
 ;; What Markdown marks, where it is shown formatted: see set-markdown-text!.
+;; A state as a chip: for a theme that has none of its own, the colours of the night theme.
+(define-face 'chip-warning 'foreground "#f2c97d" 'background "#1c2029")
+(define-face 'chip-info 'foreground "#74b8ff" 'background "#142439")
+(define-face 'chip-error 'foreground "#ff7a85" 'background "#2a1a20")
+(define-face 'chip-muted 'foreground "#868fa2" 'background "#1c2029")
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
 (define-face 'markdown-emphasis 'italic)

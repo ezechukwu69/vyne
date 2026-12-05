@@ -831,6 +831,41 @@ impl Painter<'_> {
                     let line = format!("[web page: {label}] {url}");
                     self.grid.put(x, y, &shortened(&line, w), style, 0, x + w);
                 }
+                Paint::Control {
+                    element,
+                    flat: true,
+                    left,
+                    right,
+                    ..
+                } => {
+                    // A row of a list: the chosen one is reversed across the whole width.
+                    let mut plain = self.style(&["ui-text"]);
+                    if surface.focus == Some(element) {
+                        plain.reverse = true;
+                        plain.bold = true;
+                    }
+                    self.grid.fill(x, y, w, 1, plain);
+                    let after = right.iter().map(|span| width(&span.text)).sum::<usize>();
+                    let from = x + w.saturating_sub(after);
+                    // The chosen row is in one style, so that its reversal shows throughout.
+                    let side = |painter: &mut Self,
+                                spans: &[surface::Span],
+                                at: usize,
+                                room: usize| {
+                        if surface.focus == Some(element) {
+                            let all: String = spans.iter().map(|span| span.text.as_str()).collect();
+                            painter
+                                .grid
+                                .put(at, y, &shortened(&all, room), plain, 0, at + room);
+                        } else {
+                            painter.surface_text(spans, (at, y, room, 1));
+                        }
+                    };
+                    side(self, &left, x, w.saturating_sub(after + 1));
+                    if from > x {
+                        side(self, &right, from, after);
+                    }
+                }
                 Paint::Control { element, text, .. } => {
                     let mut style = self.style(&["ui-button"]);
                     if surface.focus == Some(element) {

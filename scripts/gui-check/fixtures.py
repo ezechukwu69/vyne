@@ -299,6 +299,32 @@ def agent_terminal(name):
     return make
 
 
+def packages_updates(base):
+    """Installed packages from file:// repositories: one with a newer commit, one whose newer commit wants another API."""
+    fx = project(base)
+    lock = "# Vyne's packages, written by Vyne.\n"
+    for name, newer in (("notes-sync", "api 1"), ("rust-extras", "api 2")):
+        d = Path(base) / "pkgs" / name
+        d.mkdir(parents=True)
+        git(d, "init", "-q")
+        write(d / "vyne-package", f"name {name}\napi 1\nload {name}.scm\n")
+        write(d / f"{name}.scm", "")
+        git(d, "add", "-A")
+        git(d, "commit", "-q", "-m", "first")
+        first = git(d, "rev-parse", "HEAD").stdout.strip()
+        checkout = Path(base) / "data" / "packages" / name / first
+        checkout.mkdir(parents=True)
+        run(f"git archive {first} | tar -x -C {checkout}", d, shell=True)
+        if newer:
+            write(d / "vyne-package", f"name {name}\n{newer}\nload {name}.scm\n")
+            write(d / f"{name}.scm", "; second\n")
+            git(d, "add", "-A")
+            git(d, "commit", "-q", "-m", "second")
+        lock += f"{name} on {first} file://{d} -\n"
+    write(Path(base) / "config" / "packages.lock", lock)
+    return fx
+
+
 def agent_picker(base):
     """The picker with one terminal agent installed (a link named claude on the PATH, never run)."""
     fx = agent(["plan"])(base)
@@ -385,7 +411,7 @@ def nofile(base):
 
 FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

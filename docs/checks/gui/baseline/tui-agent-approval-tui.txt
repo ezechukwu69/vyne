@@ -3,8 +3,8 @@
 Agent sessions   1 needs you              │YOU
                                           │ask
 ╭────────────────────────────────────────╮│
-│State          Agent    K  P  F  R  W  A││[ ▾ ] ○ execute Run cargo test
-│ ⏸ needs you   fake     A  v  0  1  R  R││
+│State          Agen  K  P  F  R  W  C  A││[ ▾ ] ○ execute Run cargo test
+│ ⏸ needs you   fake  A  v  0  1  R  ▭  R││
 ╰────────────────────────────────────────╯│FAKE is waiting for you
                                           │╭─────────────────────────────────────────────────╮
 ╭─ Selected ─────────────────────────────╮││Run cargo test                                   │

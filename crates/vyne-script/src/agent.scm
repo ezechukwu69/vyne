@@ -20,7 +20,7 @@
 ;; Beside the code, as the design draws it, not in place of it.
 (display-rule! 'agent-panel (list 'name %agent-panel) (list 'panel-right) (list 'columns 60) #t)
 ;; The picker floats over the code, as the design draws it.
-(display-rule! 'agent-picker (list 'name %agent-picker) (list 'popup-float) (list 'lines 34 'columns 100) #t)
+(display-rule! 'agent-picker (list 'name %agent-picker) (list 'popup-float) (list 'lines 27 'columns 100) #t)
 ;; Accepted edits waiting to be put in a buffer, by path: lists of (session write).
 (define %agent-writes (hash))
 ;; By session, the turns that wrote something, newest first: (turn agent open-files other-files).
@@ -810,10 +810,26 @@
 
 (define (%agent-choice-view n choice chosen?)
   (define found (list-ref choice 3))
-  (ui-button (string-append (if chosen? "▶ " "  ") (%agent-pad (number->string (+ n 1)) 2) "  "
-                            (%agent-pad (list-ref choice 1) 20) (%agent-pad (list-ref choice 2) 16)
-                            (if found "✓ installed" "▲ not found on PATH"))
-             'key (string-append "pick:" (number->string n))))
+  (define acp? (equal? (car choice) "acp"))
+  (%ui-flat (list-ref choice 1)
+            (list (list (string-append " " (number->string (+ n 1)) " ") "vc-keycap")
+                  (list "  ▣ " (if found "link" "ui-muted"))
+                  (list (%agent-pad (list-ref choice 1) 20) (cond [chosen? "ui-heading"] [found "ui-text"] [else "ui-muted"]))
+                  (list (%agent-pad (list-ref choice 2) 14) "ui-muted")
+                  (list (cond [(not found) ""]
+                              [acp? "Vyne's panel: plan, diffs and approvals inline"]
+                              [else "Its own interface, inside a Vyne terminal window"])
+                        "ui-muted"))
+            (cond [(not found) (list (list "▲ not found on PATH" "warning"))]
+                  [acp? (list (list "✓ ready" "success"))]
+                  [else (list (list "✓ installed" "success"))])
+            'key (string-append "pick:" (number->string n))))
+
+;; "Start Claude Code in a new worktree": what pressing RET will do.
+(define (%agent-start-label state)
+  (define agents (hash-ref state 'agents))
+  (string-append "Start " (if (null? agents) "the agent" (list-ref (list-ref agents (hash-ref state 'agent)) 5))
+                 (if (hash-ref state 'worktree) " in a new worktree" "")))
 
 (define (%agent-pad text width)
   (if (>= (string-length text) width)
@@ -825,9 +841,16 @@
     (define agents (hash-ref state 'agents))
     (define chosen (and (pair? agents) (list-ref agents (hash-ref state 'agent))))
     (framed
-     (list 'title "Start an agent" 'border 'rounded 'padding 1 'width 80)
+     (list 'border 'rounded 'padding 1 'width 96)
      (column
      (list 'gap 0)
+     (row (list 'gap 1)
+          (text "Start an agent" 'face 'ui-heading)
+          (%ui-grow)
+          (text (%ui-keycaps "C-g") 'face 'ui-muted)
+          (text "leave   " 'face 'ui-muted)
+          (text (%ui-keycaps "?") 'face 'ui-muted)
+          (text "help for an entry" 'face 'ui-muted))
      (text "Agent" 'face 'ui-muted)
      (if (null? agents)
          (text "No agent is set up." 'face 'ui-muted)
@@ -842,9 +865,11 @@
                         (%agent-count-to shown) (take agents shown))
                    (if all
                        (list)
-                       (list (ui-button (string-append "   " (number->string (- (length agents) found))
-                                                       " more not found on PATH…")
-                                        'key "more")))))))
+                       (list (%ui-flat "more not found on PATH"
+                                       (list (list (string-append "     " (number->string (- (length agents) found))
+                                                                  " more not found on PATH…") "ui-muted"))
+                                       (list)
+                                       'key "more")))))))
      (if (or (not chosen) (not (equal? (car chosen) "acp")))
          (text "Terminal agents have their own interface, and ask for approval in it; Vyne draws no cards for them."
                'face 'ui-muted 'wrap #t)
@@ -862,9 +887,9 @@
          (spacer 0))
      (ui-field "First message" (hash-ref state 'prompt) 'key "prompt" 'width 50)
      (spacer 1)
-     (row (list 'gap 1)
-          (ui-button "Start (RET)" 'key "start")
-          (ui-button "Cancel (C-g)" 'key "cancel"))
+     (column
+      (%ui-flat "Start" (list (list (%agent-start-label state) "success")) (%ui-keycaps "RET") 'key "start")
+      (%ui-flat "Cancel" (list (list "Cancel, nothing is created" "ui-muted")) (%ui-keycaps "C-g") 'key "cancel"))
      (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
      (spacer 1)
      (text "Approval mode is the agent's own: an ACP agent's is chosen in its panel once it is open (Mode), a terminal agent's in the agent."
@@ -1026,7 +1051,7 @@
           (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
      ;; As tall as its rows, so the cards are under the table, not past an empty part.
      (framed (list 'border 'rounded)
-             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for" "Actions")
+             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for" "Card" "Actions")
                        'label "Agent sessions"
                        'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
                        'on-activate "agent-session-open"))
@@ -1067,12 +1092,22 @@
 ;; The state as a chip: the theme's colour behind it, as the design draws it.
 (define (%agent-state-cell word)
   (list (string-append " " (%agent-chip word) " ")
-        (cond [(equal? word "needs-you") "terminal-on-yellow"]
-              [(equal? word "running") "terminal-on-blue"]
-              [(equal? word "ended") "terminal-on-red"]
-              [else "terminal-on-black"])))
+        (cond [(equal? word "needs-you") "chip-warning"]
+              [(equal? word "running") "chip-info"]
+              [(equal? word "ended") "chip-error"]
+              [else "chip-muted"])))
 
-(define (%agent-session-row cells)
+;; The Card cell of an agent: the board card it holds, else a quiet "link". An agent panel is
+;; known by its folder, a terminal by its tab.
+(define (%agent-card-cell cards folder tab)
+  (define held
+    (filter (lambda (c) (if (equal? tab "") (and (equal? (car c) folder) (equal? (cadr c) "")) (equal? (cadr c) tab)))
+            cards))
+  (if (null? held)
+      (list "▭ link" "ui-muted")
+      (list (string-append "▭ " (list-ref (car held) 2)) "ui-text")))
+
+(define (%agent-session-row cards cells)
   (define state (%agent-state-cell (list-ref cells 3)))
   ;; Each cell names its face, or it takes the chip's from the first.
   (define (plain text) (list text "ui-text"))
@@ -1084,12 +1119,13 @@
                    "ended"
                    (%agent-age (or (string->number (list-ref cells 8)) 0))))
         (plain (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7)))
+        (%agent-card-cell cards (list-ref cells 4) "")
         (list "RET open  k stop" "ui-muted")))
 
-(define (%agent-terminal-row t)
+(define (%agent-terminal-row cards t)
   (ui-table-row (string-append "t:" (car t))
                 (if (equal? (cadr t) "running") "● running" "✕ ended")
-                (car t) "terminal" "" "" "" "" (list "RET open  k stop" "ui-muted")))
+                (car t) "terminal" "" "" "" "" (%agent-card-cell cards "" (car t)) (list "RET open  k stop" "ui-muted")))
 
 ;; Cards for what the cursor is on and for the first session that failed, from the rows.
 (define (%agent-session-cards cx rows)
@@ -1108,11 +1144,31 @@
                            ". Close it with x.")
             "")))
 
+;; The cards agents hold, as the last task read them: the board engine is asked off the
+;; command path, and the next tick draws what it said.
+(define %agent-held-cards (list))
+(define %agent-cards-asked #f)
+
+(define-command "agent-cards-read" "agents"
+  "Keep the cards the agents hold, for the sessions list to show: what the task that asks the board runs."
+  "M-x a g e n t - c a r d s - r e a d RET"
+  (lambda (cx)
+    (set! %agent-held-cards (map (lambda (line) (split-many line "\t")) (command-data cx)))
+    (set! %agent-cards-asked #f)))
+
 (define (%agent-sessions-refresh cx state)
   (define rows (acp-sessions))
   (%agent-terminals-refresh! cx)
+  (unless %agent-cards-asked
+    (set! %agent-cards-asked #t)
+    (start-task! cx "agent cards" "agent-cards-read"
+                 (lambda ()
+                   (map (lambda (row) (string-join row "\t"))
+                        (with-handler (lambda (failure) (list)) (%agent-cards))))))
+  (define cards %agent-held-cards)
   (ui-model-set! cx %agent-list "sessions"
-                 (append (map %agent-session-row rows) (map %agent-terminal-row (agent-terminals))))
+                 (append (map (lambda (r) (%agent-session-row cards r)) rows)
+                         (map (lambda (t) (%agent-terminal-row cards t)) (agent-terminals))))
   (hash-insert (hash-insert state 'rows rows) 'cards (%agent-session-cards cx rows)))
 
 (define-command "agent-sessions" "agents"

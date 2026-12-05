@@ -279,7 +279,7 @@ Example:
 (ui-button label . options)
 ```
 
-Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names.
+Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string and a face) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content.
 
 Example:
 

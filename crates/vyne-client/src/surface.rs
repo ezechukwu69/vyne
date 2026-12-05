@@ -75,6 +75,12 @@ pub enum Paint {
         /// A field's placeholder ('placeholder), shown dimmed while it is empty, in place of
         /// its label, which is still what is read out.
         hint: String,
+        /// A flat button (`flat`): a row of a list of choices, drawn without a border, its
+        /// `left` spans from the left edge, its `right` spans (key caps, a state) against the
+        /// right edge, and the whole width highlighted while it has the keyboard.
+        flat: bool,
+        left: Vec<Span>,
+        right: Vec<Span>,
     },
     Rows {
         element: u64,
@@ -141,14 +147,15 @@ pub fn icon_face(icon: &str, name: &str) -> &'static str {
 }
 
 /// One line of a table as runs of text, each in the face of its cell: the cells cut or padded to
-/// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's).
+/// `widths`, as [`line`] has them, and a cell that names no face in that of the row (the first cell's);
+/// the blanks that pad a cell are a run of their own.
 #[must_use]
 pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(String, &'a str)> {
     let row = cells.first().map_or("", |cell| cell.face.as_str());
     widths
         .iter()
         .enumerate()
-        .map(|(n, &width)| {
+        .flat_map(|(n, &width)| {
             let cell = cells.get(n);
             let text: String = cell
                 .map_or("", |cell| cell.text.as_str())
@@ -157,10 +164,17 @@ pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(Stri
                 .collect();
             let gap = if n + 1 < widths.len() { "  " } else { "" };
             let face = cell.map_or("", |cell| cell.face.as_str());
-            (
-                format!("{text:<width$}{gap}"),
-                if face.is_empty() { row } else { face },
-            )
+            // The padding is a run of its own, in no face, so that a chip (a face with a colour
+            // behind it) is as wide as its text and not as its column.
+            let blank = format!(
+                "{:<1$}{gap}",
+                "",
+                width.saturating_sub(text.chars().count())
+            );
+            [
+                (text, if face.is_empty() { row } else { face }),
+                (blank, ""),
+            ]
         })
         .collect()
 }
@@ -186,6 +200,19 @@ pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String 
 fn control_text(node: &Node) -> String {
     let label = text_of(node, "label").unwrap_or_default();
     match node.kind.as_str() {
+        "button" if flat(node) => {
+            let (left, right) = flat_sides(node);
+            let join = |side: &[Span]| {
+                side.iter()
+                    .map(|span| span.text.as_str())
+                    .collect::<String>()
+            };
+            if right.is_empty() {
+                join(&left)
+            } else {
+                format!("{}  {}", join(&left), join(&right))
+            }
+        }
         "button" => format!("[ {label} ]"),
         "link" => format!("{label} →"),
         "toggle" => {
@@ -315,30 +342,64 @@ fn stacked_nodes(node: &Node) -> impl Iterator<Item = &Node> {
     })
 }
 
+fn span_list(list: &[Value]) -> Vec<Span> {
+    list.iter()
+        .filter_map(|span| match span {
+            Value::List(parts) => match &parts[..] {
+                [Value::Text(text), Value::Text(face)] => Some(Span {
+                    text: text.clone(),
+                    face: face.clone(),
+                }),
+                [Value::Text(text)] => Some(Span {
+                    text: text.clone(),
+                    face: String::new(),
+                }),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 fn spans(node: &Node) -> Vec<Span> {
     if let Some(Value::List(list)) = node.attributes.get("spans") {
-        return list
-            .iter()
-            .filter_map(|span| match span {
-                Value::List(parts) => match &parts[..] {
-                    [Value::Text(text), Value::Text(face)] => Some(Span {
-                        text: text.clone(),
-                        face: face.clone(),
-                    }),
-                    [Value::Text(text)] => Some(Span {
-                        text: text.clone(),
-                        face: String::new(),
-                    }),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
+        return span_list(list);
     }
     vec![Span {
         text: text_of(node, "text").unwrap_or_default().to_owned(),
         face: text_of(node, "face").unwrap_or_default().to_owned(),
     }]
+}
+
+/// Whether a node is a flat button: a row of a list of choices, not a bordered chip.
+fn flat(node: &Node) -> bool {
+    node.kind == "button" && node.attributes.get("flat") == Some(&Value::Bool(true))
+}
+
+/// A flat button in a row takes the width the others leave, unless it is told to `fit` its
+/// content (a small control at the end of the row, such as a board button).
+fn stretching_flat(node: &Node) -> bool {
+    flat(node) && node.attributes.get("fit") != Some(&Value::Bool(true))
+}
+
+/// The spans a flat button has at its left (`spans`, else its label) and at its right
+/// (`right`).
+fn flat_sides(node: &Node) -> (Vec<Span>, Vec<Span>) {
+    let right = match node.attributes.get("right") {
+        Some(Value::List(list)) => span_list(list),
+        _ => Vec::new(),
+    };
+    (spans_or_label(node), right)
+}
+
+fn spans_or_label(node: &Node) -> Vec<Span> {
+    match node.attributes.get("spans") {
+        Some(Value::List(list)) => span_list(list),
+        _ => vec![Span {
+            text: text_of(node, "label").unwrap_or_default().to_owned(),
+            face: String::new(),
+        }],
+    }
 }
 
 fn border(node: &Node) -> Border {
@@ -357,11 +418,15 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    // A row with something that stretches in it takes the width too, or that has none.
-    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+    // A flat button is a row of a list: it takes the whole width.
+    flat(node)
+        // So does a column of them, which is a list's rows.
+        || (node.kind == "column" && nodes(node).any(flat))
+        // A row with something that stretches in it takes the width too, or that has none.
+        || matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
         // A box takes the width unless it is told its own.
         || (node.kind == "box" && number(node, "width", 0) == 0)
-        || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0)))
+        || (node.kind == "row" && nodes(node).any(|child| stretching_flat(child) || matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table") || (child.kind == "box" && number(child, "width", 0) == 0)))
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -539,6 +604,17 @@ fn place(
                 _ => String::new(),
             },
             hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
+            flat: flat(node),
+            left: if flat(node) {
+                flat_sides(node).0
+            } else {
+                Vec::new()
+            },
+            right: if flat(node) {
+                flat_sides(node).1
+            } else {
+                Vec::new()
+            },
         }),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
@@ -656,12 +732,14 @@ fn place(
             // A canvas in a row takes the width that the others leave, shared, and so does
             // a box with nothing in it that has a width of its own (a card of a chart).
             let stretches = |child: &Node| {
-                matches!(
-                    child.kind.as_str(),
-                    "canvas" | "image" | "browser" | "list" | "tree" | "table"
-                ) || (child.kind == "box"
-                    && number(child, "width", 0) == 0
-                    && natural(child, width, true, measure).0 <= 2 * edge(child))
+                stretching_flat(child)
+                    || matches!(
+                        child.kind.as_str(),
+                        "canvas" | "image" | "browser" | "list" | "tree" | "table"
+                    )
+                    || (child.kind == "box"
+                        && number(child, "width", 0) == 0
+                        && natural(child, width, true, measure).0 <= 2 * edge(child))
             };
             let fixed: u32 = children
                 .iter()
@@ -1112,6 +1190,100 @@ mod table_tests {
             placed
                 .iter()
                 .any(|p| p.paint == Paint::Rule { across: false } && p.x == 3)
+        );
+    }
+}
+
+#[cfg(test)]
+mod flat_tests {
+    use super::tests::{count, node};
+    use super::*;
+
+    #[test]
+    fn a_flat_button_is_a_row_of_the_whole_width_with_its_spans_at_each_end() {
+        let span = |text: &str| Value::List(vec![Value::Text(text.into())]);
+        let row = node(
+            "button",
+            &[
+                ("label", Value::Text("Open".into())),
+                ("flat", Value::Bool(true)),
+                ("spans", Value::List(vec![span("Open")])),
+                ("right", Value::List(vec![span("C-x")])),
+            ],
+            vec![],
+        );
+        let tree = node("column", &[], vec![row]);
+        let placed = layout(&tree, 30, 5, count);
+        let [one] = placed.as_slice() else {
+            panic!("one box: {placed:?}");
+        };
+        assert_eq!((one.x, one.y, one.width, one.height), (0, 0, 30, 1));
+        let Paint::Control {
+            flat,
+            left,
+            right,
+            text,
+            ..
+        } = &one.paint
+        else {
+            panic!("a control");
+        };
+        assert!(flat);
+        assert_eq!(
+            (left[0].text.as_str(), right[0].text.as_str()),
+            ("Open", "C-x")
+        );
+        assert_eq!(text, "Open  C-x");
+    }
+}
+
+#[cfg(test)]
+mod hug_tests {
+    use super::tests::{count, node};
+    use super::*;
+
+    #[test]
+    fn a_flat_button_that_fits_leaves_the_width_to_the_one_beside_it() {
+        let flat = |label: &str, fit: bool| {
+            let mut attributes = vec![
+                ("label", Value::Text(label.into())),
+                ("flat", Value::Bool(true)),
+            ];
+            if fit {
+                attributes.push(("fit", Value::Bool(true)));
+            }
+            node("button", &attributes, vec![])
+        };
+        let tree = node(
+            "row",
+            &[],
+            vec![flat("project", false), flat("board", true)],
+        );
+        let placed = layout(&tree, 30, 2, count);
+        let widths: Vec<(u32, u32)> = placed.iter().map(|one| (one.x, one.width)).collect();
+        assert_eq!(widths, [(0, 25), (25, 5)]);
+    }
+
+    #[test]
+    fn the_padding_of_a_cell_is_a_run_of_its_own_so_that_a_chip_is_as_wide_as_its_text() {
+        let cells = [
+            vyne_protocol::Cell {
+                text: "ab".into(),
+                face: "chip-info".into(),
+            },
+            vyne_protocol::Cell {
+                text: "c".into(),
+                face: String::new(),
+            },
+        ];
+        assert_eq!(
+            runs(&cells, &[5, 2]),
+            [
+                ("ab".to_owned(), "chip-info"),
+                ("     ".to_owned(), ""),
+                ("c".to_owned(), "chip-info"),
+                (" ".to_owned(), "")
+            ]
         );
     }
 }

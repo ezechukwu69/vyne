@@ -519,6 +519,30 @@ pub(crate) fn fetch(
     Ok((id, found))
 }
 
+/// What a fetch of the branch or tag each package follows finds newer than its locked commit,
+/// as lines of `update name commit`, or `blocked name why` when the newest wants another API
+/// than this Vyne has. A package that cannot be reached, or has no address or commit, says
+/// nothing. It fetches, so a task runs it, never the editor.
+pub(crate) fn updates(packages: &Packages) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    for entry in locked(packages)? {
+        let (Some(url), Some(locked)) = (&entry.url, &entry.commit) else {
+            continue;
+        };
+        if !entry.on {
+            continue;
+        }
+        match fetch(packages, &entry.name, url, entry.track.as_deref(), None) {
+            Ok((id, _)) if &id != locked => found.push(format!("update {} {id}", entry.name)),
+            Err(why) if why.starts_with("it needs API") => {
+                found.push(format!("blocked {} {why}", entry.name));
+            }
+            _ => {}
+        }
+    }
+    Ok(found)
+}
+
 /// Writes the files of a commit into a new directory, from Git's objects alone, so
 /// that no hook, filter or attribute of the package has anything to run in.
 fn materialize(repo: &Path, id: &str, into: &Path) -> Result<(), String> {
@@ -930,6 +954,8 @@ pub(crate) fn register(
             Ok::<_, String>(std::iter::once(id).chain(needs).collect::<Vec<_>>())
         },
     );
+    let here = kept.clone();
+    engine.register_fn("%package-updates", move || updates(&here()?));
     engine.register_fn("%package-status", move || {
         let found = match kept() {
             Ok(packages) => status(&packages)?,
@@ -1103,6 +1129,30 @@ mod tests {
         let refused = fetch(&packages, "a", &url, None, None).unwrap_err();
         assert!(refused.contains("symbolic link"), "{refused}");
         assert!(!packages.checkout("a", &linked).exists());
+    }
+
+    #[test]
+    fn a_newer_commit_is_an_update_and_one_for_another_api_is_blocked() {
+        let place = Place::new("updates");
+        let packages = place.packages();
+        let (url, first) = place.repository("a", "");
+        fetch(&packages, "a", &url, None, None).unwrap();
+        write_lock(&packages, &[entry("a", &first, &url)]).unwrap();
+        assert!(updates(&packages).unwrap().is_empty());
+
+        let repo = place.0.join("repo-a");
+        fs::write(repo.join("main.scm"), "; second").unwrap();
+        let second = commit(&repo);
+        assert_eq!(updates(&packages).unwrap(), [format!("update a {second}")]);
+
+        fs::write(repo.join(MANIFEST), "name a\napi 2\nload main.scm\n").unwrap();
+        commit(&repo);
+        let blocked = updates(&packages).unwrap();
+        assert_eq!(blocked.len(), 1, "{blocked:?}");
+        assert!(
+            blocked[0].starts_with("blocked a it needs API 2"),
+            "{blocked:?}"
+        );
     }
 
     #[test]

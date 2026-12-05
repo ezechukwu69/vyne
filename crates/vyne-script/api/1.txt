@@ -2,6 +2,7 @@
 # See docs/decisions/0012-api-stability.md.
 command agent-accept-all
 command agent-always
+command agent-cards-read
 command agent-close
 command agent-edit-plan
 command agent-fold-step
@@ -516,6 +517,7 @@ command open-link
 command open-link-clicked
 command open-link-run
 command other-window
+command package-checked
 command package-continue
 command package-disable
 command package-enable
@@ -1082,6 +1084,10 @@ command yank-pop
 face accent
 face bg
 face border
+face chip-error
+face chip-info
+face chip-muted
+face chip-warning
 face code-lens
 face comment
 face compile-place
