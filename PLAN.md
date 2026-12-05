@@ -3117,10 +3117,11 @@ tools configured by a project can execute that project's code.
 - [ ] Run linters on workers on save, on idle or on demand
 - [ ] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them
-- [ ] Respect project configuration files, including EditorConfig (started 2026-11-30:
+- [x] Respect project configuration files, including EditorConfig (started 2026-11-30:
       how a file is indented is read from its .editorconfig files; since 2026-12-03 the
-      final newline and trailing spaces too, on saving; not line endings or the charset,
-      nor other tools' files)
+      final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`
+      and `charset`, [for new files and on saving](docs/site/syntax.md#editorconfig);
+      other tools' files, such as a formatter's, are read by those tools themselves)
 - [ ] Ask before running tools from a project the user has not trusted
 
 **Done when:** Rust and at least two other languages lint and format from default

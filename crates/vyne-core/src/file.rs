@@ -37,7 +37,10 @@ pub struct Loaded {
     /// A copy of this file's text that an earlier run kept because it was not saved.
     pub recovery: Option<Text>,
     /// The settings `.editorconfig` files give it.
-    pub settings: Vec<(String, Setting)>,
+    /// Boxed to keep `Event` small.
+    pub settings: Box<[(String, Setting)]>,
+    /// The format to write it in if there is no file yet.
+    pub new_format: FileFormat,
 }
 
 /// What is at a path that is to be written to.

@@ -1,4 +1,4 @@
-//! What `.editorconfig` files say of how a file is indented:
+//! What `.editorconfig` files say of how a file is indented and written:
 //! <https://spec.editorconfig.org>.
 
 use std::collections::BTreeMap;
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
+use crate::format::{AskedFormat, Charset, LineEnding};
 use crate::style::Setting;
 use crate::wrap::TAB_WIDTH_SETTING;
 
@@ -27,26 +28,10 @@ pub fn editorconfig_root(text: &str) -> bool {
 /// The settings `.editorconfig` files give the file at `path`: `indent-unit`,
 /// `tab-width`, `insert-final-newline` and `trim-trailing-whitespace`. Each file comes
 /// with the directory it is in, the nearest first.
-// shortcut: line endings and the charset are not taken, as Vyne keeps a file's own
-// and writes UTF-8; take them when a file's format can be chosen. Without
-// `indent_style` the step is left as it is, so that a size for every file does not
-// turn tabs into spaces.
+// Without `indent_style` the step is left as it is, so that a size for every file does
+// not turn tabs into spaces.
 pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Setting)> {
-    let mut found: BTreeMap<String, String> = BTreeMap::new();
-    // The nearest has the last word.
-    for (directory, text) in files.iter().rev() {
-        let Some(relative) = path.strip_prefix(directory).ok().and_then(Path::to_str) else {
-            continue;
-        };
-        let mut applies = false;
-        for line in text.lines().map(str::trim) {
-            if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                applies = matches(section, relative);
-            } else if let Some((name, value)) = property(line).filter(|_| applies) {
-                found.insert(name, value);
-            }
-        }
-    }
+    let found = properties(files, path);
     let number = |name: &str| {
         let value: usize = found.get(name)?.parse().ok()?;
         (value > 0).then_some(value.min(WIDEST))
@@ -77,6 +62,52 @@ pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Se
             Some((name.replace('_', "-"), Setting::Bool(on)))
         });
     unit.into_iter().chain(tab).chain(switches).collect()
+}
+
+/// How `.editorconfig` files ask for the file at `path` to be written: its line
+/// breaks (`end_of_line`) and its `charset`.
+pub fn editorconfig_format(files: &[(PathBuf, String)], path: &Path) -> AskedFormat {
+    let found = properties(files, path);
+    let value = |name: &str| found.get(name).map(String::as_str);
+    let line_ending = match value("end_of_line") {
+        Some("lf") => Some(LineEnding::Lf),
+        Some("crlf") => Some(LineEnding::CrLf),
+        Some("cr") => Some(LineEnding::Cr),
+        _ => None,
+    };
+    let (charset, byte_order_mark) = match value("charset") {
+        Some("utf-8") => (Some(Charset::Utf8), Some(false)),
+        Some("utf-8-bom") => (Some(Charset::Utf8), Some(true)),
+        Some("latin1") => (Some(Charset::Latin1), Some(false)),
+        Some("utf-16le") => (Some(Charset::Utf16Le), None),
+        Some("utf-16be") => (Some(Charset::Utf16Be), None),
+        _ => (None, None),
+    };
+    AskedFormat {
+        line_ending,
+        charset,
+        byte_order_mark,
+    }
+}
+
+/// What the sections that take `path` say of it.
+fn properties(files: &[(PathBuf, String)], path: &Path) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    // The nearest has the last word.
+    for (directory, text) in files.iter().rev() {
+        let Some(relative) = path.strip_prefix(directory).ok().and_then(Path::to_str) else {
+            continue;
+        };
+        let mut applies = false;
+        for line in text.lines().map(str::trim) {
+            if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                applies = matches(section, relative);
+            } else if let Some((name, value)) = property(line).filter(|_| applies) {
+                found.insert(name, value);
+            }
+        }
+    }
+    found
 }
 
 /// A line's name and value, both in small letters.
@@ -255,5 +286,19 @@ mod tests {
         );
         let sized = [(PathBuf::from("/p"), "[*]\nindent_size = 4\n".to_owned())];
         assert_eq!(editorconfig(&sized, Path::new("/p/a.go")), [wide(4)]);
+    }
+
+    #[test]
+    fn line_breaks_and_the_charset_are_asked_for() {
+        let files = [(
+            PathBuf::from("/p"),
+            "[*]\nend_of_line = CRLF\ncharset = utf-8-bom\n[*.old]\ncharset=latin1\n".to_owned(),
+        )];
+        let asked = editorconfig_format(&files, Path::new("/p/a.txt"));
+        assert_eq!(asked.line_ending, Some(LineEnding::CrLf));
+        assert_eq!(asked.charset, Some(Charset::Utf8));
+        assert_eq!(asked.byte_order_mark, Some(true));
+        let asked = editorconfig_format(&files, Path::new("/p/a.old"));
+        assert_eq!(asked.charset, Some(Charset::Latin1));
     }
 }

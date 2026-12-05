@@ -14,7 +14,7 @@ and the rest at the right:
 | `server` | right | 7 | The buffer's language server, and how many more it has |
 | `tasks` | right | 7 | The task running, or how many are, while any is |
 | `progress` | right | 9 | What a [language server](language-servers.md) is busy with, while it says it is |
-| `encoding` | right | 8 | How the file is written, such as `UTF-8 LF` |
+| `encoding` | right | 8 | How the file is written: its charset, `BOM` if it has a byte order mark and its line breaks, such as `UTF-8 LF` or `Latin-1 CRLF` |
 
 The window draws the Git branch and the diagnostics as labels.
 
