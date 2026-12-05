@@ -1877,7 +1877,7 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       C-t over the language server or a ctags file; there is no :lmake; tested by a
       script of keys while a server runs, not tried by hand or seen in a window)
 - [ ] Spelling, ]s, z= and the rest: needs a dictionary dependency, which waits for the
-      owner's permission (done 2026-12-03, from the same list: [n and ]n in every state,
+      owner's permission (the rest of the old item, done 2026-12-03: [n and ]n in every state,
       and CTRL-W H, J, K and L move the window you are in to that edge where no popup is
       up, and the popup where one is)
 

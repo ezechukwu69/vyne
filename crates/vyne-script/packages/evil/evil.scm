@@ -3913,7 +3913,8 @@
 (define-command "evil-tag-last" "evil" "Go to the last place that matches the latest tag." "] T"
   (lambda (cx) (%evil-tag-show cx (- (length %evil-tag-matches) 1))))
 
-(define-command "evil-tag-choose" "evil" "Choose among the places that match a tag." ": t s RET"
+(define-command "evil-tag-choose" "evil" "Choose among the places that match a tag."
+  "M-x e v i l - t a g - c h o o s e RET"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (define places (%places (command-data cx)))

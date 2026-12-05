@@ -107,3 +107,18 @@ keeps a numbered marker and the buffer's name in a list that `C-o` and `C-i` wal
 State between keys is held in the engine, not for each session. Search patterns are
 Rust's regular expressions. `%evil-word-char?` counts every character beyond ASCII as a
 letter, where the word motions use Unicode's test.
+
+## Location lists and the tag stack
+
+Both are Scheme in `evil.scm`, over what language servers' places already use
+(`%go-to-found`, `%place-label`). Location lists are kept by window number, as Vim keeps
+one a window; the `*location list*` buffer remembers whose it shows, and its lines are
+in the items' order, so the line under the cursor is the item. The tag stack and the
+matches of the last name are global. With a language server `C-]` asks for definitions
+and keeps all of them for `]t`.
+
+Without one, `%tags` (`crates/vyne-script/src/tags.rs`) reads the nearest `tags` file.
+That file comes from the project, so it is untrusted: its search commands are never run
+or compiled as expressions, only matched as plain text, and what is read is limited. It
+runs on the command's thread. Tests: `tags::` in `vyne-script`, and
+`evil::location_lists_and_the_tag_stack_go_to_places` in `vyne-server`.
