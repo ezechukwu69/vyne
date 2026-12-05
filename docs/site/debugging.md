@@ -56,10 +56,7 @@ and the configuration (it may be cut off: read the file before agreeing).
   start unasked, also after the files change, until you take that back.
 
 `M-x project-revoke-trust` takes it back for the project of the current buffer, as does
-`M-x project-forget-project`. Configurations you declare in Scheme are not asked about.
-This does not cover what you type yourself (`compile`, `project-run-command`), nor what a
-[language server](language-servers.md#safety) runs of a project it reads, such as build
-scripts: turn those off for a project you do not trust.
+`M-x project-forget-project`.
 
 The adapter's output, and the program's, goes to the buffer `*debug name*`; `C-c d o`
 shows the one in focus.

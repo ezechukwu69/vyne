@@ -127,10 +127,24 @@ of a directory a setting without a file in it:
 
 ## Running what a project configures
 
-Debug configurations in a project's own files run commands, so Vyne
-[asks once for each project](debugging.md#trusting-a-project) before the first one.
-`M-x project-revoke-trust` takes that back. It is a separate question from the one about
-`.vyne-settings`, which is agreed to by its contents.
+A project's files can make Vyne run a command in one way, which asks first:
+
+| From the project | What happens |
+|---|---|
+| `.vyne-launch.json` and `.vscode/launch.json`, with their `vyneBuild`, program and arguments | [Asked once for each project](debugging.md#trusting-a-project) before the first runs, and by `debug-restart` after `M-x project-revoke-trust` takes that back |
+| `.vyne-settings` | Cannot name a program: only settings that can differ by buffer apply, none of Vyne's such names one, and it can turn language servers off but not on. Applied once [agreed to](#settings-of-a-project) |
+
+Vyne reads no tasks, compile commands, language servers or formatters from a project.
+Not asked about, as the project does not configure them:
+
+- Command lines you type (`compile`, `project-run-command`), such as `make`, which then
+  reads the project's files.
+- Language servers and debug adapters you declare in your own Scheme, which run in the
+  project and may run its code: `rust-analyzer` runs build scripts, and `python3 -m`
+  looks in the project first. [Turn language servers off](language-servers.md#safety)
+  for a project you do not trust.
+- Git and Jujutsu, when you commit, check out or the like: hooks in a repository's own
+  `.git` run. A clone brings none, but a copied or unpacked directory may.
 
 ## Where it is kept
 

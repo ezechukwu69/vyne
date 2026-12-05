@@ -3126,11 +3126,15 @@ tools configured by a project can execute that project's code.
       and `charset`, [for new files and on saving](docs/site/syntax.md#editorconfig);
       other tools' files, such as a formatter's, are read by those tools themselves)
 - [x] Ask before running tools from a project the user has not trusted (done
-      2026-12-05: a project's debug launch files, their build command among them, are
-      [asked about once for each project](docs/site/debugging.md#trusting-a-project),
-      revocable with project-revoke-trust; they are the only tools a project can
-      configure, so far, `.vyne-settings` having its own agreement; language servers,
-      which may run a project's build scripts, are not asked about)
+      2026-12-05: a project's debug launch files, with their build command, program and
+      arguments, are [asked about once for each
+      project](docs/site/debugging.md#trusting-a-project), revocable with
+      project-revoke-trust. That is the one way a project's files name something to
+      run: `.vyne-settings` cannot, tested, and Vyne reads no tasks, compile commands,
+      servers or formatters from a project. [Not asked
+      about](docs/site/projects.md#running-what-a-project-configures), being the user's
+      own: typed command lines, declared language servers and adapters, which may run a
+      project's code, and Git's and Jujutsu's hooks)
 
 **Done when:** Rust and at least two other languages lint and format from default
 configs; a slow or hung tool never blocks typing or saving; a result from an old
