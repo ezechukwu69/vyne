@@ -154,8 +154,9 @@ fn answer(
             "mergeable": true, "mergeable_state": "blocked"}),
         ("GET", "/repos/acme/widgets/commits/c3/check-runs") => json!({"check_runs": [
             {"id": 101, "name": "build", "status": "completed", "conclusion": "success", "html_url": "https://github.com/acme/widgets/runs/101"},
-            {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/widgets/runs/102"},
+            {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/widgets/actions/runs/55/job/102"},
             {"id": 103, "name": "deploy", "status": "in_progress", "conclusion": null}]}),
+        ("POST", "/repos/acme/widgets/actions/runs/55/rerun-failed-jobs") => json!({}),
         ("GET", "/repos/acme/widgets/actions/jobs/102/logs") => {
             return (200, Vec::new(), CI_LOG.to_owned());
         }
@@ -2836,6 +2837,21 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
         "{seen}"
     );
     no_token_anywhere(&s);
+    // R asks, and yes has the forge run the failed jobs of the run again.
+    focus(&mut s, checks);
+    s.run("R");
+    s.run("y e s RET");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !asked
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|line| line.contains("POST /repos/acme/widgets/actions/runs/55/rerun-failed-jobs"))
+    {
+        assert!(std::time::Instant::now() < end, "nothing was re-run");
+        s.take_reports();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     // RET on the place moves the review to that line of the diff.
     focus(&mut s, pane);
     goto(&mut s, "  src/lib.rs:2:5  RET shows it in the diff");

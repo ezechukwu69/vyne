@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 200] = [
+const RETURNED: [(&str, &str); 201] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -196,6 +196,7 @@ const RETURNED: [(&str, &str); 200] = [
     ("forge-review", "list of strings"),
     ("forge-changes", "list of strings"),
     ("forge-check-log", "list of strings"),
+    ("forge-check-rerun", "string"),
     ("forge-signin", "list of strings"),
     ("forge-ago", "string"),
     ("forge-anchor", "list of strings"),

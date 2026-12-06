@@ -428,8 +428,9 @@ appearances = ["dark", "light"]
 name = "review-checks"
 design = "PrChecks.dc.html"
 about = "Checks of the pull request in place: a failing one's log"
+appearances = ["dark", "light"]
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down enter wait-for:errors+first wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down down enter wait-for:errors+first wait:400"
 
 [[scenario]]
 name = "review-commits"

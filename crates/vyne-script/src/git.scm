@@ -610,6 +610,12 @@
             "Return the log of a check of a pull request, by the number forge-review gives it, read for what went wrong: records \"log\" (the lines the log has, and how many are kept, the last 5000), \"problem\" (\"error\" or \"warning\", what it says, and where as path:line:column or \"\"), errors first, and a \"line\" (text) for each line kept. Where it is found is only a name to look for among the files of the pull request: nothing in a log is run, opened or fetched. GitHub's is the log of the job that ran the check, else what the check says of itself and its annotations; GitLab's is the job's trace; Forgejo and Gitea keep none and the error says so. Every string is without escape sequences and control characters. See forge-pull-for-branch for the sign-in and for hosts and base. It waits for the network, so it is an error in a command: call it in a task."
             "(start-task! cx \"log\" \"show-log\" (lambda () (forge-check-log \"/work/vyne\" \"\" \"\" \"4242\")))")
 
+(%document! "forge-check-rerun"
+            "git"
+            "root hosts base ids pages"
+            "Start failed checks of a pull request again, given their numbers and the addresses of their pages in turn, as forge-review has them, and return what was started. GitHub re-runs the failed jobs of each Actions run a page belongs to; GitLab retries each job; Forgejo and Gitea cannot and the error says so. It changes things on the forge: ask first. See forge-pull-for-branch for the sign-in and for hosts and base. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"rerun\" \"rerun-done\" (lambda () (forge-check-rerun \"/work/vyne\" \"\" \"\" (list \"102\") (list \"https://github.com/o/r/actions/runs/55/job/102\"))))")
+
 (%document! "forge-signin"
             "git"
             "root hosts base"

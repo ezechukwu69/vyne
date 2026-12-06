@@ -7214,9 +7214,14 @@
       (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
     (set! lines (cons line lines))
     (set! rows (cons row rows)))
-  (add! (string-append " " (vc-review-forge-name view) "  " (vc-review-ref view (vc-rf pull 0)) " " (vc-rf pull 1)
-                       "  " (vc-rf pull 6) " → " (vc-rf pull 5))
-        (list "plain"))
+  ;; The header bar, of two lines so that it fits beside the log: what is checked, then how
+  ;; many passed, failed and still run. Both are as wide as the longer, to draw as one box.
+  (define what (string-append " " (vc-review-forge-name view) "  " (vc-review-ref view (vc-rf pull 0)) "  " (vc-rf pull 1) " "))
+  (define how (string-append " " (vc-rf pull 6) " → " (vc-rf pull 5)
+                             (if (null? checks) "" (string-append "    " (vc-review-checks-line checks))) " "))
+  (define wide (max (string-length what) (string-length how)))
+  (add! (string-append what (vc-fh-spaces (- wide (string-length what)))) (list "plain"))
+  (add! (string-append how (vc-fh-spaces (- wide (string-length how)))) (list "plain"))
   (add! (string-append (if (vc-review-gitlab? view) "Pipeline" "Checks") " on " (vc-review-short (vc-rf pull 7) 7))
         (list "plain"))
   (add! "" (list "plain"))
@@ -7391,7 +7396,7 @@
        (vc-checks-put! name "whole" #f)
        (vc-checks-draw! cx name)
        (display-buffer cx vc-checks-pane-name)
-       (message! cx "n and p go between errors, l shows the whole log")])))
+(message! cx "n and p go between errors, l shows the whole log")])))
 
 (define (vc-checks-jump! cx forward)
   (define state (hash-try-get vc-checks (buffer-name cx)))
@@ -7438,14 +7443,68 @@
       [else (with-handler (lambda (failure) (message! cx "The forge gave no address to open"))
                           (open-link! cx (cadddr row)))])))
 
+;; The review of a checks buffer or its log pane, and the checks of it that failed.
+(define (vc-checks-failed-of cx)
+  (define review (vc-checks-owner-review cx))
+  (define view (and review (hash-try-get vc-reviews review)))
+  (if view
+      (list view (filter vc-checks-failed? (vc-review-of-kind view "check")))
+      (list #f (list))))
+
+(define-command "vc-checks-rerun" "vc"
+  "Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. C-c C-k leaves them."
+  "R"
+  (lambda (cx)
+    (define found (vc-checks-failed-of cx))
+    (cond
+      [(not (car found)) (message! cx "Not on a list of checks")]
+      [(null? (cadr found)) (message! cx "No check has failed")]
+      [else
+       (prompt-with-data! cx (string-append "Re-run " (vc-review-plural (length (cadr found)) "failed check" "failed checks") "? ")
+                          "vc-checks-rerun-confirm"
+                          (list (list "no" "leave them") (list "yes" "run them again"))
+                          (list (vc-checks-owner-review cx)))
+       (set-history-order! cx #f)])))
+
+(define-command "vc-checks-rerun-confirm" "vc"
+  "Run the failed checks again, once the answer is yes."
+  "M-x v c - c h e c k s - r e r u n - c o n f i r m RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (hash-try-get vc-reviews (car data))))
+    (cond
+      [(or (not (equal? (prompt-answer cx) "yes")) (not view)) (message! cx "Nothing done")]
+      [else
+       (define failed (filter vc-checks-failed? (vc-review-of-kind view "check")))
+       (define root (hash-ref view "root"))
+       (define hosts (setting 'forge-hosts))
+       (define base vc-forge-base)
+       (define ids (map (lambda (check) (vc-rf check 2)) failed))
+       (define urls (map (lambda (check) (vc-rf check 3)) failed))
+       (start-task! cx "vc check rerun" "vc-checks-rerun-done"
+                    (lambda ()
+                      (with-handler
+                       (lambda (failure) (list "failed" (to-string failure)))
+                       (list "ok" (forge-check-rerun root hosts base ids urls)))))])))
+
+(define-command "vc-checks-rerun-done" "vc"
+  "Say what the forge answered to running checks again."
+  "M-x v c - c h e c k s - r e r u n - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (car data) "failed") (message! cx (string-append "Not re-run: " (vc-review-plain (cadr data))))]
+      [else (message! cx (string-append (cadr data) ": g in the review reads them again"))])))
+
 (for-each
  (lambda (binding) (bind-key-in "vc-checks-mode" (car binding) (cadr binding)))
  (list (list "RET" "vc-checks-open") (list "n" "vc-checks-next") (list "p" "vc-checks-previous")
-       (list "l" "vc-checks-whole-log") (list "o" "vc-checks-browse") (list "q" "quit-window")))
+       (list "l" "vc-checks-whole-log") (list "R" "vc-checks-rerun") (list "o" "vc-checks-browse") (list "q" "quit-window")))
 (for-each
  (lambda (binding) (bind-key-in "vc-checks-log-mode" (car binding) (cadr binding)))
  (list (list "RET" "vc-checks-open") (list "n" "vc-checks-next") (list "p" "vc-checks-previous")
-       (list "l" "vc-checks-whole-log") (list "o" "vc-checks-browse") (list "q" "quit-window")))
+       (list "l" "vc-checks-whole-log") (list "R" "vc-checks-rerun") (list "o" "vc-checks-browse") (list "q" "quit-window")))
 (set-setting-for! (list 'mode 'vc-checks-log-mode) 'line-numbers 'off)
 (set-setting-for! (list 'mode 'vc-checks-mode) 'line-numbers 'off)
 (define (vc-checks-colour name pattern face . group)
@@ -7456,6 +7515,14 @@
 (font-lock! "vcm-select" (list "mode" "vc-commits-mode") "^▸ .*$" 'vc-card)
 (font-lock! "vcm-hash" (list "mode" "vc-commits-mode") "^[▸ ] ([0-9a-f]{7})  " 'warning 1)
 (font-lock! "vcm-note" (list "mode" "vc-commits-mode") "^(Comments made here.*|the whole pull request.*|keeps them\\.|Commits in .*)$" 'muted 1)
+(vc-checks-colour "vcc-bar" "^ (?:[A-Za-z]+  [#!][0-9]+  |\\S+ → ).*$" 'vc-card)
+(vc-checks-colour "vcc-ref" "^ [A-Za-z]+  ([#!][0-9]+)  " 'muted 1)
+(vc-checks-colour "vcc-title" "^ [A-Za-z]+  [#!][0-9]+  (.*?) +$" 'vc-card-bold 1)
+(vc-checks-colour "vcc-head" "^ (\\S+) → " 'success 1)
+(vc-checks-colour "vcc-base" "^ \\S+ → (\\S+)" 'keyword 1)
+(vc-checks-colour "vcc-bar-passed" "^ \\S+ → .*    (✓ [0-9]+)" 'success 1)
+(vc-checks-colour "vcc-bar-failed" "^ \\S+ → .*(✗ [0-9]+ [^●]*?)(?:  ●| +$)" 'error 1)
+(vc-checks-colour "vcc-bar-running" "^ \\S+ → .*(● [0-9]+ running) +$" 'warning 1)
 (vc-checks-colour "vcc-forge" "^( [A-Za-z]+ )  \\S+ " 'chip-muted 1)
 (vc-checks-colour "vcc-heading-blue" "^▾ (.*)$" 'vc-heading 1)
 (vc-checks-colour "vcc-duration" "^  . .*  +([0-9]+m [0-9]+s|[0-9]+s)$" 'muted 1)
@@ -9247,7 +9314,7 @@
                (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions"))
                (list)))]
     [(member mode (list "vc-checks-mode" "vc-checks-log-mode"))
-     (list (list (list "RET" "go to the line") (list "n p" "next error") (list "l" "whole log") (list "o" (string-append "open on " (let ([view (hash-try-get vc-reviews (vc-checks-owner-review cx))]) (if view (vc-review-forge-name view) "the forge")))) (list "q" "leave"))
+     (list (list (list "RET" "go to the line") (list "n p" "next error") (list "l" "whole log") (list "R" "re-run failed…") (list "o" (string-append "open on " (let ([view (hash-try-get vc-reviews (vc-checks-owner-review cx))]) (if view (vc-review-forge-name view) "the forge")))) (list "q" "leave"))
            (list))]
     [(equal? mode "vc-signin-mode")
      (list (list (list "g" "use its tool") (list "t" "token") (list "r" "retry") (list "n C-g" "not now")) (list))]
