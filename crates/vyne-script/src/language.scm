@@ -599,11 +599,13 @@
                          [(equal? (caddr row) "alternative") " (installed, not chosen)"]
                          [else " (installed)"])))
   (string-append
-   (%pad (cadr mode) 22)
+   (%pad (cadr mode) 26)
    (%pad (cond [(equal? grammar "") "-"]
                [(member grammar grammars) (string-append grammar " (yes)")]
-               [else (string-append grammar " (not built)")])
-         24)
+               [(%grammar-source grammar)
+                (string-append grammar " (built when first opened)")]
+               [else (string-append grammar " (not there)")])
+         34)
    (if (null? serving)
        "-"
        (let loop ([rows (cdr serving)] [text (server-state (car serving))])
@@ -623,10 +625,10 @@
     (define shown (filter (lambda (mode) (not (equal? (car mode) "server-changes-mode"))) modes))
     (set-buffer-text! cx "*language-health*"
       (string-append
-        (%pad "Language" 22) (%pad "Tree-sitter" 24) "Language servers\n\n"
+        (%pad "Language" 26) (%pad "Tree-sitter" 34) "Language servers\n\n"
         (apply string-append
                (map (lambda (mode) (%language-health-line mode servers grammars)) shown))
-        "\nA grammar not built is built by M-x install-grammar. Of a group of servers, the\n"
+        "\nA grammar is fetched and built the first time a file of its language is opened,\nor by M-x install-grammar. Of a group of servers, the\n"
         "first installed runs: M-x list-language-servers says which and why.\n"))
     (display-buffer cx "*language-health*")))
 

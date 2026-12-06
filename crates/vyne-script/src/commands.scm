@@ -1899,8 +1899,8 @@
 (set-setting-for! (list 'mode 'server-changes-mode) 'line-numbers 'off)
 (display-rule! "server-changes" (list "name" "*server changes*")
                (list "popup-bottom" "split-right") #f #t)
-;; No grammar built in parses this; it is for its language server.
-(%language-mode "html-mode" "HTML" "" "<!-- %s -->" (list "*.html" "*.htm"))
+;; Its grammar is of the catalogue (catalogue.scm), built the first time it is wanted.
+(%language-mode "html-mode" "HTML" "html" "<!-- %s -->" (list "*.html" "*.htm"))
 
 ;; What saving does to the text, as .editorconfig files may ask: they set these in the
 ;; buffers of their files, and set-setting-for! can too.

@@ -73,6 +73,8 @@ impl Server {
         server
             .eval("(remove-hook! \"file-opened-hook\" \"projects\")")
             .unwrap();
+        // Nor grammars fetched for the files tests open.
+        server.eval("(set-setting! 'grammar-fetching #f)").unwrap();
         server
     }
 

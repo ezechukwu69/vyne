@@ -156,6 +156,28 @@ fn fetch(source: Source<'_>, home: &Path) -> Result<PathBuf, String> {
         git.env("GIT_TERMINAL_PROMPT", "0");
         git
     };
+    // One that begins with `-` would be read as an option.
+    if source.revision.starts_with('-') {
+        return Err(format!("{} is not a revision", source.revision));
+    }
+    // Only the revision wanted, where the host lets a commit be fetched by itself.
+    if !source.revision.is_empty() {
+        let mut init = git();
+        run(init.args(["init", "--quiet"]).arg(&into), home)?;
+        let mut fetch = git();
+        fetch.arg("-C").arg(&into);
+        fetch.args(["fetch", "--quiet", "--depth", "1", "--"]);
+        if run(fetch.arg(source.from).arg(source.revision), home).is_ok() {
+            let mut checkout = git();
+            checkout.arg("-C").arg(&into);
+            run(
+                checkout.args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]),
+                home,
+            )?;
+            return Ok(into);
+        }
+        fs::remove_dir_all(&into).map_err(|error| error.to_string())?;
+    }
     let mut clone = git();
     clone.args(["clone", "--quiet"]);
     if source.revision.is_empty() {
@@ -163,10 +185,6 @@ fn fetch(source: Source<'_>, home: &Path) -> Result<PathBuf, String> {
     }
     run(clone.arg("--").arg(source.from).arg(&into), home)?;
     if !source.revision.is_empty() {
-        // One that begins with `-` would be read as an option.
-        if source.revision.starts_with('-') {
-            return Err(format!("{} is not a revision", source.revision));
-        }
         let mut checkout = git();
         checkout.arg("-C").arg(&into);
         checkout.args(["checkout", "--quiet", "--detach", source.revision]);
@@ -261,8 +279,11 @@ pub fn install(under: &Path, name: &str, source: Source<'_>) -> Result<Installed
     // Some keep one set of queries at the top for the grammars within.
     let queries = [root.join("queries"), top.join("queries")];
     let queries = queries.into_iter().find(|path| path.is_dir());
-    let queries = queries.ok_or("the source has no queries directory")?;
-    copy_queries(&queries, &home.join("queries"))?;
+    // A grammar Vyne has queries of its own for may come without.
+    match queries {
+        Some(queries) => copy_queries(&queries, &home.join("queries"))?,
+        None => fs::create_dir_all(home.join("queries")).map_err(|error| error.to_string())?,
+    }
 
     for entry in fs::read_dir(&home).map_err(|error| error.to_string())? {
         let path = entry.map_err(|error| error.to_string())?.path();

@@ -102,7 +102,7 @@ fn the_examples_of_the_syntax_guide_run() {
         .into_iter()
         .filter(|block| !block.contains("grammar-source!") && !block.contains("load-grammar!"));
     let blocks: Vec<&str> = blocks.collect();
-    assert_eq!(blocks.len(), 9, "{blocks:?}");
+    assert_eq!(blocks.len(), 10, "{blocks:?}");
     for block in blocks {
         s.eval(block).unwrap();
     }

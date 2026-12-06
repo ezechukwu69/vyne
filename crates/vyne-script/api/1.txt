@@ -1,5 +1,8 @@
 # What version 1 of Vyne's Scheme interface keeps. Names are only added.
 # See docs/decisions/0012-api-stability.md.
+command ada-mode
+command adl-mode
+command agda-mode
 command agent-accept-all
 command agent-always
 command agent-cards-read
@@ -66,16 +69,29 @@ command agent-turn-undone
 command agent-undo-turn
 command agent-wrote
 command agent-yes
+command alloy-mode
 command alternate-buffer
+command amber-mode
 command answer-language-server
 command apply-server-changes
 command apropos
 command apropos-command
+command astro-mode
+command awk-mode
 command backward-char
 command backward-kill-word
 command backward-word
 command balance-windows
+command basic-mode
+command bass-mode
+command batch-mode
+command beancount-mode
 command beginning-of-buffer
+command bibtex-mode
+command bicep-mode
+command bitbake-mode
+command blade-mode
+command blueprint-mode
 command board-dock-board
 command board-dock-knowledge
 command board-dock-needs-you
@@ -93,15 +109,30 @@ command bookmark-list-rename
 command bookmark-list-unflag
 command bookmark-rename
 command bookmark-set
+command bovex-mode
 command browse-url
 command browse-url-open
 command browser-link
 command browser-navigated
 command c++-mode
 command c-mode
+command c-sharp-mode
+command c3-mode
+command cabal-mode
+command caddyfile-mode
+command cairo-mode
 command capitalize-word
+command capnp-mode
+command cel-mode
 command change-quit
+command chuck-mode
+command circom-mode
+command clarity-mode
+command clojure-mode
+command cmake-mode
 command code-actions
+command codeql-mode
+command common-lisp-mode
 command compilation-end-input
 command compilation-mode
 command compilation-next-error
@@ -115,11 +146,22 @@ command completion-accept-chosen
 command completion-close
 command completion-next
 command completion-previous
+command concerto-mode
 command context-menu
 command context-menu-run
 command contract-selection
+command cpon-mode
+command cross-config-mode
+command crystal-mode
 command css-mode
+command csv-mode
+command cue-mode
+command cylc-mode
+command cython-mode
+command d-mode
 command dart-mode
+command dbml-mode
+command debian-mode
 command debug--console
 command debug--scopes
 command debug--stack
@@ -166,6 +208,8 @@ command describe-key
 command describe-mode
 command describe-symbol-at-point
 command describe-variable
+command devicetree-mode
+command dhall-mode
 command diagnostics-fix
 command diagnostics-format
 command diagnostics-mode
@@ -196,13 +240,37 @@ command dired-up-directory
 command discard-recovery-data
 command discard-server-changes
 command distrust-project-tools
+command djot-mode
 command dock-popup
+command docker-bake-mode
+command docker-compose-mode
+command dockerfile-mode
+command dot-mode
 command downcase-region
 command downcase-word
+command doxyfile-mode
+command drools-mode
+command dtd-mode
+command dune-mode
+command dunstrc-mode
+command earthfile-mode
+command ebnf-mode
+command edoc-mode
+command eex-mode
+command eiffel-mode
+command ejs-mode
+command elisp-mode
+command elixir-mode
+command elm-mode
+command elvish-mode
+command embedded-perl-mode
 command end-of-buffer
 command enlarge-window
 command enlarge-window-horizontally
 command env-mode
+command erb-mode
+command erlang-mode
+command esdl-mode
 command eval-buffer
 command eval-expression
 command eval-region
@@ -452,6 +520,9 @@ command explorer-set-root
 command explorer-toggle-hidden
 command explorer-toggle-ignored
 command explorer-up
+command fennel-mode
+command fga-mode
+command fidl-mode
 command find-callees
 command find-callers
 command find-directory
@@ -460,6 +531,8 @@ command find-file-other-window
 command find-references
 command find-subtypes
 command find-supertypes
+command fish-mode
+command flatbuffers-mode
 command flutter-hot-reload
 command flutter-hot-restart
 command fold-all
@@ -468,12 +541,36 @@ command follow-link
 command follow-text-link
 command forget-history
 command format-buffer
+command forth-mode
+command fortran-mode
 command forward-char
 command forward-word
+command freebasic-mode
+command fsharp-mode
 command fundamental-mode
+command gas-mode
+command gdscript-mode
+command gemini-mode
+command gherkin-mode
+command ghostty-mode
+command git-attributes-mode
 command git-change-mode
+command git-cliff-config-mode
 command git-commit-mode
+command git-config-mode
+command git-ignore-mode
+command git-notes-mode
+command git-rebase-mode
+command github-action-mode
+command gitlab-ci-mode
+command gjs-mode
+command gleam-mode
+command glimmer-mode
+command glsl-mode
+command gn-mode
+command gnuplot-mode
 command go-back
+command go-format-string-mode
 command go-mod-mode
 command go-mode
 command go-to-declaration
@@ -481,9 +578,25 @@ command go-to-definition
 command go-to-implementation
 command go-to-type-definition
 command go-work-mode
+command godot-resource-mode
+command gotmpl-mode
 command goto-line
+command gpr-mode
 command grammar-installed
 command grant-outside-access
+command graphql-mode
+command gren-mode
+command groovy-mode
+command gts-mode
+command hare-mode
+command haskell-literate-mode
+command haskell-mode
+command haskell-persistent-mode
+command haxe-mode
+command hcl-mode
+command hdl-mode
+command heex-mode
+command helm-mode
 command help-back
 command help-follow
 command help-forward
@@ -493,10 +606,22 @@ command help-open-source
 command help-quit
 command help-source
 command history-order-mode
+command hocon-mode
+command hoon-mode
+command hosts-mode
 command html-mode
+command htmldjango-mode
+command hurl-mode
+command hy-mode
+command hyprlang-mode
+command idris-mode
+command iex-mode
 command imenu
 command import-zed-theme
 command indent-for-tab
+command ini-mode
+command ink-mode
+command inko-mode
 command insert-tab
 command install-grammar
 command isearch-backward
@@ -509,10 +634,27 @@ command isearch-ring-advance
 command isearch-ring-retreat
 command isearch-toggle-case-fold
 command isearch-toggle-regexp
+command janet-mode
+command java-mode
 command javascript-mode
+command jinja-mode
+command jjconfig-mode
+command jjdescription-mode
+command jjrevset-mode
+command jjtemplate-mode
+command jq-mode
 command jsdoc-mode
+command json-ld-mode
 command json-mode
+command json5-mode
 command jsonc-mode
+command jsonnet-mode
+command jsx-mode
+command julia-mode
+command just-mode
+command kcl-mode
+command kconfig-mode
+command kdl-mode
 command keyboard-quit
 command kill-buffer
 command kill-compilation
@@ -520,21 +662,48 @@ command kill-line
 command kill-region
 command kill-ring-save
 command kill-word
+command klog-mode
+command koka-mode
+command kotlin-mode
+command koto-mode
 command language-health
+command latex-mode
+command ld-mode
+command ldif-mode
+command lean-mode
+command ledger-mode
+command less-mode
 command lint-buffer
 command lint-fix
 command list-diagnostics
 command list-language-servers
 command list-outside-access
+command llvm-mir-mode
+command llvm-mir-yaml-mode
+command llvm-mode
 command load-theme
 command location-list-mode
+command log-mode
+command lpf-mode
 command lsp-restart
+command lua-format-string-mode
+command lua-mode
+command luap-mode
+command luau-mode
+command mail-mode
+command make-mode
 command mark-whole-buffer
+command markdoc-mode
 command markdown-mode
 command markdown-preview
+command markdown-rustdoc-mode
+command matlab-mode
 command maximize-window
 command maximize-window-horizontally
 command maximize-window-vertically
+command mermaid-mode
+command meson-mode
+command metamath-mode
 command minibuffer-accept
 command minibuffer-accept-input
 command minibuffer-backward-delete
@@ -549,9 +718,18 @@ command minibuffer-toggle-history-order
 command minimize-window
 command minimize-window-horizontally
 command minimize-window-vertically
+command mint-mode
+command miseconfig-mode
+command mojo-mode
+command moonbit-mode
 command move-beginning-of-line
 command move-end-of-line
+command move-mode
+command msbuild-mode
+command nasm-mode
+command nearley-mode
 command negative-argument
+command nestedtext-mode
 command newline
 command newline-and-indent
 command newline-or-open-link
@@ -567,10 +745,24 @@ command next-line
 command next-misspelling
 command next-popup
 command next-syntax-capture
+command nginx-mode
+command nickel-mode
+command nim-mode
+command nix-mode
+command nu-mode
+command nunjucks-mode
+command ocaml-interface-mode
+command ocaml-mode
+command odin-mode
+command ohm-mode
 command open-link
 command open-link-clicked
 command open-link-run
+command opencl-mode
+command openscad-mode
+command org-mode
 command other-window
+command p-mode
 command package-checked
 command package-continue
 command package-disable
@@ -582,11 +774,27 @@ command package-remove
 command package-rollback
 command package-sync
 command package-update
+command pascal-mode
+command passwd-mode
+command pem-mode
+command penrose-mode
+command perl-mode
+command pest-mode
+command php-mode
+command php-only-mode
+command picat-mode
+command pip-requirements-mode
+command pkgbuild-mode
+command pkl-mode
+command po-mode
+command pod-mode
+command ponylang-mode
 command popup-to-bottom
 command popup-to-left
 command popup-to-right
 command popup-to-top
 command popup-window
+command powershell-mode
 command previous-buffer
 command previous-change
 command previous-class
@@ -598,6 +806,7 @@ command previous-function
 command previous-line
 command previous-misspelling
 command previous-syntax-capture
+command prisma-mode
 command process-monitor
 command process-monitor-close
 command process-monitor-force
@@ -641,20 +850,37 @@ command project-shell
 command project-switch-buffer
 command project-switch-project
 command project-vc-dir
+command prolog-mode
+command properties-mode
+command protobuf-mode
+command proverif-mode
+command prql-mode
+command ptx-mode
+command pug-mode
+command puppet-mode
+command purescript-mode
 command python-mode
+command qml-mode
+command qmv-mode
+command quarto-mode
 command query-replace
 command query-replace-begin
 command query-replace-key
 command query-replace-pattern
 command query-replace-regexp
+command quint-mode
 command quit-window
+command r-mode
+command racket-mode
 command recenter-top-bottom
 command recompile
 command recover-this-file
 command regex-mode
+command rego-mode
 command reload-all-views
 command reload-view
 command rename-symbol
+command rescript-mode
 command revert-buffer
 command revert-change
 command review-outside-edits
@@ -664,15 +890,30 @@ command rex-session-run
 command rex-session-shown
 command rex-sessions
 command rex-sessions-listed
+command ripple-mode
+command rmarkdown-mode
+command robot-mode
+command robots.txt-mode
+command ron-mode
+command rpmspec-mode
+command rshtml-mode
+command rst-mode
+command ruby-mode
 command run-code-lens
+command rust-format-args-macro-mode
+command rust-format-args-mode
 command rust-mode
+command sage-mode
 command save-buffer
 command save-buffer-anyway
 command save-buffers-kill-client
 command save-some-buffers
+command scala-mode
+command scfg-mode
 command scheme-mode
 command scroll-down-command
 command scroll-up-command
+command scss-mode
 command select-around
 command select-around-class
 command select-around-comment
@@ -686,18 +927,34 @@ command self-insert-command
 command server-changes-mode
 command set-mark-command
 command set-window-width
+command sgf-mode
 command sh-mode
+command shellcheckrc-mode
 command show-change
 command show-moniker
 command shrink-window-horizontally
 command signature-help
+command slang-mode
+command slint-mode
+command slisp-mode
+command smali-mode
+command smithy-mode
+command sml-mode
+command snakemake-mode
 command snippet-next-place
 command snippet-previous-place
+command solidity-mode
+command sourcepawn-mode
+command spade-mode
 command spell-add-word
 command spell-correct
 command spell-ignore-word
+command spicedb-mode
 command split-window-below
 command split-window-right
+command sql-mode
+command ssh_client_config-mode
+command starlark-mode
 command start-activate
 command start-board-1
 command start-board-2
@@ -724,8 +981,18 @@ command start-screen-close
 command status-item-chosen
 command status-item-run
 command status-items
+command strace-mode
+command strictdoc-mode
+command styx-mode
+command supercollider-mode
+command svelte-mode
+command sway-mode
+command swift-mode
 command switch-to-buffer
 command switch-to-buffer-other-window
+command systemd-mode
+command systemverilog-mode
+command t32-mode
 command tab-close
 command tab-keep
 command tab-move-left
@@ -733,6 +1000,13 @@ command tab-move-right
 command tab-move-to-other-window
 command tab-next
 command tab-previous
+command tablegen-mode
+command tact-mode
+command task-mode
+command tcl-mode
+command teal-mode
+command templ-mode
+command tera-mode
 command terminal
 command terminal-open-link
 command terminal-port-embedded
@@ -742,6 +1016,12 @@ command text-mode
 command text-scale-decrease
 command text-scale-increase
 command text-scale-reset
+command textproto-mode
+command tfvars-mode
+command thrift-mode
+command tilt-mode
+command tlaplus-mode
+command todotxt-mode
 command toggle-code-lenses
 command toggle-comment
 command toggle-diff-compact
@@ -754,20 +1034,32 @@ command toggle-popup
 command toggle-read-only
 command toggle-relative-line-numbers
 command toggle-spell-check
+command tolk-mode
 command toml-mode
+command tql-mode
 command transpose-chars
 command transpose-words
 command trust-project-tools
+command tsq-mode
 command tsx-mode
+command twig-mode
 command typescript-mode
+command typespec-mode
+command typst-mode
 command ui-event
 command undo
 command undo-outside-edits
 command undo-redo
 command unfold-all
+command ungrammar-mode
+command unison-mode
 command universal-argument
 command upcase-region
 command upcase-word
+command uxntal-mode
+command v-mode
+command vala-mode
+command varlink-mode
 command vc-askpass-answered
 command vc-askpass-start
 command vc-bisect
@@ -1185,13 +1477,27 @@ command vc-worktrees
 command vc-worktrees-done
 command vc-worktrees-mode
 command vc-worktrees-refresh
+command vento-mode
+command verilog-mode
+command vhdl-mode
+command vhs-mode
 command view-echo-area-messages
 command view-language-server-log
+command vim-mode
 command vue-mode
+command wast-mode
+command wat-mode
 command wdired-abort-changes
 command wdired-change-to-wdired-mode
 command wdired-finish-edit
 command wdired-mode
+command webc-mode
+command werk-mode
+command wesl-mode
+command wgsl-mode
+command wikitext-mode
+command wit-mode
+command woodpecker-ci-mode
 command workspace-close
 command workspace-for-project
 command workspace-move
@@ -1201,11 +1507,19 @@ command workspace-next
 command workspace-previous
 command workspace-rename
 command workspace-switch
+command wren-mode
 command write-file
+command xit-mode
+command xml-mode
+command xtc-mode
+command xwiki-mode
 command yaml-mode
 command yank
 command yank-from-kill-ring
 command yank-pop
+command yara-mode
+command yuck-mode
+command zig-mode
 face accent
 face bg
 face border
@@ -1941,19 +2255,87 @@ hook status-hook
 hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
+mode ada-mode major
+mode adl-mode major
+mode agda-mode major
 mode agent-mode major
 mode agent-picker-mode major
+mode alloy-mode major
+mode amber-mode major
+mode astro-mode major
+mode awk-mode major
+mode basic-mode major
+mode bass-mode major
+mode batch-mode major
+mode beancount-mode major
+mode bibtex-mode major
+mode bicep-mode major
+mode bitbake-mode major
+mode blade-mode major
+mode blueprint-mode major
 mode bookmark-list-mode major
+mode bovex-mode major
 mode c++-mode major
 mode c-mode major
+mode c-sharp-mode major
+mode c3-mode major
+mode cabal-mode major
+mode caddyfile-mode major
+mode cairo-mode major
+mode capnp-mode major
+mode cel-mode major
+mode chuck-mode major
+mode circom-mode major
+mode clarity-mode major
+mode clojure-mode major
+mode cmake-mode major
+mode codeql-mode major
+mode common-lisp-mode major
 mode compilation-mode major
 mode completion input
+mode concerto-mode major
+mode cpon-mode major
+mode cross-config-mode major
+mode crystal-mode major
 mode css-mode major
+mode csv-mode major
+mode cue-mode major
+mode cylc-mode major
+mode cython-mode major
+mode d-mode major
 mode dart-mode major
+mode dbml-mode major
+mode debian-mode major
+mode devicetree-mode major
+mode dhall-mode major
 mode diagnostics-mode major
 mode diff-mode major
 mode dired-mode major
+mode djot-mode major
+mode docker-bake-mode major
+mode docker-compose-mode major
+mode dockerfile-mode major
+mode dot-mode major
+mode doxyfile-mode major
+mode drools-mode major
+mode dtd-mode major
+mode dune-mode major
+mode dunstrc-mode major
+mode earthfile-mode major
+mode ebnf-mode major
+mode edoc-mode major
+mode eex-mode major
+mode eiffel-mode major
+mode ejs-mode major
+mode elisp-mode major
+mode elixir-mode major
+mode elm-mode major
+mode elvish-mode major
+mode embedded-perl-mode major
 mode env-mode major
+mode erb-mode major
+mode erlang-mode major
+mode esdl-mode major
 mode evil-command-window-mode major
 mode evil-emacs-mode minor
 mode evil-insert-mode minor
@@ -1963,36 +2345,260 @@ mode evil-operator-mode minor
 mode evil-replace-mode minor
 mode evil-visual-mode minor
 mode explorer-mode major
+mode fennel-mode major
+mode fga-mode major
+mode fidl-mode major
+mode fish-mode major
+mode flatbuffers-mode major
+mode forth-mode major
+mode fortran-mode major
+mode freebasic-mode major
+mode fsharp-mode major
 mode fundamental-mode major
+mode gas-mode major
+mode gdscript-mode major
+mode gemini-mode major
+mode gherkin-mode major
+mode ghostty-mode major
+mode git-attributes-mode major
 mode git-change-mode major
+mode git-cliff-config-mode major
 mode git-commit-mode major
+mode git-config-mode major
+mode git-ignore-mode major
+mode git-notes-mode major
+mode git-rebase-mode major
+mode github-action-mode major
+mode gitlab-ci-mode major
+mode gjs-mode major
+mode gleam-mode major
+mode glimmer-mode major
+mode glsl-mode major
+mode gn-mode major
+mode gnuplot-mode major
+mode go-format-string-mode major
 mode go-mod-mode major
 mode go-mode major
 mode go-work-mode major
+mode godot-resource-mode major
+mode gotmpl-mode major
+mode gpr-mode major
+mode graphql-mode major
+mode gren-mode major
+mode groovy-mode major
+mode gts-mode major
+mode hare-mode major
+mode haskell-literate-mode major
+mode haskell-mode major
+mode haskell-persistent-mode major
+mode haxe-mode major
+mode hcl-mode major
+mode hdl-mode major
+mode heex-mode major
+mode helm-mode major
 mode help-mode major
+mode hocon-mode major
+mode hoon-mode major
+mode hosts-mode major
 mode html-mode major
+mode htmldjango-mode major
+mode hurl-mode major
+mode hy-mode major
+mode hyprlang-mode major
+mode idris-mode major
+mode iex-mode major
+mode ini-mode major
+mode ink-mode major
+mode inko-mode major
 mode isearch input
+mode janet-mode major
+mode java-mode major
 mode javascript-mode major
+mode jinja-mode major
+mode jjconfig-mode major
+mode jjdescription-mode major
+mode jjrevset-mode major
+mode jjtemplate-mode major
+mode jq-mode major
 mode jsdoc-mode major
+mode json-ld-mode major
 mode json-mode major
+mode json5-mode major
 mode jsonc-mode major
+mode jsonnet-mode major
+mode jsx-mode major
+mode julia-mode major
+mode just-mode major
+mode kcl-mode major
+mode kconfig-mode major
+mode kdl-mode major
+mode klog-mode major
+mode koka-mode major
+mode kotlin-mode major
+mode koto-mode major
+mode latex-mode major
+mode ld-mode major
+mode ldif-mode major
+mode lean-mode major
+mode ledger-mode major
+mode less-mode major
+mode llvm-mir-mode major
+mode llvm-mir-yaml-mode major
+mode llvm-mode major
 mode location-list-mode major
+mode log-mode major
+mode lpf-mode major
+mode lua-format-string-mode major
+mode lua-mode major
+mode luap-mode major
+mode luau-mode major
+mode mail-mode major
+mode make-mode major
+mode markdoc-mode major
 mode markdown-mode major
+mode markdown-rustdoc-mode major
+mode matlab-mode major
+mode mermaid-mode major
+mode meson-mode major
+mode metamath-mode major
 mode minibuffer input
+mode mint-mode major
+mode miseconfig-mode major
+mode mojo-mode major
+mode moonbit-mode major
+mode move-mode major
+mode msbuild-mode major
+mode nasm-mode major
+mode nearley-mode major
+mode nestedtext-mode major
+mode nginx-mode major
+mode nickel-mode major
+mode nim-mode major
+mode nix-mode major
+mode nu-mode major
+mode nunjucks-mode major
+mode ocaml-interface-mode major
+mode ocaml-mode major
+mode odin-mode major
+mode ohm-mode major
+mode opencl-mode major
+mode openscad-mode major
+mode org-mode major
+mode p-mode major
+mode pascal-mode major
+mode passwd-mode major
+mode pem-mode major
+mode penrose-mode major
+mode perl-mode major
+mode pest-mode major
+mode php-mode major
+mode php-only-mode major
+mode picat-mode major
+mode pip-requirements-mode major
+mode pkgbuild-mode major
+mode pkl-mode major
+mode po-mode major
+mode pod-mode major
+mode ponylang-mode major
+mode powershell-mode major
+mode prisma-mode major
 mode project-results-edit-mode major
 mode project-results-mode major
+mode prolog-mode major
+mode properties-mode major
+mode protobuf-mode major
+mode proverif-mode major
+mode prql-mode major
+mode ptx-mode major
+mode pug-mode major
+mode puppet-mode major
+mode purescript-mode major
 mode python-mode major
+mode qml-mode major
+mode qmv-mode major
+mode quarto-mode major
+mode quint-mode major
+mode r-mode major
+mode racket-mode major
 mode regex-mode major
+mode rego-mode major
+mode rescript-mode major
+mode ripple-mode major
+mode rmarkdown-mode major
+mode robot-mode major
+mode robots.txt-mode major
+mode ron-mode major
+mode rpmspec-mode major
+mode rshtml-mode major
+mode rst-mode major
+mode ruby-mode major
+mode rust-format-args-macro-mode major
+mode rust-format-args-mode major
 mode rust-mode major
+mode sage-mode major
+mode scala-mode major
+mode scfg-mode major
 mode scheme-mode major
+mode scss-mode major
 mode server-changes-mode major
+mode sgf-mode major
 mode sh-mode major
+mode shellcheckrc-mode major
+mode slang-mode major
+mode slint-mode major
+mode slisp-mode major
+mode smali-mode major
+mode smithy-mode major
+mode sml-mode major
+mode snakemake-mode major
+mode solidity-mode major
+mode sourcepawn-mode major
+mode spade-mode major
+mode spicedb-mode major
+mode sql-mode major
+mode ssh_client_config-mode major
+mode starlark-mode major
 mode start-mode major
+mode strace-mode major
+mode strictdoc-mode major
+mode styx-mode major
+mode supercollider-mode major
+mode svelte-mode major
+mode sway-mode major
+mode swift-mode major
+mode systemd-mode major
+mode systemverilog-mode major
+mode t32-mode major
+mode tablegen-mode major
+mode tact-mode major
+mode task-mode major
+mode tcl-mode major
+mode teal-mode major
+mode templ-mode major
+mode tera-mode major
 mode text-mode major
+mode textproto-mode major
+mode tfvars-mode major
+mode thrift-mode major
+mode tilt-mode major
+mode tlaplus-mode major
+mode todotxt-mode major
+mode tolk-mode major
 mode toml-mode major
+mode tql-mode major
+mode tsq-mode major
 mode tsx-mode major
+mode twig-mode major
 mode typescript-mode major
+mode typespec-mode major
+mode typst-mode major
+mode ungrammar-mode major
+mode unison-mode major
 mode universal-argument input
+mode uxntal-mode major
+mode v-mode major
+mode vala-mode major
+mode varlink-mode major
 mode vc-bisect-mode major
 mode vc-blame-mode minor
 mode vc-branches-mode major
@@ -2026,9 +2632,31 @@ mode vc-stash-pane-mode major
 mode vc-stashes-mode major
 mode vc-status-mode major
 mode vc-worktrees-mode major
+mode vento-mode major
+mode verilog-mode major
+mode vhdl-mode major
+mode vhs-mode major
+mode vim-mode major
 mode vue-mode major
+mode wast-mode major
+mode wat-mode major
 mode wdired-mode major
+mode webc-mode major
+mode werk-mode major
+mode wesl-mode major
+mode wgsl-mode major
+mode wikitext-mode major
+mode wit-mode major
+mode woodpecker-ci-mode major
+mode wren-mode major
+mode xit-mode major
+mode xml-mode major
+mode xtc-mode major
+mode xwiki-mode major
 mode yaml-mode major
+mode yara-mode major
+mode yuck-mode major
+mode zig-mode major
 setting auto-pairs string
 setting border-width integer
 setting candidate-rows integer
@@ -2067,6 +2695,7 @@ setting format-on-type boolean
 setting git-indicators boolean
 setting grammar string
 setting grammar-directory string
+setting grammar-fetching boolean
 setting history-order boolean
 setting indent-guides integer
 setting indent-unit string

@@ -2,6 +2,7 @@
 //! typing, and what the trees say of the text. Nothing of Tree-sitter's shows
 //! outside. See `docs/features/syntax.md`.
 
+mod catalogue;
 mod indent;
 mod languages;
 mod symbols;
@@ -11,6 +12,7 @@ use std::ops::{ControlFlow, Range};
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{InputEdit, Node, ParseOptions, Parser, Point, QueryCursor};
 
+pub use catalogue::{catalogue, catalogued};
 pub use indent::{Indent, Line};
 pub use languages::{Kind, Language, add_query, language, load, names};
 pub use symbols::Symbol;
@@ -482,9 +484,17 @@ fn captured(
             range.end = range.end.min(part.end_byte);
         }
     }
-    // Outer parts under inner ones, and of two patterns for one part the later,
-    // even if it gives it no face.
-    seen.sort_by_key(|(range, pattern, _)| (range.start, std::cmp::Reverse(range.end), *pattern));
+    // Outer parts under inner ones, and of two patterns for one part the later (the
+    // earlier in Helix's queries), even if it gives it no face.
+    let first_wins = language.first_wins();
+    seen.sort_by_key(|(range, pattern, _)| {
+        let rank = if first_wins {
+            usize::MAX - *pattern
+        } else {
+            *pattern
+        };
+        (range.start, std::cmp::Reverse(range.end), rank)
+    });
     let mut seen = seen.into_iter().peekable();
     while let Some((range, _, at)) = seen.next() {
         if seen.peek().is_some_and(|(next, ..)| *next == range) {

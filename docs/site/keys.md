@@ -188,7 +188,7 @@ are.
 | `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file. |
 | `grammar-installed` |  | Say that a grammar has been installed: what the task that installs one runs. |
 | `imenu` | `M-g i`, `SPC c s`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
-| `install-grammar` |  | Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source!, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory. |
+| `install-grammar` |  | Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source! or of Vyne's catalogue, which a file of its language fetches by itself, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory. |
 | `next-class` | `M-g k` | Move to the start of the next class, as the buffer's grammar finds them. |
 | `next-comment` | `M-g ;` | Move to the start of the next comment, as the buffer's grammar finds them. |
 | `next-function` | `M-g f` | Move to the start of the next function, as the buffer's grammar finds them. |
@@ -1040,6 +1040,330 @@ evaluates it.
 | `dired-mode` |  | Show this buffer as a directory listing. |
 | `wdired-mode` |  | Show this buffer as a directory listing whose names are being edited. |
 | `explorer-mode` |  | Show this buffer as the directory explorer. |
+
+## Helix's languages
+
+The other languages Helix knows each have a mode, whose grammar is built the first time
+it is wanted: see [syntax](syntax.md#helixs-languages).
+
+<!-- helix-catalogue: start -->
+| Command | Keys | What it does |
+|---|---|---|
+| `sway-mode` |  | Edit this buffer as Sway. |
+| `awk-mode` |  | Edit this buffer as AWK. |
+| `protobuf-mode` |  | Edit this buffer as Protobuf. |
+| `textproto-mode` |  | Edit this buffer as Textproto. |
+| `eiffel-mode` |  | Edit this buffer as Eiffel. |
+| `elixir-mode` |  | Edit this buffer as Elixir. |
+| `fennel-mode` |  | Edit this buffer as Fennel. |
+| `fish-mode` |  | Edit this buffer as Fish. |
+| `flatbuffers-mode` |  | Edit this buffer as Flatbuffers. |
+| `mint-mode` |  | Edit this buffer as Mint. |
+| `mojo-mode` |  | Edit this buffer as Mojo. |
+| `janet-mode` |  | Edit this buffer as Janet. |
+| `json-ld-mode` |  | Edit this buffer as Json Ld. |
+| `json5-mode` |  | Edit this buffer as Json5. |
+| `crystal-mode` |  | Edit this buffer as Crystal. |
+| `c-sharp-mode` |  | Edit this buffer as C Sharp. |
+| `c3-mode` |  | Edit this buffer as C3. |
+| `cel-mode` |  | Edit this buffer as CEL. |
+| `spicedb-mode` |  | Edit this buffer as Spicedb. |
+| `gotmpl-mode` |  | Edit this buffer as Gotmpl. |
+| `go-format-string-mode` |  | Edit this buffer as Go Format String. |
+| `jsx-mode` |  | Edit this buffer as JSX. |
+| `typespec-mode` |  | Edit this buffer as Typespec. |
+| `scss-mode` |  | Edit this buffer as SCSS. |
+| `less-mode` |  | Edit this buffer as Less. |
+| `htmldjango-mode` |  | Edit this buffer as Htmldjango. |
+| `nickel-mode` |  | Edit this buffer as Nickel. |
+| `nix-mode` |  | Edit this buffer as Nix. |
+| `ruby-mode` |  | Edit this buffer as Ruby. |
+| `rshtml-mode` |  | Edit this buffer as Rshtml. |
+| `php-mode` |  | Edit this buffer as PHP. |
+| `php-only-mode` |  | Edit this buffer as Php Only. |
+| `blade-mode` |  | Edit this buffer as Blade. |
+| `twig-mode` |  | Edit this buffer as Twig. |
+| `latex-mode` |  | Edit this buffer as Latex. |
+| `bibtex-mode` |  | Edit this buffer as Bibtex. |
+| `lean-mode` |  | Edit this buffer as Lean. |
+| `lpf-mode` |  | Edit this buffer as LPF. |
+| `julia-mode` |  | Edit this buffer as Julia. |
+| `java-mode` |  | Edit this buffer as Java. |
+| `smali-mode` |  | Edit this buffer as Smali. |
+| `ledger-mode` |  | Edit this buffer as Ledger. |
+| `beancount-mode` |  | Edit this buffer as Beancount. |
+| `ocaml-mode` |  | Edit this buffer as Ocaml. |
+| `ocaml-interface-mode` |  | Edit this buffer as Ocaml Interface. |
+| `dune-mode` |  | Edit this buffer as Dune. |
+| `lua-mode` |  | Edit this buffer as Lua. |
+| `luap-mode` |  | Edit this buffer as Luap. |
+| `lua-format-string-mode` |  | Edit this buffer as Lua Format String. |
+| `teal-mode` |  | Edit this buffer as Teal. |
+| `svelte-mode` |  | Edit this buffer as Svelte. |
+| `nestedtext-mode` |  | Edit this buffer as Nestedtext. |
+| `haskell-mode` |  | Edit this buffer as Haskell. |
+| `haskell-persistent-mode` |  | Edit this buffer as Haskell Persistent. |
+| `haskell-literate-mode` |  | Edit this buffer as Haskell Literate. |
+| `purescript-mode` |  | Edit this buffer as Purescript. |
+| `zig-mode` |  | Edit this buffer as Zig. |
+| `picat-mode` |  | Edit this buffer as Picat. |
+| `prolog-mode` |  | Edit this buffer as Prolog. |
+| `tsq-mode` |  | Edit this buffer as TSQ. |
+| `cmake-mode` |  | Edit this buffer as Cmake. |
+| `make-mode` |  | Edit this buffer as Make. |
+| `glsl-mode` |  | Edit this buffer as GLSL. |
+| `penrose-mode` |  | Edit this buffer as Penrose. |
+| `perl-mode` |  | Edit this buffer as Perl. |
+| `embedded-perl-mode` |  | Edit this buffer as Embedded Perl. |
+| `pod-mode` |  | Edit this buffer as Pod. |
+| `racket-mode` |  | Edit this buffer as Racket. |
+| `common-lisp-mode` |  | Edit this buffer as Common Lisp. |
+| `wesl-mode` |  | Edit this buffer as Wesl. |
+| `wgsl-mode` |  | Edit this buffer as WGSL. |
+| `llvm-mode` |  | Edit this buffer as LLVM. |
+| `llvm-mir-mode` |  | Edit this buffer as Llvm Mir. |
+| `llvm-mir-yaml-mode` |  | Edit this buffer as Llvm Mir Yaml. |
+| `tablegen-mode` |  | Edit this buffer as Tablegen. |
+| `mail-mode` |  | Edit this buffer as Mail. |
+| `markdown-rustdoc-mode` |  | Edit this buffer as Markdown Rustdoc. |
+| `djot-mode` |  | Edit this buffer as Djot. |
+| `scala-mode` |  | Edit this buffer as Scala. |
+| `dockerfile-mode` |  | Edit this buffer as Dockerfile. |
+| `docker-compose-mode` |  | Edit this buffer as Docker Compose. |
+| `git-notes-mode` |  | Edit this buffer as Git Notes. |
+| `github-action-mode` |  | Edit this buffer as Github Action. |
+| `git-rebase-mode` |  | Edit this buffer as Git Rebase. |
+| `git-config-mode` |  | Edit this buffer as Git Config. |
+| `git-attributes-mode` |  | Edit this buffer as Git Attributes. |
+| `git-ignore-mode` |  | Edit this buffer as Git Ignore. |
+| `graphql-mode` |  | Edit this buffer as Graphql. |
+| `elm-mode` |  | Edit this buffer as ELM. |
+| `iex-mode` |  | Edit this buffer as Iex. |
+| `rescript-mode` |  | Edit this buffer as Rescript. |
+| `erlang-mode` |  | Edit this buffer as Erlang. |
+| `kotlin-mode` |  | Edit this buffer as Kotlin. |
+| `hcl-mode` |  | Edit this buffer as HCL. |
+| `tfvars-mode` |  | Edit this buffer as Tfvars. |
+| `org-mode` |  | Edit this buffer as Org. |
+| `solidity-mode` |  | Edit this buffer as Solidity. |
+| `gleam-mode` |  | Edit this buffer as Gleam. |
+| `quarto-mode` |  | Edit this buffer as Quarto. |
+| `ron-mode` |  | Edit this buffer as RON. |
+| `robot-mode` |  | Edit this buffer as Robot. |
+| `r-mode` |  | Edit this buffer as R. |
+| `rmarkdown-mode` |  | Edit this buffer as Rmarkdown. |
+| `swift-mode` |  | Edit this buffer as Swift. |
+| `erb-mode` |  | Edit this buffer as Erb. |
+| `ejs-mode` |  | Edit this buffer as Ejs. |
+| `eex-mode` |  | Edit this buffer as Eex. |
+| `heex-mode` |  | Edit this buffer as Heex. |
+| `sql-mode` |  | Edit this buffer as SQL. |
+| `gdscript-mode` |  | Edit this buffer as Gdscript. |
+| `godot-resource-mode` |  | Edit this buffer as Godot Resource. |
+| `nu-mode` |  | Edit this buffer as Nu. |
+| `vala-mode` |  | Edit this buffer as Vala. |
+| `hare-mode` |  | Edit this buffer as Hare. |
+| `devicetree-mode` |  | Edit this buffer as Devicetree. |
+| `cairo-mode` |  | Edit this buffer as Cairo. |
+| `cpon-mode` |  | Edit this buffer as Cpon. |
+| `odin-mode` |  | Edit this buffer as Odin. |
+| `meson-mode` |  | Edit this buffer as Meson. |
+| `ssh_client_config-mode` |  | Edit this buffer as Ssh Client Config. |
+| `v-mode` |  | Edit this buffer as V. |
+| `verilog-mode` |  | Edit this buffer as Verilog. |
+| `systemverilog-mode` |  | Edit this buffer as Systemverilog. |
+| `edoc-mode` |  | Edit this buffer as Edoc. |
+| `openscad-mode` |  | Edit this buffer as Openscad. |
+| `prisma-mode` |  | Edit this buffer as Prisma. |
+| `clojure-mode` |  | Edit this buffer as Clojure. |
+| `starlark-mode` |  | Edit this buffer as Starlark. |
+| `elvish-mode` |  | Edit this buffer as Elvish. |
+| `idris-mode` |  | Edit this buffer as Idris. |
+| `fortran-mode` |  | Edit this buffer as Fortran. |
+| `ungrammar-mode` |  | Edit this buffer as Ungrammar. |
+| `dot-mode` |  | Edit this buffer as Dot. |
+| `cue-mode` |  | Edit this buffer as CUE. |
+| `slang-mode` |  | Edit this buffer as Slang. |
+| `slint-mode` |  | Edit this buffer as Slint. |
+| `task-mode` |  | Edit this buffer as Task. |
+| `xit-mode` |  | Edit this buffer as Xit. |
+| `esdl-mode` |  | Edit this buffer as Esdl. |
+| `pascal-mode` |  | Edit this buffer as Pascal. |
+| `sml-mode` |  | Edit this buffer as SML. |
+| `jsonnet-mode` |  | Edit this buffer as Jsonnet. |
+| `ada-mode` |  | Edit this buffer as Ada. |
+| `astro-mode` |  | Edit this buffer as Astro. |
+| `bass-mode` |  | Edit this buffer as Bass. |
+| `wat-mode` |  | Edit this buffer as WAT. |
+| `wast-mode` |  | Edit this buffer as WAST. |
+| `d-mode` |  | Edit this buffer as D. |
+| `vhs-mode` |  | Edit this buffer as Vhs. |
+| `kdl-mode` |  | Edit this buffer as KDL. |
+| `xml-mode` |  | Edit this buffer as XML. |
+| `dtd-mode` |  | Edit this buffer as DTD. |
+| `wit-mode` |  | Edit this buffer as WIT. |
+| `systemd-mode` |  | Edit this buffer as Systemd. |
+| `ini-mode` |  | Edit this buffer as INI. |
+| `inko-mode` |  | Edit this buffer as Inko. |
+| `bicep-mode` |  | Edit this buffer as Bicep. |
+| `qml-mode` |  | Edit this buffer as QML. |
+| `mermaid-mode` |  | Edit this buffer as Mermaid. |
+| `matlab-mode` |  | Edit this buffer as Matlab. |
+| `ponylang-mode` |  | Edit this buffer as Ponylang. |
+| `dhall-mode` |  | Edit this buffer as Dhall. |
+| `sage-mode` |  | Edit this buffer as Sage. |
+| `msbuild-mode` |  | Edit this buffer as Msbuild. |
+| `pem-mode` |  | Edit this buffer as PEM. |
+| `passwd-mode` |  | Edit this buffer as Passwd. |
+| `hosts-mode` |  | Edit this buffer as Hosts. |
+| `uxntal-mode` |  | Edit this buffer as Uxntal. |
+| `yuck-mode` |  | Edit this buffer as Yuck. |
+| `prql-mode` |  | Edit this buffer as PRQL. |
+| `po-mode` |  | Edit this buffer as PO. |
+| `nasm-mode` |  | Edit this buffer as NASM. |
+| `gas-mode` |  | Edit this buffer as Gas. |
+| `rst-mode` |  | Edit this buffer as RST. |
+| `capnp-mode` |  | Edit this buffer as Capnp. |
+| `smithy-mode` |  | Edit this buffer as Smithy. |
+| `hdl-mode` |  | Edit this buffer as Hdl. |
+| `vhdl-mode` |  | Edit this buffer as Vhdl. |
+| `rego-mode` |  | Edit this buffer as Rego. |
+| `nim-mode` |  | Edit this buffer as Nim. |
+| `cabal-mode` |  | Edit this buffer as Cabal. |
+| `hurl-mode` |  | Edit this buffer as Hurl. |
+| `markdoc-mode` |  | Edit this buffer as Markdoc. |
+| `opencl-mode` |  | Edit this buffer as Opencl. |
+| `just-mode` |  | Edit this buffer as Just. |
+| `gn-mode` |  | Edit this buffer as GN. |
+| `blueprint-mode` |  | Edit this buffer as Blueprint. |
+| `forth-mode` |  | Edit this buffer as Forth. |
+| `fsharp-mode` |  | Edit this buffer as Fsharp. |
+| `t32-mode` |  | Edit this buffer as T32. |
+| `webc-mode` |  | Edit this buffer as Webc. |
+| `typst-mode` |  | Edit this buffer as Typst. |
+| `nunjucks-mode` |  | Edit this buffer as Nunjucks. |
+| `jinja-mode` |  | Edit this buffer as Jinja. |
+| `jjconfig-mode` |  | Edit this buffer as Jjconfig. |
+| `jjdescription-mode` |  | Edit this buffer as Jjdescription. |
+| `jjrevset-mode` |  | Edit this buffer as Jjrevset. |
+| `jjtemplate-mode` |  | Edit this buffer as Jjtemplate. |
+| `miseconfig-mode` |  | Edit this buffer as Miseconfig. |
+| `jq-mode` |  | Edit this buffer as JQ. |
+| `wren-mode` |  | Edit this buffer as Wren. |
+| `unison-mode` |  | Edit this buffer as Unison. |
+| `todotxt-mode` |  | Edit this buffer as Todotxt. |
+| `strace-mode` |  | Edit this buffer as Strace. |
+| `gemini-mode` |  | Edit this buffer as Gemini. |
+| `agda-mode` |  | Edit this buffer as Agda. |
+| `templ-mode` |  | Edit this buffer as Templ. |
+| `dbml-mode` |  | Edit this buffer as DBML. |
+| `bitbake-mode` |  | Edit this buffer as Bitbake. |
+| `log-mode` |  | Edit this buffer as Log. |
+| `hoon-mode` |  | Edit this buffer as Hoon. |
+| `hocon-mode` |  | Edit this buffer as Hocon. |
+| `koka-mode` |  | Edit this buffer as Koka. |
+| `tolk-mode` |  | Edit this buffer as Tolk. |
+| `tact-mode` |  | Edit this buffer as Tact. |
+| `pkl-mode` |  | Edit this buffer as Pkl. |
+| `groovy-mode` |  | Edit this buffer as Groovy. |
+| `fidl-mode` |  | Edit this buffer as Fidl. |
+| `powershell-mode` |  | Edit this buffer as Powershell. |
+| `ld-mode` |  | Edit this buffer as LD. |
+| `hy-mode` |  | Edit this buffer as Hy. |
+| `hyprlang-mode` |  | Edit this buffer as Hyprlang. |
+| `tcl-mode` |  | Edit this buffer as TCL. |
+| `supercollider-mode` |  | Edit this buffer as Supercollider. |
+| `rpmspec-mode` |  | Edit this buffer as Rpmspec. |
+| `pkgbuild-mode` |  | Edit this buffer as Pkgbuild. |
+| `helm-mode` |  | Edit this buffer as Helm. |
+| `glimmer-mode` |  | Edit this buffer as Glimmer. |
+| `ohm-mode` |  | Edit this buffer as Ohm. |
+| `earthfile-mode` |  | Edit this buffer as Earthfile. |
+| `adl-mode` |  | Edit this buffer as Adl. |
+| `ldif-mode` |  | Edit this buffer as Ldif. |
+| `xtc-mode` |  | Edit this buffer as XTC. |
+| `move-mode` |  | Edit this buffer as Move. |
+| `pest-mode` |  | Edit this buffer as Pest. |
+| `elisp-mode` |  | Edit this buffer as Elisp. |
+| `gjs-mode` |  | Edit this buffer as Gjs. |
+| `gts-mode` |  | Edit this buffer as Gts. |
+| `gherkin-mode` |  | Edit this buffer as Gherkin. |
+| `thrift-mode` |  | Edit this buffer as Thrift. |
+| `circom-mode` |  | Edit this buffer as Circom. |
+| `snakemake-mode` |  | Edit this buffer as Snakemake. |
+| `cylc-mode` |  | Edit this buffer as Cylc. |
+| `quint-mode` |  | Edit this buffer as Quint. |
+| `spade-mode` |  | Edit this buffer as Spade. |
+| `amber-mode` |  | Edit this buffer as Amber. |
+| `koto-mode` |  | Edit this buffer as Koto. |
+| `gpr-mode` |  | Edit this buffer as Gpr. |
+| `vento-mode` |  | Edit this buffer as Vento. |
+| `nginx-mode` |  | Edit this buffer as Nginx. |
+| `codeql-mode` |  | Edit this buffer as Codeql. |
+| `gren-mode` |  | Edit this buffer as Gren. |
+| `ghostty-mode` |  | Edit this buffer as Ghostty. |
+| `tera-mode` |  | Edit this buffer as Tera. |
+| `fga-mode` |  | Edit this buffer as Fga. |
+| `csv-mode` |  | Edit this buffer as CSV. |
+| `yara-mode` |  | Edit this buffer as Yara. |
+| `ink-mode` |  | Edit this buffer as Ink. |
+| `sourcepawn-mode` |  | Edit this buffer as Sourcepawn. |
+| `vim-mode` |  | Edit this buffer as Vim. |
+| `tlaplus-mode` |  | Edit this buffer as Tlaplus. |
+| `werk-mode` |  | Edit this buffer as Werk. |
+| `debian-mode` |  | Edit this buffer as Debian. |
+| `pug-mode` |  | Edit this buffer as Pug. |
+| `dunstrc-mode` |  | Edit this buffer as Dunstrc. |
+| `rust-format-args-mode` |  | Edit this buffer as Rust Format Args. |
+| `rust-format-args-macro-mode` |  | Edit this buffer as Rust Format Args Macro. |
+| `clarity-mode` |  | Edit this buffer as Clarity. |
+| `alloy-mode` |  | Edit this buffer as Alloy. |
+| `luau-mode` |  | Edit this buffer as Luau. |
+| `caddyfile-mode` |  | Edit this buffer as Caddyfile. |
+| `properties-mode` |  | Edit this buffer as Properties. |
+| `robots.txt-mode` |  | Edit this buffer as Robots Txt. |
+| `pip-requirements-mode` |  | Edit this buffer as Pip Requirements. |
+| `kconfig-mode` |  | Edit this buffer as Kconfig. |
+| `doxyfile-mode` |  | Edit this buffer as Doxyfile. |
+| `cross-config-mode` |  | Edit this buffer as Cross Config. |
+| `git-cliff-config-mode` |  | Edit this buffer as Git Cliff Config. |
+| `cython-mode` |  | Edit this buffer as Cython. |
+| `shellcheckrc-mode` |  | Edit this buffer as Shellcheckrc. |
+| `strictdoc-mode` |  | Edit this buffer as Strictdoc. |
+| `docker-bake-mode` |  | Edit this buffer as Docker Bake. |
+| `gitlab-ci-mode` |  | Edit this buffer as Gitlab Ci. |
+| `wikitext-mode` |  | Edit this buffer as Wikitext. |
+| `slisp-mode` |  | Edit this buffer as Slisp. |
+| `nearley-mode` |  | Edit this buffer as Nearley. |
+| `kcl-mode` |  | Edit this buffer as Kcl. |
+| `bovex-mode` |  | Edit this buffer as Bovex. |
+| `haxe-mode` |  | Edit this buffer as Haxe. |
+| `basic-mode` |  | Edit this buffer as Basic. |
+| `freebasic-mode` |  | Edit this buffer as Freebasic. |
+| `scfg-mode` |  | Edit this buffer as Scfg. |
+| `sgf-mode` |  | Edit this buffer as Sgf. |
+| `ripple-mode` |  | Edit this buffer as Ripple. |
+| `woodpecker-ci-mode` |  | Edit this buffer as Woodpecker Ci. |
+| `chuck-mode` |  | Edit this buffer as Chuck. |
+| `qmv-mode` |  | Edit this buffer as Qmv. |
+| `klog-mode` |  | Edit this buffer as Klog. |
+| `styx-mode` |  | Edit this buffer as Styx. |
+| `tilt-mode` |  | Edit this buffer as Tilt. |
+| `gnuplot-mode` |  | Edit this buffer as Gnuplot. |
+| `ebnf-mode` |  | Edit this buffer as Ebnf. |
+| `drools-mode` |  | Edit this buffer as Drools. |
+| `proverif-mode` |  | Edit this buffer as Proverif. |
+| `ptx-mode` |  | Edit this buffer as Ptx. |
+| `tql-mode` |  | Edit this buffer as Tql. |
+| `moonbit-mode` |  | Edit this buffer as Moonbit. |
+| `concerto-mode` |  | Edit this buffer as Concerto. |
+| `puppet-mode` |  | Edit this buffer as Puppet. |
+| `p-mode` |  | Edit this buffer as P. |
+| `xwiki-mode` |  | Edit this buffer as Xwiki. |
+| `varlink-mode` |  | Edit this buffer as Varlink. |
+| `metamath-mode` |  | Edit this buffer as Metamath. |
+| `batch-mode` |  | Edit this buffer as Batch. |
+<!-- helix-catalogue: end -->
 
 ## Help
 

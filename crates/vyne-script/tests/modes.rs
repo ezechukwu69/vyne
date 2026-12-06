@@ -40,7 +40,8 @@ fn a_file_s_name_chooses_its_mode() {
         ("/a.md", "markdown-mode"),
         ("/a.txt", "text-mode"),
         ("/init.scm", "scheme-mode"),
-        ("/Makefile", "fundamental-mode"),
+        ("/a.unknown", "fundamental-mode"),
+        ("/Makefile", "make-mode"),
     ] {
         visit(&mut s, path, "");
         s.settle();
@@ -570,6 +571,13 @@ fn language_health_lists_each_language_with_its_grammar_and_servers() {
     assert!(line("Rust ").contains("rust (yes)"), "{text}");
     assert!(line("Rust ").contains("rust-analyzer"), "{text}");
     assert!(line("Shell ").contains("fake-sh (not installed)"), "{text}");
-    assert!(line("HTML ").contains(" - "), "{text}");
+    assert!(
+        line("HTML ").contains("html (built when first opened)"),
+        "{text}"
+    );
+    assert!(
+        line("Zig ").contains("zig (built when first opened)"),
+        "{text}"
+    );
     assert!(line("Python ").contains("pyright"), "{text}");
 }

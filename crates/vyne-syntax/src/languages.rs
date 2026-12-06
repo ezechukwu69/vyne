@@ -102,6 +102,9 @@ pub struct Language {
     injecting: OnceLock<Result<Query, String>>,
     /// The language of the text within lines of this one.
     within: Option<&'static str>,
+    /// Whether, of two highlight patterns for one part, the earlier counts, as in
+    /// Helix's queries, and not the later.
+    first_wins: bool,
 }
 
 impl std::fmt::Debug for Language {
@@ -115,6 +118,10 @@ impl std::fmt::Debug for Language {
 static LOADED: RwLock<Vec<&'static Language>> = RwLock::new(Vec::new());
 
 impl Language {
+    pub(crate) fn first_wins(&self) -> bool {
+        self.first_wins
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -444,10 +451,18 @@ pub fn load(
             versions.end()
         ));
     }
-    let read = |file: &str| match fs::read_to_string(queries.join(file)) {
-        Ok(found) => Ok(Some(found)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("{file}: {error}")),
+    // A catalogued grammar has Helix's queries, not those of its source, if Helix
+    // has highlights for it.
+    let catalogued = crate::catalogue::find(name);
+    let catalogued = catalogued.filter(|entry| entry.query("highlights.scm").is_some());
+    let first_wins = catalogued.is_some();
+    let read = |file: &str| match catalogued {
+        Some(entry) => Ok(entry.query(file).map(str::to_owned)),
+        None => match fs::read_to_string(queries.join(file)) {
+            Ok(found) => Ok(Some(found)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("{file}: {error}")),
+        },
     };
     let source = read("highlights.scm")?;
     let source = source.ok_or_else(|| format!("no highlights.scm in {}", queries.display()))?;
@@ -467,6 +482,7 @@ pub fn load(
         highlights: Ok(highlights),
         highlight_source: String::leak(source),
         within: None,
+        first_wins,
     };
     let mut loaded = LOADED.write().unwrap_or_else(PoisonError::into_inner);
     loaded.push(Box::leak(Box::new(language)));
@@ -496,6 +512,7 @@ pub fn language(name: &str) -> Option<&'static Language> {
             injections: built.injections,
             injecting: OnceLock::new(),
             within: built.within,
+            first_wins: false,
         }
     }))
 }
@@ -529,7 +546,12 @@ pub fn add_query(name: &str, kind: Kind, added: &str) -> Result<(), String> {
     }
     // Alone first, so that what is wrong is said of the lines given.
     Query::new(&old.grammar, added).map_err(|error| error.to_string())?;
-    let both: &'static str = String::leak(format!("{held}\n{added}\n"));
+    // What is added counts before what is there.
+    let both = match kind == Kind::Highlights && old.first_wins {
+        true => format!("{added}\n{held}\n"),
+        false => format!("{held}\n{added}\n"),
+    };
+    let both: &'static str = String::leak(both);
     let mut new = Language {
         name: old.name,
         grammar: old.grammar.clone(),
@@ -542,6 +564,7 @@ pub fn add_query(name: &str, kind: Kind, added: &str) -> Result<(), String> {
         injections: old.injections,
         injecting: OnceLock::new(),
         within: old.within,
+        first_wins: old.first_wins,
     };
     match kind {
         Kind::Highlights => {

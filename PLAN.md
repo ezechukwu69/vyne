@@ -3955,12 +3955,15 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       was taken (it asks for diagnostics by registering them after it starts); HTML's
       and CSS's find nothing unless given settings, which are now their defaults; shell's
       needs ShellCheck for diagnostics, and answers hover without it)
-- [ ] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
+- [x] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
       list them: a catalogue of each one's grammar source (for `install-grammar`, so
       none is compiled into Vyne), queries, major mode, file patterns, comment form and
       default language server, with a command that installs a grammar the first time
-      its file is opened (asked for by the owner on 2026-12-03; the queries' licences
-      and how their capture names map onto Vyne's faces are to be checked first)
+      its file is opened (asked for by the owner on 2026-12-03, and on 2026-12-06 to
+      match Helix's catalogue: 314 modes and 280 grammars, each built and its queries
+      loaded, written by `scripts/helix-catalogue.py`; Helix's queries are MPL-2.0,
+      [0032](docs/decisions/0032-helix-languages.md); Mint and bovex have no grammar
+      anywhere; these languages are not indented by their syntax and list no symbols)
 - [x] Several language servers declared for a language, of which the one installed is
       started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
       change, with a setting to name one outright and to run more than one at once;

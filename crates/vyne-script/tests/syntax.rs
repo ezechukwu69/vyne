@@ -474,3 +474,88 @@ fn the_changed_parts_of_a_diff_are_gone_to_in_turn() {
     s.run("M-n");
     assert_eq!(s.heard().last().unwrap(), "No differences in this buffer");
 }
+
+#[test]
+fn helix_s_languages_have_modes_and_grammars() {
+    let mut s = Server::new();
+    // One whose grammar is built in uses it.
+    visit(&mut s, "/a.rkt", "(define x 1)");
+    assert_eq!(grammar(&s), Some("scheme"));
+    // Others name a grammar of the catalogue, there to be built.
+    s.command(
+        "say-grammar",
+        "C-t",
+        "(message! cx (buffer-setting cx 'grammar))",
+    );
+    for (path, mode, expected) in [
+        ("/a.zig", "zig-mode", "zig"),
+        ("/a.ex", "elixir-mode", "elixir"),
+        ("/index.html", "html-mode", "html"),
+        ("/Dockerfile", "dockerfile-mode", "dockerfile"),
+    ] {
+        visit(&mut s, path, "x");
+        s.heard();
+        s.run("C-t");
+        assert_eq!(s.heard(), [expected], "{path}");
+        let window = s.editor.session(common::A).unwrap().window();
+        let open = s.editor.buffer(window.buffer).unwrap();
+        assert_eq!(open.modes().major.as_deref(), Some(mode), "{path}");
+        assert!(s.eval(&format!("(%grammar-source \"{expected}\")")).is_ok());
+    }
+    s.command(
+        "say-source",
+        "C-t",
+        "(message! cx (car (%grammar-source \"zig\")))",
+    );
+    s.heard();
+    s.run("C-t");
+    assert_eq!(
+        s.heard(),
+        ["https://github.com/tree-sitter-grammars/tree-sitter-zig"]
+    );
+}
+
+/// A grammar of the catalogue built before is loaded when a file of it is opened.
+/// VYNE_TEST_CATALOGUE_GRAMMARS names where `every_grammar_of_the_catalogue` built
+/// them; the test does nothing without.
+#[test]
+fn a_catalogued_grammar_built_before_is_loaded_for_its_file() {
+    let Ok(under) = std::env::var("VYNE_TEST_CATALOGUE_GRAMMARS") else {
+        return;
+    };
+    let mut s = Server::new();
+    s.eval(&format!("(set-setting! 'grammar-directory \"{under}\")"))
+        .unwrap();
+    visit(&mut s, "/a.zig", "const x = 1;\n");
+    s.settle();
+    assert_eq!(grammar(&s), Some("zig"));
+}
+
+/// A file whose grammar is not built has it built beside the editor, and is then
+/// parsed by it. VYNE_TEST_CATALOGUE_GRAMMARS is as above; the source is taken
+/// from the copy there, so nothing is fetched.
+#[test]
+fn a_file_s_grammar_is_built_when_it_is_opened() {
+    let Ok(built) = std::env::var("VYNE_TEST_CATALOGUE_GRAMMARS") else {
+        return;
+    };
+    // A grammar no other test loads: one loaded lasts as long as the process.
+    let under = std::env::temp_dir().join(format!("vyne-fetched-{}", std::process::id()));
+    let mut s = Server::new();
+    s.eval(&format!(
+        "(set-setting! 'grammar-directory \"{}\")
+         (set-setting! 'grammar-fetching #t)
+         (set! %grammar-sources (hash-insert %grammar-sources \"gleam\" (list \"{built}/gleam/source\" \"\" \"\")))",
+        under.display()
+    ))
+    .unwrap();
+    visit(&mut s, "/a.gleam", "pub fn main() { 1 }\n");
+    common::until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, line)| line.contains("Installed the grammar gleam"))
+    });
+    s.settle();
+    assert_eq!(grammar(&s), Some("gleam"));
+    std::fs::remove_dir_all(under).unwrap();
+}

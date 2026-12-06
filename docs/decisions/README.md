@@ -36,6 +36,7 @@ the code and output behind them.
 | [0029](0029-packages.md) | Packages are Git commits named in a lockfile, loaded before the init file | Accepted |
 | [0030](0030-embedded-terminal.md) | The embedded terminal: Vyne owns the process, an emulator behind one trait owns the screen | Proposed; the library awaits the owner |
 | [0031](0031-spelling.md) | Spelling is checked by the `spellbook` crate over a bundled Hunspell dictionary | Accepted |
+| [0032](0032-helix-languages.md) | Helix's languages are a catalogue of grammars built on first use, with Helix's queries | Accepted |
 
 ## Reproducing the evidence
 

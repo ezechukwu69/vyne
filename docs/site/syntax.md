@@ -40,6 +40,32 @@ These are built in, each with a [major mode](modes.md) that names it:
 Two more are used within others: `markdown-inline` for the text within lines of
 Markdown, and [`comment`](#tags-in-comments) for what is within comments.
 
+### Helix's languages
+
+Every other language [Helix](https://helix-editor.com) knows, about 290 of them, has a
+major mode too, named after it (`zig-mode`, `elixir-mode`, `dockerfile-mode`), with its
+file names, comment form and language servers. Their grammars are not compiled into
+Vyne. The first time you open a file of one, Vyne fetches its grammar's source at the
+commit Helix names, compiles it with your C compiler, as for
+[grammars of your own](#grammars-of-your-own), and colours the file once it is built.
+Each is built once and kept. `M-x install-grammar` builds one by name at any time.
+
+A grammar is native code from its repository, which runs with all of your permissions.
+To build none by themselves, turn the setting off:
+
+```scheme
+(set-setting! 'grammar-fetching #f)
+```
+
+Their highlight, injection and text-object queries are Helix's (MPL-2.0), so the
+earlier of two patterns for one part counts, as Helix has it. Their capture names are
+coloured by the same faces as the built-in grammars'. Helix's indents and symbols are
+not used, so these languages are not indented by their syntax and list no symbols.
+
+`M-x language-health` lists every language with its grammar and whether it is built,
+and its language servers and whether each is installed. Mint and bovex have no
+grammar anywhere, so their modes only name their files.
+
 ## Choosing a buffer's grammar
 
 The setting `grammar` names it. A mode sets it, and you can set it for the files whose
