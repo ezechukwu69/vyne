@@ -357,6 +357,18 @@ impl Editor {
         self.decorations.of(buffer)
     }
 
+    /// What decorations have to say of where a session's cursor is: the first hover
+    /// content whose bytes hold it.
+    #[must_use]
+    pub fn decoration_hover(&self, session: SessionId) -> Option<crate::markdown::Rendered> {
+        let (buffer, _, head) = self.cursor_place(session)?;
+        let said = self.decorations(buffer).iter().find(|one| {
+            matches!(one.kind, crate::decorate::Kind::Hover { start, end }
+                if (start..end).contains(&head))
+        })?;
+        Some(crate::markdown::render(&said.text)).filter(|said| !said.text.is_empty())
+    }
+
     /// The accessible name of a status item that can be clicked, if it can be.
     #[must_use]
     pub fn segment_action(&self, name: &str) -> Option<&str> {

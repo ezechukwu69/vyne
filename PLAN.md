@@ -2235,8 +2235,10 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
-- [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
-      lines above code, hover content (built except hover content; clicks on rows above
+- [x] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
+      lines above code, hover content (done 2026-12-06 with `decorate-hover!`: stored
+      Markdown over a range, not a procedure as the plan sketched, so views run no script;
+      shown beside the cursor, as Vyne's clients have no mouse hover; clicks on rows above
       code with a command and moving with edits done 2026-12-04, see
       [plugin-ui](docs/site/plugin-ui.md#marks-on-text-status-items-and-the-context-menu))
 - [x] Images through the support from M12; no free drawing (done 2026-12-01: the `image` element, `(image options)`, drawn by both clients)

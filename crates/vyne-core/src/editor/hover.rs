@@ -36,7 +36,7 @@ pub(super) struct Hovered {
 
 impl Editor {
     /// Where a session's cursor is, if its keys go to its text.
-    fn cursor_place(&self, session: SessionId) -> Option<Place> {
+    pub(super) fn cursor_place(&self, session: SessionId) -> Option<Place> {
         let state = self.sessions.get(&session)?;
         if state.prompt.is_some() || state.search.is_some() || state.menu.is_some() {
             return None;

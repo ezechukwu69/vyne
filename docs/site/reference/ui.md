@@ -130,6 +130,20 @@ Example:
 (column (list 'gap 1) (text "one") (text "two"))
 ```
 
+## `decorate-hover!`
+
+```scheme
+(decorate-hover! cx buffer key start end text)
+```
+
+Show text (Markdown, at most 4,096 bytes) beside the cursor while it is within bytes start up to end of the buffer of a name; the same key replaces it. It grows and shrinks with the text as a range does. Owner and limits as decorate-line!.
+
+Example:
+
+```scheme
+(decorate-hover! cx "main.rs" "todo" 10 14 "Left for later")
+```
+
 ## `decorate-line!`
 
 ```scheme

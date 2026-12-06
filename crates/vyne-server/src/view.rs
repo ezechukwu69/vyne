@@ -1090,7 +1090,11 @@ type Size = (usize, usize);
 
 /// What a command shows beside the cursor, in as many rows as fit in half the window.
 fn shown_popup(editor: &Editor, session: SessionId, (high, wide): Size) -> Option<Popup> {
-    let said = editor.shown_at_cursor(session)?;
+    said_popup(editor.shown_at_cursor(session)?, (high, wide))
+}
+
+/// Text beside the cursor, in as many rows as fit in half the window.
+fn said_popup(said: &vyne_core::markdown::Rendered, (high, wide): Size) -> Option<Popup> {
     // A client that has not said how wide its window is has no columns.
     let columns = match wide {
         0 => BESIDE,
@@ -1124,7 +1128,10 @@ fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
     if over.is_some() {
         return over;
     }
-    let help = editor.signature(session)?;
+    let Some(help) = editor.signature(session) else {
+        // What a plugin says of the cursor's place, when nothing else is there.
+        return said_popup(&editor.decoration_hover(session)?, size);
+    };
     let mut rows = vec![PopupRow {
         text: help.label.clone(),
         mark: help

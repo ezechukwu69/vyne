@@ -636,6 +636,15 @@
 (define (undecorate! cx buffer . key)
   (%ui-undecorate! cx buffer (%ui-owner) (if (null? key) "" (%name (car key)))))
 
+(%document! "decorate-hover!"
+            "ui"
+            "cx buffer key start end text"
+            "Show text (Markdown, at most 4,096 bytes) beside the cursor while it is within bytes start up to end of the buffer of a name; the same key replaces it. It grows and shrinks with the text as a range does. Owner and limits as decorate-line!."
+            "(decorate-hover! cx \"main.rs\" \"todo\" 10 14 \"Left for later\")")
+
+(define (decorate-hover! cx buffer key start end text)
+  (%ui-decorate! cx buffer (%ui-owner) (%name key) "hover" 0 start end text "" ""))
+
 ;;; Items of the status line that can be clicked, and the context menu.
 
 ;; The command of each clickable status item: name -> (owner command).

@@ -338,6 +338,25 @@ fn decorations_follow_the_edits_of_the_text_they_are_on() {
     assert!(found.iter().all(|one| one.line == 2));
 }
 
+#[test]
+fn hover_content_is_beside_a_cursor_within_its_text() {
+    let mut s = Server::new();
+    visit(&mut s, "/h.txt", "abc def\n");
+    s.command(
+        "mark",
+        "C-c 1",
+        r#"(decorate-hover! cx (buffer-name cx) 'h 4 7 "**def** said")"#,
+    );
+    s.run("C-c 1");
+    let said = |s: &Server| s.editor.decoration_hover(common::A).map(|said| said.text);
+    s.run("M-<");
+    assert_eq!(said(&s), None);
+    s.run("C-f C-f C-f C-f");
+    assert_eq!(said(&s).as_deref(), Some("def said"));
+    s.run("C-e");
+    assert_eq!(said(&s), None);
+}
+
 const FORM: &str = r#"
 (define-component "form"
   (lambda (state)
