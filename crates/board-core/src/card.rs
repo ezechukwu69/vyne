@@ -399,9 +399,28 @@ impl Card {
         Ok(())
     }
 
-    /// A draft is ready: it joins the queue.
+    /// A draft is ready: it joins the queue, and goes straight to the agent chosen for it,
+    /// if one was.
     pub fn promote(&mut self, now: u64) -> Result<(), CardError> {
-        self.go(Action::Promote, now)
+        self.go(Action::Promote, now)?;
+        if self.assignee.is_some() {
+            self.go(Action::Assign, now)?;
+        }
+        Ok(())
+    }
+
+    /// Names the agent a draft goes to once it is promoted. It stays a draft: nothing is
+    /// offered or started until then.
+    pub fn choose(&mut self, agent: &str, now: u64) -> Result<(), CardError> {
+        if self.status != Status::Draft {
+            return Err(CardError::Illegal {
+                status: self.status,
+                action: Action::Assign,
+            });
+        }
+        self.assignee = Some(agent.to_owned());
+        self.updated_ms = now;
+        Ok(())
     }
 
     /// Moves the card to `stage`. A draft stays a draft; any other card is queued again

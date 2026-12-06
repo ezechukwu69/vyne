@@ -511,11 +511,6 @@ fn a_draft_is_never_routed_offered_or_claimed_until_promoted() {
             .call("claim", json!({ "session_id": session, "card_id": card }))
             .is_err()
     );
-    assert!(
-        rig.engine
-            .call("board.assign", json!({ "card_id": card, "agent": "codex" }))
-            .is_err()
-    );
     // Promoting it is a move out of the drafts: the rules route it, and it is offered.
     rig.ok(
         "board.move_card",
@@ -675,4 +670,45 @@ fn projects_see_and_touch_only_their_own_cards() {
         rig.ok("board.import_settings", json!({ "project": "/q" }))["depth"],
         7
     );
+}
+
+#[test]
+fn a_draft_keeps_the_agent_chosen_and_goes_to_it_once_promoted() {
+    let rig = Rig::new();
+    let session = rig.session("claude");
+    rig.rule("/p", build_to("codex"));
+    let card = rig.draft("/p", "build", "Ready later");
+    rig.ok(
+        "board.assign",
+        json!({ "card_id": card, "agent": "claude" }),
+    );
+    // Still a draft: nobody is offered it yet.
+    assert_eq!(rig.status(card), "draft");
+    assert_eq!(rig.detail(card)["card"]["assignee"], "claude");
+    let work = rig.ok("next_work", json!({ "session_id": session }));
+    assert_eq!(work["cards"], json!([]));
+    // Promoted, it goes to the agent chosen, not to the rule's.
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": card, "stage": "build", "draft": false }),
+    );
+    assert_eq!(rig.status(card), "assigned");
+    assert_eq!(rig.detail(card)["card"]["assignee"], "claude");
+    let work = rig.ok("next_work", json!({ "session_id": session }));
+    assert_eq!(work["cards"][0]["id"], card);
+    // With no session of that agent, it waits for one, which the Board starts.
+    let other = rig.draft("/p", "build", "For codex");
+    rig.ok(
+        "board.assign",
+        json!({ "card_id": other, "agent": "codex", "model": "gpt-5" }),
+    );
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": other, "stage": "build", "draft": false }),
+    );
+    assert_eq!(rig.status(other), "waiting_for_agent");
+    assert_eq!(rig.detail(other)["card"]["assignee"], "codex");
+    let starts = rig.ok("board.wake", json!({ "tabs": [] }))["starts"].clone();
+    assert_eq!(starts[0]["agent"], "codex", "{starts}");
+    assert_eq!(starts[0]["model"], "gpt-5", "{starts}");
 }

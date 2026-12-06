@@ -1941,11 +1941,6 @@ impl Context<'_> {
                 if let Some(host) = &host {
                     check_host(host)?;
                 }
-                if draft && assignee.is_some() {
-                    return Err(Error::refused(
-                        "a draft has no agent: promote it, and the rules give it one",
-                    ));
-                }
                 if !detail.is_empty() {
                     text("detail", &detail, TEXT)?;
                 }
@@ -1972,6 +1967,10 @@ impl Context<'_> {
                 )?;
                 if draft {
                     card.shelve(self.now)?;
+                    if let Some(agent) = assignee {
+                        text("assignee", &agent, 100)?;
+                        card.choose(&agent, self.now)?;
+                    }
                     self.save(tx, &card, "card.drafted", None)?;
                 } else if let Some(agent) = assignee {
                     text("assignee", &agent, 100)?;
@@ -2004,6 +2003,7 @@ impl Context<'_> {
                 card.restage(stage, self.now)?;
                 if was_draft && !draft {
                     card.promote(self.now)?;
+                    self.settle(tx, &mut card)?;
                 }
                 self.save(tx, &card, "card.moved", None)?;
                 tx.place_card(&card, before)?;
@@ -2028,7 +2028,10 @@ impl Context<'_> {
                     orchestrator::name("model", model)?;
                 }
                 let mut card = self.card(tx, card_id)?;
-                if card.status == Status::NeedsYou {
+                // A draft keeps the agent chosen, and goes to it once it is promoted.
+                if card.status == Status::Draft {
+                    card.choose(&agent, self.now)?;
+                } else if card.status == Status::NeedsYou {
                     card.pick(&agent, self.now)?;
                     // The orchestrator's question about whom to pick is answered.
                     tx.withdraw_questions(card.id)?;
