@@ -562,6 +562,7 @@ command next-diff
 command next-error
 command next-function
 command next-line
+command next-misspelling
 command next-popup
 command next-syntax-capture
 command open-link
@@ -593,6 +594,7 @@ command previous-diff
 command previous-error
 command previous-function
 command previous-line
+command previous-misspelling
 command previous-syntax-capture
 command process-monitor
 command process-monitor-close
@@ -689,6 +691,9 @@ command shrink-window-horizontally
 command signature-help
 command snippet-next-place
 command snippet-previous-place
+command spell-add-word
+command spell-correct
+command spell-ignore-word
 command split-window-below
 command split-window-right
 command start-activate
@@ -746,6 +751,7 @@ command toggle-inline-diagnostics
 command toggle-popup
 command toggle-read-only
 command toggle-relative-line-numbers
+command toggle-spell-check
 command toml-mode
 command transpose-chars
 command transpose-words
@@ -1197,6 +1203,7 @@ face menu-selected
 face merge-base
 face merge-ours
 face merge-theirs
+face misspelling
 face muted
 face number
 face prompt
@@ -2038,6 +2045,9 @@ setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean
 setting spacing integer
+setting spell-check boolean
+setting spell-language string
+setting spell-scopes string
 setting start-screen boolean
 setting status-line boolean
 setting status-line-height integer

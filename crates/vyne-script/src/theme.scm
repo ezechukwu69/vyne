@@ -445,6 +445,7 @@
         (%fore "diagnostic-warning" "#f2c97d" "underline")
         (%fore "diagnostic-info" "#74b8ff" "underline")
         (%fore "diagnostic-unused" "#868fa2" "underline")
+        (%fore "misspelling" "#f2c97d" "underline")
         (%back "isearch" "#2a2140" "underline")
         (%back "lazy-highlight" "#142439"))
   (%blame (list "#151821" "#1a1f2b") "#ffab7a" "#e4e7ee" "#6f788a" "#74b8ff" "#f2c97d"
@@ -531,6 +532,7 @@
         (%fore "diagnostic-warning" "#805000" "underline")
         (%fore "diagnostic-info" "#1857b0" "underline")
         (%fore "diagnostic-unused" "#5a6272" "underline")
+        (%fore "misspelling" "#805000" "underline")
         (%back "isearch" "#efe5fb" "underline")
         (%back "lazy-highlight" "#e5effd"))
   (%blame (list "#f5f6f8" "#eef0f4") "#9a420a" "#1a1e27" "#737c8d" "#1857b0" "#805000"

@@ -10,7 +10,7 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 40] = [
+const ADDED: [(&str, &str); 41] = [
     ("ui-heading", "text"),
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
@@ -23,6 +23,7 @@ const ADDED: [(&str, &str); 40] = [
     ("diagnostic-warning", "warning"),
     ("diagnostic-info", "info"),
     ("diagnostic-unused", "comment"),
+    ("misspelling", "warning"),
     ("git-added", "success"),
     ("git-changed", "warning"),
     ("git-removed", "error"),
@@ -163,7 +164,8 @@ fn the_themes_are_the_colours_of_the_design() {
                 || face_name.starts_with("diagnostic-")
                 || face_name == SEARCH_FACE
                 || face_name == "link"
-                || face_name == "compile-place";
+                || face_name == "compile-place"
+                || face_name == "misspelling";
             assert_eq!(face.underline, underlined, "{face_name}");
             assert!(!face.italic, "{face_name}");
         }
@@ -660,6 +662,8 @@ fn a_setting_can_differ_by_mode_and_buffer() {
         let open = s.editor.buffer(window.buffer).unwrap();
         let own = s.editor.local_settings(open);
         own.into_iter()
+            // The spelling Vyne gives text modes is not what the test sets.
+            .filter(|(name, _)| !name.starts_with("spell-"))
             .map(|(name, value)| (name.to_owned(), value.clone()))
             .collect::<Vec<_>>()
     };

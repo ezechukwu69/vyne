@@ -4394,6 +4394,62 @@ Example:
 (hash-keys->list %sources)
 ```
 
+## `%spell-add-word!`
+
+```scheme
+(%spell-add-word! word)
+```
+
+Keep a word in the personal dictionary, a file in the state directory, and accept it in every language.
+
+Example:
+
+```scheme
+(lambda () (%spell-add-word! "vyne"))
+```
+
+## `%spell-check`
+
+```scheme
+(%spell-check language text scopes)
+```
+
+Return where the words of a text that the dictionary of a language lacks start and end, as a flat list of positions, counting bytes. Scopes, if not empty, are the starts and ends of the stretches of the text to check, in a flat list. At most 3,000 words are checked. The language is en\_US, which comes with Vyne, or the path of a Hunspell dictionary's .aff or .dic file.
+
+Example:
+
+```scheme
+(%spell-check "en_US" "a quik fox" (list))
+```
+
+## `%spell-ignore-word!`
+
+```scheme
+(%spell-ignore-word! word)
+```
+
+Accept a word in every language until Vyne stops.
+
+Example:
+
+```scheme
+(lambda () (%spell-ignore-word! "vyne"))
+```
+
+## `%spell-suggest`
+
+```scheme
+(%spell-suggest language word)
+```
+
+Return what a word may have been meant as in the dictionary of a language, best first, at most nine.
+
+Example:
+
+```scheme
+(%spell-suggest "en_US" "quik")
+```
+
 ## `%stretches`
 
 ```scheme

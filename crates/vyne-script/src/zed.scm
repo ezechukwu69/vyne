@@ -52,6 +52,7 @@
     (list "diagnostic-warning" "foreground" "warning")
     (list "diagnostic-info" "foreground" "info")
     (list "diagnostic-unused" "foreground" "syntax.comment")
+    (list "misspelling" "foreground" "warning")
     (list "lazy-highlight" "background" "search.match_background")
     (list "terminal-background" "background" "terminal.background")
     (list "terminal-foreground" "foreground" "terminal.foreground")

@@ -490,6 +490,9 @@ fn run_example(command: &Command) {
             "No location list",
             "No tag has been looked up",
             "This is for ",
+            // Spelling, in a buffer that is not checked, and turned on in one.
+            "Spelling is off in this buffer",
+            "Spelling on in this buffer",
             // No program was granted anything, nor has edited.
             "No program has ",
         ];

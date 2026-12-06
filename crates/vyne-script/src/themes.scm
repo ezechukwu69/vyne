@@ -100,6 +100,7 @@
           (%fore "diagnostic-warning" (c "warning") "underline")
           (%fore "diagnostic-info" (c "info") "underline")
           (%fore "diagnostic-unused" (c "comment") "underline")
+          (%fore "misspelling" (c "warning") "underline")
           (%back "isearch" (c "merge-theirs") "underline")
           (%back "lazy-highlight" (c "merge-ours")))))
 

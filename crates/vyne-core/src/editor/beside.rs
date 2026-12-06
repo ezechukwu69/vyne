@@ -16,6 +16,7 @@ use crate::modes::{
 };
 use crate::script::{Action, ScriptCall, ScriptOutcome, Ticket};
 use crate::status::STATUS_HOOK;
+use crate::ui::UiAction;
 
 /// How many runs in a row may fail before a hook is switched off.
 const FAILURES: u8 = 3;
@@ -244,13 +245,15 @@ impl Editor {
                 for text in outcome.messages.clone() {
                     effects.push(Effect::Message { session, text });
                 }
-                // What linters found on a pause is kept too: it changes no text.
+                // What linters found on a pause is kept too: it changes no text. So are
+                // marks on the text, such as misspellings, while it is as the run read it.
                 let segments = |action| {
                     matches!(
                         action,
                         &Action::SetSegment { .. }
                             | &Action::SetKeyRow(_)
                             | &Action::Project(ProjectAction::Linted { .. })
+                            | &Action::Ui(UiAction::Decorate { .. } | UiAction::Undecorate { .. })
                     )
                 };
                 if outcome.actions.iter().all(segments) {
@@ -295,6 +298,19 @@ impl Editor {
             }) = action
             {
                 self.linted(*buffer, *version, source.clone(), found.clone());
+            }
+        }
+        let Some(open) = self.buffers.get_mut(&buffer) else {
+            return true;
+        };
+        // Marks are placed by the bytes the run read: they are dropped once it has moved on.
+        if open.buffer.version() == base {
+            for action in &outcome.actions {
+                if let Action::Ui(ui @ (UiAction::Decorate { .. } | UiAction::Undecorate { .. })) =
+                    action
+                {
+                    let _ = self.apply_surface(ui.clone());
+                }
             }
         }
         let Some(open) = self.buffers.get_mut(&buffer) else {
