@@ -767,6 +767,7 @@ fn engine(
     crate::remote_directories::register(&mut engine);
     crate::http::register(&mut engine);
     crate::forge::register(&mut engine);
+    crate::topics::register(&mut engine);
     crate::suggest::register(&mut engine);
     crate::projects::register(&mut engine);
     crate::tags::register(&mut engine);

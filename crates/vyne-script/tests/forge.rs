@@ -145,6 +145,26 @@ fn answer(
         .unwrap_or(1);
     let body = match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/user") => json!({"login": "me"}),
+        ("POST", "/graphql") if body.contains("pullRequests(") => {
+            json!({"data": {"repository": {"pullRequests": {"nodes": [{
+                "number": 7, "isDraft": false, "reviewDecision": "REVIEW_REQUIRED",
+                "headRefName": "feature", "baseRefName": "main",
+                "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}]}}}})
+        }
+        ("GET", "/repos/acme/widgets/issues") => json!([
+            {"number": 88, "title": "Status is \u{1b}[31mslow", "body": "4 s to open.", "state": "open",
+             "user": {"login": "ben"}, "labels": [{"name": "bug"}], "assignees": [{"login": "sam"}],
+             "updated_at": "2026-12-02T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"},
+            {"number": 7, "title": "Fix the bug", "state": "open", "user": {"login": "alice"},
+             "pull_request": {}, "updated_at": "2026-12-01T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"}]),
+        ("GET", "/repos/acme/widgets/issues/88") => json!(
+            {"number": 88, "title": "Status is slow", "body": "4 s to open.", "state": "open",
+             "user": {"login": "ben"}, "labels": [{"name": "bug"}], "assignees": [{"login": "sam"}],
+             "updated_at": "2026-12-02T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"}),
+        ("GET", "/repos/acme/widgets/issues/88/comments") => json!([
+            {"user": {"login": "sam"}, "body": "# Seen\nStatus now runs on a task.", "created_at": "2026-12-02T10:00:00Z"}]),
+        ("POST", "/repos/acme/widgets/issues/88/comments") => json!({"id": 1}),
         ("GET", "/repos/acme/widgets/pulls") => json!([{"number": 7}]),
         ("GET", "/repos/acme/widgets/pulls/7") => json!({
             "title": "Fix \u{1b}[31mthe\u{1b}[0m bug", "body": "Line one\nline two", "user": {"login": "alice"},
@@ -3110,4 +3130,84 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
     no_token_anywhere(&s);
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
+}
+
+fn rows_of(s: &Server, surface: &str, model: &str) -> Vec<String> {
+    s.editor
+        .surfaces()
+        .by_name(surface)
+        .map(|found| {
+            found
+                .shown("table", model)
+                .iter()
+                .map(|one| one.row.text.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn lists_are_read_into_a_store_that_opens_offline_and_a_comment_is_sent_only_when_asked() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-topics");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+    s.run("t");
+    assert_eq!(rows_of(&s, list, "topics"), ["#88"]);
+    let store = r.0.join(".git/vyne/forge/acme-widgets.json");
+    let kept = std::fs::read_to_string(&store).unwrap();
+    assert!(
+        kept.contains("Status is slow") && !kept.contains(TOKEN),
+        "{kept}"
+    );
+
+    // The issue, from the store and then as the forge has it.
+    s.run("RET");
+    s.settle();
+    until(&mut s, |s| {
+        buffer_text(s, "*forge: #88*").is_some_and(|text| text.contains("runs on a task"))
+    });
+    let text = buffer_text(&s, "*forge: #88*").unwrap();
+    assert!(text.starts_with("#88  Status is slow  open"), "{text}");
+    assert!(text.contains("  # Seen"), "{text}");
+
+    let posts = |bodies: &Mutex<Vec<Sent>>| {
+        let all = bodies.lock().unwrap();
+        all.iter()
+            .filter(|(method, path, _)| method == "POST" && path.ends_with("/comments"))
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(posts(&bodies).is_empty());
+    // A comment kept with C-c C-k is a draft on disk, and comes back; C-c C-c sends it.
+    s.run("c");
+    open_asked(&mut s);
+    s.enter(A, "Tried it.");
+    s.run("C-c C-k");
+    let drafts = r.0.join(".git/vyne/forge/drafts.json");
+    assert!(
+        std::fs::read_to_string(&drafts)
+            .unwrap()
+            .contains("Tried it.")
+    );
+    assert!(posts(&bodies).is_empty());
+    s.run("c");
+    open_asked(&mut s);
+    assert!(s.text().contains("\nTried it."), "{}", s.text());
+    s.run("C-c C-c");
+    until(&mut s, |_| !posts(&bodies).is_empty());
+    assert!(
+        posts(&bodies)[0].contains("Tried it."),
+        "{:?}",
+        posts(&bodies)
+    );
+    until(&mut s, |_| {
+        !std::fs::read_to_string(&drafts)
+            .unwrap()
+            .contains("Tried it.")
+    });
 }

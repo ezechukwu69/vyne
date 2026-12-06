@@ -33,6 +33,7 @@ mod tags;
 mod tasks;
 mod terminals;
 mod tools;
+mod topics;
 mod ui;
 mod vcaskpass;
 mod vcbisect;

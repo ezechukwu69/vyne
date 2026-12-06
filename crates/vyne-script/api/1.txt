@@ -879,6 +879,35 @@ command vc-file-history-older
 command vc-file-history-restore
 command vc-file-history-restored
 command vc-file-history-whole
+command vc-forge
+command vc-forge-acted
+command vc-forge-activate
+command vc-forge-compose-cancel
+command vc-forge-compose-finish
+command vc-forge-compose-mode
+command vc-forge-filter
+command vc-forge-filtered
+command vc-forge-merge-menu
+command vc-forge-merge-read
+command vc-forge-mine
+command vc-forge-mode
+command vc-forge-new-issue
+command vc-forge-new-pull
+command vc-forge-note-activate
+command vc-forge-note-done
+command vc-forge-note-mute
+command vc-forge-note-read
+command vc-forge-notes-done
+command vc-forge-notes-refresh
+command vc-forge-notes-unread
+command vc-forge-notifications
+command vc-forge-notifications-mode
+command vc-forge-refresh
+command vc-forge-refreshed
+command vc-forge-state
+command vc-forge-tab
+command vc-forge-topic-mode
+command vc-forge-words-given
 command vc-g7-acted
 command vc-g7-confirm
 command vc-g7-named
@@ -1113,6 +1142,18 @@ command vc-status
 command vc-status-mode
 command vc-status-read
 command vc-toggle-fold
+command vc-topic-assign
+command vc-topic-browse
+command vc-topic-checked-out
+command vc-topic-checkout
+command vc-topic-close
+command vc-topic-comment
+command vc-topic-done
+command vc-topic-edit
+command vc-topic-labels
+command vc-topic-refresh
+command vc-topic-review
+command vc-topic-reviewers
 command vc-unstage
 command vc-unstage-all
 command vc-visit
@@ -1939,6 +1980,10 @@ mode vc-commits-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
 mode vc-file-history-mode major
+mode vc-forge-compose-mode major
+mode vc-forge-mode major
+mode vc-forge-notifications-mode major
+mode vc-forge-topic-mode major
 mode vc-jj-mode major
 mode vc-jj-ops-mode major
 mode vc-jj-show-mode major

@@ -210,6 +210,11 @@ pub(crate) struct Listed<T> {
 /// Gitea (R3) implement the same trait. Every method waits for the network, so it is
 /// called in a task. A forge says plainly what it lacks.
 pub(crate) trait Forge {
+    /// The backend of issues, pull requests and notifications (`topics.rs`), which only
+    /// GitHub has yet.
+    fn github(&self) -> Option<&GitHub> {
+        None
+    }
     /// The login of whoever the token is for.
     fn login(&self) -> Result<String, String>;
     /// The number of the open pull request whose head is the branch, if any.
@@ -393,6 +398,7 @@ pub(crate) struct Located {
     pub branch: String,
     /// The branch on the remote it follows, else its own name.
     pub upstream: String,
+    pub remote: String,
 }
 
 fn git_line(root: &Path, arguments: &[&str]) -> Option<String> {
@@ -401,7 +407,7 @@ fn git_line(root: &Path, arguments: &[&str]) -> Option<String> {
     Some(said).filter(|said| !said.is_empty())
 }
 
-fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
+pub(crate) fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
     let branch = git_line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
     let config = |key: &str| {
         (!branch.is_empty())
@@ -433,6 +439,7 @@ fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
         kind,
         branch,
         upstream,
+        remote,
     })
 }
 
@@ -565,7 +572,11 @@ fn login_command(host: &str, kind: &str) -> String {
 }
 
 /// The forge of a repository's remote, with the token it is asked with.
-fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn Forge>), String> {
+pub(crate) fn connect(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+) -> Result<(Located, Box<dyn Forge>), String> {
     let located = locate(root, hosts)?;
     let testing = !base.is_empty();
     if testing && !loopback(base) {
@@ -624,11 +635,11 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
     Ok((located, Box::new(github)))
 }
 
-struct GitHub {
-    rest: String,
+pub(crate) struct GitHub {
+    pub(crate) rest: String,
     graphql: String,
     token: String,
-    repo: Repo,
+    pub(crate) repo: Repo,
     login: OnceLock<String>,
 }
 
@@ -666,6 +677,8 @@ fn answer(response: Response) -> Result<Value, String> {
             .map(|(_, value)| value.as_str())
     };
     match response.status {
+        204 | 205 => Ok(Value::Null),
+        200..=299 if response.body.is_empty() => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| "GitHub's answer could not be read".to_owned()),
         401 => Err("GitHub did not accept the token: sign in again (gh auth login)".to_owned()),
@@ -748,7 +761,7 @@ pub(crate) fn paged(
 }
 
 impl GitHub {
-    fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
+    pub(crate) fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
         let headers = [
             ("authorization".to_owned(), format!("Bearer {}", self.token)),
             (
@@ -769,16 +782,16 @@ impl GitHub {
         .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
-    fn get(&self, path: &str) -> Result<Value, String> {
+    pub(crate) fn get(&self, path: &str) -> Result<Value, String> {
         self.send("GET", &format!("{}{path}", self.rest), "")
     }
 
-    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+    pub(crate) fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
         self.send("POST", &format!("{}{path}", self.rest), &body.to_string())
     }
 
     /// A GraphQL query or mutation. Its values are variables, never part of its text.
-    fn graph(&self, query: &str, variables: &Value) -> Result<Value, String> {
+    pub(crate) fn graph(&self, query: &str, variables: &Value) -> Result<Value, String> {
         let body = json!({"query": query, "variables": variables});
         let got = self.send("POST", &self.graphql, &body.to_string())?;
         if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
@@ -792,13 +805,18 @@ impl GitHub {
         Ok(got)
     }
 
-    fn prefix(&self) -> String {
+    pub(crate) fn prefix(&self) -> String {
         format!("/repos/{}/{}", self.repo.owner, self.repo.name)
     }
 
     /// The items of a list that comes in pages of `per`, up to `most`, and whether more
     /// were left.
-    fn pages(&self, path: &str, per: usize, most: usize) -> Result<(Vec<Value>, bool), String> {
+    pub(crate) fn pages(
+        &self,
+        path: &str,
+        per: usize,
+        most: usize,
+    ) -> Result<(Vec<Value>, bool), String> {
         paged(|path| self.get(path), path, per, most)
     }
 
@@ -983,6 +1001,10 @@ fn github_merge(got: &Value) -> Merge {
 }
 
 impl Forge for GitHub {
+    fn github(&self) -> Option<&GitHub> {
+        Some(self)
+    }
+
     fn login(&self) -> Result<String, String> {
         if let Some(login) = self.login.get() {
             return Ok(login.clone());
@@ -1632,7 +1654,7 @@ fn keeps_viewed(kind: &str) -> bool {
 }
 
 /// A call that waits for the network may only be made in a task.
-fn in_task(name: &str) -> Result<(), String> {
+pub(crate) fn in_task(name: &str) -> Result<(), String> {
     if crate::tasks::on_task() {
         Ok(())
     } else {
@@ -1642,7 +1664,7 @@ fn in_task(name: &str) -> Result<(), String> {
     }
 }
 
-fn root_of(root: &str) -> Result<&Path, String> {
+pub(crate) fn root_of(root: &str) -> Result<&Path, String> {
     let path = Path::new(root);
     if path.is_absolute() {
         Ok(path)
@@ -1686,7 +1708,7 @@ fn unix_of(time: &str) -> Option<i64> {
 
 /// How long before `now` (seconds since 1970) a time was, in a few words; its date when it
 /// is a month or more ago, or when it is not a time.
-fn ago(created: &str, now: i64) -> String {
+pub(crate) fn ago(created: &str, now: i64) -> String {
     let date = || created.chars().take(10).collect::<String>();
     let Some(then) = unix_of(created) else {
         return date();
@@ -1718,6 +1740,7 @@ pub(crate) fn register(engine: &mut Engine) {
             kind,
             branch,
             upstream,
+            ..
         } = found;
         Ok::<_, String>(vec![
             kind.to_owned(),

@@ -145,6 +145,9 @@
     (set! rows (cons row rows)))
   (for-each (lambda (line) (add! line (list "head")))
             (vc-head-lines (car status) (hash-ref view "recent")))
+  ;; The pull request of the branch, from the forge's local store only: never the network.
+  (let ([pull (with-handler (lambda (failure) "") (forge-pull-line (hash-ref view "root") (setting 'forge-hosts)))])
+    (unless (equal? pull "") (add! (string-append "Pull:     " pull) (list "head"))))
   (for-each (lambda (line) (add! line (list "head")))
             (vc-operation-lines (hash-ref view "operation")))
   (for-each
@@ -8198,7 +8201,7 @@
   ;; By name, so that the status buffer of a Jujutsu repository, which is also *vc: <repo>*,
   ;; has them too.
   (apply font-lock! name (list "pattern" "^\\*vc: ") pattern face group))
-(vc-colour "vc-head" "^(Head:|Upstream:)" 'muted 1)
+(vc-colour "vc-head" "^(Head:|Upstream:|Pull:)" 'muted 1)
 (vc-colour "vc-branch" "^Head:\\s+(\\S+)" 'success 1)
 (vc-colour "vc-upstream" "^Upstream:\\s+(\\S+)" 'info 1)
 (vc-colour "vc-operation" "^(Rebasing:|Merging:|Cherry-picking:|Reverting:|Bisecting:).*$" 'warning)
@@ -11069,3 +11072,833 @@
                (and (> count 0) (string-append (number->string count) (if (= count 1) " conflict" " conflicts")))))))
 
 (define-reload! "vc-jj-mode" "vc-jj-reread")
+
+
+;;; Issues, pull requests and notifications (M26)
+
+;; Rust reads the forge into a store in the git directory (topics.rs) and does the writes;
+;; this draws the store, so the screens open with no network. Nothing is sent but by a key
+;; the user pressed and, for what others see at once (open, merge, close), a yes.
+
+(define-major-mode "vc-forge-mode" "Forge" "The pull requests and issues of the repository's forge."
+  (list))
+(define-major-mode "vc-forge-topic-mode" "Forge topic" "One issue or pull request and its comments."
+  (list))
+(define-major-mode "vc-forge-notifications-mode" "Forge notifications" "What your forge tells you of."
+  (list))
+(define-major-mode "vc-forge-compose-mode" "Forge message"
+  "Write for the forge. C-c C-c sends it, C-c C-k keeps it as a draft."
+  (list "FORGE_EDITMSG"))
+
+;; By buffer name: root, tab ("pulls" or "issues"), which states are shown, only mine,
+;; and the records read.
+(define vc-forges (hash))
+;; By buffer name: root, number and the records.
+(define vc-topics (hash))
+(define (vc-forge-put! table name key value)
+  (hash-insert table name (hash-insert (hash-ref table name) key value)))
+
+(define (vc-forge-hosts) (setting 'forge-hosts))
+(define (vc-forge-fields records kind)
+  (map cdr (filter (lambda (record) (equal? (car record) kind)) records)))
+(define (vc-forge-repo records) (car (vc-forge-fields records "repo")))
+(define (vc-forge-repo-name records)
+  (define repo (vc-forge-repo records))
+  (string-append (list-ref repo 2) "/" (list-ref repo 3)))
+(define (vc-forge-forge-name records) (if (equal? (car (vc-forge-repo records)) "github") "GitHub" (car (vc-forge-repo records))))
+
+;; Runs a Rust function that waits for the network; the command named gets the tag, then
+;; "ok" and what it returned, or "failed" and why.
+(define (vc-forge-task! cx what done tag thunk)
+  (start-task! cx what done
+               (lambda ()
+                 ;; A task can carry only a flat list of strings.
+                 (with-handler (lambda (failure) (list tag "failed" (vc-g7-plain failure)))
+                               (let ([got (thunk)])
+                                 (cons tag (cons "ok" (if (list? got) got (list got)))))))))
+
+;; The repository the cursor is in: of a forge buffer, else as the status has it.
+(define (vc-forge-root cx)
+  (define name (buffer-name cx))
+  (cond
+    [(hash-try-get vc-forges name) (hash-ref (hash-ref vc-forges name) "root")]
+    [(hash-try-get vc-topics name) (hash-ref (hash-ref vc-topics name) "root")]
+    [(hash-try-get vc-reviews name) (hash-ref (hash-ref vc-reviews name) "root")]
+    [else (let ([found (vc-review-forge cx)]) (and found (car found)))]))
+
+;; --- the list
+
+(define (vc-forge-check-cell checks)
+  (cond [(equal? checks "success") (list "✓" "success")]
+        [(equal? checks "failure") (list "✗" "error")]
+        [(equal? checks "pending") (list "…" "warning")]
+        [else (list "" "text")]))
+
+(define (vc-forge-review-cell topic)
+  (define review (list-ref topic 7))
+  (cond [(equal? (list-ref topic 4) "merged") (list "merged" "muted")]
+        [(equal? (list-ref topic 4) "closed") (list "closed" "muted")]
+        [(equal? (list-ref topic 5) "true") (list "draft" "muted")]
+        [(equal? review "requested") (list "● you: requested" "warning")]
+        [(equal? review "approved") (list "● approved" "success")]
+        [(equal? review "changes") (list "changes requested" "error")]
+        [(equal? review "required") (list "needs review" "muted")]
+        [else (list "" "text")]))
+
+(define (vc-forge-mine? topic login)
+  (or (equal? (list-ref topic 2) "")
+      (equal? (list-ref topic 3) login)
+      (equal? (list-ref topic 7) "requested")
+      (member login (split-many (list-ref topic 9) ", "))))
+
+(define (vc-forge-row topic)
+  (define pull? (equal? (list-ref topic 1) "true"))
+  (append
+   (list (list-ref topic 0) "" (string-append "#" (list-ref topic 0)) "" #f "info"
+         (list (list-ref topic 2) "text")
+         (list (list-ref topic 3) "muted"))
+   (if pull?
+       (list (vc-forge-check-cell (list-ref topic 6)) (vc-forge-review-cell topic))
+       (list (list (list-ref topic 8) "info") (list (list-ref topic 4) "muted")))
+   (list (list (list-ref topic 14) "muted"))))
+
+(define (vc-forge-draw-list! cx name)
+  (define view (hash-ref vc-forges name))
+  (define records (hash-ref view "records"))
+  (define repo (vc-forge-repo records))
+  (define pulls? (equal? (hash-ref view "tab") "pulls"))
+  (define state (hash-ref view "state"))
+  (define all (vc-forge-fields records "topic"))
+  (define open (filter (lambda (t) (equal? (list-ref t 4) "open")) all))
+  (define shown
+    (filter (lambda (t)
+              (and (equal? (equal? (list-ref t 1) "true") pulls?)
+                   (or (equal? state "all") (equal? (equal? (list-ref t 4) "open") (equal? state "open")))
+                   (or (not (hash-ref view "mine")) (vc-forge-mine? t (list-ref repo 5)))))
+            all))
+  (define (count pull?) (length (filter (lambda (t) (equal? (equal? (list-ref t 1) "true") pull?)) open)))
+  (define unread (filter (lambda (n) (equal? (list-ref n 2) "true")) (vc-forge-fields records "note")))
+  (define since (list-ref repo 4))
+  (ui-model-set! cx name "topics" (map vc-forge-row shown))
+  ;; The cursor stays on its row, else goes to the first, so that RET opens something.
+  (let ([kept (with-handler (lambda (failure) "") (ui-model-cursor cx name "topics"))])
+    (when (and (pair? shown) (not (member kept (map car shown))))
+      (ui-model-view! cx name "topics" (car (car shown)) (list))))
+  (ui-set-state!
+   cx name
+   (hash 'what "forge" 'root (hash-ref view "root")
+         'columns (if pulls? (list "#" "Title" "Author" "Checks" "Review" "Updated")
+                      (list "#" "Title" "Author" "Labels" "State" "Updated"))
+         'title (string-append
+                 (vc-forge-forge-name records) "  " (vc-forge-repo-name records)
+                 "   " (if pulls? "[Pull requests " " Pull requests ") (number->string (count #t)) (if pulls? "]" " ")
+                 "  " (if pulls? " Issues " "[Issues ") (number->string (count #f)) (if pulls? " " "]")
+                 "   Notifications " (number->string (length unread))
+                 "   " (number->string (length shown)) " shown: " state
+                 (if (hash-ref view "mine") ", mine" ""))
+         'note (string-append
+                (hash-ref view "notice")
+                (if (equal? since "") "Nothing is cached yet: g reads the forge."
+                    (string-append "Cached " since " in .git/vyne/forge · works offline · g refreshes"))
+                "\nRET open · / filter · S sort · f open/closed/all · m mine · t pull requests/issues · c new pull request · i new issue · o check out · N notifications"))))
+
+(define-component "vc-forge"
+  (lambda (state)
+    (column
+     (list 'gap 1)
+     (text (hash-ref state 'title) 'face 'ui-muted 'wrap #t)
+     (ui-table "topics" (hash-ref state 'columns) 'label "Pull requests and issues" 'rows 20
+               'on-activate "vc-forge-activate")
+     (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
+  #f
+  (hash 'what "forge" 'root "" 'title "" 'note "" 'columns (list "#" "Title") 'rows (list)))
+
+(define (vc-forge-notice! cx name text)
+  (when (hash-try-get vc-forges name)
+    (set! vc-forges (vc-forge-put! vc-forges name "notice" (if (equal? text "") "" (string-append text "\n"))))
+    (vc-forge-draw-list! cx name)))
+
+(define (vc-forge-refresh! cx name what)
+  (define view (hash-ref vc-forges name))
+  (define root (hash-ref view "root"))
+  (define hosts (vc-forge-hosts))
+  (define base vc-forge-base)
+  (vc-forge-notice! cx name (string-append "Reading the " (if (equal? what "") "forge" what) "..."))
+  (vc-forge-task! cx "vc forge refresh" "vc-forge-refreshed" name
+                  (lambda () (forge-refresh root hosts base what))))
+
+(define-command "vc-forge-refreshed" "vc" "Show what a task read from the forge."
+  "M-x v c - f o r g e - r e f r e s h e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (cond
+      [(not (hash-try-get vc-forges name)) #f]
+      [(equal? (cadr data) "failed") (vc-forge-notice! cx name (caddr data))]
+      [else
+       (set! vc-forges (vc-forge-put! vc-forges name "records" (vc-review-records (cddr data))))
+       (vc-forge-notice! cx name "")
+       (vc-forge-draw-list! cx name)])))
+
+;; Opens the list from the store, then reads the forge if it was never read.
+(define (vc-forge-open! cx root)
+  (define records (with-handler (lambda (failure) (message! cx (vc-g7-plain failure)) #f)
+                                (vc-review-records (forge-cached root (vc-forge-hosts)))))
+  (when records
+    (define name (string-append "*forge: " (vc-forge-repo-name records) "*"))
+    (define old (hash-try-get vc-forges name))
+    (set! vc-forges
+          (hash-insert vc-forges name
+                       (hash "root" root "records" records "notice" ""
+                             "tab" (if old (hash-ref old "tab") "pulls")
+                             "state" (if old (hash-ref old "state") "open")
+                             "mine" (if old (hash-ref old "mine") #f))))
+    (%declare-mode-files! name "vc-forge-mode")
+    (ui-open! cx "vc-forge" name)
+    (vc-forge-draw-list! cx name)
+    (when (equal? (list-ref (vc-forge-repo records) 4) "")
+      (vc-forge-refresh! cx name ""))))
+
+(define-command "vc-forge" "vc"
+  "Show the repository's pull requests and issues from the local store, which opens with no network; g reads what changed from the forge."
+  "N"
+  (lambda (cx)
+    (define root (vc-forge-root cx))
+    (when root (vc-forge-open! cx root))))
+
+(define (vc-forge-view cx)
+  (or (hash-try-get vc-forges (buffer-name cx))
+      (begin (message! cx "Not the forge's list") #f)))
+
+(define-command "vc-forge-refresh" "vc" "Read what changed on the forge." "g"
+  (lambda (cx) (when (vc-forge-view cx) (vc-forge-refresh! cx (buffer-name cx) ""))))
+
+(define (vc-forge-set! cx key change)
+  (define view (vc-forge-view cx))
+  (when view
+    (set! vc-forges (vc-forge-put! vc-forges (buffer-name cx) key (change (hash-ref view key))))
+    (vc-forge-draw-list! cx (buffer-name cx))))
+
+(define-command "vc-forge-tab" "vc" "Switch between the pull requests and the issues." "t"
+  (lambda (cx) (vc-forge-set! cx "tab" (lambda (tab) (if (equal? tab "pulls") "issues" "pulls")))))
+(define-command "vc-forge-state" "vc" "Show the open ones, the closed ones, or all." "f"
+  (lambda (cx) (vc-forge-set! cx "state" (lambda (state) (cond [(equal? state "open") "closed"] [(equal? state "closed") "all"] [else "open"])))))
+(define-command "vc-forge-mine" "vc" "Show only yours: written by you, assigned to you or waiting for your review." "m"
+  (lambda (cx) (vc-forge-set! cx "mine" not)))
+
+(define-command "vc-forge-filter" "vc" "Search the list: show only the rows with the text that is typed." "/"
+  (lambda (cx) (prompt-text! cx "Search: " "vc-forge-filtered" "")))
+(define-command "vc-forge-filtered" "vc" "Filter the forge's list by the text typed."
+  "M-x v c - f o r g e - f i l t e r e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (when (and answer (vc-forge-view cx))
+      (ui-model-filter! cx (buffer-name cx) "topics" answer))))
+
+;; The number the cursor is on: a row of the list, or the topic shown.
+(define (vc-forge-number cx)
+  (define name (buffer-name cx))
+  (define view (hash-try-get vc-topics name))
+  (cond
+    [view (hash-ref view "number")]
+    [(hash-try-get vc-forges name)
+     (let ([key (with-handler (lambda (failure) "") (ui-model-cursor cx name "topics"))])
+       (string->number key))]
+    [(hash-try-get vc-reviews name) (hash-ref (hash-ref vc-reviews name) "number")]
+    [else #f]))
+
+(define-command "vc-forge-activate" "vc" "Open the issue or pull request of the row."
+  "M-x v c - f o r g e - a c t i v a t e RET"
+  (lambda (cx)
+    (define view (vc-forge-view cx))
+    (define number (and view (string->number (to-string (cadr (command-data cx))))))
+    (when number (vc-topic-open! cx (hash-ref view "root") number))))
+
+;; --- one topic
+
+(define (vc-topic-lines records)
+  (define topic (car (vc-forge-fields records "topic")))
+  (define pull? (equal? (list-ref topic 1) "true"))
+  (define (indent text) (map (lambda (line) (string-append "  " line)) (split-many text "\n")))
+  (append
+   (list (string-append "#" (list-ref topic 0) "  " (list-ref topic 2) "  " (list-ref topic 4)
+                        (if (equal? (list-ref topic 5) "true") " (draft)" ""))
+         (string-append "opened by " (list-ref topic 3) " · " (list-ref topic 15)
+                        (if (equal? (list-ref topic 8) "") "" (string-append "   Labels " (list-ref topic 8)))
+                        (if (equal? (list-ref topic 9) "") "" (string-append "   Assignee " (list-ref topic 9))))
+         "")
+   (if pull? (list (string-append (list-ref topic 11) " → " (list-ref topic 10)) "") (list))
+   (list (string-append (list-ref topic 3) " · " (list-ref topic 15)))
+   (indent (if (equal? (list-ref topic 13) "") "(no description)" (list-ref topic 13)))
+   (apply append
+          (map (lambda (comment)
+                 (cons "" (cons (string-append (car comment) " · " (cadr comment)) (indent (caddr comment)))))
+               (vc-forge-fields records "comment")))
+   (list ""
+         (string-append "c comment · l labels · a assign · x close or reopen · e edit · o open on the web · g refresh"
+                        (if pull? " · R review · b check out · M merge · v ask reviewers" "")))))
+
+(define (vc-topic-draw! cx name records)
+  (set! vc-topics (vc-forge-put! vc-topics name "records" records))
+  (undecorate! cx name)
+  (set-buffer-text! cx name (string-append (string-join (vc-topic-lines records) "\n") "\n")))
+
+(define (vc-topic-read! cx name)
+  (define view (hash-ref vc-topics name))
+  (define root (hash-ref view "root"))
+  (define number (hash-ref view "number"))
+  (define hosts (vc-forge-hosts))
+  (define base vc-forge-base)
+  (vc-forge-task! cx "vc forge topic" "vc-topic-done" name
+                  (lambda () (forge-topic root hosts base number))))
+
+(define (vc-topic-open! cx root number)
+  (define name (string-append "*forge: #" (number->string number) "*"))
+  (define cached (with-handler (lambda (failure) #f)
+                               (vc-review-records (forge-topic-cached root (vc-forge-hosts) number))))
+  (set! vc-topics (hash-insert vc-topics name (hash "root" root "number" number "records" (list))))
+  (%declare-mode-files! name "vc-forge-topic-mode")
+  (if cached
+      (vc-topic-draw! cx name cached)
+      (set-buffer-text! cx name (string-append "Reading #" (number->string number) "...\n")))
+  (display-buffer cx name)
+  (vc-topic-read! cx name))
+
+(define-command "vc-topic-done" "vc" "Show the topic a task read." "M-x v c - t o p i c - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (cond
+      [(not (hash-try-get vc-topics name)) #f]
+      ;; What the store had stays on the screen: it is still true as of when it was read.
+      [(equal? (cadr data) "failed") (message! cx (caddr data))]
+      [else (vc-topic-draw! cx name (vc-review-records (cddr data)))])))
+
+(define-command "vc-topic-refresh" "vc" "Read the issue or pull request again." "g"
+  (lambda (cx) (when (hash-try-get vc-topics (buffer-name cx)) (vc-topic-read! cx (buffer-name cx)))))
+
+;; The fields of the topic the cursor is on, from the store, or #f.
+(define (vc-forge-topic cx)
+  (define root (vc-forge-root cx))
+  (define number (and root (vc-forge-number cx)))
+  (define records (and number (with-handler (lambda (failure) #f)
+                                            (vc-review-records (forge-topic-cached root (vc-forge-hosts) number)))))
+  (if records
+      (cons root (car (vc-forge-fields records "topic")))
+      (begin (message! cx "No issue or pull request here") #f)))
+
+(define-command "vc-topic-browse" "vc" "Open the issue or pull request on its forge's page." "o"
+  (lambda (cx)
+    (define found (vc-forge-topic cx))
+    (when found
+      (with-handler (lambda (failure) (message! cx "The forge gave no address to open"))
+                    (open-link! cx (list-ref (cdr found) 12))))))
+
+;; --- doing things
+
+;; One write, in a task; the draft it came from (a key, or "") is forgotten only if it
+;; succeeds.
+;; What each write in flight was, by the number its task answers with.
+(define vc-forge-sent (hash))
+
+(define (vc-forge-act! cx root action number a b c draft)
+  (define hosts (vc-forge-hosts))
+  (define base vc-forge-base)
+  (message! cx "Sending...")
+  (define id (number->string (hash-length vc-forge-sent)))
+  (set! vc-forge-sent (hash-insert vc-forge-sent id (list root number draft action c)))
+  (vc-forge-task! cx "vc forge send" "vc-forge-acted" id
+                  (lambda () (forge-act root hosts base action number a b c))))
+
+;; Reads again every forge buffer of the repository, from the store.
+(define (vc-forge-redraw! cx root)
+  (for-each
+   (lambda (name)
+     (define view (hash-ref vc-forges name))
+     (when (and (equal? (hash-ref view "root") root) (ui-state name))
+       (set! vc-forges (vc-forge-put! vc-forges name "records" (vc-review-records (forge-cached root (vc-forge-hosts)))))
+       (vc-forge-draw-list! cx name)))
+   (hash-keys->list vc-forges))
+  (for-each
+   (lambda (name)
+     (define view (hash-ref vc-topics name))
+     (when (and (equal? (hash-ref view "root") root) (buffer-id cx name))
+       (with-handler (lambda (failure) #f)
+                     (vc-topic-draw! cx name (vc-review-records (forge-topic-cached root (vc-forge-hosts) (hash-ref view "number")))))))
+   (hash-keys->list vc-topics))
+  (vc-forge-notes-draw! cx))
+
+(define-command "vc-forge-acted" "vc" "Say how a write to the forge went."
+  "M-x v c - f o r g e - a c t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define tag (hash-ref vc-forge-sent (car data)))
+    (define root (car tag))
+    (define draft (list-ref tag 2))
+    (cond
+      [(equal? (cadr data) "failed")
+       (message! cx (string-append (caddr data) (if (equal? draft "") "" " · your text is kept: write at the same place again")))]
+      [else
+       (unless (equal? draft "") (forge-draft! root draft ""))
+       (define said (caddr data))
+       (unless (equal? said "") (message! cx said))
+       (define action (list-ref tag 3))
+       (define made (string->number (cadddr data)))
+       ;; What follows the first write: reviewers of a new pull request, the branch of a
+       ;; merged one.
+       (cond
+         [(and (equal? action "pull") (not (equal? vc-forge-reviewers "")))
+          (define who vc-forge-reviewers)
+          (set! vc-forge-reviewers "")
+          (vc-forge-act! cx root "reviewers" made who "" "" "")]
+         [(and (equal? action "merge") (not (equal? vc-forge-delete "")))
+          (define branch vc-forge-delete)
+          (set! vc-forge-delete "")
+          (vc-forge-act! cx root "delete-branch" 0 branch "" "" "")])
+       (vc-forge-redraw! cx root)])))
+
+(define vc-forge-reviewers "")
+(define vc-forge-delete "")
+
+;; --- composing
+
+;; What is being written: root, kind, number, the draft's key, and the buffer it came from.
+(define vc-forge-writing (hash))
+
+(define (vc-forge-compose! cx root kind number heading initial)
+  (define key (string-append kind " " (number->string number)))
+  (define existing (buffer-id cx "FORGE_EDITMSG"))
+  (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define kept (with-handler (lambda (failure) (message! cx (vc-g7-plain failure)) "") (forge-draft root key)))
+  (define text (if (equal? kept "") initial kept))
+  (define path
+    (vc-git-write-message
+     root "FORGE_EDITMSG"
+     (string-append heading "\n# These heading lines are left out. C-c C-c sends it, C-c C-k keeps it as a draft.\n\n"
+                    text (if (or (equal? text "") (ends-with? text "\n")) "" "\n"))))
+  (set! vc-forge-writing (hash "root" root "kind" kind "number" number "key" key "buffer" (buffer-name cx)))
+  (open-file! cx path))
+
+;; Only the heading's lines are left out: below it, "#" begins a Markdown heading.
+(define (vc-forge-written cx)
+  (define id (buffer-id cx "FORGE_EDITMSG"))
+  (and id
+       (trim (string-join
+              (let loop ([lines (split-many (buffer-substring-of cx id 0 (buffer-size-of cx id)) "\n")])
+                (if (and (pair? lines) (starts-with? (car lines) "#")) (loop (cdr lines)) lines))
+              "\n"))))
+
+(define (vc-forge-compose-close! cx)
+  (define id (buffer-id cx "FORGE_EDITMSG"))
+  (define back (hash-try-get vc-forge-writing "buffer"))
+  (when id (discard-buffer! cx id (buffer-version cx id)))
+  (set! vc-forge-writing (hash))
+  (when (and back (buffer-id cx back)) (display-buffer cx back)))
+
+;; The first line, and the rest.
+(define (vc-forge-split text)
+  (define lines (split-many text "\n"))
+  (list (trim (car lines)) (trim (string-join (cdr lines) "\n"))))
+
+(define-command "vc-forge-compose-cancel" "vc" "Close what is being written and keep it as a draft." "C-c C-k"
+  (lambda (cx)
+    (define text (vc-forge-written cx))
+    (define root (hash-try-get vc-forge-writing "root"))
+    (when (and text root)
+      (forge-draft! root (hash-ref vc-forge-writing "key") text)
+      (vc-forge-compose-close! cx)
+      (message! cx (if (equal? text "") "Cancelled" "Kept as a draft: it comes back when you write here again")))))
+
+;; The "Name: value" lines at the head of a new pull request's text, and what follows them.
+(define (vc-forge-header text)
+  (let loop ([lines (split-many text "\n")] [found (hash)])
+    (cond
+      [(null? lines) (list found "")]
+      [(or (starts-with? (car lines) "Base:") (starts-with? (car lines) "Draft:") (starts-with? (car lines) "Reviewers:"))
+       (define parts (split-many (car lines) ":"))
+       (loop (cdr lines) (hash-insert found (car parts) (trim (string-join (cdr parts) ":"))))]
+      [else (list found (trim (string-join lines "\n")))])))
+
+(define-command "vc-forge-compose-finish" "vc"
+  "Send what was written to the forge; opening and merging a pull request ask first. A failure keeps the text as a draft."
+  "C-c C-c"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define text (vc-forge-written cx))
+    (define root (hash-try-get vc-forge-writing "root"))
+    (cond
+      [(and answer (not (equal? answer "yes"))) (message! cx "Not sent: the text is still here")]
+      [(not (and text root)) (message! cx "There is nothing being written")]
+      [(equal? text "") (message! cx "There is no text to send")]
+      [else
+       (define kind (hash-ref vc-forge-writing "kind"))
+       (define number (hash-ref vc-forge-writing "number"))
+       (define key (hash-ref vc-forge-writing "key"))
+       (define repo (with-handler (lambda (failure) "the forge") (list-ref (forge-of root (vc-forge-hosts)) 1)))
+       ;; Kept before it is sent, so that no failure loses it.
+       (forge-draft! root key text)
+       (cond
+         [(member kind (list "comment" "issue" "edit"))
+          (vc-forge-compose-close! cx)
+          (if (equal? kind "comment")
+              (vc-forge-act! cx root "comment" number text "" "" key)
+              (let ([parts (vc-forge-split text)])
+                (vc-forge-act! cx root kind number (car parts) (cadr parts) "" key)))]
+         [(equal? kind "pull")
+          (define header (vc-forge-header text))
+          (define fields (car header))
+          (define parts (vc-forge-split (cadr header)))
+          (define facts (forge-pull-draft root (vc-forge-hosts)))
+          (define onto (or (hash-try-get fields "Base") (list-ref facts 1)))
+          (define head (list-ref facts 0))
+          (define draft (equal? (hash-try-get fields "Draft") "yes"))
+          (cond
+            [(equal? (list-ref facts 2) "")
+             (message! cx (string-append (list-ref facts 6) " is not on " (list-ref facts 5)
+                                         " as it is here: push it first (P in the status buffer), then C-c C-c"))]
+            [(equal? (car parts) "") (message! cx "There is no title: the line after Reviewers")]
+            [(not answer)
+             (vc-review-ask! cx "vc-forge-compose-finish"
+                             (string-append "Open " (if draft "a draft pull request " "the pull request ") head " → " onto " on " repo "?")
+                             (list))]
+            [else
+             (set! vc-forge-reviewers (or (hash-try-get fields "Reviewers") ""))
+             (vc-forge-compose-close! cx)
+             (vc-forge-act! cx root "pull" 0 (car parts) (cadr parts)
+                            (string-append head " " onto " " (if draft "draft" "ready")) key)])]
+         [(equal? kind "merge")
+          (define method (hash-ref vc-forge-writing "method"))
+          (define branch (hash-ref vc-forge-writing "head"))
+          (define delete (hash-ref vc-forge-writing "delete"))
+          (cond
+            [(not answer)
+             (vc-review-ask! cx "vc-forge-compose-finish"
+                             (string-append (cond [(equal? method "squash") "Squash and merge #"] [(equal? method "rebase") "Rebase and merge #"] [else "Merge #"])
+                                            (number->string number) " into " (hash-ref vc-forge-writing "base") " on " repo
+                                            (if delete (string-append ", then delete " branch) "") "? Vyne can't undo a merge.")
+                             (list))]
+            [else
+             (define sha (hash-ref vc-forge-writing "sha"))
+             (set! vc-forge-delete (if delete branch ""))
+             (vc-forge-compose-close! cx)
+             (vc-forge-act! cx root "merge" number method sha (if (equal? method "rebase") "" text) key)])])])))
+
+(define-command "vc-topic-comment" "vc" "Write a comment on the issue or pull request." "c"
+  (lambda (cx)
+    (define found (vc-forge-topic cx))
+    (when found
+      (define number (string->number (cadr found)))
+      (vc-forge-compose! cx (car found) "comment" number
+                         (string-append "# Your comment on #" (number->string number) " · Markdown") ""))))
+
+(define-command "vc-topic-edit" "vc" "Edit the title and text of the issue or pull request." "e"
+  (lambda (cx)
+    (define found (vc-forge-topic cx))
+    (when found
+      (define topic (cdr found))
+      (vc-forge-compose! cx (car found) "edit" (string->number (car topic))
+                         (string-append "# #" (car topic) ": the first line is the title")
+                         (string-append (list-ref topic 2) "\n\n" (list-ref topic 13))))))
+
+(define-command "vc-forge-new-issue" "vc" "Write a new issue." "i"
+  (lambda (cx)
+    (define root (vc-forge-root cx))
+    (when root
+      (vc-forge-compose! cx root "issue" 0 "# New issue: the first line is the title" ""))))
+
+(define-command "vc-forge-new-pull" "vc"
+  "Write a pull request from the current branch, begun from its commits and the repository's template. C-c C-c asks, then opens it."
+  "c"
+  (lambda (cx)
+    (define root (vc-forge-root cx))
+    (when root
+      (define facts (with-handler (lambda (failure) (message! cx (vc-g7-plain failure)) #f)
+                                  (forge-pull-draft root (vc-forge-hosts))))
+      (when facts
+        (vc-forge-compose!
+         cx root "pull" 0
+         (string-append "# New pull request from " (list-ref facts 6)
+                        (if (equal? (list-ref facts 2) "") " (not pushed as it is: push first)" "")
+                        "\n# Keep the three lines below; the line after them is the title, the rest the body.")
+         (string-append "Base: " (list-ref facts 1) "\nDraft: no\nReviewers: \n\n"
+                        (list-ref facts 3) "\n\n" (list-ref facts 4)))))))
+
+;; Labels, assignees and reviewers are typed as words.
+(define vc-forge-asking (hash))
+(define (vc-forge-words! cx action label initial)
+  (define found (vc-forge-topic cx))
+  (when found
+    (define number (string->number (cadr found)))
+    (set! vc-forge-asking (hash "root" (car found) "number" number "action" action))
+    (prompt-text! cx (string-append label " of #" (number->string number) ": ") "vc-forge-words-given"
+                  (if initial (list-ref (cdr found) initial) ""))))
+
+(define-command "vc-forge-words-given" "vc" "Set what was typed on the issue or pull request."
+  "M-x v c - f o r g e - w o r d s - g i v e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-forge-asking "root"))
+    (when (and answer root)
+      (vc-forge-act! cx root (hash-ref vc-forge-asking "action") (hash-ref vc-forge-asking "number") answer "" "" ""))))
+
+(define-command "vc-topic-labels" "vc" "Set the labels, separated by commas." "l"
+  (lambda (cx) (vc-forge-words! cx "labels" "Labels" 8)))
+(define-command "vc-topic-assign" "vc" "Set who it is assigned to." "a"
+  (lambda (cx) (vc-forge-words! cx "assign" "Assignees" 9)))
+(define-command "vc-topic-reviewers" "vc" "Ask people to review the pull request." "v"
+  (lambda (cx) (vc-forge-words! cx "reviewers" "Reviewers" #f)))
+
+(define-command "vc-topic-close" "vc" "Close the issue or pull request, or reopen it, after asking." "x"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not answer)
+       (define found (vc-forge-topic cx))
+       (when found
+         (define topic (cdr found))
+         (define open? (equal? (list-ref topic 4) "open"))
+         (if (equal? (list-ref topic 4) "merged")
+             (message! cx "A merged pull request stays merged")
+             (vc-review-ask! cx "vc-topic-close"
+                             (string-append (if open? "Close #" "Reopen #") (car topic) " on the forge?")
+                             (list (car found) (car topic) (if open? "closed" "open")))))]
+      [(equal? answer "yes")
+       (vc-forge-act! cx (car data) "state" (string->number (cadr data)) (caddr data) "" "" "")]
+      [else (message! cx "Left as it is")])))
+
+(define-command "vc-topic-review" "vc" "Review the pull request in the diff view." "R"
+  (lambda (cx)
+    (define found (vc-forge-topic cx))
+    (when found
+      (cond
+        [(not (equal? (list-ref (cdr found) 1) "true")) (message! cx "That is an issue")]
+        [else
+         (define root (car found))
+         (define name (vc-review-begin! cx root (forge-of root (vc-forge-hosts)) (string->number (cadr found))
+                                        "Reading the pull request...\n"))
+         (vc-review-read! cx name)]))))
+
+(define-command "vc-topic-checkout" "vc"
+  "Fetch the pull request's head into the branch pr-N and switch to it. A branch of yours is never replaced."
+  "b"
+  (lambda (cx)
+    (define found (vc-forge-topic cx))
+    (when found
+      (cond
+        [(not (equal? (list-ref (cdr found) 1) "true")) (message! cx "That is an issue")]
+        [else
+         (define root (car found))
+         (define number (string->number (cadr found)))
+         (define hosts (vc-forge-hosts))
+         (message! cx (string-append "Checking out #" (cadr found) "..."))
+         (vc-forge-task! cx "vc forge checkout" "vc-topic-checked-out" root
+                         (lambda () (forge-checkout root hosts number)))]))))
+
+(define-command "vc-topic-checked-out" "vc" "Say how a check out went."
+  "M-x v c - t o p i c - c h e c k e d - o u t RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (message! cx (caddr data))))
+
+;; Merging: the method, then the commit message to edit, then a question.
+(define vc-forge-merging (hash))
+
+(define (vc-forge-merge! cx method arguments)
+  (define found (vc-forge-topic cx))
+  (when found
+    (cond
+      [(not (equal? (list-ref (cdr found) 1) "true")) (message! cx "That is an issue")]
+      [else
+       (define root (car found))
+       (define number (string->number (cadr found)))
+       (define hosts (vc-forge-hosts))
+       (define base vc-forge-base)
+       (set! vc-forge-merging (hash "root" root "number" number "method" method
+                                    "delete" (if (member "--delete-branch" arguments) #t #f)))
+       (message! cx "Reading the pull request...")
+       (vc-forge-task! cx "vc forge merge" "vc-forge-merge-read" root
+                       (lambda () (forge-merge-facts root hosts base number)))])))
+
+(define-command "vc-forge-merge-read" "vc" "Show the commit message of the merge to edit."
+  "M-x v c - f o r g e - m e r g e - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(equal? (cadr data) "failed") (message! cx (caddr data))]
+      [else
+       (define facts (cddr data))
+       (define root (car data))
+       (define number (hash-ref vc-forge-merging "number"))
+       (define method (hash-ref vc-forge-merging "method"))
+       (define title (string-append (list-ref facts 1) " (#" (number->string number) ")"))
+       (vc-forge-compose!
+        cx root "merge" number
+        (string-append "# #" (number->string number) " " (list-ref facts 1)
+                       "\n# " (list-ref facts 5) " · " (list-ref facts 4)
+                       "\n# " (cond [(equal? method "squash") "Squash"] [(equal? method "rebase") "Rebase (no message is sent)"] [else "Merge commit"])
+                       " into " (list-ref facts 2) ": the commit message")
+        (string-append title "\n\n" (list-ref facts 6)))
+       (for-each (lambda (pair) (set! vc-forge-writing (hash-insert vc-forge-writing (car pair) (cadr pair))))
+                 (list (list "sha" (list-ref facts 0)) (list "base" (list-ref facts 2)) (list "head" (list-ref facts 3))
+                       (list "method" method) (list "delete" (hash-ref vc-forge-merging "delete"))))])))
+
+(define-menu 'vc-forge-merge-menu "Merge pull request" "Merge it on the forge; the message is shown to edit first."
+  (list
+   (list "Arguments" (menu-switch "- d" "delete the branch after" "--delete-branch"))
+   (list "Method"
+         (menu-action "m" "merge commit" (lambda (cx arguments) (vc-forge-merge! cx "merge" arguments)))
+         (menu-action "s" "squash" (lambda (cx arguments) (vc-forge-merge! cx "squash" arguments)))
+         (menu-action "r" "rebase" (lambda (cx arguments) (vc-forge-merge! cx "rebase" arguments))))))
+
+;; --- notifications
+
+(define vc-forge-notes-name "*forge: notifications*")
+(define vc-forge-notes (hash "root" "" "unread" #f))
+
+(define (vc-forge-reason reason)
+  (cond [(equal? reason "review_requested") "review requested"]
+        [(equal? reason "assign") "assigned"]
+        [(equal? reason "mention") "mentioned"]
+        [(equal? reason "team_mention") "team mentioned"]
+        [(equal? reason "state_change") "closed or reopened"]
+        [(equal? reason "ci_activity") "checks"]
+        [(equal? reason "comment") "reply"]
+        [(equal? reason "author") "on yours"]
+        [else reason]))
+
+(define (vc-forge-needs? note) (member (list-ref note 1) (list "review_requested" "assign")))
+
+(define (vc-forge-note-row head note)
+  (list (list-ref note 0) head (string-append (if (equal? (list-ref note 2) "true") "● " "  ") (vc-forge-reason (list-ref note 1))) "" #f
+        (if (vc-forge-needs? note) "warning" "info")
+        (list (list-ref note 3) "muted")
+        (list (if (equal? (list-ref note 4) "0") "" (string-append "#" (list-ref note 4))) "info")
+        (list (list-ref note 6) "text")
+        (list (list-ref note 7) "muted")))
+
+(define (vc-forge-note-group key label notes)
+  (if (null? notes)
+      (list)
+      (cons (list key "" (string-append "▾ " label " (" (number->string (length notes)) ")") "" #t "vc-heading" "" "" "" "")
+            (map (lambda (note) (vc-forge-note-row key note)) notes))))
+
+(define (vc-forge-notes-draw! cx)
+  (define root (hash-ref vc-forge-notes "root"))
+  (when (and (not (equal? root "")) (ui-state vc-forge-notes-name))
+    (define records (vc-review-records (forge-cached root (vc-forge-hosts))))
+    (define notes (filter (lambda (n) (or (not (hash-ref vc-forge-notes "unread")) (equal? (list-ref n 2) "true")))
+                          (vc-forge-fields records "note")))
+    (ui-model-set! cx vc-forge-notes-name "notes"
+                   (append (vc-forge-note-group "head:needs" "Needs you" (filter vc-forge-needs? notes))
+                           (vc-forge-note-group "head:updates" "Updates" (filter (lambda (n) (not (vc-forge-needs? n))) notes))))
+    (ui-set-state! cx vc-forge-notes-name
+                   (hash 'what "forge-notes" 'root root
+                         'title (string-append "From " (vc-forge-forge-name records) " (" (list-ref (vc-forge-repo records) 1) ")"
+                                               (if (hash-ref vc-forge-notes "unread") " · unread only" ""))
+                         'note "RET open · d done · r mark read · m mute thread · u unread only · g check now"))))
+
+(define-component "vc-forge-notes"
+  (lambda (state)
+    (column
+     (list 'gap 1)
+     (text (hash-ref state 'title) 'face 'ui-muted)
+     (ui-table "notes" (list "Why" "Repository" "#" "Title" "When") 'label "Notifications" 'rows 20
+               'on-activate "vc-forge-note-activate")
+     (text (hash-ref state 'note) 'face 'ui-muted 'wrap #t)))
+  #f
+  (hash 'what "forge-notes" 'root "" 'title "" 'note "" 'rows (list)))
+
+(define (vc-forge-notes-check! cx)
+  (define root (hash-ref vc-forge-notes "root"))
+  (define hosts (vc-forge-hosts))
+  (define base vc-forge-base)
+  (vc-forge-task! cx "vc forge notifications" "vc-forge-notes-done" root
+                  (lambda () (forge-refresh root hosts base "notifications"))))
+
+(define-command "vc-forge-notes-done" "vc" "Show the notifications a task read."
+  "M-x v c - f o r g e - n o t e s - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (equal? (cadr data) "failed")
+        (message! cx (caddr data))
+        (vc-forge-notes-draw! cx))))
+
+(define-command "vc-forge-notifications" "vc" "Show your notifications from the forge; they are read when you open this or press g."
+  "N"
+  (lambda (cx)
+    (define root (vc-forge-root cx))
+    (when root
+      (set! vc-forge-notes (hash "root" root "unread" #f))
+      (%declare-mode-files! vc-forge-notes-name "vc-forge-notifications-mode")
+      (ui-open! cx "vc-forge-notes" vc-forge-notes-name)
+      (vc-forge-notes-draw! cx)
+      (vc-forge-notes-check! cx))))
+
+(define-command "vc-forge-notes-refresh" "vc" "Check the notifications now." "g"
+  (lambda (cx) (vc-forge-notes-check! cx)))
+
+(define-command "vc-forge-notes-unread" "vc" "Show only the unread notifications, or all." "u"
+  (lambda (cx)
+    (set! vc-forge-notes (hash-insert vc-forge-notes "unread" (not (hash-ref vc-forge-notes "unread"))))
+    (vc-forge-notes-draw! cx)))
+
+;; The record of the notification the cursor is on, or #f.
+(define (vc-forge-note cx key)
+  (define root (hash-ref vc-forge-notes "root"))
+  (define found (filter (lambda (n) (equal? (car n) key))
+                        (vc-forge-fields (vc-review-records (forge-cached root (vc-forge-hosts))) "note")))
+  (and (pair? found) (car found)))
+
+(define (vc-forge-note-here cx)
+  (define key (with-handler (lambda (failure) "") (ui-model-cursor cx vc-forge-notes-name "notes")))
+  (or (vc-forge-note cx key) (begin (message! cx "No notification here") #f)))
+
+(define (vc-forge-note-act! cx action)
+  (define note (vc-forge-note-here cx))
+  (when note
+    (vc-forge-act! cx (hash-ref vc-forge-notes "root") action 0 (car note) "" "" "")))
+
+(define-command "vc-forge-note-done" "vc" "Take the notification off your list on the forge." "d"
+  (lambda (cx) (vc-forge-note-act! cx "note-done")))
+(define-command "vc-forge-note-read" "vc" "Mark the notification read." "r"
+  (lambda (cx) (vc-forge-note-act! cx "note-read")))
+(define-command "vc-forge-note-mute" "vc" "Hear no more of this thread." "m"
+  (lambda (cx) (vc-forge-note-act! cx "note-mute")))
+
+(define-command "vc-forge-note-activate" "vc" "Open what the notification is about."
+  "M-x v c - f o r g e - n o t e - a c t i v a t e RET"
+  (lambda (cx)
+    (define note (vc-forge-note cx (to-string (cadr (command-data cx)))))
+    (define root (hash-ref vc-forge-notes "root"))
+    (when note
+      (define records (vc-review-records (forge-cached root (vc-forge-hosts))))
+      (cond
+        [(not (equal? (list-ref note 3) (vc-forge-repo-name records)))
+         (message! cx (string-append "That is in " (list-ref note 3) ": open its repository to see it"))]
+        [(equal? (list-ref note 4) "0") (message! cx "That is about no issue or pull request")]
+        [else (vc-topic-open! cx root (string->number (list-ref note 4)))]))))
+
+(bind-key-in "vc-status-mode" "N" "vc-forge")
+(for-each
+ (lambda (binding) (bind-key-in "vc-forge-mode" (car binding) (cadr binding)))
+ (list (list "g" "vc-forge-refresh") (list "t" "vc-forge-tab") (list "f" "vc-forge-state")
+       (list "m" "vc-forge-mine") (list "/" "vc-forge-filter") (list "c" "vc-forge-new-pull")
+       (list "i" "vc-forge-new-issue") (list "o" "vc-topic-checkout") (list "N" "vc-forge-notifications")
+       (list "R" "vc-topic-review") (list "M" "vc-forge-merge-menu") (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(for-each
+ (lambda (binding) (bind-key-in "vc-forge-topic-mode" (car binding) (cadr binding)))
+ (list (list "c" "vc-topic-comment") (list "l" "vc-topic-labels") (list "a" "vc-topic-assign")
+       (list "x" "vc-topic-close") (list "e" "vc-topic-edit") (list "o" "vc-topic-browse")
+       (list "g" "vc-topic-refresh") (list "R" "vc-topic-review") (list "b" "vc-topic-checkout")
+       (list "M" "vc-forge-merge-menu") (list "v" "vc-topic-reviewers") (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(for-each
+ (lambda (binding) (bind-key-in "vc-forge-notifications-mode" (car binding) (cadr binding)))
+ (list (list "g" "vc-forge-notes-refresh") (list "d" "vc-forge-note-done") (list "r" "vc-forge-note-read")
+       (list "m" "vc-forge-note-mute") (list "u" "vc-forge-notes-unread") (list "?" "describe-mode")
+       (list "q" "quit-window")))
+(bind-key-in "vc-forge-compose-mode" "C-c C-c" "vc-forge-compose-finish")
+(bind-key-in "vc-forge-compose-mode" "C-c C-k" "vc-forge-compose-cancel")
+(set-setting-for! (list 'mode 'vc-forge-topic-mode) 'line-numbers 'off)

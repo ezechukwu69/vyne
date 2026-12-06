@@ -173,6 +173,11 @@ pub(crate) fn load(path: &Path) -> Result<Option<Pending>, String> {
 /// Writes it whole, by a new temporary file that replaces the old, so that a crash leaves
 /// one or the other.
 pub(crate) fn save(path: &Path, pending: &Pending) -> Result<(), String> {
+    write_private(path, pending.to_json().to_string().as_bytes())
+}
+
+/// A file only the user may read, written whole in the same way, in a directory of theirs.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let directory = path.parent().ok_or("no directory")?;
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -193,7 +198,7 @@ pub(crate) fn save(path: &Path, pending: &Pending) -> Result<(), String> {
         .mode(0o600)
         .open(&temporary)
         .and_then(|mut file| {
-            file.write_all(pending.to_json().to_string().as_bytes())?;
+            file.write_all(bytes)?;
             file.sync_all()
         })
         .and_then(|()| std::fs::rename(&temporary, path));
