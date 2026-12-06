@@ -195,7 +195,7 @@ Example:
 (define-context-entry! where title command)
 ```
 
-Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, or a buffer's name. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you.
+Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, a buffer's name, or the kind of a surface's element ('list, 'tree, 'table, 'button, 'toggle, 'field or 'choice), for while that element has the keyboard. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you.
 
 Example:
 

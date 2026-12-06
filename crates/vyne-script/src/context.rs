@@ -1965,6 +1965,10 @@ impl Context {
         self.act(Action::Ui(UiAction::Popup { name }))
     }
 
+    pub(crate) fn ui_focused_kind(self) -> Result<String, String> {
+        self.with(|run| Ok(run.call.focused.clone().unwrap_or_default()))
+    }
+
     pub(crate) fn ui_view(
         self,
         name: String,

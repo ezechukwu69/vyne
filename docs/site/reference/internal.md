@@ -5080,6 +5080,20 @@ Example:
 (%ui-filter! cx "procs" "procs" "vyne")
 ```
 
+## `%ui-focused-kind`
+
+```scheme
+(%ui-focused-kind cx)
+```
+
+The kind of the element that had the keyboard in the command's buffer when it began, such as tree or button, or an empty string.
+
+Example:
+
+```scheme
+(%ui-focused-kind cx)
+```
+
 ## `%ui-forget-owner!`
 
 ```scheme

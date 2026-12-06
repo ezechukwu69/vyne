@@ -172,9 +172,11 @@ shrinks with the text in it, and a range whose text is deleted is gone (a line m
 deleted stays on the line where the deletion ended). `decorate-hover!` gives a range content
 (Markdown) that is shown in a box beside the cursor while the cursor is within it, when nothing
 else is shown there (completion, a signature); it needs no language server, and nothing runs as
-the cursor moves. A status item becomes clickable with `segment-action!`
+the cursor moves. It shows without a pause, stays while the cursor is within the range (`C-g`
+does not put it away), and is off where `documentation-at-cursor` is. A status item becomes clickable with `segment-action!`
 (`status-items` chooses one from the keyboard), and `define-context-entry!` adds to the
-menu that `context-menu` (`C-c C-SPC`) shows.
+menu that `context-menu` (`C-c C-SPC`) shows: everywhere (`'text`), in a mode, in a buffer, or
+while an element of a kind (`'tree`, `'button` and so on) of a surface has the keyboard.
 
 ```scheme
 (define-command 'mark-todo 'user "Mark the first line." "C-c 5"

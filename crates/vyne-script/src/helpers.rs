@@ -832,6 +832,9 @@ helpers! {
     Context::ui_popup => "%ui-popup!", "internal", "cx name",
         "Show the surface of a name at the cursor, once the command ends; an empty name takes it away.",
         "(%ui-popup! cx \"hover\")";
+    Context::ui_focused_kind => "%ui-focused-kind", "internal", "cx",
+        "The kind of the element that had the keyboard in the command's buffer when it began, such as tree or button, or an empty string.",
+        "(%ui-focused-kind cx)";
     Context::ui_view => "%ui-view!", "internal", "cx surface model cursor open",
         "Set the cursor and the open nodes of a model of a surface, once the command ends.",
         "(%ui-view! cx \"panel\" \"files\" \"a\" (list))";

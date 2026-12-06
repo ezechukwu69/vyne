@@ -355,6 +355,32 @@ fn hover_content_is_beside_a_cursor_within_its_text() {
     assert_eq!(said(&s).as_deref(), Some("def said"));
     s.run("C-e");
     assert_eq!(said(&s), None);
+    // The setting that turns hover off turns this off.
+    s.run("C-a C-f C-f C-f C-f");
+    s.eval("(set-setting! 'documentation-at-cursor #f)")
+        .unwrap();
+    assert_eq!(said(&s), None);
+}
+
+#[test]
+fn a_context_entry_for_a_kind_of_element_is_offered_while_one_has_the_keyboard() {
+    let mut s = Server::new();
+    s.eval(TREE).unwrap();
+    s.eval(r#"(define-context-entry! 'tree "Of trees" "open-files")"#)
+        .unwrap();
+    s.command("open-files", "C-c 1", r#"(ui-open! cx "files" "*files*")"#);
+    let offered = |s: &mut Server| {
+        s.run("C-c C-SPC");
+        let prompt = s.editor.session(common::A).unwrap().prompt();
+        let found = prompt
+            .is_some_and(|prompt| prompt.candidates_from(0).any(|one| one.text == "Of trees"));
+        s.run("C-g");
+        found
+    };
+    // Not in text: only while a tree has the keyboard.
+    assert!(!offered(&mut s));
+    s.run("C-c 1");
+    assert!(offered(&mut s));
 }
 
 const FORM: &str = r#"

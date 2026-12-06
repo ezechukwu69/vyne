@@ -362,6 +362,11 @@ impl Editor {
     #[must_use]
     pub fn decoration_hover(&self, session: SessionId) -> Option<crate::markdown::Rendered> {
         let (buffer, _, head) = self.cursor_place(session)?;
+        // What turns off a language server's hover turns this off too.
+        let wanted = self.setting_in(buffer, crate::hints::HINT_SETTING);
+        if wanted == Some(&crate::Setting::Bool(false)) {
+            return None;
+        }
         let said = self.decorations(buffer).iter().find(|one| {
             matches!(one.kind, crate::decorate::Kind::Hover { start, end }
                 if (start..end).contains(&head))

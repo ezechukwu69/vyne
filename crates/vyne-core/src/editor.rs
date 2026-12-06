@@ -6105,6 +6105,10 @@ impl Editor {
                     comparison: self.git_comparison(buffer_id, false),
                     debug: self.debug_view(),
                     cursors: Arc::new(self.surfaces.cursor_keys()),
+                    focused: self
+                        .surfaces
+                        .of_buffer(buffer_id)
+                        .and_then(crate::ui::Surface::focused_kind),
                     spans: drawn,
                 })));
                 return;
