@@ -147,8 +147,11 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
     assert!(session.installed.uploaded);
 
     // What an agent on the remote runs; the fake's HOME is the sandbox beside the script.
+    // As an agent started for a card is told: the desktop's project, its terminal's tab.
+    let command = format!("{} --project '{project}'", session.command);
     let mut agent = Command::new("sh")
-        .args(["-c", &session.command])
+        .args(["-c", &command])
+        .env("VYNE_BOARD_TERMINAL", "*Claude Code @ box*")
         .env("HOME", place.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -169,7 +172,7 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
         &mut input,
         &mut output,
         &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-            "name": "sync_start", "arguments": {"project": project}}}),
+            "name": "sync_start", "arguments": {}}}),
     );
     assert_eq!(started["result"]["isError"], false, "{started}");
     assert_eq!(engine.status().unwrap().sessions, 1);

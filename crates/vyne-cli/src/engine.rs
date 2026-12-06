@@ -5,7 +5,11 @@
 /// desktop engine through the socket that `ssh -R` forwards (`board_exec::REMOTE_SOCKET`
 /// below the home directory, or `socket`), and never starts an engine: there is none here.
 /// Linked in the headless build too, which is the one remotes get.
-pub fn relay_remote(socket: Option<std::path::PathBuf>) -> Result<(), crate::Failure> {
+/// `project` names the board project on the desktop, whose path the folder here is not.
+pub fn relay_remote(
+    socket: Option<std::path::PathBuf>,
+    project: Option<String>,
+) -> Result<(), crate::Failure> {
     use std::io;
     use std::sync::Arc;
 
@@ -26,7 +30,13 @@ pub fn relay_remote(socket: Option<std::path::PathBuf>) -> Result<(), crate::Fai
             )
         })
     });
-    let mut server = Server::new(Relay::new(connect, relay::current_directory(), None));
+    // As in `mcp`: set when the agent runs in a Vyne terminal, which the Board can jump to.
+    let tab = std::env::var("VYNE_BOARD_TERMINAL").ok();
+    let origin = tab.as_ref().map(|_| "vyne_terminal".to_owned());
+    let relay = Relay::new(connect, relay::current_directory(), project)
+        .with_origin(origin)
+        .with_tab(tab);
+    let mut server = Server::new(relay);
     let (input, output) = (io::stdin().lock(), io::stdout().lock());
     relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
     Ok(())

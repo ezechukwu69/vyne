@@ -20,6 +20,7 @@ vyne-script = { path = "../vyne-script" }
 
 # The board's engine, hosted in this process: docs/board/wiring.md.
 board-core = { path = "../board-core", optional = true }
+board-exec = { path = "../board-exec", optional = true }
 board-ipc = { path = "../board-ipc", optional = true }
 board-sync = { path = "../board-sync", optional = true }
 board-orchestrator = { path = "../board-orchestrator", optional = true }
@@ -33,6 +34,7 @@ libghostty-vt = { version = "=0.2.2", default-features = false, optional = true 
 ghostty = ["dep:libghostty-vt"]
 board = [
     "dep:board-core",
+    "dep:board-exec",
     "dep:board-ipc",
     "dep:board-sync",
     "dep:board-orchestrator",

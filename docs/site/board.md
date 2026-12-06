@@ -74,14 +74,19 @@ instead, set **Agents run on** in Settings to a host as the [agent picker](agent
 takes one (`ssh:name`, `tailscale:name`, `user@name` or a name of your `~/.ssh/config`), and
 **Projects there** to the folder there that projects go in (`~` if empty). The card's project
 is cloned there by its folder's name, when it is not there yet, and the agent runs in it
-over `ssh -t`. Only `s` does this: the agents the Board starts by itself for waiting cards
-stay on this machine.
+over `ssh -t`. The agents the Board starts by itself for waiting cards go there too.
+
+The agent there is given the Board's tools, so it claims, reports and completes its card as
+one here does. For that, Vyne installs its own build in `~/.vyne/bin/` on that host (on the
+first start, and again when Vyne changes) and tunnels the Board to it over `ssh` for as long
+as Vyne's server runs. A host of another OS or CPU needs a build for it in
+`builds/<target triple>/vyne` in Vyne's data directory.
 
 If the host asks for a password, a key's passphrase or whether to trust its key, Vyne asks
 in the editor, in a prompt that shows dots, once for the shared connection the agent's
-terminal then uses (kept 10 minutes after the last use). The agent there cannot
-reach the Board's tools yet, so it does the card's work but cannot claim, report or complete
-the card: do that from the Board.
+terminal then uses (kept 10 minutes after the last use). The Board's tools need a login that
+asks nothing (a key or an agent): where there is none, or there is no build for the host,
+`s` still starts the agent and says why it has no tools, and you move the card yourself.
 
 ## Attachments
 
