@@ -575,8 +575,9 @@ gitlab.com or codeberg.org, or at a host named in the `forge-hosts` setting, as
 for a number instead. The buffer, `*vc-diff: #214*` (`!87` on GitLab), begins with three lines: the number,
 title, state and forge (`#214  M9 G1: the vc package's status buffer  open  GitHub github.com/owner/vyne`;
 `!87` on GitLab), the branches, the author and the size of the change, and the checks in one
-line (`✓ 7  ✗ 1 clippy  ● 1 running`). Under them `▸ details` holds the description, the
-commits (and how many came after your last review) and each check; `RET` opens it. Then comes
+line (`✓ 7  ✗ 1 clippy  ● 1 running`). Under them `▸ details` holds a card (reviewers, labels,
+the checks counted and whether it can merge), the description and the commits (and how many came
+after your last review); `RET` opens it. Then comes
 each file, `▾ path  ✓ viewed` or `▾ path  ○ not viewed · 2 threads`, with its changes, and the
 review threads as lines of the buffer right under the line they are on (the last of a range):
 the author and when (`A ada  on lines 41–42 · 2 hours ago`), the text, and the replies under
@@ -597,11 +598,12 @@ resolved and outdated.
 | `B` | Add the suggestion at point to the batch, or take it out; `C-c C-a` applies the batch |
 | `m` | Step through the commits, one at a time (`n`, `p`; `A` goes back to the whole pull request) |
 | `w` | Show only what changed since your last review, or the whole pull request again |
-| `K` | The checks, with logs: RET reads one, `n` and `p` go between errors, RET on a place shows it in the diff |
+| `K` | The checks, with logs: RET reads one, `n` and `p` go between errors, RET on a place shows it in the diff, `R` re-runs the failed ones once you say yes (GitHub and GitLab) |
 | `?` | Everything a review does, as a menu |
 
-The details also name the reviewers (`✓ ada  approved`, `● ben  requested`), the labels and whether
-the pull request can be merged, in the forge's words. When no token is found, a sign-in screen takes the
+The card names the reviewers (`A ada ✓ approved`, `B ben ● requested`), the labels and whether
+the pull request can be merged, in the forge's words. A pull request that cannot be read shows what
+went wrong on a card, with `r` to try again, `l` to sign in again and `q` to leave. When no token is found, a sign-in screen takes the
 review's place: the four forges (the one of `origin` marked, with what its tool says), then the ways, `g` (what the tool
 runs, said in the message line to run in a terminal), `t` (a token kept in the keychain), `r` to read again and `n` or `C-g`
 for not now: the tool's own sign-in (`gh auth login`, `glab auth login`, `tea login add`), a variable
