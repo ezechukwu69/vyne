@@ -442,6 +442,15 @@ def forge(token=True, branch="feature", mode=""):
     return make
 
 
+def forge_agent(base):
+    """The forge, and the fake ACP agent that drafts a review of it."""
+    fx = forge()(base)
+    program = Path(__file__).resolve().parents[2] / "target" / "debug" / "fake-acp-agent"
+    fx["init"] += f'(acp-define-agent! "fake" "{program}" (list "1") #t)\n'
+    fx["init"] += '(define-command "gui-check-agent" "user" "Name the agent that reviews." "M-x g u i - c h e c k - a g e n t RET" (lambda (cx) (set! vc-review-agent-name "fake")))\n'
+    return fx
+
+
 def jj_env(base):
     """Everything jj would make random or take from the clock, fixed."""
     return {"JJ_USER": "Ada Lovelace", "JJ_EMAIL": "ada@example.org", "JJ_TIMESTAMP": "2026-11-20T12:00:00+00:00",
@@ -482,7 +491,7 @@ def nofile(base):
     return fx
 
 
-FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
+FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
