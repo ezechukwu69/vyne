@@ -95,6 +95,11 @@ a line of keys below. `RET` opens a row's note in another window at that line; `
 the panel. The panel follows you: when the window shows another note, it lists that note's
 backlinks. A note linking twice to this one is listed twice.
 
+## Deadlines and the agenda
+
+Headings may carry `TODO` or `DONE` and `SCHEDULED:` and `DEADLINE:` dates, and `C-c n a` lists
+them by day: see [Agenda and deadlines](agenda.md).
+
 ## Searching
 
 `C-c n s` lists the lines of the notes that match what you type, with the note's path, as

@@ -12,7 +12,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 /// Bumped when what the index holds changes, so that an older file is built again.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 /// The most a note may be to be read, and how deep folders are walked.
 const NOTE_BYTES: u64 = 8 << 20;
 const DEPTH: usize = 32;
@@ -51,6 +51,14 @@ pub struct Note {
     pub aliases: Vec<String>,
     pub headings: Vec<Heading>,
     pub links: Vec<Link>,
+    /// The headings with a keyword, a date or tags (`agenda.rs`); Org files hold only these.
+    #[serde(default)]
+    pub agenda: Vec<crate::agenda::Entry>,
+}
+
+/// Whether a path is an Org file, which is indexed for its headings and holds no links.
+pub fn is_org(path: &str) -> bool {
+    path.to_lowercase().ends_with(".org")
 }
 
 /// A note that links to another.
@@ -137,6 +145,13 @@ impl Index {
         self.notes.is_empty()
     }
 
+    /// The files with headings for the agenda, each by its path within the folder.
+    pub fn agenda_entries(&self) -> Vec<(String, Vec<crate::agenda::Entry>)> {
+        let kept = self.notes.values().filter(|note| !note.agenda.is_empty());
+        kept.map(|note| (note.path.clone(), note.agenda.clone()))
+            .collect()
+    }
+
     /// The path of the note a name stands for, within the folder: as Obsidian does, by
     /// file name without `.md`, or by a path of the folder (`folder/Note`), then by alias,
     /// without regard to case. Of several, the one nearest the root, then the first by
@@ -194,7 +209,7 @@ impl Index {
 
     fn index_names(&mut self) {
         let mut names = Names::default();
-        for note in self.notes.values() {
+        for note in self.notes.values().filter(|note| !is_org(&note.path)) {
             let bare = note.path.strip_suffix(".md").unwrap_or(&note.path);
             let stem = bare.rsplit('/').next().unwrap_or(bare);
             let keep = |map: &mut HashMap<String, Vec<String>>, name: String| {
@@ -336,7 +351,8 @@ fn walk(root: &Path, within: &str, depth: usize, found: &mut BTreeMap<String, (u
         if kind.is_dir() {
             walk(root, &path, depth + 1, found);
         } else if kind.is_file() || kind.is_symlink() {
-            let note = name.len() > 3 && name.to_lowercase().ends_with(".md");
+            let lower = name.to_lowercase();
+            let note = name.len() > 3 && (lower.ends_with(".md") || lower.ends_with(".org"));
             // A link to a folder or to nothing is not a note.
             let Ok(data) = fs::metadata(entry.path()).map(|data| (data.is_file(), data)) else {
                 continue;
@@ -360,6 +376,13 @@ pub fn parse(path: &str, text: &str) -> Note {
         path: path.to_owned(),
         ..Note::default()
     };
+    if is_org(path) {
+        let stem = path.rsplit('/').next().unwrap_or(path);
+        note.title = stem.strip_suffix(".org").unwrap_or(stem).to_owned();
+        note.agenda = crate::agenda::scan(text, true, false);
+        return note;
+    }
+    note.agenda = crate::agenda::scan(text, false, false);
     let mut lines = text.lines().enumerate();
     // Front matter: `---` on the first line to the next `---` or `...`.
     if text.starts_with("---") && text.lines().next().is_some_and(|l| l.trim_end() == "---") {
@@ -750,5 +773,26 @@ mod tests {
         let other = Folder::new();
         assert!(Index::load(&file, &other.0).is_none());
         assert!(index_file(&folder.0).is_none() || index_file(&folder.0) != index_file(&other.0));
+    }
+
+    #[test]
+    fn the_index_keeps_the_headings_of_notes_and_org_files_for_the_agenda() {
+        let (_folder, index) = built(&[
+            (
+                "A.md",
+                "# A\n## TODO Task :x:\nDEADLINE: <2026-12-04 Fri>\nplain\n",
+            ),
+            ("plan.org", "* NEXT Release\nSCHEDULED: <2026-12-03 Thu>\n"),
+            ("B.md", "# B\n"),
+        ]);
+        let found: Vec<_> = index
+            .agenda_entries()
+            .into_iter()
+            .map(|(path, e)| (path, e.len()))
+            .collect();
+        assert_eq!(found, [("A.md".to_owned(), 1), ("plan.org".to_owned(), 1)]);
+        // An Org file is no note to link to.
+        assert_eq!(index.resolve("plan"), None);
+        assert_eq!(index.note("plan.org").unwrap().links.len(), 0);
     }
 }

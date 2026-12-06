@@ -64,7 +64,7 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Cached>> {
 }
 
 /// The folder a setting names: `~/notes` for none, and `~/` for the home directory.
-fn folder(setting: String) -> String {
+pub(crate) fn folder(setting: String) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let named = setting.trim();
     let named = match named {
@@ -83,7 +83,7 @@ fn folder(setting: String) -> String {
 
 /// The index of a folder, read from its file or built the first time it is asked for in
 /// this run.
-fn index_of(root: &Path) -> Arc<Index> {
+pub(crate) fn index_of(root: &Path) -> Arc<Index> {
     let mut cache = lock();
     if let Some(held) = cache.as_ref().filter(|held| held.root == root) {
         return held.index.clone();
@@ -202,7 +202,7 @@ fn watch(root: String) -> bool {
 
 /// Walks the folder again unless that was done within `age` seconds, and returns how
 /// many notes there are.
-fn refresh(root: String, age: i64) -> i64 {
+pub(crate) fn refresh(root: String, age: i64) -> i64 {
     let root = PathBuf::from(root);
     let known = index_of(&root);
     let mut cache = lock();
@@ -239,7 +239,7 @@ fn rebuild(root: String) -> i64 {
 /// A name two have is told apart by the path.
 fn labels(index: &Index) -> Vec<(String, String)> {
     let mut all: Vec<(String, String)> = Vec::new();
-    for note in index.notes() {
+    for note in index.notes().filter(|note| !notes::is_org(&note.path)) {
         all.push((note.title.clone(), note.path.clone()));
         all.extend(
             note.aliases

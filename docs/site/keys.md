@@ -1460,7 +1460,7 @@ any other key ends the search and does what it always does.
 
 ## Notes
 
-[Notes](notes.md) are a folder of Markdown files linked by `[[wiki links]]`.
+[Notes](notes.md) are a folder of Markdown files linked by `[[wiki links]]`; [the agenda](agenda.md) lists their dated headings.
 
 | Command | Keys | What it does |
 |---|---|---|
@@ -1479,6 +1479,23 @@ any other key ends the search and does what it always does.
 | `%notes-reindexed` |  | Show the backlinks as the index of the notes now has them. |
 | `notes-search` | `C-c n s` | Search the text of every note as you type, to open the note at the line that matches. |
 | `%notes-searched` |  | Open the note at the line that matches. |
+| `%agenda-dated` |  | Set the date typed. |
+| `%agenda-edit` |  | Make the edit the agenda asked for in this buffer, and save it. |
+| `agenda` | `C-c n a` | Show the agenda: the headings of your notes and Org files that have a state or a SCHEDULED or DEADLINE date, by day for a week, with deadlines near and late and scheduled items missed on today's list, and the outline of the file of the one at the cursor beside them. t changes its state, s its schedule, d its deadline, TAB folds its heading in the outline, f and b go to the next and the earlier week, . to today, RET opens the heading, g reads again and q closes. It follows changes of the files. |
+| `agenda-deadline` | `d` | Ask for the date the heading of the item the cursor is on is due, as notes-deadline does, and write it in its file, which is saved. |
+| `agenda-fold` | `TAB` | Open or fold the heading of the item the cursor is on in the outline beside the list. |
+| `agenda-mode` |  | Show this buffer as the agenda. |
+| `agenda-next-week` | `f` | Show the next week in the agenda. |
+| `agenda-open` |  | Open the heading of the item the cursor is on in its file, in another window. |
+| `agenda-previous-week` | `b` | Show the week before in the agenda. |
+| `agenda-refresh` | `g` | Read the files of the agenda again. |
+| `agenda-schedule` | `s` | Ask for the date the heading of the item the cursor is on is scheduled on, as notes-schedule does, and write it in its file, which is saved. |
+| `agenda-select` |  | Show the outline of the file of the item the cursor moved to. |
+| `agenda-state` | `t` | Change the state of the heading of the item the cursor is on to the next of todo-keywords, in its file, which is saved. |
+| `agenda-today` | `.` | Show the week of today in the agenda. |
+| `notes-deadline` | `C-c C-d` | Ask for the date a heading is due and write it under the heading as DEADLINE: <2026-12-10 Thu>; an empty answer removes it. The date is read as notes-schedule reads it. |
+| `notes-schedule` | `C-c C-s` | Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; an empty answer removes it. The date may be 2026-12-10, 12-10, today, tomorrow, +3d, -1w, fri (the next Friday) or +2fri, then a time (9:00 or 09:00-10:00) and a repeater (+1w). |
+| `notes-todo-cycle` | `C-c C-t` | Change the state of the heading the cursor is in to the next of todo-keywords: none, TODO, NEXT, DONE and none again. It works in notes and in Org files. |
 
 ## Git
 

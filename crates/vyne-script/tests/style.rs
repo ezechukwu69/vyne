@@ -133,6 +133,8 @@ fn the_themes_are_the_colours_of_the_design() {
             // background colour of their own and which every theme is given.
             let sized =
                 name.starts_with("syntax.") || name.starts_with("vc-") || name.starts_with("chip-");
+            // The agenda's faces, each with a colour of its own in every theme.
+            let sized = sized || name.starts_with("agenda-");
             !(name.starts_with("markdown-")
                 || name == "help-heading"
                 || sized
@@ -342,6 +344,15 @@ fn a_script_can_define_themes_and_change_settings() {
         17
     );
     faces.retain(|name, _| !name.starts_with("markdown-live-"));
+    // The agenda's, for states, days, tags and warnings: eleven.
+    assert_eq!(
+        faces
+            .keys()
+            .filter(|name| name.starts_with("agenda-"))
+            .count(),
+        11
+    );
+    faces.retain(|name, _| !name.starts_with("agenda-"));
     assert_eq!(
         faces,
         BTreeMap::from([
@@ -397,6 +408,7 @@ fn a_script_can_define_themes_and_change_settings() {
                 // background colour of their own and which every theme is given.
                 let sized = name.starts_with("syntax.")
                     || name.starts_with("vc-")
+                    || name.starts_with("agenda-")
                     || name.starts_with("chip-");
                 name.starts_with("markdown-")
                     || name == "help-heading"

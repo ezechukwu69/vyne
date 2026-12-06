@@ -3318,12 +3318,16 @@ editing of outlines needs M4 and M7, as before.
       before notes commands answer and when a note is saved, and while Vyne runs by a watcher, and built
       from nothing when it is missing or spoiled, as on a new machine;
       [Notes](docs/site/notes.md#on-a-new-machine))
-- [ ] Deadlines on headings, as Org's agenda has them: a heading of a note may carry a
+- [x] Deadlines on headings, as Org's agenda has them: a heading of a note may carry a
       `TODO` or `DONE` keyword and a `DEADLINE: <2026-12-10 Thu>` or
       `SCHEDULED: <…>` line under it, which Obsidian shows as plain text; the agenda
       of [M11](#m11--org-features)'s second phase lists the dated headings of the notes
       as well as of Org files, from the same index, laid out as the Agenda design
-      canvas shows (asked for by the owner on 2026-12-06)
+      canvas shows (asked for by the owner on 2026-12-06; built the same day: states, tags
+      and `SCHEDULED:`/`DEADLINE:` lines read from Markdown and Org files by one parser, the
+      agenda on `C-c n a` with the outline of the item's file beside it, and `C-c C-t`,
+      `C-c C-s` and `C-c C-d` in notes and Org files; [Agenda and
+      deadlines](docs/site/agenda.md), [0035](docs/decisions/0035-agenda.md))
 
 #### M6 — Evil and Helix keybindings
 
@@ -3970,7 +3974,7 @@ restores the session view.
 and list the supported syntax explicitly.
 
 - [ ] Phase 1: outlines, folding, links, TODO states, tags
-- [ ] Phase 2: tables, timestamps, agenda
+- [ ] Phase 2: tables, timestamps, agenda (the agenda of states and dated headings is built, with notes and Org files read by one parser: [Agenda and deadlines](docs/site/agenda.md); tables, Org's own timestamp editing and its agenda views and properties are not)
 - [ ] Phase 3: code blocks and execution, export, capture
 
 **Done when:** each phase round-trips its sample files without altering unrelated text.

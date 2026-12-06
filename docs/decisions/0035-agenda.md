@@ -76,3 +76,29 @@ files get the keyword faces by font lock.
 - One parser for both syntaxes keeps them in step; Org's own outline editing comes later.
 - Repeaters only show an item on the days it falls on; marking a repeating item done does
   not move its date on yet, as Org does; it is marked done.
+
+## Notes from building
+
+- **The key is `C-c n a`, not `C-c a`.** `C-c a` is the prefix of the agent keys (`C-c a s`,
+  `C-c a a`…), so it cannot be a command too. `C-c n` is notes' prefix.
+- **Settings are strings.** A setting holds a flag, a number or a string, not a list, so
+  `todo-keywords` is `"TODO NEXT | DONE"` (words separated by spaces) and `agenda-files`
+  is paths separated by commas.
+- **The index keeps more than 0034's headings.** Every heading with a date, tags or a first
+  word in capitals is kept, as parsed, and the keyword is told from the setting when the
+  agenda is made, so changing `todo-keywords` needs no new index. The outline beside the
+  list is read from the file as it is, not from the index. Org files are in the same index
+  and are left out of what notes' prompts and links find.
+- **Folders of `agenda-files` are walked, not watched.** Each has an index of its own,
+  walked again at most every two seconds when the agenda asks, and the open agenda asks
+  every three. The notes folder keeps its watcher.
+- **The agenda's edits go through the buffer of the file**, which is shown in the other window,
+  edited and saved there; the keyboard comes back to the agenda. In a note, the keys edit the
+  buffer and leave saving to you.
+- **The table has a header row** (`When State Item Tags`), which the canvas has not: a table
+  element always draws one.
+- **Today.** The local date by `date`; `VYNE_TODAY=2026-12-02` replaces it for checks.
+- Scheduled and deadline warnings are not shown for repeating items.
+- **Keywords and tags** are drawn by font lock in Markdown and Org (also in live Markdown,
+  where the heading's face stays and the keyword takes its own on top), so the Rust of
+  live Markdown is unchanged.

@@ -57,6 +57,15 @@ keys = "wait:2500 ctrl-c type(n) type(b) wait:2000"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "agenda"
+about = "C-c n a: the agenda of a week (Wed 2 Dec 2026), its items by day with their states, tags and warnings, and the outline of the file of the item at the cursor in a pane at the right"
+fixture = "agenda"
+design = "Agenda.dc.html"
+size = "1280x800"
+keys = "wait:2500 ctrl-c type(n) type(a) wait:2500 ctrl-n ctrl-n ctrl-n wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "decoration-hover"
 about = "decorate-hover!: the cursor within a range with hover content, shown in a box beside it"
 fixture = "project"

@@ -3,6 +3,7 @@
 
 mod common;
 
+mod agenda;
 mod agent;
 mod argument;
 mod bindings;

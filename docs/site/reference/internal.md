@@ -114,6 +114,104 @@ Example:
 (%after-removing (list (list 0 2)) 5)
 ```
 
+## `%agenda-change`
+
+```scheme
+(%agenda-change text org line what value today keywords)
+```
+
+Return the changes of a text that edit the heading at a line, from 0: what is cycle (the next keyword), state (the keyword value, which is taken off if the heading has it), scheduled or deadline (the date value as typed: 2026-12-10, 12-10, today, tomorrow, +3d, -1w, fri, +2fri, with a time and a repeater such as 9:00 +1w if wanted, or an empty string to take it away). Each change is the byte where it starts, where it ends and what takes the place; org says whether the text is Org's. A date that cannot be read is an error.
+
+Example:
+
+```scheme
+(%agenda-change "## Task\n" #f 0 "cycle" "" "2026-12-02" "TODO | DONE")
+```
+
+## `%agenda-heading-at`
+
+```scheme
+(%agenda-heading-at text org line)
+```
+
+Return the line, from 0, of the heading that a line of a text is in or is, or -1 if no heading is above it.
+
+Example:
+
+```scheme
+(%agenda-heading-at "# A\ntext\n" #f 1)
+```
+
+## `%agenda-outline`
+
+```scheme
+(%agenda-outline path focus keywords opened closed)
+```
+
+Return the headings of a file as an outline around the one at the line focus (from 0): each as its line, level, tier, keyword, title, tags, line of dates, first line of its text, 1 if it is open, how many headings are hidden under it and 1 if it is the focus. The focus and what it is under are open, as the lines of the list opened are, and those of the list closed are not.
+
+Example:
+
+```scheme
+(%agenda-outline "/tmp/none.org" 0 "TODO | DONE" (list) (list))
+```
+
+## `%agenda-shift`
+
+```scheme
+(%agenda-shift date days)
+```
+
+Return the date YYYY-MM-DD that is this many days after a date.
+
+Example:
+
+```scheme
+(%agenda-shift "2026-12-02" 7)
+```
+
+## `%agenda-today`
+
+```scheme
+(%agenda-today)
+```
+
+Return today's date as YYYY-MM-DD: the day VYNE\_TODAY holds, when it holds one (for checks and tests that need a day that stays), and else the local date.
+
+Example:
+
+```scheme
+(%agenda-today)
+```
+
+## `%agenda-week`
+
+```scheme
+(%agenda-week root files keywords first today warn)
+```
+
+Return the agenda of the week of the day first (a date YYYY-MM-DD, or an empty string for today's week) as rows of strings: title (the week's heading, its dates, how many items and the Monday), day (the label and 1 for today), item (the day, the time or kind, the whole path of the file, the line from 0, the keyword, its tier from 0 to 3, the title, the tags, the note, how it is marked and 1 if done), empty (the labels of days with nothing) and nothing. The headings are those of the notes folder root, if it is not empty, and of the files and folders of files, which are separated by commas; keywords is the setting todo-keywords; warn is how many days ahead deadlines are shown.
+
+Example:
+
+```scheme
+(%agenda-week "" "" "TODO NEXT | DONE" "2026-12-02" "2026-12-02" 14)
+```
+
+## `%agenda-written`
+
+```scheme
+(%agenda-written typed today)
+```
+
+Return the date a typed answer reads as, written as a heading has it: \<2026-12-04 Fri>, or an empty string for an empty answer; an answer that is no date is an error.
+
+Example:
+
+```scheme
+(%agenda-written "fri" "2026-12-02")
+```
+
 ## `%agent-cards`
 
 ```scheme

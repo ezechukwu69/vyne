@@ -4,6 +4,7 @@
 //! It does no IO, starts no threads and knows nothing about how clients draw. See
 //! `docs/features/text-model.md` and `docs/features/state-machine.md`.
 
+pub mod agenda;
 mod ansi;
 mod argument;
 mod bookmark;

@@ -163,6 +163,23 @@ def notes_backlinks(base):
     return {"file": path, "cwd": d, "init": f"(set-setting! 'notes-directory \"{d}\")\n"}
 
 
+def agenda(base):
+    """Notes and Org files with dated headings across a week, which VYNE_TODAY makes the week of Wed 2 Dec 2026."""
+    d = base / "notes"
+    d.mkdir(parents=True)
+    write(d / "Work.md", "# Work\n\n## DONE Review search PR :work:vyne:\nSCHEDULED: <2026-11-30 Mon 09:00-10:00>\n\n"
+          "## NEXT Draft terminal design :vyne:\nSCHEDULED: <2026-12-01 Tue>\n\n"
+          "## TODO Write the design canvas :vyne:design:\nSCHEDULED: <2026-12-02 Wed>\n\n"
+          "## TODO Package manager review :work:\nSCHEDULED: <2026-12-03 Thu>\n")
+    org = base / "org"
+    org.mkdir()
+    write(org / "plan.org", "* NEXT Release 0.3 :vyne:\nDEADLINE: <2026-12-04 Fri>\n** TODO Notes\nList what changed in M17.\n"
+          "** DONE Tag build\n* TODO Home :home:\n** TODO Taxes\n** TODO Garden\n** TODO Boiler\n")
+    write(org / "home.org", "* TODO Send invoice :home:\nDEADLINE: <2026-12-02 Wed>\n")
+    init = f"(set-setting! 'notes-directory \"{d}\")\n(set-setting! 'agenda-files \"{org}\")\n"
+    return {"file": d / "Work.md", "cwd": d, "init": init, "env": {"VYNE_TODAY": "2026-12-02"}}
+
+
 def spelling(base):
     """Plain text with three misspelled words, and a Rust file with a misspelling in a comment, a string and a name."""
     d = base / "notes"
@@ -544,7 +561,7 @@ def nofile(base):
 
 FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

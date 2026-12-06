@@ -3,6 +3,18 @@
 command ada-mode
 command adl-mode
 command agda-mode
+command agenda
+command agenda-deadline
+command agenda-fold
+command agenda-mode
+command agenda-next-week
+command agenda-open
+command agenda-previous-week
+command agenda-refresh
+command agenda-schedule
+command agenda-select
+command agenda-state
+command agenda-today
 command agent-accept-all
 command agent-always
 command agent-cards-read
@@ -756,12 +768,15 @@ command nix-mode
 command notes-backlink-open
 command notes-backlinks
 command notes-bracket
+command notes-deadline
 command notes-enter
 command notes-find
 command notes-follow
 command notes-insert-link
 command notes-rebuild-index
+command notes-schedule
 command notes-search
+command notes-todo-cycle
 command nu-mode
 command nunjucks-mode
 command ocaml-interface-mode
@@ -1534,6 +1549,17 @@ command yara-mode
 command yuck-mode
 command zig-mode
 face accent
+face agenda-day
+face agenda-done
+face agenda-late
+face agenda-muted
+face agenda-next
+face agenda-sub
+face agenda-tag
+face agenda-time
+face agenda-today
+face agenda-todo
+face agenda-warning
 face bg
 face border
 face chip-error
@@ -2288,6 +2314,7 @@ hook universal-argument-hook
 mode ada-mode major
 mode adl-mode major
 mode agda-mode major
+mode agenda-mode major
 mode agent-mode major
 mode agent-picker-mode major
 mode alloy-mode major
@@ -2688,6 +2715,8 @@ mode yaml-mode major
 mode yara-mode major
 mode yuck-mode major
 mode zig-mode major
+setting agenda-deadline-warning-days integer
+setting agenda-files string
 setting auto-pairs string
 setting border-width integer
 setting candidate-rows integer
@@ -2781,6 +2810,7 @@ setting text-scale integer
 setting theme-dark string
 setting theme-light string
 setting title-bar boolean
+setting todo-keywords string
 setting tool-seconds integer
 setting trim-trailing-whitespace boolean
 setting vc-trash string

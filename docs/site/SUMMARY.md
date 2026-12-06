@@ -29,6 +29,7 @@
 - [Formatting and linting](formatting.md)
 - [Spelling](spelling.md)
 - [Notes](notes.md)
+- [Agenda and deadlines](agenda.md)
 - [Other programs](outside.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)

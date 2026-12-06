@@ -483,6 +483,9 @@ fn run_example(command: &Command) {
             "Query replacing ",
             // Formatting, linting and their list, in a buffer of no mode with tools.
             "No diagnostic is chosen",
+            // The agenda's, with no agenda to take an item from.
+            "No item is chosen",
+            "No heading here",
             "No formatter for this mode",
             "No linter ",
             "Tools may ",
