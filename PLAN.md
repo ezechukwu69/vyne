@@ -3416,7 +3416,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
       streaming or progress, a body is a string; roots are webpki's compiled-in list, so a
       company root in the system store is not trusted; a cancelled request's thread runs
       on until its time limit; the monitor row can't be stopped; Board still uses `curl`)
-- [ ] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
+- [x] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
       its five steps as [M14](#m14--fonts-and-ui-configuration) lists them; the vc
       screens' headings use them, checked by capture.
       F1a (steps 1 and 2 of M14's item) is built: a `scale` on faces, the server fitting
