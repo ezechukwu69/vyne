@@ -176,7 +176,7 @@ fn check(language: String, text: String, scopes: Vec<usize>) -> Result<Vec<usize
         &scopes[..]
     };
     let (mut wrong, mut checked) = (Vec::new(), 0);
-    for scope in scopes.chunks_exact(2) {
+    for scope in scopes.as_chunks::<2>().0 {
         let Some(part) = text.get(scope[0]..scope[1].min(text.len())) else {
             continue;
         };
