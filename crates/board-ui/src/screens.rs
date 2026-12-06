@@ -470,6 +470,7 @@ impl Board {
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
             .child(self.key_hint(p, "N", "needs"))
+            .child(self.key_hint(p, "o", "runs on"))
             .child(self.key_hint(p, "m", "model"))
             .when(crate::state::startable(card.status), |d| {
                 d.child(self.key_hint(p, "s", "start agent"))
@@ -670,6 +671,20 @@ impl Board {
                             .child(f.clone())
                     }))
             })
+            .when_some(
+                detail
+                    .and_then(|d| d.runs_on.clone())
+                    .or_else(|| card.host.clone())
+                    .filter(|host| !host.is_empty()),
+                |d, host| {
+                    d.child(heading(p, "Runs on")).child(
+                        div()
+                            .text_size(p.t(12.))
+                            .text_color(rgb(p.muted))
+                            .child(host),
+                    )
+                },
+            )
             .when(!card.needs.is_empty(), |d| {
                 let waiting = board_core::waiting_on(card, &state.snapshot.cards);
                 let line = card

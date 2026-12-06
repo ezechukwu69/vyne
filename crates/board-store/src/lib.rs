@@ -216,6 +216,8 @@ CREATE TABLE card_needs (
 );
 CREATE INDEX card_needs_needs ON card_needs(needs);
 ",
+    // The machine a card's agent runs on, over its deliverable's and the setting's.
+    "ALTER TABLE cards ADD COLUMN host TEXT;",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -357,7 +359,7 @@ fn stored(value: u64) -> i64 {
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
     claim_until, files, attempt, created_ms, updated_ms, deliverable, \
-    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id) FROM cards";
+    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id), host FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -384,6 +386,7 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         updated_ms: number(row.get(12)?),
         deliverable: row.get(13)?,
         needs: needs(row.get::<_, Option<String>>(14)?.as_deref())?,
+        host: row.get(15)?,
     })
 }
 
@@ -1008,7 +1011,7 @@ impl Tx<'_> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
             "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
-             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12 \
+             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12, host = ?13 \
              WHERE id = ?1",
             params![
                 card.id.0,
@@ -1023,6 +1026,7 @@ impl Tx<'_> {
                 card.attempt,
                 stored(card.updated_ms),
                 card.deliverable,
+                card.host,
             ],
         )?;
         Ok(())
@@ -1640,7 +1644,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 10);
+        assert_eq!(MIGRATIONS.len(), 11);
     }
 
     #[test]

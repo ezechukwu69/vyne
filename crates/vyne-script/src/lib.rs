@@ -50,7 +50,9 @@ mod vcsplit;
 mod vcstash;
 mod vctodo;
 
-pub use acp::{Listing as AcpListing, read_listing as acp_listing, ready_remote_project};
+pub use acp::{
+    Listing as AcpListing, read_listing as acp_listing, ready_remote_project, remote_hosts,
+};
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use packages::{API_VERSION, Load, Packages, Plan, plan};

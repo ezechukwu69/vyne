@@ -144,7 +144,7 @@ impl Context<'_> {
         Ok(Fleet { live, busy })
     }
 
-    fn deliverable(&self, tx: &Tx<'_>, card: &Card) -> Result<Option<Deliverable>> {
+    pub(crate) fn deliverable(&self, tx: &Tx<'_>, card: &Card) -> Result<Option<Deliverable>> {
         let Some(slug) = &card.deliverable else {
             return Ok(None);
         };

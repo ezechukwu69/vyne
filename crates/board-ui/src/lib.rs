@@ -182,6 +182,17 @@ pub struct AcpAgent {
     pub version: Option<u32>,
 }
 
+/// A machine an agent can run on, as the host lists them: the hosts of `~/.ssh/config`
+/// and the tailnet's machines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// As the Agents run on setting takes it: `ssh:name`, `tailscale:name`.
+    pub host: String,
+    pub name: String,
+    /// What it is: `ssh config`, `tailscale ssh`, `online`…
+    pub what: String,
+}
+
 /// What only the host (Vyne's window process) can do for the window, so that this crate
 /// takes nothing from Vyne's own crates.
 /// What shows the terminal of an agent session.
@@ -212,6 +223,9 @@ pub struct Host {
     pub start: Start,
     /// The ACP agents Vyne can start, with the version each was given.
     pub acp: Arc<dyn Fn() -> Vec<AcpAgent> + Send + Sync>,
+    /// The machines an agent can run on. It may run `tailscale status`, so the window calls
+    /// it from its job thread.
+    pub machines: Arc<dyn Fn() -> Vec<Machine> + Send + Sync>,
 }
 
 impl std::fmt::Debug for Host {

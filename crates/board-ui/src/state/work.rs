@@ -32,13 +32,14 @@ impl WorkTab {
     }
 }
 
-pub const FIELDS: [&str; 6] = [
+pub const FIELDS: [&str; 7] = [
     "Title",
     "Description",
     "Acceptance criteria (separated by ;)",
     "Tags (comma separated)",
     "Agent for every card (empty: by rules)",
     "Model",
+    "Host for every card (empty: the setting; local: this machine)",
 ];
 
 #[derive(Clone, Debug)]
@@ -57,7 +58,8 @@ impl DeliverableEditor {
             2 => d.criteria.join("; "),
             3 => d.tags.join(", "),
             4 => d.agent.clone().unwrap_or_default(),
-            _ => d.model.clone().unwrap_or_default(),
+            5 => d.model.clone().unwrap_or_default(),
+            _ => d.host.clone().unwrap_or_default(),
         }
     }
 
@@ -71,7 +73,8 @@ impl DeliverableEditor {
             2 => d.criteria = parse_list(text, ';'),
             3 => d.tags = parse_list(text, ','),
             4 => d.agent = some(),
-            _ => d.model = some(),
+            5 => d.model = some(),
+            _ => d.host = some(),
         }
     }
 }

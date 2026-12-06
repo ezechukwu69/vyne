@@ -1376,3 +1376,57 @@ fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings
         assert!(rig.call("board.set_setting", set).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn an_agent_starts_on_its_cards_host_else_its_deliverables_else_the_setting() {
+    let rig = Rig::new();
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "8"}),
+    );
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "agent_host", "value": "ssh:setting"}),
+    );
+    rig.ok(
+        "board.set_deliverable",
+        json!({ "project": "/p3", "deliverable": {
+            "slug": "d", "title": "D", "host": "tailscale:box" } }),
+    );
+    let card = |project: &str, extra: Value| {
+        let mut args = json!({"project": project, "stage": "build", "title": "work"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        rig.ok("board.add_card", args)["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let own = card("/p1", json!({"host": "ssh:own"}));
+    let local = card("/p2", json!({"host": "local"}));
+    let by_deliverable = card("/p3", json!({"deliverable": "d"}));
+    let plain = card("/p4", json!({}));
+    let later = card("/p5", json!({}));
+    rig.ok(
+        "board.set_host",
+        json!({"card_id": later, "host": "user@vps"}),
+    );
+    let bad = json!({"card_id": later, "host": "-oProxyCommand=x"});
+    assert!(rig.call("board.set_host", bad).is_err());
+    let started = rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    let host = |id: i64| {
+        let found = started.as_array().unwrap().iter().find(|s| s["card"] == id);
+        found.map(|s| s["host"].clone()).unwrap_or(Value::Null)
+    };
+    assert_eq!(host(own), "ssh:own", "{started}");
+    assert_eq!(host(local), Value::Null, "{started}");
+    assert_eq!(host(by_deliverable), "tailscale:box", "{started}");
+    assert_eq!(host(plain), "ssh:setting", "{started}");
+    assert_eq!(host(later), "user@vps", "{started}");
+    let detail = rig.ok("board.card", json!({"card_id": by_deliverable}));
+    assert_eq!(detail["runs_on"], "tailscale:box");
+    // Emptied, a card follows its deliverable and the setting again.
+    rig.ok("board.set_host", json!({"card_id": own, "host": ""}));
+    let detail = rig.ok("board.card", json!({"card_id": own}));
+    assert_eq!(detail["runs_on"], "ssh:setting");
+}

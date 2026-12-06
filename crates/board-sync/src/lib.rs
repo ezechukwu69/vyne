@@ -248,6 +248,9 @@ pub enum Command {
         /// Made as a draft: nothing routes or offers it until the user promotes it.
         #[serde(default)]
         draft: bool,
+        /// The machine its agent runs on, as the Agents run on setting takes one.
+        #[serde(default)]
+        host: Option<String>,
     },
     /// The user moves a card: to `stage`, among the drafts or out of them, and just before
     /// card `before` of that stage (or after them all). Keys and dragging both send it.
@@ -293,6 +296,10 @@ pub enum Command {
     /// Sets the cards of its project a card needs completed before an agent may take it.
     #[serde(rename = "board.set_needs")]
     SetNeeds { card_id: CardId, needs: Vec<CardId> },
+    /// Sets the machine a card's agent runs on: a host as the Agents run on setting takes
+    /// one, `local` for this machine, or empty to follow the deliverable and the setting.
+    #[serde(rename = "board.set_host")]
+    SetHost { card_id: CardId, host: String },
     /// What happened after event `after`, for a window that keeps its view live: it asks
     /// again, and refetches when `seq` moved.
     #[serde(rename = "board.changes")]
@@ -551,6 +558,7 @@ impl Command {
                 | Command::Retry { .. }
                 | Command::Cancel { .. }
                 | Command::SetNeeds { .. }
+                | Command::SetHost { .. }
                 | Command::Changes { .. }
                 | Command::Knowledge { .. }
                 | Command::Cards { .. }
@@ -856,6 +864,16 @@ fn files(names: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Refuses a host `ssh` would read as an option or split: see `board_core::valid_host`.
+fn check_host(host: &str) -> Result<()> {
+    if board_core::valid_host(host) {
+        return Ok(());
+    }
+    Err(Error::refused(
+        "a host may not start with -, hold a space or a control character",
+    ))
 }
 
 fn card_json(card: &Card) -> Value {
@@ -1321,8 +1339,7 @@ impl Context<'_> {
             }
         }
         let mut room = room.saturating_sub(starting);
-        // Where agents run, if not here (the Agents run on setting).
-        let host = read.setting(AGENT_HOST)?.unwrap_or_default();
+        // Where agents run, if not here: each card's host, else the Agents run on setting.
         let root = read.setting(AGENT_ROOT)?.unwrap_or_default();
         let mut starts = Vec::new();
         let cards_now = cards.clone();
@@ -1351,6 +1368,7 @@ impl Context<'_> {
                 continue;
             }
             let model = model_for(&read, &card, &agent)?;
+            let host = self.host_of(tx, &card)?;
             tx.log(
                 self.now,
                 SPAWNED,
@@ -1378,6 +1396,22 @@ impl Context<'_> {
             starts.push(start);
         }
         Ok(starts)
+    }
+
+    /// The machine a card's agent runs on, empty for this one: the card's own host, else its
+    /// deliverable's, else the Agents run on setting. `local` names this machine over the
+    /// setting.
+    fn host_of(&self, tx: &Tx<'_>, card: &Card) -> Result<String> {
+        let own = card.host.clone().filter(|h| !h.is_empty());
+        let chosen = match own {
+            Some(host) => Some(host),
+            None => self.deliverable(tx, card)?.and_then(|d| d.host),
+        };
+        let host = match chosen.filter(|h| !h.is_empty()) {
+            Some(host) => host,
+            None => tx.read().setting(AGENT_HOST)?.unwrap_or_default(),
+        };
+        Ok(if host == "local" { String::new() } else { host })
     }
 
     /// The hook's answer: when Claude Code starts or is given a prompt in a project where
@@ -1901,8 +1935,12 @@ impl Context<'_> {
                 assignee,
                 deliverable,
                 draft,
+                host,
             } => {
                 text("title", &title, TITLE)?;
+                if let Some(host) = &host {
+                    check_host(host)?;
+                }
                 if draft && assignee.is_some() {
                     return Err(Error::refused(
                         "a draft has no agent: promote it, and the rules give it one",
@@ -1920,8 +1958,9 @@ impl Context<'_> {
                 }
                 let project = self.project(&project)?;
                 let mut card = tx.new_card(&project, stage, &title, &detail, self.now)?;
-                if deliverable.is_some() {
+                if deliverable.is_some() || host.as_ref().is_some_and(|h| !h.is_empty()) {
                     card.deliverable = deliverable;
+                    card.host = host.filter(|h| !h.is_empty());
                     tx.save_card(&card)?;
                 }
                 tx.log(
@@ -2025,6 +2064,15 @@ impl Context<'_> {
                 tx.log(self.now, "card.needs_set", None, Some(card.id), &data)?;
                 Ok(json!({ "card": card_json(&self.card(tx, card_id)?) }))
             }
+            Command::SetHost { card_id, host } => {
+                check_host(&host)?;
+                let mut card = self.card(tx, card_id)?;
+                card.host = Some(host).filter(|h| !h.is_empty());
+                tx.save_card(&card)?;
+                let data = json!({ "host": card.host });
+                tx.log(self.now, "card.host_set", None, Some(card.id), &data)?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
             Command::Cancel { card_id } => {
                 let mut card = self.card(tx, card_id)?;
                 card.cancel(self.now)?;
@@ -2077,6 +2125,7 @@ impl Context<'_> {
                     "attachments": read.attachments(&card)?,
                     "assignment": self.assignment_of(tx, card.id)?,
                     "worktree": changes,
+                    "runs_on": self.host_of(tx, &card)?,
                 }))
             }
             Command::Sessions {} => {

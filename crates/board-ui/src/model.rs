@@ -174,6 +174,9 @@ pub struct Detail {
     pub assignment: Option<board_core::Assignment>,
     /// What the user attached to the card, for its agent.
     pub attachments: Vec<board_core::Attachment>,
+    /// Where its agent starts: the card's host, else its deliverable's, else the Agents run
+    /// on setting; empty for this machine, none when the engine did not say.
+    pub runs_on: Option<String>,
 }
 
 impl Detail {
@@ -187,6 +190,7 @@ impl Detail {
                 .map_err(|e| format!("worktree: {e}"))?,
             assignment: serde_json::from_value(part("assignment")).unwrap_or(None),
             attachments: serde_json::from_value(part("attachments")).unwrap_or_default(),
+            runs_on: value["runs_on"].as_str().map(str::to_owned),
         })
     }
 

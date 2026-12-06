@@ -664,7 +664,7 @@ fn pairs(settings: &[String]) -> Vec<(String, String)> {
 /// The machines an agent can run on, as rows of the host (as `agent-terminal-launch-on!` takes it), its
 /// name and what it is: the hosts of `~/.ssh/config`, then the tailnet's machines when the
 /// `tailscale` program is there. It runs `tailscale status`, so it is for a task.
-pub(crate) fn remote_hosts() -> Vec<Vec<String>> {
+pub fn remote_hosts() -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".ssh/config"))
         .and_then(|file| std::fs::read_to_string(file).ok())
