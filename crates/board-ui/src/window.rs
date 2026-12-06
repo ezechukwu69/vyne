@@ -33,6 +33,11 @@ pub(crate) struct Board {
     focus: FocusHandle,
     /// Scrolls the lanes, so that the focused card is in view.
     pub(crate) lanes: ScrollHandle,
+    /// Scrolls the page of a list screen, so that its chosen row is in view.
+    pub(crate) page: ScrollHandle,
+    /// Whether the chosen row of a list screen is to be brought into view when next drawn:
+    /// after a key or a click, never after the wheel, which may leave it out of view.
+    reveal: std::rc::Rc<std::cell::Cell<bool>>,
     /// This view, for the mouse's listeners, which drawing makes without a `Context`.
     this: WeakEntity<Board>,
 }
@@ -181,6 +186,8 @@ impl Board {
             dock,
             focus: cx.focus_handle(),
             lanes: ScrollHandle::new(),
+            page: ScrollHandle::new(),
+            reveal: std::rc::Rc::default(),
             this: cx.weak_entity(),
         };
         board.poll(cx);
@@ -225,6 +232,11 @@ impl Board {
     /// A row of a list made to answer the mouse: a click chooses it, a double click
     /// presses RET on it, and a right click opens the menu of what the keys do there.
     pub(crate) fn pointed(&self, el: Div, name: &'static str, at: usize) -> Stateful<Div> {
+        let el = if at == self.state.list && self.reveal.get() {
+            el.relative().child(self.reveal_here())
+        } else {
+            el
+        };
         el.id((name, at))
             .cursor_pointer()
             .on_click(self.act(move |board, event: &ClickEvent, _| {
@@ -241,6 +253,35 @@ impl Board {
                     board.state.context_menu(None);
                 }),
             )
+    }
+
+    /// Nothing to see, laid over the chosen row: where it is drawn, it scrolls the page just
+    /// enough to show the row, once.
+    fn reveal_here(&self) -> impl IntoElement {
+        let (page, reveal) = (self.page.clone(), self.reveal.clone());
+        gpui::canvas(
+            move |row: Bounds<gpui::Pixels>, window, _| {
+                if !reveal.replace(false) {
+                    return;
+                }
+                let view = page.bounds();
+                let mut offset = page.offset();
+                if row.bottom() > view.bottom() {
+                    offset.y -= row.bottom() - view.bottom();
+                } else if row.top() < view.top() {
+                    offset.y += view.top() - row.top();
+                } else {
+                    return;
+                }
+                page.set_offset(offset);
+                window.refresh();
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// A hint that is also a button: a click presses its key.
@@ -365,6 +406,7 @@ impl Board {
     }
 
     fn keep_focused_card_in_view(&self) {
+        self.reveal.set(true);
         if let Some((lane, _)) = focused_column(&self.state.layout(), self.state.focus) {
             self.lanes.scroll_to_item(lane);
         }

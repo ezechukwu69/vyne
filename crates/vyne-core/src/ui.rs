@@ -982,6 +982,15 @@ impl Surface {
             self.focus = Some(id);
             return pressed;
         }
+        // Down and up (and C-n, C-p) go from a button to the next or the one before, as TAB
+        // does: a column of buttons, as the start screen is, is gone through as a list.
+        if matches!(kind.as_str(), "button" | "link" | "toggle") {
+            match movement {
+                Move::Next => return self.press(Move::NextElement),
+                Move::Previous => return self.press(Move::PreviousElement),
+                _ => {}
+            }
+        }
         if CONTROLS.contains(&kind.as_str()) {
             return self.control(id, &kind, movement);
         }
@@ -1742,6 +1751,17 @@ mod tests {
             node("field", "Message", true),
         ]);
         surfaces.update("s", UiData::Bool(true), more).unwrap();
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Stop".into()))
+        );
+        // Down and up go from button to button, as TAB does.
+        assert!(surfaces.by_name_mut("s").unwrap().press(Move::Next).taken);
+        assert_eq!(
+            label(surfaces.by_name("s").unwrap()),
+            Some(UiData::Text("Undo".into()))
+        );
+        surfaces.by_name_mut("s").unwrap().press(Move::Previous);
         assert_eq!(
             label(surfaces.by_name("s").unwrap()),
             Some(UiData::Text("Stop".into()))

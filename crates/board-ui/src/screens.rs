@@ -108,12 +108,21 @@ impl Board {
     pub(crate) fn screen(&self, p: Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
         match self.state.screen {
             Section::Workflow => self.workflow(p, cx).into_any_element(),
-            Section::Projects => self.projects(p).into_any_element(),
-            Section::Agents => self.agents(p, cx).into_any_element(),
-            Section::Knowledge => self.knowledge(p).into_any_element(),
-            Section::Settings => self.settings(p).into_any_element(),
-            Section::Rules => self.rules(p).into_any_element(),
-            Section::Deliverables => self.deliverables(p).into_any_element(),
+            Section::Projects => self.projects(p).track_scroll(&self.page).into_any_element(),
+            Section::Agents => self
+                .agents(p, cx)
+                .track_scroll(&self.page)
+                .into_any_element(),
+            Section::Knowledge => self
+                .knowledge(p)
+                .track_scroll(&self.page)
+                .into_any_element(),
+            Section::Settings => self.settings(p).track_scroll(&self.page).into_any_element(),
+            Section::Rules => self.rules(p).track_scroll(&self.page).into_any_element(),
+            Section::Deliverables => self
+                .deliverables(p)
+                .track_scroll(&self.page)
+                .into_any_element(),
         }
     }
 
