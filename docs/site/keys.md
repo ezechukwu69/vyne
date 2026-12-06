@@ -1072,6 +1072,19 @@ any other key ends the search and does what it always does.
 | `isearch-ring-retreat` | `M-p` | Search for the string searched for before this one. |
 | `isearch-ring-advance` | `M-n` | Search for the string searched for after this one. |
 
+## Spelling
+
+[Spelling](spelling.md) underlines the words in sight that a dictionary lacks.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `next-misspelling` | `M-g w`, `] s` | Go to the next word the dictionary lacks in this buffer, going round at the end, and say it. |
+| `previous-misspelling` | `M-g W`, `[ s` | Go to the misspelled word before the cursor, going round at the start, and say it. |
+| `spell-add-word` | `z g` | Keep the misspelled word at the cursor, or the next on its line, in your dictionary, which is a file in Vyne's state directory, so that it is right from now on in every buffer and run. |
+| `spell-correct` | `M-$`, `z =` | Choose what to put in place of the misspelled word at the cursor, or the next on its line, or add it to the dictionary, or ignore it. |
+| `spell-ignore-word` | `z G` | Accept the misspelled word at the cursor, or the next on its line, until Vyne stops, without keeping it. |
+| `toggle-spell-check` |  | Check the spelling of this buffer as you pause, or stop. What is checked and in which language are the settings spell-scopes and spell-language. |
+
 ## Git
 
 See [Git](git.md).

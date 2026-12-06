@@ -577,3 +577,31 @@ about = "TUI: ui-popup-beside!: a list in a box at the cursor, with icons and a 
 fixture = "popup-words"
 size = "20x80"
 keys = "C-n C-n C-n C-f C-f C-c 0"
+
+[[scenario]]
+name = "spelling"
+about = "Spelling: the words of a text file that the dictionary lacks, underlined in the warning colour once the cursor has paused"
+fixture = "spelling"
+keys = "wait:2500 ctrl-e wait:1500"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "spelling-correct"
+about = "M-$ on a misspelled word: the list of corrections, with adding the word to the dictionary and ignoring it under them"
+fixture = "spelling"
+keys = "wait:1500 ctrl-n ctrl-n alt-x type(spell-correct) enter wait:1500"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "spelling-code"
+about = "Spelling in code: only the comment and the string of a Rust file are checked, not the names"
+fixture = "spelling"
+keys = "wait:1500 ctrl-x ctrl-f type(code.rs) enter wait:2500 ctrl-e wait:1500"
+
+[[scenario]]
+name = "tui-spelling-correct"
+kind = "tui"
+about = "TUI: M-$ on a misspelled word, with the list of corrections"
+fixture = "spelling"
+size = "20x80"
+keys = "wait:1500 C-n C-n M-x type(spell-correct) RET wait:1000"

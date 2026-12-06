@@ -41,6 +41,7 @@ forge-ago
 forge-anchor
 forge-changes
 forge-check-log
+forge-check-rerun
 forge-of
 forge-pending
 forge-pull-for-branch

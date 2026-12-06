@@ -26,6 +26,7 @@ pub mod remote_forge;
 pub mod repository;
 mod runtime;
 mod sources;
+mod spell;
 mod style;
 mod suggest;
 mod syntax;

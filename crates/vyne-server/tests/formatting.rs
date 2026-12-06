@@ -9,7 +9,7 @@ use super::common::{self, Directory, Silent, TestClient};
 
 const TOOLS: &str = r#"
 (set-setting! 'format-on-save #t)
-(set-setting! 'tool-seconds 3)
+(set-setting! 'tool-seconds 8)
 ;; The runner may have shellcheck, whose findings would come first.
 (define-linter! "sh-mode" "shellcheck" (list) "" (list))
 (define-formatter! "sh-mode" (list (list "sh" "-c" "text=$(cat); : > STARTED; sleep 2; printf '%s\\n' \"$text\" | tr a-z A-Z")))

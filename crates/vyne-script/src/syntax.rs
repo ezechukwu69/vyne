@@ -11,7 +11,7 @@ use vyne_core::state_directory;
 use vyne_syntax::{Kind, Source};
 
 /// A path as written, with `~/` for the home directory.
-fn path(written: &str) -> PathBuf {
+pub(crate) fn path(written: &str) -> PathBuf {
     let home = written.strip_prefix("~/").zip(env::var_os("HOME"));
     match home {
         Some((rest, home)) => Path::new(&home).join(rest),

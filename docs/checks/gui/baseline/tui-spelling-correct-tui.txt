@@ -1,0 +1,20 @@
+ *scratch* ×   notes.txt ×
+────────────────────────────────────────────────────────────────────────────────
+     1  Notes on spelling in this editor.
+     2
+     3  The quik brown fox jumps over the lazy dog.
+     4  A lien of ordinary lenth, such as cats running and edited files have.
+     5  Words like speling_error, camelCaseWrd and HTTPX are left alone.
+────────────────────────────────────────────────────────────────────────────────
+ Corrections
+▸ quirk
+  quick
+  quin
+  quit
+  quid
+  quip
+  quiz
+ The word
+  Add quik to the dictionary
+  Ignore quik until Vyne stops
+ 1/9 Correct quik to:
