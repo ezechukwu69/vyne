@@ -282,11 +282,17 @@ impl Editor {
         let Some(open) = self.buffers.get_mut(&buffer) else {
             return true;
         };
-        for action in &outcome.actions {
-            match action {
-                Action::SetSegment { name, text } => open.set_segment(name, text),
-                Action::SetKeyRow(keys) => open.set_key_row(keys),
-                _ => {}
+        // Sessions on one buffer each run the hook over it: what a run that read it
+        // earlier says does not undo what a later one said.
+        let latest = open.said.entry(hook).or_insert(ticket);
+        if *latest <= ticket {
+            *latest = ticket;
+            for action in &outcome.actions {
+                match action {
+                    Action::SetSegment { name, text } => open.set_segment(name, text),
+                    Action::SetKeyRow(keys) => open.set_key_row(keys),
+                    _ => {}
+                }
             }
         }
         for action in &outcome.actions {

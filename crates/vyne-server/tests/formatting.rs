@@ -61,8 +61,16 @@ fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
     client.run("z");
     client.said.clear();
     client.run("C-x C-s");
-    // Typed only once the formatter has read the text.
-    client.until(|_| fs::exists(&started).unwrap());
+    // Typed only once the formatter has read the text. The server is quiet while it
+    // runs, so the file is watched itself rather than on what the server says.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !fs::exists(&started).unwrap() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the formatter never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     client.run("q");
     client.hear("the text changed while");
     // Neither what was typed is lost nor the rest laid out.

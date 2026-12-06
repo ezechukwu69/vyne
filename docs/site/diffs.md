@@ -20,7 +20,7 @@ Where Vyne shows what differs between two texts, it writes it like this:
 - Lines are coloured by their [grammar](syntax.md), unchanged ones too. Lines that go
   and come also have the faces `diff-removed` and `diff-added` behind them, across the
   window; headings have `diff-heading`.
-- Where lines are replaced one for one, the words that differ are marked, in
+- Where lines are replaced, each is paired in order with the one in its place and the words that differ are marked, in
   `diff-removed-word` and `diff-added-word`.
 
 [Changes a language server asks for](language-servers.md#seeing-changes-first) are shown

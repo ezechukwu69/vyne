@@ -6,23 +6,23 @@
  ╭──────────────────────────────────────╮ │
  │State          Ag  K  P  F  R  W  C  A│ │ [ ▾ ] ○ execute Run cargo test
  │ ⏸ needs you   fa  A  v  0  1  R  ▭   │ │
- ╰──────────────────────────────────────╯ │ FAKE is waiting for you
-                                          │ ╭─────────────────────────────────────────────────╮
- ╭──────────────────────────────────────╮ │ │Run cargo test                                   │
- │SELECTED · fake, vyne                 │ │ │cargo test                                       │
- │Wants to Run cargo test.              │ │ │[ y  Allow once ] [ a  Always allow ] [ n  Deny ]│
- │ RET  answer it in its panel          │ │ ╰─────────────────────────────────────────────────╯
- ╰──────────────────────────────────────╯ │
-                                          │ ╭─────────────────────────────────────────────────────────────────╮
- ╭──────────────────────────────────────╮ │ │[Tell fake something…                    ]                       │
- │Mode line shows it from any buffer:   ⏸…│ │Mode: ‹ Ask ›                                                    │
- ╰──────────────────────────────────────╯ │ │ @  mention    RET  send    C-c m  model                         │
+ ╰──────────────────────────────────────╯ │ FAKE wants to run a command
+                                          │ ╭──────────────────────────────────────────────────────╮
+ ╭──────────────────────────────────────╮ │ │run shell command                     ▲ changes files │
+ │SELECTED · fake, vyne                 │ │ │┌────────────────────────────────────────────────────┐│
+ │Wants to Run cargo test.              │ │ ││$ cargo test                                        ││
+ │ RET  answer it in its panel          │ │ │└────────────────────────────────────────────────────┘│
+ ╰──────────────────────────────────────╯ │ │in /tmp/vgc/tui-agent-approval-tui/vyne               │
+                                          │ │                                                      │
+ ╭──────────────────────────────────────╮ │ │[ y  Allow once ] [ a  Always allow ] [ n  Deny ]     │
+ │Mode line shows it from any buffer:   ⏸…│ │“Always allow” covers cargo commands for this session.│
+ ╰──────────────────────────────────────╯ │ ╰──────────────────────────────────────────────────────╯
+                                          │
+ [ Open (RET) ] [ Start another (s) ] [ S…│ ╭─────────────────────────────────────────────────────────────────╮
+                                          │ │[Tell fake something…                    ]                       │
+                                          │ │Mode: ‹ Ask ›                                                    │
+                                          │ │ @  mention    RET  send    C-c m  model                         │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
- [ Open (RET) ] [ Start another (s) ] [ S…│
-                                          │
-                                          │
-                                          │
-                                          │
                                           │
                                           │
                                           │

@@ -58,6 +58,20 @@ Example:
 (start-task! cx "log" "show-log" (lambda () (forge-check-log "/work/vyne" "" "" "4242")))
 ```
 
+## `forge-check-rerun`
+
+```scheme
+(forge-check-rerun root hosts base ids pages)
+```
+
+Start failed checks of a pull request again, given their numbers and the addresses of their pages in turn, as forge-review has them, and return what was started. GitHub re-runs the failed jobs of each Actions run a page belongs to; GitLab retries each job; Forgejo and Gitea cannot and the error says so. It changes things on the forge: ask first. See forge-pull-for-branch for the sign-in and for hosts and base. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "rerun" "rerun-done" (lambda () (forge-check-rerun "/work/vyne" "" "" (list "102") (list "https://github.com/o/r/actions/runs/55/job/102"))))
+```
+
 ## `forge-of`
 
 ```scheme
@@ -1072,7 +1086,7 @@ Example:
 (vc-hunk-draw path lines)
 ```
 
-Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Lines replaced one for one have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
+Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Each replaced line and the one in its place have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
 
 Example:
 

@@ -131,7 +131,7 @@ Checked by `--capture` on a scratch clone (staged, unstaged and untracked change
   for the working tree, per refresh), kept by file key in the view's `numstat`.
 - Inline hunks: `diff::hunk_lines` (`vyne-core/src/diff.rs`) draws a hunk's lines, one buffer line for each hunk line
   (`  + text`, `  − text`, `    text`), with the diff faces: line colour, gutter, syntax (old text for removed lines,
-  new for the rest; both parsed from the hunk's own lines) and the words of lines replaced one for one. `vc-hunk-draw`
+  new for the rest; both parsed from the hunk's own lines) and the words that differ between each replaced line and the one in its place. `vc-hunk-draw`
   (`hunk_draw`) returns text and `start end face` specs for each line; `vc-layout` collects them with the line's number
   and `refresh-buffer-text-faced-at!` puts them on the text (`faces_of_specs`; face names are kept once each, `interned`).
   A row still stands for each line (`hunk-line` with the hunk's place), so G2 and G3 find the hunk and the changed lines

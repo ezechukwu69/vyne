@@ -176,6 +176,21 @@ enum Input {
         program: String,
         args: Vec<String>,
         directory: String,
+        /// The host it runs on, "" for this machine.
+        host: String,
+    },
+    /// A client's [`Request::AgentTerminal`] for a remote host, once the Board's tools
+    /// there were set up (or could not be, as `warning` says).
+    #[cfg(feature = "board")]
+    RemoteAgent {
+        id: ConnectionId,
+        seq: u64,
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+        host: String,
+        warning: String,
     },
     /// Text for an agent's terminal, from the Board's wake-up (`board.wake`).
     Wake {
@@ -279,12 +294,14 @@ impl Connector {
         program: &str,
         args: Vec<String>,
         directory: &str,
+        host: &str,
     ) -> bool {
         let input = Input::StartAgent {
             title: title.to_owned(),
             program: program.to_owned(),
             args,
             directory: directory.to_owned(),
+            host: host.to_owned(),
         };
         self.inputs.send(input).is_ok()
     }
@@ -923,7 +940,23 @@ impl Core {
                 program,
                 args,
                 directory,
-            } => self.start_agent(title, program, args, directory),
+                host,
+            } => self.start_agent(title, program, args, directory, host),
+            #[cfg(feature = "board")]
+            Input::RemoteAgent {
+                id,
+                seq,
+                title,
+                program,
+                args,
+                directory,
+                host,
+                warning,
+            } => {
+                if self.connections.contains_key(&id) {
+                    self.agent_terminal(id, seq, title, program, args, directory, host, &warning);
+                }
+            }
             Input::Stop => self.stopping = true,
         }
     }
@@ -989,7 +1022,35 @@ impl Core {
                 args,
                 directory,
                 host,
-            } => self.agent_terminal(id, seq, title, program, args, directory, host),
+                board,
+            } => {
+                #[cfg(feature = "board")]
+                if !host.is_empty() && !board.is_empty() {
+                    // Uploading and tunnelling block: not on this thread.
+                    let back = self.inputs.clone();
+                    std::thread::spawn(move || {
+                        let tooled =
+                            crate::remote_board::with_tools(&host, &program, &board, args.clone());
+                        let (args, warning) = match tooled {
+                            Ok(tooled) => (tooled, String::new()),
+                            Err(why) => (args, format!("; without the Board's tools: {why}")),
+                        };
+                        let _ = back.send(Input::RemoteAgent {
+                            id,
+                            seq,
+                            title,
+                            program,
+                            args,
+                            directory,
+                            host,
+                            warning,
+                        });
+                    });
+                    return;
+                }
+                let _ = board;
+                self.agent_terminal(id, seq, title, program, args, directory, host, "");
+            }
             Request::MergeTool {
                 base,
                 local,
@@ -1648,6 +1709,7 @@ impl Core {
         program: String,
         args: Vec<String>,
         directory: String,
+        host: String,
     ) {
         let target = self
             .connections
@@ -1655,9 +1717,13 @@ impl Core {
             .filter_map(|found| found.session)
             .filter(|&session| session > 0)
             .min();
-        if let Some(session) = target
-            && vyne_script::queue_agent_terminal(title, program, args, directory).is_ok()
-        {
+        let Some(session) = target else { return };
+        let queued = if host.is_empty() {
+            vyne_script::queue_agent_terminal(title, program, args, directory)
+        } else {
+            vyne_script::queue_agent_terminal_on(title, program, args, directory, host)
+        };
+        if queued.is_ok() {
             self.handle(Event::Invoke {
                 session: SessionId(session),
                 command: "agent-terminal-start-quietly".to_owned(),
@@ -1695,6 +1761,7 @@ impl Core {
         args: Vec<String>,
         directory: String,
         host: String,
+        warning: &str,
     ) {
         let target = self
             .connections
@@ -1716,7 +1783,7 @@ impl Core {
                     session: SessionId(session),
                     command: "agent-terminal-start-queued".to_owned(),
                 });
-                let text = format!("started in {tab}");
+                let text = format!("started in {tab}{warning}");
                 self.connections[&id]
                     .outbox
                     .push(ServerMessage::Message { text });

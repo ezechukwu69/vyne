@@ -786,13 +786,10 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       `K` does), author avatars on the author line and on thread cards; review-checks as a list with
       durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
       (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
-- [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
-      picker's `m` choices for ACP agents (their mode is set in the panel), intra-line word highlights
-      on changed lines, the review header's details block as the design's labelled card, the
-      sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
+- [ ] The rest of the design: flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
-      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
@@ -2980,11 +2977,14 @@ needs its interface. Depends on M7 and M22.
       installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
       else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
       the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
-- [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
-      reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
-      `Session` (the `vyne` build installed there, the engine's socket tunnelled with
-      `ssh -R`) opened when `s` starts one, and its MCP command given to the agent; then the
-      wake starts can go there too. Installing on the host needs the owner's yes
+- [x] **The Board's MCP for a remote agent** (M): a card's agent started on a host is given
+      the Board's tools. The server opens `board-exec`'s `Session` per host (this `vyne`
+      build installed there, the engine's socket tunnelled with `ssh -R`), adds the MCP
+      server to Claude Code's or Codex's command line, and the engine's wake starts go to the
+      host too ([wiring](docs/board/wiring.md)). Tested with a fake `ssh`; not run against a
+      real host, since installing there needs the owner's yes. Not built: a host that asks
+      for a password gets no tools (`ssh` runs in batch mode); a build for another OS or CPU
+      has to be put in `<data directory>/builds/<triple>/vyne` by hand
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
@@ -3454,7 +3454,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
       streaming or progress, a body is a string; roots are webpki's compiled-in list, so a
       company root in the system store is not trusted; a cancelled request's thread runs
       on until its time limit; the monitor row can't be stopped; Board still uses `curl`)
-- [ ] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
+- [x] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
       its five steps as [M14](#m14--fonts-and-ui-configuration) lists them; the vc
       screens' headings use them, checked by capture.
       F1a (steps 1 and 2 of M14's item) is built: a `scale` on faces, the server fitting
@@ -3929,6 +3929,11 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       default language server, with a command that installs a grammar the first time
       its file is opened (asked for by the owner on 2026-12-03; the queries' licences
       and how their capture names map onto Vyne's faces are to be checked first)
+- [ ] Several language servers declared for a language, of which the one installed is
+      started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
+      change, with a setting to name one outright and to run more than one at once;
+      the server list says which was picked and why (asked for by the owner on
+      2026-12-06)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

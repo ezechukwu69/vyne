@@ -31,6 +31,9 @@ const STARTING: Duration = Duration::from_secs(30);
 /// How long a running window process has to say it will open a window.
 const ASKING: Duration = Duration::from_secs(5);
 
+/// How long the server has to upload its build to a remote host and tunnel to it.
+const REACHING: Duration = Duration::from_secs(600);
+
 /// How often a server copies unsaved text, so that a crash loses no more than this.
 const COPIES: Duration = Duration::from_secs(5);
 
@@ -117,7 +120,8 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
             None => board_ipc::listen(&path),
         }
         .map_err(other)?;
-        wake_idle_agents(path, server.connector());
+        crate::remote_board::set_engine(path.clone());
+        wake_idle_agents(path, socket.to_owned(), server.connector());
         (listening, host)
     };
     eprintln!("vyne: listening on {}", socket.display());
@@ -135,7 +139,7 @@ const WAKE_EVERY: Duration = Duration::from_secs(20);
 /// terminals, idle at their prompt, are to be given a card, and types each its prompt, then
 /// Enter a moment later, so that the agent reads it as typed and not pasted.
 #[cfg(feature = "board")]
-fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
+fn wake_idle_agents(engine: PathBuf, server: PathBuf, connector: crate::server::Connector) {
     let _ = std::thread::Builder::new()
         .name("vyne-board-wake".to_owned())
         .spawn(move || {
@@ -167,8 +171,34 @@ fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
                         continue;
                     }
                     let model = start["model"].as_str();
-                    let args = agent_args(model, prompt);
-                    if !connector.start_agent(title, program, args, directory) {
+                    let mut args = agent_args(model, prompt);
+                    // The Agents run on setting: the folder there, and the Board's tools.
+                    let host = start["host"].as_str().unwrap_or_default();
+                    let mut there = directory.to_owned();
+                    if !host.is_empty() {
+                        let root = start["root"].as_str().unwrap_or_default();
+                        let path = Path::new(directory);
+                        match vyne_script::ready_remote_project(host, path, root, &server) {
+                            Ok(folder) => there = folder,
+                            Err(why) => {
+                                eprintln!("vyne: no agent started on {host}: {why}");
+                                continue;
+                            }
+                        }
+                        match crate::remote_board::with_tools(
+                            host,
+                            program,
+                            directory,
+                            args.clone(),
+                        ) {
+                            Ok(tooled) => args = tooled,
+                            Err(why) => {
+                                eprintln!("vyne: no agent started on {host}: {why}");
+                                continue;
+                            }
+                        }
+                    }
+                    if !connector.start_agent(title, program, args, &there, host) {
                         return;
                     }
                 }
@@ -254,6 +284,7 @@ pub fn request_agent_terminal(
     args: Vec<String>,
     directory: &Path,
     host: &str,
+    board: &str,
 ) -> Result<String, String> {
     let stream = connect(socket).map_err(|error| error.to_string())?;
     let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
@@ -265,10 +296,12 @@ pub fn request_agent_terminal(
             args,
             directory: directory.display().to_string(),
             host: host.to_owned(),
+            board: board.to_owned(),
         })
         .map_err(|error| error.to_string())?;
+    let patience = if board.is_empty() { ASKING } else { REACHING };
     loop {
-        match client.receive(ASKING) {
+        match client.receive(patience) {
             Ok(ServerMessage::Message { text }) => return Ok(text),
             Ok(ServerMessage::Error { text, .. }) => return Err(text),
             Ok(ServerMessage::Closed { .. }) => return Err("the server closed".to_owned()),

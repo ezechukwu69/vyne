@@ -7905,6 +7905,7 @@ name = "vyne-server"
 version = "0.1.0"
 dependencies = [
  "board-core",
+ "board-exec",
  "board-ipc",
  "board-orchestrator",
  "board-store",

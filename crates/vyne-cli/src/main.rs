@@ -26,7 +26,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne vyne://board[/PROJECT[/CARD]]
        vyne hook EVENT
        vyne engine --background
-       vyne relay --remote
+       vyne relay --remote [--project PATH]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
@@ -158,7 +158,9 @@ enum Asked {
     /// The engine, kept running, with its tray icon.
     Engine,
     /// `vyne relay --remote`, on a remote host.
-    Relay,
+    Relay {
+        project: Option<String>,
+    },
     Launchers,
     Attach {
         session: Option<u64>,
@@ -244,7 +246,9 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             }
             "--force" if verb == "stop" => force = true,
             "--no-keep" if verb == "server" => no_keep = true,
-            "--project" if matches!(verb.as_str(), "board" | "mcp") && project.is_none() => {
+            "--project"
+                if matches!(verb.as_str(), "board" | "mcp" | "relay") && project.is_none() =>
+            {
                 project = Some(rest.next()?.clone());
             }
             "--scope" if verb == "integrations" && scope.is_none() => {
@@ -297,7 +301,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             event: word?.to_owned(),
         },
         "engine" if flag => Asked::Engine,
-        "relay" if flag => Asked::Relay,
+        "relay" if flag => Asked::Relay { project },
         "integrations" if word.is_some() => Asked::Integrations {
             action: word?.to_owned(),
             scope: scope.cloned().unwrap_or_else(|| "user".to_owned()),
@@ -459,7 +463,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
             agent,
             editor,
         } => engine::integrations(&action, &scope, dry_run, &agent, editor)?,
-        Asked::Relay => engine::relay_remote(socket_arg)?,
+        Asked::Relay { project } => engine::relay_remote(socket_arg, project)?,
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
         Asked::Mergetool { files } => mergetool::mergetool(&socket()?, files)?,
@@ -664,8 +668,12 @@ mod tests {
                 },
                 socket.clone(),
             ),
-            ("relay --remote", Asked::Relay, None),
-            ("relay --remote --socket s", Asked::Relay, socket.clone()),
+            ("relay --remote", Asked::Relay { project: None }, None),
+            (
+                "relay --remote --socket s",
+                Asked::Relay { project: None },
+                socket.clone(),
+            ),
             ("attach", attach(None, None), None),
             ("attach f --session 3", attach(Some(3), Some("f")), None),
             (

@@ -1321,6 +1321,9 @@ impl Context<'_> {
             }
         }
         let mut room = room.saturating_sub(starting);
+        // Where agents run, if not here (the Agents run on setting).
+        let host = read.setting(AGENT_HOST)?.unwrap_or_default();
+        let root = read.setting(AGENT_ROOT)?.unwrap_or_default();
         let mut starts = Vec::new();
         let cards_now = cards.clone();
         for card in cards {
@@ -1357,7 +1360,7 @@ impl Context<'_> {
             )?;
             working.push(card.project.clone());
             room -= 1;
-            starts.push(json!({
+            let mut start = json!({
                 "card": card.id.0,
                 "agent": agent,
                 "model": model,
@@ -1367,7 +1370,12 @@ impl Context<'_> {
                      card {}, then do the work it describes, reporting your steps to the board.",
                     card.id.0, card.title, card.id.0
                 ),
-            }));
+            });
+            if !host.is_empty() {
+                start["host"] = json!(host);
+                start["root"] = json!(root);
+            }
+            starts.push(start);
         }
         Ok(starts)
     }

@@ -271,12 +271,15 @@ fn board_options(
         let args = vyne_server::agent_args(model, prompt);
         let Some((host, root)) = remote else {
             return vyne_server::request_agent_terminal(
-                &server, title, program, args, directory, "",
+                &server, title, program, args, directory, "", "",
             );
         };
         // On the Board's job thread: connecting and cloning do not hold up the window.
         let there = vyne_script::ready_remote_project(host, directory, root, &server)?;
-        vyne_server::request_agent_terminal(&server, title, program, args, Path::new(&there), host)
+        // The server holds the tunnel, so it outlives this window.
+        let board = directory.display().to_string();
+        let there = Path::new(&there);
+        vyne_server::request_agent_terminal(&server, title, program, args, there, host, &board)
     };
     let acp = || {
         vyne_script::acp_listing()

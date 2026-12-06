@@ -835,6 +835,9 @@ command vc-checks-mode
 command vc-checks-next
 command vc-checks-open
 command vc-checks-previous
+command vc-checks-rerun
+command vc-checks-rerun-confirm
+command vc-checks-rerun-done
 command vc-checks-whole-log
 command vc-commit-cancel
 command vc-commit-earlier
@@ -1090,6 +1093,7 @@ command vc-review-viewed
 command vc-run-built
 command vc-run-ended
 command vc-run-summarized
+command vc-signin-again
 command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
@@ -1448,6 +1452,7 @@ function (forge-ago created)
 function (forge-anchor first-old first-new last-old last-new)
 function (forge-changes root hosts base kind from to)
 function (forge-check-log root hosts base id)
+function (forge-check-rerun root hosts base ids pages)
 function (forge-of root hosts)
 function (forge-pending root owner repo number op fields)
 function (forge-pull-for-branch root hosts base)

@@ -1356,6 +1356,21 @@ fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings
     let settings = rig.ok("board.settings", json!({}));
     assert_eq!(settings["agent_host"], "ssh:root@devbox");
     assert_eq!(settings["agent_root"], "~/my work");
+    // And where the engine's own starts go.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "4"}),
+    );
+    let there = card("/d");
+    let started = starts();
+    let found = started
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["card"] == there);
+    let found = found.unwrap_or_else(|| panic!("{started}"));
+    assert_eq!(found["host"], "ssh:root@devbox");
+    assert_eq!(found["root"], "~/my work");
     for bad in ["-oProxyCommand=x", "a host"] {
         let set = json!({"key": "agent_host", "value": bad});
         assert!(rig.call("board.set_setting", set).is_err(), "{bad}");

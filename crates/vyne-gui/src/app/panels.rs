@@ -1141,9 +1141,23 @@ impl Drawing<'_> {
                             .text_color(rgb(palette.either_foreground("key", "number")))
                             .child(one_line(&hint.key)),
                     )
-                    .child(div().text_color(rgb(colour)).child(menu::label(hint)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(rgb(colour))
+                            .child(menu::label(hint)),
+                    )
             });
-            div().flex().flex_col().flex_none().children(entries)
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .children(entries)
         });
         let more = (grid.hidden > 0).then(|| {
             self.row()
