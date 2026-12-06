@@ -12,9 +12,11 @@ use super::popups::PopupPlace;
 use super::windows::{Divide, Edge, HALF, WindowId, of_percent};
 use super::{BufferId, Editor, Effect, OpenBuffer, SessionId};
 use crate::fontlock::Lock;
+use crate::markdown_live::{Conceal, LIVE_SETTING, Live};
 use crate::selection::Selection;
 use crate::style::Setting;
-use crate::wrap::{Span, Spans, weight_of};
+use crate::wrap::{Span, Spans, columns_with, concealed, weight_of};
+use std::sync::Arc;
 
 /// The setting that turns what language servers say of the parts off.
 pub const SEMANTIC_SETTING: &str = "semantic-highlighting";
@@ -56,6 +58,7 @@ fn apart(spans: &[Span]) -> Vec<Span> {
                 bytes: 0..0,
                 scale,
                 widths: None,
+                shown: None,
             })
             .into_iter()
             .collect();
@@ -76,6 +79,7 @@ fn apart(spans: &[Span]) -> Vec<Span> {
                     bytes: from..at,
                     scale: largest,
                     widths: None,
+                    shown: None,
                 }),
             }
         }
@@ -352,6 +356,118 @@ impl Editor {
         id: BufferId,
         lines: Range<usize>,
     ) -> Spans {
+        let view = session.and_then(|session| self.sessions.get(&session));
+        let view = view.filter(|state| state.window.buffer == id);
+        self.line_spans_in(session, id, lines, view.map(|state| state.window.view))
+    }
+
+    /// [`line_spans`](Self::line_spans), with what is drawn as other text in the lines
+    /// that a view's selections do not touch counted too.
+    pub fn line_spans_in(
+        &self,
+        session: Option<SessionId>,
+        id: BufferId,
+        lines: Range<usize>,
+        view: Option<crate::buffer::ViewId>,
+    ) -> Spans {
+        let mut found = self.sized_spans(session, id, lines.clone());
+        let mut hidden: BTreeMap<usize, Vec<Span>> = BTreeMap::new();
+        let tab = self
+            .buffers
+            .get(&id)
+            .map_or(crate::wrap::TAB_WIDTH, |open| {
+                super::tab_width(&self.locals, &self.style, open)
+            });
+        for (line, one) in self.conceals_of(id, view, lines) {
+            hidden.entry(line).or_default().push(Span {
+                bytes: one.range,
+                scale: 100,
+                widths: None,
+                shown: Some(columns_with(&one.text, tab)),
+            });
+        }
+        for (line, hidden) in hidden {
+            let spans = found.remove(&line).unwrap_or_default();
+            found.insert(line, concealed(spans, &hidden));
+        }
+        found
+    }
+
+    /// What Markdown's structure says to draw of a buffer, if it is drawn so: its mode
+    /// is Markdown's and the setting [`LIVE_SETTING`] is on.
+    pub fn markdown_live(&self, id: BufferId) -> Option<Arc<Live>> {
+        let open = self.buffers.get(&id)?;
+        if open.modes.major.as_deref() != Some("markdown-mode") {
+            return None;
+        }
+        let own = self.locals.of(open).get(LIVE_SETTING).copied();
+        match own.or_else(|| self.style.setting(LIVE_SETTING)) {
+            Some(&Setting::Bool(true)) => open.parsing.live(&open.buffer),
+            _ => None,
+        }
+    }
+
+    /// The stretches of lines of a buffer that are drawn as other text, with their
+    /// places in their lines, as a view with its selections sees them: none in lines
+    /// they touch.
+    pub fn conceals_of(
+        &self,
+        id: BufferId,
+        view: Option<crate::buffer::ViewId>,
+        lines: Range<usize>,
+    ) -> Vec<(usize, Conceal)> {
+        let Some(live) = self.markdown_live(id) else {
+            return Vec::new();
+        };
+        let Some(open) = self.buffers.get(&id) else {
+            return Vec::new();
+        };
+        let text = open.buffer.text();
+        let selection = view.and_then(|view| open.buffer.selection(view));
+        let ranges = selection
+            .map(|selection| selection.ranges())
+            .unwrap_or_default();
+        let ranges = ranges.iter().map(|range| (range.start(), range.end()));
+        live.visible(text, ranges, lines)
+            .into_iter()
+            .map(|one| {
+                let line = text.line_of(one.range.start);
+                let start = text.line_range(line).start;
+                let range = one.range.start - start..one.range.end - start;
+                (
+                    line,
+                    Conceal {
+                        range,
+                        ..one.clone()
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// The faces of Markdown's structure over a stretch of a buffer's text.
+    pub fn live_faces(
+        &self,
+        id: BufferId,
+        span: Range<usize>,
+    ) -> Vec<(Range<usize>, &'static str)> {
+        let Some(live) = self.markdown_live(id) else {
+            return Vec::new();
+        };
+        let from = live
+            .faces
+            .partition_point(|(range, _)| range.start < span.start);
+        // Those before, such as a heading whose line reaches into the span.
+        let before = live.faces[..from]
+            .iter()
+            .filter(|(range, _)| range.end > span.start);
+        let after = live.faces[from..]
+            .iter()
+            .take_while(|(range, _)| range.start <= span.end);
+        before.chain(after).cloned().collect()
+    }
+
+    fn sized_spans(&self, session: Option<SessionId>, id: BufferId, lines: Range<usize>) -> Spans {
         // Weight and slant matter only where another family has other widths.
         let fonts = session.and_then(|session| self.sessions.get(&session));
         let fonts = fonts.filter(|_| self.style.has_families());
@@ -382,6 +498,7 @@ impl Editor {
                             bytes: bytes.clone(),
                             scale: face.scale?,
                             widths: None,
+                            shown: None,
                         })
                     });
                     apart(&sized.collect::<Vec<_>>())
@@ -463,6 +580,9 @@ impl Editor {
             for face in syntax_faces(&self.style, token.kind, own) {
                 reached(&token.range, &face);
             }
+        }
+        for (range, face) in self.live_faces(id, span.clone()) {
+            reached(&range, face);
         }
         let locks: Vec<_> = self.locks_of(open).collect();
         if !locks.is_empty() {
@@ -777,6 +897,7 @@ mod apart_tests {
             bytes,
             scale,
             widths: None,
+            shown: None,
         };
         assert_eq!(
             apart(&[span(0..10, 140), span(3..5, 200)]),

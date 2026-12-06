@@ -446,6 +446,15 @@
                      "Indent guides off"
                      (string-append "Indent guides every " (number->string wanted) " columns")))))
 
+;; Markdown drawn as it reads, in the buffer: the server computes it (see markdown-live).
+(define-command "markdown-live-toggle" "editing"
+  "Draw this Markdown buffer as it reads, with its marks hidden except on the lines being edited, or as it is written. The setting markdown-live says which for every buffer in markdown-mode."
+  "M-x m a r k d o w n - l i v e - t o g g l e RET"
+  (lambda (cx)
+    (define on (not (equal? (buffer-setting cx 'markdown-live) #t)))
+    (set-setting-for! (list 'buffer (buffer-name cx)) 'markdown-live on)
+    (message! cx (if on "Markdown drawn as it reads" "Markdown drawn as it is written"))))
+
 (define-command "toggle-relative-line-numbers" "editing"
   "Number the lines from the cursor's, or from the top of the buffer again, in every buffer. Turns the numbers on when they are off. A mode that hides them, such as a version control list, still does."
   "M-x t o g g l e - r e l a t i v e - l i n e - n u m b e r s RET"

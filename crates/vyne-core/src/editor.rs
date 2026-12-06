@@ -1433,6 +1433,7 @@ impl Session {
                 bytes: pair[0]..pair[1],
                 scale: scale.unwrap_or(100),
                 widths: widths.flatten(),
+                shown: None,
             });
         }
         found
@@ -5329,10 +5330,10 @@ impl Editor {
         let state = self.sessions.get(&session)?;
         let pages = matches!(name, "scroll-up-command" | "scroll-down-command");
         let moves = pages || matches!(name, "next-line" | "previous-line");
-        if !moves || !state.scaled || state.prompt.is_some() {
+        let window = &state.window;
+        if !moves || !self.draws_spans(state) || state.prompt.is_some() {
             return None;
         }
-        let window = &state.window;
         let open = &self.buffers[&window.buffer];
         let argument = state.argument.map_or(1, |argument| argument.value());
         let count = usize::try_from(argument.unsigned_abs()).map_or(1000, |n| n.min(1000));
@@ -5372,7 +5373,11 @@ impl Editor {
         // One question of what is drawn larger serves both.
         let spans = self.spans_about(session);
         self.follow_rows(session, spans.as_ref());
-        if let Some(spans) = spans {
+        let scaled = self
+            .sessions
+            .get(&session)
+            .is_some_and(|state| state.scaled);
+        if let Some(spans) = spans.filter(|_| scaled) {
             self.follow_scaled(session, &spans);
         }
     }
@@ -5388,9 +5393,14 @@ impl Editor {
         let low = line.saturating_sub(window.rows);
         // After it, as far as a scroll margin goes.
         let lines = low..line + window.rows / 2 + 2;
-        state
-            .scaled
+        self.draws_spans(state)
             .then(|| self.line_spans(Some(session), window.buffer, lines))
+    }
+
+    /// Whether what a session's window shows is measured by what is drawn: its client
+    /// draws scaled faces, or the buffer has text drawn as other text.
+    fn draws_spans(&self, state: &Session) -> bool {
+        state.scaled || self.markdown_live(state.window.buffer).is_some()
     }
 
     /// Moves the top on until the cursor's line, with the lines before it, fits the
@@ -5592,7 +5602,7 @@ impl Editor {
         // shortcut: a scroll of more than this many lines goes by the base size beyond.
         let reach = window.rows + by.min(1000);
         let top_line = self.first_line(session).unwrap_or(0);
-        let scaled = columns.is_some() && self.sessions[&session].scaled;
+        let scaled = columns.is_some() && self.draws_spans(&self.sessions[&session]);
         let spans = scaled.then(|| {
             self.line_spans(
                 Some(session),

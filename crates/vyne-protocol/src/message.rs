@@ -946,6 +946,10 @@ pub struct TextWindow {
     /// the lines.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
+    /// Stretches of lines to draw as other text, or as none, in the order of the
+    /// lines. A client that draws them maps places in them to their ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conceals: Vec<Conceal>,
     /// A few rows a client draws over the text at the cursor, if there are any to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup: Option<Popup>,
@@ -1008,6 +1012,22 @@ pub struct Note {
     /// words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub within: Option<Within>,
+}
+
+/// A stretch of one line drawn as other text, which may be none, as Markdown's marks are
+/// where it is drawn as it reads. Which lines have them is up to the server: it leaves
+/// out those that hold a cursor or part of a selection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conceal {
+    pub line: u64,
+    /// In bytes from the start of the line.
+    pub start: u64,
+    pub end: u64,
+    /// What is drawn in its place.
+    pub text: String,
+    /// The face of that text, if it has one of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
 }
 
 /// A note's place in its line.

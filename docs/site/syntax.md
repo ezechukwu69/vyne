@@ -404,6 +404,37 @@ The queries are `highlights.scm`, which is required, `outline.scm` for symbols,
 [text in other languages](#text-in-other-languages). A grammar of a built-in one's name takes its place until
 Vyne stops.
 
+## Markdown as it reads
+
+A buffer in `markdown-mode` is drawn as it will read while you edit it, as Obsidian's live
+preview draws it. Away from the cursor:
+
+- headings are drawn larger, in the faces `markdown-live-h1` to `markdown-live-h6`, with their
+  `#` hidden;
+- `-`, `*` and `+` in lists are drawn as `•`, numbers stay, and check boxes `[ ]` and `[x]` are
+  drawn as `☐` and `☒`;
+- emphasis, strong text, strike-through and code are drawn without their marks, and a link as its
+  text in the `link` face without its brackets and address;
+- block quotes get a bar `▎` before them, and fenced code is set apart: its lines have the
+  background of `markdown-live-code-block`, across the row, and its fences are muted;
+- tables are laid out in columns with borders `│`, `├───┼───┤`, each cell padded to the width
+  its column is drawn at, with the marks inside cells hidden.
+
+The marks show on every line that holds a cursor or part of a selection, so that you can edit
+them. A table, or a fenced code block, shows as written while a cursor or selection is anywhere
+in it, so that its columns stay aligned. Text drawn in place of marks wraps as it is drawn, with
+wrapping on, and with lines folded; a click or a cursor movement on a hidden mark lands at its
+edge. Moving by lines keeps the column in the buffer, so it can land a column or two from where
+the drawn text is.
+
+The setting `markdown-live` turns it on or off for every buffer in `markdown-mode`, and can
+differ by buffer or mode with `set-setting-for!`; `M-x markdown-live-toggle` turns it off or
+on in the current buffer. The faces take the theme's colours: a theme may give them its own
+with `define-theme` or `set-face!`. The Markdown preview (`C-c C-p`), the help and the guides
+are not in `markdown-mode` and are unaffected. The terminal client draws the same, with
+headings in bold and colour rather than larger. The text is worked out from Markdown's
+syntax tree once for each version of the text, and a text over 2 MiB is drawn as written.
+
 ## Text in other languages
 
 Some text holds another language: the script and styles of a Vue file, the code blocks

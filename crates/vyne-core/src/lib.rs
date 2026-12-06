@@ -30,6 +30,7 @@ mod kill;
 mod language;
 mod local;
 pub mod markdown;
+pub mod markdown_live;
 mod modes;
 pub mod outside;
 mod pairs;

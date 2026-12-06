@@ -73,3 +73,25 @@ No design canvas covers Markdown; the faces follow the theme's existing colours.
   land a column or two off what is drawn.
 - The cursor's line jumps between drawn and raw as the cursor enters and leaves it,
   as in Obsidian.
+
+## Notes from building
+
+- The decision held. Details it left open: a task item's `-` is hidden whole, so it reads
+  `☐ a` and not `• ☐ a`; the marks of a block quote's later lines (the parser's
+  `block_continuation`) are drawn as `▎` too; strike-through's marks are the same
+  `emphasis_delimiter` nodes as emphasis's; images, reference links and setext headings
+  are left as written.
+- Glyphs: `•` and `▎` are East Asian ambiguous and `☐` and `☒` are neutral, so every one is
+  one cell wide in `unicode-width`'s default (non-CJK) tables, which is what the layout and
+  wrapping count by; none was changed.
+- Wrapping: a `Span` in `wrap.rs` can say its bytes are drawn as so many columns
+  (`shown`), counted at its first byte, and rows are parted by those. The server computes
+  spans for any window of a buffer with live Markdown, whether or not its client draws scaled
+  faces, and leaves the lines the window's selections touch as written, as the client draws
+  them, so a line is parted one way while the cursor is on it and another when it is not.
+- The conceals reach every client, with no capability: one that does not know them draws
+  the marks and the faces.
+- A table's cells are padded by drawing the blanks about each cell and its pipes in their
+  place; where a cell has no blank beside a pipe (`|a|b|`), the padding is drawn with the pipe.
+  Alignment colons of the delimiter row are not drawn.
+- A text over 2 MiB is drawn as written.

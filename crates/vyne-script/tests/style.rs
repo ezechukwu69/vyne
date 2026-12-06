@@ -333,6 +333,15 @@ fn a_script_can_define_themes_and_change_settings() {
     };
     assert_eq!(faces.keys().filter(|name| own(name)).count(), 21);
     faces.retain(|name, _| !own(name));
+    // So are those of Markdown drawn as it reads: six levels of headings and six others.
+    assert_eq!(
+        faces
+            .keys()
+            .filter(|name| name.starts_with("markdown-live-"))
+            .count(),
+        12
+    );
+    faces.retain(|name, _| !name.starts_with("markdown-live-"));
     assert_eq!(
         faces,
         BTreeMap::from([
@@ -830,6 +839,32 @@ fn indent_guides_are_turned_on_and_off_in_one_buffer() {
     assert_eq!(toggled(&mut s), ["4"]);
     let set = s.editor.style().setting("indent-guides").cloned();
     assert_eq!(set, Some(Setting::Integer(2)));
+}
+
+#[test]
+fn markdown_drawn_as_it_reads_is_turned_off_and_on_in_one_buffer() {
+    let mut s = Server::new();
+    s.command(
+        "tell",
+        "C-t",
+        "(message! cx (if (equal? (buffer-setting cx 'markdown-live) #t) \"on\" \"off\"))",
+    );
+    let toggled = |s: &mut Server| {
+        s.run("M-x m a r k d o w n - l i v e - t o g g l e RET");
+        s.heard();
+        s.run("C-t");
+        s.heard()
+    };
+    // It is on in every buffer until a buffer is told otherwise.
+    s.run("C-t");
+    assert_eq!(s.heard(), ["on"]);
+    assert_eq!(toggled(&mut s), ["off"]);
+    assert_eq!(toggled(&mut s), ["on"]);
+    // The setting for every buffer is left as it was.
+    assert_eq!(
+        s.editor.style().setting("markdown-live"),
+        Some(&Setting::Bool(true))
+    );
 }
 
 #[test]

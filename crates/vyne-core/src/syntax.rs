@@ -13,6 +13,7 @@ use vyne_syntax::{Edit, Highlight, Language, Line, Place, Tree};
 use crate::buffer::{Buffer, Version};
 use crate::change;
 use crate::editor::{BufferId, RequestId};
+use crate::markdown_live::Live;
 use crate::text::Text;
 
 /// The grammar a buffer's text is parsed by, by name; none if empty.
@@ -89,6 +90,8 @@ pub(crate) struct Parsing {
     pending: Option<Pending>,
     /// The last answer kept of the highlight query.
     highlighted: Mutex<Option<Highlighted>>,
+    /// What Markdown's structure says to draw, for the version it was worked out for.
+    live: Mutex<Option<(Version, Arc<Live>)>>,
 }
 
 impl Parsing {
@@ -142,8 +145,31 @@ impl Parsing {
         found
     }
 
+    /// What Markdown's structure says to draw of the text, if its grammar is
+    /// Markdown: worked out once for each version of the text.
+    pub(crate) fn live(&self, buffer: &Buffer) -> Option<Arc<Live>> {
+        let tree = self
+            .tree()
+            .filter(|tree| tree.language().name() == "markdown")?;
+        let version = buffer.version();
+        let mut kept = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, live)) = kept.as_ref()
+            && *of == version
+        {
+            return Some(Arc::clone(live));
+        }
+        let live = Arc::new(Live::of(
+            buffer.text(),
+            &tree.parts(),
+            crate::wrap::TAB_WIDTH,
+        ));
+        *kept = Some((version, Arc::clone(&live)));
+        Some(live)
+    }
+
     /// Drops what was kept of a tree that is no longer the one there is.
     fn forget_highlighted(&mut self) {
+        *self.live.get_mut().unwrap_or_else(PoisonError::into_inner) = None;
         *self
             .highlighted
             .get_mut()

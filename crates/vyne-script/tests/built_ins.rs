@@ -361,6 +361,8 @@ fn run_example(command: &Command) {
             "Nothing to read again here",
             "No language server is asking anything",
             "Indent guides every 4 columns",
+            // What markdown-live-toggle says it did.
+            "Markdown drawn as it is written",
             "This buffer is read-only",
             // The examples run in a buffer that is in no repository.
             "Git says nothing of this buffer",

@@ -152,6 +152,7 @@ fn messages() -> Vec<ServerMessage> {
             face: "git-added".into(),
         }],
         notes: Vec::new(),
+        conceals: Vec::new(),
         popup: None,
         settings: BTreeMap::from([("line-numbers".into(), Value::Text("off".into()))]),
         highlights: vec![Highlight {

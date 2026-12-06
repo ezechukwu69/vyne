@@ -138,6 +138,7 @@ fn larger_text_is_wrapped_moved_over_and_paged_by_its_own_size() {
         scheme: Some(
             "(define-face 'big 'scale \"2.0\")
              (set-setting! 'wrap #t)
+             (set-setting! 'markdown-live #f)
              (font-lock! \"big\" (list \"any\") \"^AAAA|^# .*$\" 'big)
              (define-command \"second-row\" \"test\" \"To the second row.\" \"(second-row cx)\"
                (lambda (cx)

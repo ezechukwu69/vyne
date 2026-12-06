@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 (define (set-setting-for! where name value)
@@ -234,6 +234,8 @@
 (define-setting 'workspace-label "{number} {name}")
 ;; Whether lines longer than a window is wide go on to further rows.
 (define-setting 'wrap #f)
+;; Whether Markdown is drawn as it reads while it is edited, in markdown-mode.
+(define-setting 'markdown-live #t)
 ;; The grammar a buffer's text is parsed by, for its syntax; none if empty.
 (define-setting 'grammar "")
 ;; Where grammars of your own are built; empty means a directory with Vyne's state.
@@ -442,6 +444,12 @@
         (list "chip-muted" "foreground" "#868fa2" "background" "#1c2029")
         (%fore "vc-heading" "#74b8ff" "bold")
         (%fore "link" "#74b8ff" "underline")
+        (%fore "markdown-live-bullet" "#6ee7a8")
+        (%fore "markdown-live-task" "#6ee7a8")
+        (%fore "markdown-live-quote" "#6f788a")
+        (%fore "markdown-live-fence" "#6f788a")
+        (%fore "markdown-live-table" "#6f788a")
+        (%back "markdown-live-code-block" "#151821")
         (%fore "compile-place" "#74b8ff" "underline")
         (%fore "diagnostic-error" "#ff7a85" "underline")
         (%fore "diagnostic-warning" "#f2c97d" "underline")
@@ -529,6 +537,12 @@
         (list "chip-muted" "foreground" "#5d6679" "background" "#eef0f4")
         (%fore "vc-heading" "#1857b0" "bold")
         (%fore "link" "#1857b0" "underline")
+        (%fore "markdown-live-bullet" "#0f7048")
+        (%fore "markdown-live-task" "#0f7048")
+        (%fore "markdown-live-quote" "#737c8d")
+        (%fore "markdown-live-fence" "#737c8d")
+        (%fore "markdown-live-table" "#737c8d")
+        (%back "markdown-live-code-block" "#f5f6f8")
         (%fore "compile-place" "#1857b0" "underline")
         (%fore "diagnostic-error" "#b4232c" "underline")
         (%fore "diagnostic-warning" "#805000" "underline")
@@ -553,6 +567,20 @@
  (lambda (face) (apply define-face face))
  (%blame (list "#151821" "#1a1f2b") "#ffab7a" "#e4e7ee" "#6f788a" "#74b8ff" "#f2c97d"
          "#151821" "#6f788a" "#74b8ff" "#6ee7a8"))
+;; Markdown drawn as it reads: the levels of headings, and what is drawn for the rest in a
+;; theme that has none of its own, in the colours of the night theme.
+(define-face 'markdown-live-h1 'bold 'scale "1.6")
+(define-face 'markdown-live-h2 'bold 'scale "1.4")
+(define-face 'markdown-live-h3 'bold 'scale "1.2")
+(define-face 'markdown-live-h4 'bold 'scale "1.1")
+(define-face 'markdown-live-h5 'bold 'scale "1.0")
+(define-face 'markdown-live-h6 'bold 'scale "1.0")
+(define-face 'markdown-live-bullet 'foreground "#6ee7a8")
+(define-face 'markdown-live-task 'foreground "#6ee7a8")
+(define-face 'markdown-live-quote 'foreground "#6f788a")
+(define-face 'markdown-live-fence 'foreground "#6f788a")
+(define-face 'markdown-live-table 'foreground "#6f788a")
+(define-face 'markdown-live-code-block 'background "#151821")
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
 (define-face 'markdown-emphasis 'italic)
@@ -632,6 +660,8 @@
                    "How a comment is written, with %s for what it holds, such as \"// %s\" or \"/* %s */\": what toggle-comment adds and takes away. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
 (document-setting! 'wrap
                    "Whether a line longer than its window is wide goes on to further rows, parted after a space where it can be. It can differ by mode or buffer.")
+(document-setting! 'markdown-live
+                   "Whether a buffer in markdown-mode is drawn as it reads: headings larger with their marks hidden, bullets, check boxes, emphasis and links without their marks, and tables in bordered columns. The marks of a line show where the cursor or a selection is, and a table or code block shows as written while it holds one. It can differ by buffer; markdown-live-toggle turns it off or on in one.")
 (document-setting! 'scrollbar
                    "Whether a window with more lines than it shows marks at its right edge which of them are shown. The mark cannot be dragged.")
 (document-setting! 'tab-line

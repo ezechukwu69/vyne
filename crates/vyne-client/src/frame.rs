@@ -687,6 +687,7 @@ mod tests {
             signs: Vec::new(),
             changes: Vec::new(),
             notes: Vec::new(),
+            conceals: Vec::new(),
             popup: None,
             settings: Default::default(),
             modes: Vec::new(),
@@ -755,6 +756,7 @@ mod tests {
             signs: Vec::new(),
             changes: Vec::new(),
             notes: Vec::new(),
+            conceals: Vec::new(),
             popup: None,
             settings: Default::default(),
         };

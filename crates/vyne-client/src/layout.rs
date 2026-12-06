@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use vyne_protocol::{Line, Note, Position, TextWindow, Value};
+use vyne_protocol::{Conceal, Line, Note, Position, TextWindow, Value};
 
 /// How far apart tab stops are in a window that does not say.
 const TAB_WIDTH: usize = 8;
@@ -114,7 +114,12 @@ fn spans_of(written: &str) -> (String, Vec<(Range<usize>, String)>) {
 }
 
 /// The faces whose background goes on across the window where they cover a line.
-const LINE_FACES: [&str; 3] = ["diff-added", "diff-removed", "diff-heading"];
+const LINE_FACES: [&str; 4] = [
+    "diff-added",
+    "diff-removed",
+    "diff-heading",
+    "markdown-live-code-block",
+];
 
 /// Whether a face is the fill of a card: rows of such faces next to each other are one card,
 /// which a client with room draws as a box of its own.
@@ -177,12 +182,15 @@ struct Shown {
     /// The stretches of `text` written within the line that are no part of it, in
     /// order, each with its face.
     within: Vec<(Range<usize>, String)>,
+    /// What is drawn in place of stretches of the line, where it has a face of its own.
+    drawn: Vec<(Range<usize>, String)>,
 }
 
 impl Shown {
     /// A line with its tab stops `tab` columns apart, and the notes written within
-    /// it, those of a column in the order given.
-    fn new(line: &Line, goes_on: bool, tab: usize, notes: &[&Note]) -> Self {
+    /// it, those of a column in the order given, and what is drawn in place of
+    /// stretches of it, by where they start.
+    fn new(line: &Line, goes_on: bool, tab: usize, notes: &[&Note], conceals: &[&Conceal]) -> Self {
         let mut text = String::new();
         // What came before a further row is on the rows above, not left out.
         if line.start > 0 && !line.continues {
@@ -210,9 +218,53 @@ impl Shown {
             text.extend(said.chars().map(|c| if c.is_control() { ' ' } else { c }));
             (start..text.len(), face.to_owned())
         };
+        let mut drawn = Vec::new();
+        let mut hidden = conceals.iter().peekable();
+        // The stretch being left out, where what is drawn instead begins and ends in
+        // `text`, and whether no character of it has been left out yet.
+        let mut inside: Option<(&Conceal, usize, usize, bool)> = None;
+        // Draws what takes the place of a stretch, if its start is in this part.
+        let put = |one: &Conceal, text: &mut String, drawn: &mut Vec<(Range<usize>, String)>| {
+            let start = text.len();
+            if one.start >= line.start {
+                text.extend(
+                    one.text
+                        .chars()
+                        .map(|c| if c.is_control() { ' ' } else { c }),
+                );
+            }
+            if let Some(face) = one.face.as_ref().filter(|_| start < text.len()) {
+                drawn.push((start..text.len(), face.clone()));
+            }
+        };
         for (byte, c) in line.text.char_indices() {
             while let Some((_, said, face)) = notes.next_if(|&(at, ..)| at <= byte as u64) {
                 within.push(write(said, face, &mut text));
+            }
+            let column_in_line = line.start + byte as u64;
+            if inside.is_some_and(|(one, ..)| column_in_line >= one.end) {
+                inside = None;
+            }
+            if inside.is_none() {
+                // Those before this character, and any put in where nothing was.
+                while let Some(one) = hidden.next_if(|one| one.end <= column_in_line) {
+                    if one.start == one.end && one.start >= line.start {
+                        put(one, &mut text, &mut drawn);
+                    }
+                }
+                if let Some(one) = hidden.next_if(|one| one.start <= column_in_line) {
+                    let start = text.len();
+                    put(one, &mut text, &mut drawn);
+                    inside = Some((one, start, text.len(), true));
+                }
+            }
+            if let Some((one, from, to, first)) = inside {
+                // The first character of a stretch is where what is drawn begins; the
+                // others, where it ends.
+                places.push((byte, if first { from } else { to }));
+                inside = Some((one, from, to, false));
+                column += text[from..to].chars().count() * usize::from(first);
+                continue;
             }
             places.push((byte, text.len()));
             if matches!(c, ' ' | '\t') {
@@ -239,6 +291,12 @@ impl Shown {
             }
             column += 1;
         }
+        // A stretch put in at the end of the line.
+        for one in hidden {
+            if one.start == one.end && one.start >= line.start && !goes_on {
+                put(one, &mut text, &mut drawn);
+            }
+        }
         let end = text.len();
         // What belongs after the last character: a cursor there stays before it.
         for (_, said, face) in notes {
@@ -260,6 +318,7 @@ impl Shown {
             goes_on,
             folded: line.folded > 0,
             within,
+            drawn,
         }
     }
 
@@ -381,7 +440,16 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
             let from = window.notes.partition_point(|note| note.line < number);
             let notes = window.notes[from..].iter();
             let notes: Vec<&Note> = notes.take_while(|note| note.line == number).collect();
-            let shown = Shown::new(unmarked.as_ref().unwrap_or(line), goes_on, tab, &notes);
+            let from = window.conceals.partition_point(|one| one.line < number);
+            let conceals = window.conceals[from..].iter();
+            let conceals: Vec<&Conceal> = conceals.take_while(|one| one.line == number).collect();
+            let shown = Shown::new(
+                unmarked.as_ref().unwrap_or(line),
+                goes_on,
+                tab,
+                &notes,
+                &conceals,
+            );
             let selected = window.selections.iter().filter_map(|selection| {
                 let (anchor, head) = (selection.anchor, selection.head);
                 let (from, to) = (anchor.min(head), anchor.max(head));
@@ -402,11 +470,15 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
             });
             let marks = folded.into_iter().chain(locked).chain(selected);
             // Over the rest, so that it keeps its own face.
-            let written = shown.within.iter().map(|(range, face)| Mark {
-                range: range.clone(),
-                face: face.clone(),
-                line_break: false,
-            });
+            let written = shown
+                .within
+                .iter()
+                .chain(&shown.drawn)
+                .map(|(range, face)| Mark {
+                    range: range.clone(),
+                    face: face.clone(),
+                    line_break: false,
+                });
             let marks: Vec<Mark> = marks.chain(highlighted).chain(written).collect();
             let current = window.cursor.line == number;
             // The primary cursor is the window's, which is sent even when the
@@ -729,6 +801,72 @@ mod tests {
         assert_eq!(shown(2, "string"), "▾ a ⋯");
     }
 
+    fn conceal(line: u64, start: u64, end: u64, text: &str, face: Option<&str>) -> Conceal {
+        Conceal {
+            line,
+            start,
+            end,
+            text: text.to_owned(),
+            face: face.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn what_is_drawn_in_place_of_text_leaves_places_in_it_at_its_ends() {
+        // The cursor is on the first line, so the second is drawn without its marks.
+        let mut shown = window(0, &["x", "a **b** c"], at(0, 0));
+        shown.conceals = vec![conceal(1, 2, 4, "", None), conceal(1, 5, 7, "", None)];
+        let rows = rows(&shown);
+        assert_eq!(rows[1].text, "a b c");
+        // A click on a character is on it; one past `b` is on the space after the mark.
+        assert_eq!(rows[1].column_at(2), Some(4));
+        assert_eq!(rows[1].column_at(3), Some(7));
+        assert_eq!(rows[1].column_at(0), Some(0));
+        // A stretch that starts and ends within marks is cut to the text between.
+        shown.highlights = vec![Highlight {
+            start: at(1, 3),
+            end: at(1, 6),
+            face: "search".to_owned(),
+        }];
+        let rows = super::rows(&shown);
+        let found = rows[1].marks.iter().find(|mark| mark.face == "search");
+        assert_eq!(found.map(|mark| mark.range.clone()), Some(2..3));
+        // One wholly within a mark is nothing, and nothing panics.
+        shown.highlights[0].start = at(1, 2);
+        shown.highlights[0].end = at(1, 4);
+        let rows = super::rows(&shown);
+        assert!(rows[1].marks.iter().all(|mark| mark.face != "search"));
+    }
+
+    #[test]
+    fn text_in_place_of_a_mark_has_its_face_and_is_where_a_click_on_it_goes_to_the_mark() {
+        let mut shown = window(0, &["x", "- a"], at(0, 0));
+        shown.conceals = vec![conceal(1, 0, 1, "•", Some("markdown-live-bullet"))];
+        let rows = rows(&shown);
+        assert_eq!(rows[1].text, "• a");
+        let bullet = rows[1]
+            .marks
+            .iter()
+            .find(|mark| mark.face == "markdown-live-bullet");
+        assert_eq!(bullet.map(|mark| mark.range.clone()), Some(0..3));
+        assert_eq!(rows[1].column_at(0), Some(0));
+        assert_eq!(rows[1].column_at(1), Some(0));
+        assert_eq!(rows[1].column_at(3), Some(1));
+    }
+
+    #[test]
+    fn a_stretch_left_out_across_the_rows_of_a_wrapped_line_is_left_out_of_each() {
+        let mut shown = window(0, &["a **", "b** c"], at(5, 0));
+        shown.lines[1].start = 4;
+        shown.lines[1].continues = true;
+        shown.line_count = 6;
+        shown.conceals = vec![conceal(0, 3, 6, "", None)];
+        let rows = rows(&shown);
+        assert_eq!(rows[0].text, "a *");
+        assert_eq!(rows[1].text, "* c");
+        assert_eq!(rows[1].column_at(0), Some(6));
+    }
+
     fn line(text: &str) -> Line {
         Line {
             start: 0,
@@ -765,6 +903,7 @@ mod tests {
             signs: Vec::new(),
             changes: Vec::new(),
             notes: Vec::new(),
+            conceals: Vec::new(),
             popup: None,
             settings: Default::default(),
             modes: Vec::new(),
@@ -792,7 +931,7 @@ mod tests {
         };
         // The tab is shown as seven spaces, and is one blank.
         assert_eq!(
-            Shown::new(&line, false, TAB_WIDTH, &[]).blanks,
+            Shown::new(&line, false, TAB_WIDTH, &[], &[]).blanks,
             [(1, true), (9, false)]
         );
     }

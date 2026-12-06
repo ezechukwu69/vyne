@@ -61,6 +61,15 @@ pub struct Highlight {
     pub face: Option<&'static str>,
 }
 
+/// A node of a tree, for what draws a text by its structure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub kind: String,
+    pub range: Range<usize>,
+    /// Whether it is of the tree of the text within lines of Markdown.
+    pub inline: bool,
+}
+
 /// The syntax of a text, as it was parsed and then edited.
 #[derive(Clone)]
 pub struct Tree {
@@ -247,7 +256,42 @@ fn places(root: Node<'_>, wanted: impl Fn(&str) -> bool) -> Vec<tree_sitter::Ran
     }
 }
 
+/// Every named node of a tree before its children, and the `|` of tables.
+fn collect(root: Node<'_>, inline: bool, found: &mut Vec<Part>) {
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if node.is_named() || node.kind() == "|" {
+            let range = node.byte_range();
+            found.push(Part {
+                kind: node.kind().to_owned(),
+                range,
+                inline,
+            });
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return;
+            }
+        }
+    }
+}
+
 impl Tree {
+    /// The nodes of the tree of a text, and of the tree within its lines if it has
+    /// one, each tree's before its children: for drawing Markdown by its structure.
+    pub fn parts(&self) -> Vec<Part> {
+        let mut found = Vec::new();
+        collect(self.main.root_node(), false, &mut found);
+        if let Some(inner) = &self.within {
+            collect(inner.root_node(), true, &mut found);
+        }
+        found
+    }
+
     /// Parses a text, or parses it again where it differs from an earlier tree that
     /// has been told of the changes. Nothing if it was cancelled.
     pub fn parse<'a>(
@@ -525,6 +569,23 @@ mod tests {
         all.into_iter()
             .filter_map(|found| Some((&text[found.range], found.face?)))
             .collect()
+    }
+
+    #[test]
+    fn markdown_parts_come_from_both_trees_each_before_its_children() {
+        let text = "# H\n\na **b**\n";
+        let parts = parse("markdown", text).parts();
+        let found: Vec<(bool, &str, &str)> = parts
+            .iter()
+            .map(|part| (part.inline, part.kind.as_str(), &text[part.range.clone()]))
+            .collect();
+        assert!(found.contains(&(false, "atx_h1_marker", "#")));
+        assert!(found.contains(&(true, "strong_emphasis", "**b**")));
+        let delimiters = found.iter().filter(|part| part.1 == "emphasis_delimiter");
+        assert_eq!(delimiters.count(), 4);
+        let outer = found.iter().position(|part| part.1 == "strong_emphasis");
+        let inner = found.iter().position(|part| part.1 == "emphasis_delimiter");
+        assert!(outer < inner);
     }
 
     #[test]

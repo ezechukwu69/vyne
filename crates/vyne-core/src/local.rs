@@ -15,7 +15,7 @@ pub const LOCAL_SETTINGS: usize = 2000;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 29] = [
+pub const LOCAL_NAMES: [&str; 30] = [
     AUTO_PAIRS_SETTING,
     CODE_LENSES_SETTING,
     SELF_INSERT_SETTING,
@@ -38,6 +38,7 @@ pub const LOCAL_NAMES: [&str; 29] = [
     INLINE_DIAGNOSTICS_LINES_SETTING,
     LANGUAGE_SERVERS_SETTING,
     "line-numbers",
+    crate::markdown_live::LIVE_SETTING,
     SCROLL_MARGIN_SETTING,
     "show-whitespace",
     SIGNATURE_HELP_SETTING,

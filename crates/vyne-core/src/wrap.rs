@@ -152,6 +152,9 @@ pub struct Span {
     pub scale: u16,
     /// How wide its characters are, if its family is not the editor's.
     pub widths: Option<Arc<Widths>>,
+    /// For a stretch drawn as other text (see [`Conceal`](crate::markdown_live::Conceal)):
+    /// how many columns that takes, all of them counted at its first byte.
+    pub shown: Option<usize>,
 }
 
 /// The parts of lines drawn larger, by line number: in order and apart. A line not
@@ -168,6 +171,13 @@ pub fn advance(spans: &[Span], at: usize, first: char, cells: usize) -> usize {
         return cells * 100;
     };
     let scale = usize::from(span.scale);
+    if let Some(columns) = span.shown {
+        return if span.bytes.start == at {
+            columns * scale
+        } else {
+            0
+        };
+    }
     let Some(widths) = &span.widths else {
         return cells * scale;
     };
@@ -177,6 +187,49 @@ pub fn advance(spans: &[Span], at: usize, first: char, cells: usize) -> usize {
         Some(&width) => usize::from(width) * scale / 100,
         None => (cells * scale).max(usize::from(widths.widest) * scale / 100),
     }
+}
+
+/// Spans of a line in order and apart, with stretches drawn as other text carved out of
+/// them: each takes the size of the span it starts in.
+pub fn concealed(spans: Vec<Span>, hidden: &[Span]) -> Vec<Span> {
+    let sized: Vec<Span> = hidden
+        .iter()
+        .map(|one| {
+            let within = |span: &&Span| {
+                span.bytes.start <= one.bytes.start && one.bytes.start < span.bytes.end
+            };
+            let scale = spans.iter().find(within).map_or(100, |span| span.scale);
+            Span {
+                scale,
+                ..one.clone()
+            }
+        })
+        .collect();
+    let mut found: Vec<Span> = Vec::new();
+    for span in spans {
+        let mut from = span.bytes.start;
+        for one in hidden
+            .iter()
+            .filter(|one| one.bytes.start < span.bytes.end && one.bytes.end > span.bytes.start)
+        {
+            if one.bytes.start > from {
+                found.push(Span {
+                    bytes: from..one.bytes.start,
+                    ..span.clone()
+                });
+            }
+            from = from.max(one.bytes.end);
+        }
+        if from < span.bytes.end || span.bytes.is_empty() {
+            found.push(Span {
+                bytes: from..span.bytes.end,
+                ..span
+            });
+        }
+    }
+    found.extend(sized);
+    found.sort_by_key(|span| (span.bytes.start, span.bytes.end));
+    found
 }
 
 /// How tall a line is, in hundredths of a base line: see
@@ -406,11 +459,27 @@ mod tests {
     }
 
     #[test]
+    fn text_drawn_as_other_text_takes_the_room_it_is_drawn_in() {
+        let conceal = |bytes, shown| Span {
+            bytes,
+            scale: 100,
+            widths: None,
+            shown: Some(shown),
+        };
+        let line = "aa **bb** cc dd";
+        assert_eq!(breaks(line, 8, 8), [3, 10]);
+        // With the marks hidden, "aa bb cc " fits and only "dd" goes on.
+        let hidden = [conceal(3..5, 0), conceal(7..9, 0)];
+        assert_eq!(breaks_spanned(line, 8, 8, &hidden), [13]);
+    }
+
+    #[test]
     fn larger_text_takes_more_of_a_row() {
         let spans = [Span {
             bytes: 0..4,
             scale: 200,
             widths: None,
+            shown: None,
         }];
         // "ab c" counts two columns a character, so the word goes to the next row.
         assert_eq!(breaks_spanned("ab cdefghij", 10, 8, &spans), [3]);
@@ -442,6 +511,7 @@ mod tests {
             bytes: 0..8,
             scale: 200,
             widths: Some(widths),
+            shown: None,
         }];
         assert_eq!(advance(&spans, 0, 'i', 1), 100);
         assert_eq!(advance(&spans, 0, 'm', 1), 300);

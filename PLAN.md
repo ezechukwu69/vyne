@@ -3275,14 +3275,20 @@ process API, and will find what those lack.
 Suggested order: M6, M15, M9, M21 (which follows M9), M16, M11. Org's folding and
 editing of outlines needs M4 and M7, as before.
 
-- [ ] Markdown drawn as it reads while it is edited, as Obsidian does: headings at
+- [x] Markdown drawn as it reads while it is edited, as Obsidian does: headings at
       their sizes with the `#` hidden, lists with bullets and numbers, check boxes,
       bold, italic, code and links drawn as such with their marks hidden except on the
       line being edited, block quotes and code blocks set apart, and tables laid out in
-      columns with borders, by font lock and text drawn over the buffer's own (asked
-      for by the owner on 2026-12-06; not built: it needs per-line font sizes, hidden
-      text that shows on the cursor's line, and text drawn in place of a range, which
-      the editor may lack)
+      columns with borders (asked for by the owner on 2026-12-06; built the same day
+      as [decision 0033](docs/decisions/0033-markdown-live.md): a new display
+      primitive, concealed ranges of lines drawn as other text or none, which `vyne-core`
+      works out from both of Markdown's syntax trees once for each version of the text,
+      the server sends in `TextWindow.conceals` leaving out the lines that hold a cursor
+      or a selection and any table or code block that does, and the shared client layout
+      draws with places in them mapped to their edges; wrapping measures lines as drawn,
+      with wrapping on and with folds; the setting `markdown-live`, the command
+      `markdown-live-toggle` and the faces `markdown-live-*` are Scheme's;
+      [Markdown as it reads](docs/site/syntax.md#markdown-as-it-reads))
 
 #### M6 — Evil and Helix keybindings
 

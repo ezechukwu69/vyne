@@ -15,10 +15,10 @@ use vyne_core::{
     Window, columns, percent_of, syntax_faces, token_face,
 };
 use vyne_protocol::{
-    BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyAction,
-    KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note,
-    Popup, PopupRow, Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign,
-    Stretch, Style, Tab, TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
+    BELOW, Candidate, Capabilities, Conceal, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight,
+    KeyAction, KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry,
+    Node, Note, Popup, PopupRow, Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected,
+    Sign, Stretch, Style, Tab, TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -246,9 +246,12 @@ fn text_window(
     // A window that wraps its lines or folds some away is filled with rows instead.
     // Either way, `whole` is each line they are of, by number.
     // Every line on show is among the window's rows and one more from the first.
-    let spans = share
-        .scaled
-        .then(|| editor.line_spans(Some(session), window.buffer, first..first + window.rows + 2));
+    // Text drawn as other text is counted by what it is drawn as, by every client.
+    let live = editor.markdown_live(window.buffer).is_some();
+    let spans = (share.scaled || live).then(|| {
+        let lines = first..first + window.rows + 2;
+        editor.line_spans_in(Some(session), window.buffer, lines, Some(window.view))
+    });
     let (mut lines, mut whole) = match editor.wrapping(window) {
         Some(columns) => {
             let hidden = editor.hidden(window);
@@ -449,10 +452,20 @@ fn text_window(
             end: at(range.end),
             face: (*face).to_owned(),
         });
+    // What Markdown's structure says is drawn over what its grammar says.
+    let structure = editor
+        .live_faces(window.buffer, *shown.start()..*shown.end())
+        .into_iter()
+        .map(|(range, face)| Highlight {
+            start: at(range.start),
+            end: at(range.end),
+            face: face.to_owned(),
+        });
     let font_lock: Vec<Highlight> = written
         .chain(parsed)
         .chain(tokens)
         .take(share.parsed)
+        .chain(structure)
         .chain(locked)
         .chain(uses)
         .chain(said)
@@ -487,6 +500,28 @@ fn text_window(
         let end = numbers.last().map_or(first as u64, |&number| number + 1);
         whole.retain(|(number, _)| (*number as u64) < end);
     }
+    // Left out of lines that hold a cursor or part of a selection, and of those folded
+    // away, which the rows do not show.
+    let conceals: Vec<Conceal> = match (whole.first(), whole.last()) {
+        (Some(&(from, _)), Some(&(to, _))) => {
+            editor.conceals_of(window.buffer, Some(window.view), from..to + 1)
+        }
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .filter(|(line, _)| {
+        whole
+            .binary_search_by_key(line, |(number, _)| *number)
+            .is_ok()
+    })
+    .map(|(line, one)| Conceal {
+        line: line as u64,
+        start: one.range.start as u64,
+        end: one.range.end as u64,
+        text: one.text,
+        face: one.face.map(str::to_owned),
+    })
+    .collect();
     let signs = signs(editor, window.buffer, text, first..first + lines.len());
     let changes = changes(editor, window.buffer, text, first..first + lines.len());
     let notes = notes(editor, session, window, &whole);
@@ -516,6 +551,7 @@ fn text_window(
         signs,
         changes,
         notes,
+        conceals,
         popup,
         settings: window_settings(editor, open, window),
         modes: open
@@ -1588,6 +1624,7 @@ mod tests {
             signs: Vec::new(),
             changes: Vec::new(),
             notes: Vec::new(),
+            conceals: Vec::new(),
             popup: None,
             settings: Default::default(),
             modes: Vec::new(),

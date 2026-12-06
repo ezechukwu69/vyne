@@ -12,6 +12,7 @@ mod files;
 mod formatting;
 mod git;
 mod language;
+mod markdown_live;
 mod open_window;
 mod outside;
 mod packages;
