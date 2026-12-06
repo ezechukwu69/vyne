@@ -191,6 +191,14 @@ pub(crate) fn agent_terminal_launch(
     args: Vec<String>,
     directory: String,
 ) -> Result<String, String> {
+    agent_terminal_launch_with(title, |_| (program, args, directory))
+}
+
+/// As `agent_terminal_launch`, with the command made once the tab's name is known.
+fn agent_terminal_launch_with(
+    title: String,
+    command: impl FnOnce(&str) -> (String, Vec<String>, String),
+) -> Result<String, String> {
     let tab = {
         let held = tabs();
         let mut n = held.made + 1;
@@ -201,6 +209,7 @@ pub(crate) fn agent_terminal_launch(
         }
         tab
     };
+    let (program, args, directory) = command(&tab);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let request = TerminalRequest::agent(&program, &refs, PathBuf::from(directory), &tab, &title);
     VyneTerminals
@@ -224,17 +233,18 @@ pub(crate) fn agent_terminal_launch_on(
     // In tmux there when it is installed: the agent outlives a dropped connection, and the
     // same agent started again in the same folder attaches to it.
     let session = vyne_acp::remote::session_name(&program, &directory);
-    let script = vyne_acp::remote::in_tmux_or_folder(&directory, &program, &args, &session);
-    // A terminal can ask for a password, so no BatchMode.
-    let argv = remote.argv(true, false, &["-o", "ControlMaster=no"], &script);
     let here = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
-    let tab = agent_terminal_launch(
-        format!("{title} @ {}", remote.host),
-        argv[0].clone(),
-        argv[1..].to_vec(),
-        here.display().to_string(),
-    )?;
-    tabs().hosts.insert(tab.clone(), remote.host);
+    // The agent's tools there report this tab, as `vyne mcp` does here.
+    let tab = agent_terminal_launch_with(format!("{title} @ {}", remote.host), |tab| {
+        let mut there = vec![format!("{TAB_ENV}={tab}"), program.clone()];
+        there.extend(args.iter().cloned());
+        let script = vyne_acp::remote::in_tmux_or_folder(&directory, "env", &there, &session);
+        // A terminal can ask for a password, so no BatchMode.
+        let mut argv = remote.argv(true, false, &["-o", "ControlMaster=no"], &script);
+        let program = argv.remove(0);
+        (program, argv, here.display().to_string())
+    })?;
+    tabs().hosts.insert(tab.clone(), remote.host.clone());
     Ok(tab)
 }
 

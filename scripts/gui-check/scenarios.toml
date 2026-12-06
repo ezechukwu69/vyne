@@ -563,3 +563,17 @@ fixture = "agent-terminal-claude"
 size = "36x112"
 keys = "wait:1000 M-x type(agent-terminal) RET type(Claude Code) RET wait:6000"
 ignore_rows = [[2, 13]]  # the animated stars and mascot of its welcome screen
+
+[[scenario]]
+name = "surface-popup"
+about = "ui-popup-beside!: a list in a box at the cursor, with icons and a chosen row, following the cursor"
+fixture = "popup-words"
+keys = "wait:1500 ctrl-c 0 wait:600 down down down right right wait:1200"
+
+[[scenario]]
+name = "tui-surface-popup"
+kind = "tui"
+about = "TUI: ui-popup-beside!: a list in a box at the cursor, with icons and a chosen row"
+fixture = "popup-words"
+size = "20x80"
+keys = "C-n C-n C-n C-f C-f C-c 0"

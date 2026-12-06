@@ -1098,6 +1098,19 @@ impl Painter<'_> {
             }
             self.grid
                 .put(x, y + n, &shortened(&line, w), style, 0, x + w);
+            // What a narrowed list matched stands out.
+            if !table && let Some(cell) = cell {
+                let mut at = x + width(&line) - width(&cell.text);
+                for (part, face) in &cell.spans {
+                    if face == "accent" {
+                        let mut stands = style;
+                        stands.foreground = Some(self.palette.foreground("accent"));
+                        stands.bold = true;
+                        self.grid.put(at, y + n, part, stands, 0, x + w);
+                    }
+                    at += width(part);
+                }
+            }
         }
         if rows.is_empty() {
             let style = self.muted();
@@ -1259,13 +1272,20 @@ impl Painter<'_> {
                 return;
             };
             let across = SURFACE_POPUP.0.min(room.width.saturating_sub(1)).max(4);
+            let wanted =
+                surface::used_rows(&surface.root, across as u32, SURFACE_POPUP.1 as u32, width)
+                    as usize;
             let below = (room.y + room.height).saturating_sub(y + 1);
-            let above = below < SURFACE_POPUP.1 && y - room.y > below;
-            let high = SURFACE_POPUP.1.min(if above { y - room.y } else { below });
+            // The side asked for where it fits, else the one that does, else the larger.
+            let fits_above = y - room.y >= wanted;
+            let above = (popup.above && fits_above)
+                || (below < wanted && (fits_above || y - room.y > below));
+            let high = wanted.min(if above { y - room.y } else { below });
             if high == 0 {
                 return;
             }
             let left = x
+                .saturating_sub(popup.back as usize)
                 .min((room.x + room.width).saturating_sub(across))
                 .max(room.x);
             let top = if above { y - high } else { y + 1 };

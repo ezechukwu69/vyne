@@ -259,6 +259,20 @@ Example:
 (column (text "a") (separator) (text "b"))
 ```
 
+## `set-linked-text!`
+
+```scheme
+(set-linked-text! cx name parts)
+```
+
+As set-buffer-text!, from a list of parts, each a string or a ui-link, written one after another. The text is ordinary text: it can be moved in, searched and copied. A link's label is underlined in the colour of links; a click on it, or follow-text-link with the cursor on it, runs the command its 'on-activate names, which can read the target with command-data as the fourth of its four items. A link without 'on-activate is an error.
+
+Example:
+
+```scheme
+(set-linked-text! cx "*notes*" (list "See " (ui-link "undo" "undo" 'on-activate "help-follow") "."))
+```
+
 ## `spacer`
 
 ```scheme
@@ -433,7 +447,7 @@ Example:
 (ui-field label value . options)
 ```
 
-Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
+Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. With 'list "model", the field drives the list or tree of that model while it has the keyboard: C-n, C-p, the arrows, C-v and M-v move its cursor and RET activates its row (the first one if none is chosen), so that typing narrows and the choice is made without leaving the field. A list narrowed with ui-model-filter! shows what matched in the accent colour. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
 
 Example:
 
@@ -621,6 +635,20 @@ Example:
 
 ```scheme
 (ui-popup! cx "start-screen" "*start*")
+```
+
+## `ui-popup-beside!`
+
+```scheme
+(ui-popup-beside! cx component name above back)
+```
+
+As ui-popup!, put where asked: with above #t over the cursor's line where there is room, and not below; back is how many characters before the cursor it begins. A list in it shows the row its cursor is on as chosen (ui-model-view! puts it there), draws each row's icon before its text, and marks what ui-model-filter! matched.
+
+Example:
+
+```scheme
+(ui-popup-beside! cx "start-screen" "*start*" #t 2)
 ```
 
 ## `ui-popup-close!`

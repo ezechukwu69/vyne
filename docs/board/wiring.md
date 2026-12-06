@@ -412,6 +412,16 @@ The Remotes settings are in the Settings screen (M39). Not built: one shared con
 unknown host keys (with `BatchMode` they fail, so the user connects once with `ssh`);
 the engine does not yet open a `Session` when a remote project is connected.
 
+**An agent started on a host** (M41: the Board's `s` or the engine's own start, with Agents
+run on set) is given the Board's tools. The server that hosts the engine opens one `Session`
+per host and keeps it while it runs (`vyne-server/src/remote_board.rs`), which installs this
+build there and tunnels the engine's socket, then adds the MCP server to the agent's command
+line: `--mcp-config` for Claude Code, `-c mcp_servers.vyne-board.*` for Codex, each running
+`vyne relay --remote --socket S --project <the project's folder here>`. The agent's terminal
+tab goes along in `VYNE_BOARD_TERMINAL`. When the host cannot be set up, `s` still starts the
+agent and says why it has no tools; the engine's own start starts nothing. A build for the
+host's OS and CPU must be this one's or in `<data directory>/builds/<triple>/vyne`.
+
 ## Initial sync (M40)
 
 `board-import` finds work in a project; `board-sync` keeps and reviews what it found.

@@ -645,7 +645,7 @@ impl Editor {
             written.push_str(&text);
             seen.push((id, *version));
         }
-        let marks = (Vec::new(), faces);
+        let marks = (Vec::new(), Vec::new(), faces);
         if let Err(why) = self.set_text(PREVIEW, &written, marks, false, None, effects) {
             return end_rewrite(&rewrite, Err(why), effects);
         }

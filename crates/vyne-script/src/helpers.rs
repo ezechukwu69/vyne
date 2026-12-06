@@ -409,9 +409,12 @@ helpers! {
     Context::called_name => "called-name", "help", "cx",
         "Return the name of the function whose call is being typed at the cursor, if documentation-source! or its documentation gives a line for it in the buffer's major mode, and #f otherwise.",
         "(message! cx (or (called-name cx) \"No call here\"))";
-    Context::set_linked_text => "%set-linked-text!", "internal", "cx name text links",
-        "As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart.",
-        "(%set-linked-text! cx \"*help*\" \"See undo.\" (list (list 4 8)))";
+    Context::set_linked_text => "%set-linked-text!", "internal", "cx name text links follows",
+        "As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart. follows has, for each link, a list of its target and the command that follows it.",
+        "(%set-linked-text! cx \"*help*\" \"See undo.\" (list (list 4 8)) (list (list \"undo\" \"help-follow\")))";
+    Context::follow_link => "%follow-link!", "internal", "cx",
+        "Run the command of the link at the cursor after the command ends, if it is on one that set-linked-text! wrote.",
+        "(%follow-link! cx)";
     Context::show_previous => "show-previous-buffer!", "buffers", "cx",
         "Show what the window showed before the buffer it shows now, after the command ends. If there is nothing, nothing happens.",
         "(show-previous-buffer! cx)";
@@ -829,9 +832,9 @@ helpers! {
     Context::set_key_row => "set-key-row!", "status", "cx keys",
         "Give the command's buffer a row of keys, each a list of a key as it is typed and what it does, once the command ends. The row is drawn at the foot of the frame while a window on the buffer has the focus and the message area has nothing else to say. An empty list takes it away. A hook of status-hook may set it, as it sets segments.",
         "(set-key-row! cx (list (list \"RET\" \"open\") (list \"q\" \"leave\")))";
-    Context::ui_popup => "%ui-popup!", "internal", "cx name",
+    Context::ui_popup => "%ui-popup!", "internal", "cx name above back",
         "Show the surface of a name at the cursor, once the command ends; an empty name takes it away.",
-        "(%ui-popup! cx \"hover\")";
+        "(%ui-popup! cx \"hover\" #f 0)";
     Context::ui_focused_kind => "%ui-focused-kind", "internal", "cx",
         "The kind of the element that had the keyboard in the command's buffer when it began, such as tree or button, or an empty string.",
         "(%ui-focused-kind cx)";

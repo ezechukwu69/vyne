@@ -1014,6 +1014,7 @@ evaluates it.
 | `describe-at-cursor` | `C-c c k`, `C-h p`, `K` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
 | `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. In a buffer a language server serves, show what the server says of what is at the cursor. |
 | `help-mode` |  | Read what help says. |
+| `follow-text-link` |  | Run the command of the link at the cursor, in a text written with set-linked-text!. |
 | `help-follow` | `RET` | In help, describe the command or function whose name is at the cursor. |
 | `help-source` | `s` | In help, show the source of the command or function whose name is at the cursor. |
 | `help-back` | `l` | Go back to the page help showed before this one. |

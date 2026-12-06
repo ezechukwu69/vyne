@@ -490,9 +490,15 @@
 
 (%document! "%unmarked"
             "internal"
-            "cx page"
-            "Return a page of help without its marks, and where its links are."
-            "(%unmarked cx (%link \"undo\"))")
+            "page"
+            "Return a page of help without its marks."
+            "(%unmarked (%link \"undo\"))")
+
+(%document! "%linked-parts"
+            "internal"
+            "page"
+            "Return the text and links of a page of help, as parts for set-linked-text!."
+            "(%linked-parts (%link \"undo\"))")
 
 (%document! "%source-page"
             "internal"

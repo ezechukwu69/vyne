@@ -1116,10 +1116,11 @@ fn said_popup(said: &vyne_core::markdown::Rendered, (high, wide): Size) -> Optio
 fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
     // A surface a script put there goes over everything else.
     if let Some(surface) = editor.surfaces().popup() {
+        let (above, back) = editor.surfaces().popup_place();
         return Some(Popup {
             rows: Vec::new(),
-            above: false,
-            back: 0,
+            above,
+            back: u64::from(back),
             selected: None,
             surface: Some(surface),
         });

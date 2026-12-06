@@ -131,6 +131,39 @@ A table names its columns, and a progress bar says its percentage in text as wel
 `ui-every!` gives the handler an event every so many seconds (at least one) while a window
 shows the surface; `ui-task!` starts a task that is cancelled when the surface closes.
 
+## A list with an input line
+
+A field that names a list with `'list` drives it while you type: `C-n`, `C-p`, the arrows,
+`C-v` and `M-v` move in the list and `RET` takes the chosen row (the first if you have not
+moved). Narrow the model as the field changes, and what matched stands out. A
+[display rule](display-rules.md) puts it at the bottom of the window.
+
+```scheme
+(define-component "picker"
+  (lambda (state)
+    (column
+      (ui-field "Find" "" 'list "found" 'focus #t 'grow #t 'on-input "narrow-picker")
+      (ui-list "found" 'label "Found" 'rows 6 'on-activate "picked")))
+  #f
+  (hash))
+(display-rule! "picker" (list "name" "*pick*") (list "popup-bottom") 40 #t)
+(define-command 'narrow-picker 'user "Narrow the picker." "M-x n a r r o w - p i c k e r RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (ui-model-filter! cx (list-ref data 0) "found" (list-ref data 3)) #f)))
+(define-command 'picked 'user "Say what was picked." "M-x p i c k e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (message! cx (string-append "picked " (list-ref data 1))) #f)))
+(define-command 'pick 'user "Pick a fruit." "C-c 0"
+  (lambda (cx)
+    (ui-open! cx "picker" "*pick*")
+    (display-buffer cx "*pick*")
+    (ui-model-set! cx "*pick*" "found"
+      (list (list "apple" "" "Apple") (list "banana" "" "Banana") (list "mango" "" "Mango")))))
+(bind-key "C-c 0" "pick")
+```
+
 ## Controls
 
 `ui-button`, `ui-toggle`, `ui-field`, `ui-choice` and `ui-selection` take the keyboard and
@@ -159,6 +192,47 @@ search or selection: for more, use a buffer). `ui-grid`, `ui-stack`, `ui-scroll`
 
 A handler that runs longer than two seconds is stopped, and three renders in a row that are
 refused stop the surface, which shows why. A panel from a package goes with the package.
+
+## Links within text
+
+For prose that leads somewhere, as help does, keep it text: `set-linked-text!` writes a
+read-only buffer from strings and `ui-link`s. You can move, search and copy in it as in any
+buffer. Each link's label is underlined, and a click on it runs the command its
+`'on-activate` names, which gets the target as the fourth item of `command-data`. For the
+keyboard, bind `follow-text-link` in the buffer's mode.
+
+```scheme
+(define-command 'open-page 'user "Say which page was chosen." "C-c 7"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (message! cx (list-ref data 3)) (message! cx "Choose a link"))))
+(define-command 'open-notes 'user "Show notes with a link." "C-c 8"
+  (lambda (cx)
+    (set-linked-text! cx "*notes*"
+      (list "Read " (ui-link "the guide" "guide.md" 'on-activate "open-page") " first.\n"))
+    (display-buffer cx "*notes*")))
+```
+
+## A box beside the cursor
+
+`ui-popup!` shows a component below the cursor, in no window, and it takes no keys.
+`ui-popup-beside!` says where: over the cursor's line or not, and how many characters before
+the cursor it begins. A list in it draws each row's icon, shows the row of its cursor as chosen
+(`ui-model-view!` puts it there) and marks what `ui-model-filter!` matched.
+`ui-popup-close!` takes it away.
+
+```scheme
+(define-component "words"
+  (lambda (state) (column (ui-list "w" 'label "Words" 'rows 4)))
+  #f
+  (hash))
+(define-command 'show-words 'user "Show words beside the cursor." "M-x s h o w - w o r d s RET"
+  (lambda (cx)
+    (ui-popup-beside! cx "words" "*words*" #f 2)
+    (ui-model-set! cx "*words*" "w"
+      (list (list "print" "" "print" "ƒ") (list "private" "" "private" "§")))
+    (ui-model-view! cx "*words*" "w" "print" (list))))
+```
 
 ## Marks on text, status items and the context menu
 

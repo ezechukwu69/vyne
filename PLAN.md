@@ -2356,24 +2356,46 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       were already moved by their milestones)
 - [x] Directory editor (M3): the tree explorer is a `ui-tree` surface in the side panel (done 2026-12-02; the
       dired-style listing stays text, since its names are edited in place, see the inventory)
-- [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
-      links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
-      the framework's `ui-link` element. Looked at 2026-12-06 and left as text: `ui-link` is
-      a control on a line of its own, not a link within prose, and a surface holds no text,
-      so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
-      of which [help](docs/site/help.md) promises. It needs a text element with inline links
-      that can be searched and copied, which is the owner's call to build)
+- [x] Help and documentation at the cursor, with links that can be clicked (clicks on help
+      links done 2026-12-04, see [help](docs/site/help.md); done 2026-12-06: M20 has a text
+      element with inline links, `set-linked-text!` with `ui-link`s among strings, and help's
+      pages are drawn with it. The element is the text of a read-only buffer, not a node of a
+      surface, so search, copy, the cursor and `RET`, `s` and `o` on any name are as before;
+      the editor's special case for `help-follow` on a click is gone. Documentation at the
+      cursor holds no links and is the popup of `show-markdown-at-cursor!`, see the popups
+      item. Checked by tests, not seen in a window)
 - [ ] Transient menus, which-key, prompts and the command menu (M2) (looked at 2026-12-06
       and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
-      text and side preview. Moving them means building that first, with no gain to the user)
+      text and side preview. Moving them means building that first, with no gain to the user.
+      2026-12-06: the framework part is built: `ui-field`'s `'list` option lets the field drive
+      a list's cursor while it is typed in, and a narrowed list marks what matched, see
+      [panels and charts](docs/site/plugin-ui.md#a-list-with-an-input-line). It was then built
+      with a file prompt's candidates and captured beside `find-file` in the window. Moving the
+      built-in menus, which-key, prompts and command menu onto it would lose, as seen: the
+      panel under the windows (it takes a window of its own with a status line, and the
+      keyboard leaves the text's window), a height that follows the matches, the rounded inset
+      panel, the icons of file kinds (a surface draws a character), the count, and a chosen
+      row before the first move. From the code: the prompt's input is a buffer, with the
+      minibuffer's keys, history and yanking, where a field only appends and deletes at its
+      end. So they stay as `prompt!` and `define-menu` draw them, which plugins also have.
+      The item stays unchecked, as they are not drawn from surface elements)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing)
+      remove none of the row drawing. 2026-12-06: the framework part is built: `ui-popup-beside!`
+      places `ui-popup!`'s surface above or below and back (a new name, as the
+      signature of `ui-popup!` is promised), both clients put it at the cursor, and a list in it has the
+      chosen row, the icons and the filter's match. It was captured in the window beside
+      completion. Moving completion, signature and hover onto it would lose, as seen: a box
+      as wide and as high as its rows (a surface popup is 60 columns wide and as high as the
+      list's `'rows`, even with fewer rows) and its text standing under the word (`'back` does
+      not allow for the icon column). From the code: completion's detail column, and a
+      surface built and sent whole on each key. So they stay in the popup of rows, and the
+      item stays unchecked)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,
@@ -2940,11 +2962,14 @@ needs its interface. Depends on M7 and M22.
       installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
       else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
       the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
-- [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
-      reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
-      `Session` (the `vyne` build installed there, the engine's socket tunnelled with
-      `ssh -R`) opened when `s` starts one, and its MCP command given to the agent; then the
-      wake starts can go there too. Installing on the host needs the owner's yes
+- [x] **The Board's MCP for a remote agent** (M): a card's agent started on a host is given
+      the Board's tools. The server opens `board-exec`'s `Session` per host (this `vyne`
+      build installed there, the engine's socket tunnelled with `ssh -R`), adds the MCP
+      server to Claude Code's or Codex's command line, and the engine's wake starts go to the
+      host too ([wiring](docs/board/wiring.md)). Tested with a fake `ssh`; not run against a
+      real host, since installing there needs the owner's yes. Not built: a host that asks
+      for a password gets no tools (`ssh` runs in batch mode); a build for another OS or CPU
+      has to be put in `<data directory>/builds/<triple>/vyne` by hand
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
@@ -3889,6 +3914,11 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       default language server, with a command that installs a grammar the first time
       its file is opened (asked for by the owner on 2026-12-03; the queries' licences
       and how their capture names map onto Vyne's faces are to be checked first)
+- [ ] Several language servers declared for a language, of which the one installed is
+      started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
+      change, with a setting to name one outright and to run more than one at once;
+      the server list says which was picked and why (asked for by the owner on
+      2026-12-06)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

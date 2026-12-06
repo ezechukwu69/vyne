@@ -367,7 +367,9 @@ pub struct Session {
     pub installed: Installed,
     /// What an agent on the remote runs as its MCP server.
     pub command: String,
-    _tunnel: Tunnel,
+    /// The forwarded engine socket, a path on the remote.
+    pub socket: String,
+    tunnel: Tunnel,
 }
 
 impl Session {
@@ -387,8 +389,14 @@ impl Session {
         Ok(Self {
             installed,
             command,
-            _tunnel: tunnel,
+            socket,
+            tunnel,
         })
+    }
+
+    /// Whether the tunnel's `ssh` still runs.
+    pub fn alive(&mut self) -> bool {
+        matches!(self.tunnel.child.try_wait(), Ok(None))
     }
 }
 
@@ -397,6 +405,26 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    /// Waits until a script just written can be run.
+    fn runnable(script: &Path) {
+        // On Linux a child another test forks while the copy is open for writing keeps
+        // it open until that child runs its program, and running the copy meanwhile
+        // fails with "Text file busy". Wait for that to pass.
+        for _ in 0..100 {
+            let tried = std::process::Command::new(script)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            match tried {
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                _ => break,
+            }
+        }
+    }
 
     /// A directory with the fake `ssh` in it, which keeps its HOME and its log there.
     struct Fake(PathBuf);
@@ -413,22 +441,7 @@ mod tests {
             )
             .unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            // On Linux a child another test forks while the copy is open for writing keeps
-            // it open until that child runs its program, and running the copy meanwhile
-            // fails with "Text file busy". Wait for that to pass.
-            for _ in 0..100 {
-                let tried = std::process::Command::new(&script)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-                match tried {
-                    Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    _ => break,
-                }
-            }
+            runnable(&script);
             let _ = std::fs::remove_file(dir.join("ssh.log"));
             Self(dir)
         }
@@ -552,6 +565,7 @@ mod tests {
     fn a_tunnel_that_ssh_refuses_says_so() {
         let fake = Fake::new("refused");
         std::fs::write(fake.0.join("ssh"), "#!/bin/sh\necho denied >&2\nexit 255\n").unwrap();
+        runnable(&fake.0.join("ssh"));
         let said = Tunnel::open(&fake.executor(), "/r/s", Path::new("/l"))
             .err()
             .unwrap()
