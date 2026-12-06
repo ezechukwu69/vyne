@@ -2370,13 +2370,26 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
-      text and side preview. Moving them means building that first, with no gain to the user)
+      text and side preview. Moving them means building that first, with no gain to the user.
+      Looked at again 2026-12-06: that list is `prompt!`, which a plugin has with input,
+      matched text, headings, icons, keys and a coloured preview, and `define-menu` is the
+      same for menus; the command menu and the built-in prompts and menus are made of these,
+      and each client draws each once. Drawing them as surface elements instead would lose the
+      window's icons, rounded chosen row and preview measured in pixels, as a surface is laid
+      out in cells. Nothing was moved. Open for the owner: whether this is "through the
+      framework", or whether the clients are to be rewritten to draw them as elements)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing)
+      remove none of the row drawing. 2026-12-06: the framework now has popup placement and
+      selection: `show-rows-at-cursor!` gives a plugin the rows completion is drawn with (icon
+      column, detail, matched text, chosen row, above or below, back), and with
+      `show-markdown-at-cursor!` completion, signature and hover, language servers' among them,
+      are drawn by a popup a plugin can use, once in each client. Not done: surface popups
+      (`ui-popup!`) still take no placement, and the window draws them at its foot, not at the
+      cursor. Open for the owner: whether sharing that popup closes this item)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,

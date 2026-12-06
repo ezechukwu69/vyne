@@ -76,7 +76,7 @@ fn the_code_of_the_guide_to_panels_and_charts_runs() {
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
-    assert_eq!(blocks.len(), 8);
+    assert_eq!(blocks.len(), 9);
     let mut s = Server::new();
     for block in blocks {
         s.eval(block)

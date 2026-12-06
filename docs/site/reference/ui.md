@@ -273,6 +273,20 @@ Example:
 (set-linked-text! cx "*notes*" (list "See " (ui-link "undo" "undo" 'on-activate "help-follow") "."))
 ```
 
+## `show-rows-at-cursor!`
+
+```scheme
+(show-rows-at-cursor! cx rows selected above back)
+```
+
+After the command ends, show rows beside the cursor as completion shows its candidates, until the next key or until the cursor or the text changes; C-g only puts them away. A row is a list of a text, then perhaps a detail written quietly at the right, an icon drawn in a column the rows share, the face of the icon, and a part of the text to stand out where it is first found. selected is the number, counting from zero, of the row marked as chosen, or -1 for none. With above #t they go above the cursor's line where there is room. back is how many characters before the cursor their text begins. At most ten rows are shown, or half the window's lines, with the chosen one among them.
+
+Example:
+
+```scheme
+(show-rows-at-cursor! cx (list (list "print" "fn" "ƒ" "function" "pr") (list "private")) 0 #f 2)
+```
+
 ## `spacer`
 
 ```scheme

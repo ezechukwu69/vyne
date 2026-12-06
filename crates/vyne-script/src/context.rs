@@ -24,7 +24,7 @@ use vyne_core::{
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
+use vyne_core::{CursorRow, CursorRows, ProjectAction, ProjectQuery, Query, Severity};
 use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
@@ -1478,6 +1478,39 @@ impl Context {
 
     pub(crate) fn show_markdown_at_cursor(self, markdown: String) -> Result<(), String> {
         self.act(Action::ShowAtCursor(markdown))
+    }
+
+    /// Each row is a text, then perhaps a detail, an icon, its face and the part matched.
+    pub(crate) fn show_rows_at_cursor(
+        self,
+        rows: Vec<Vec<String>>,
+        selected: isize,
+        above: bool,
+        back: isize,
+    ) -> Result<(), String> {
+        let rows = rows
+            .into_iter()
+            .map(|row| {
+                if row.is_empty() || row.len() > 5 {
+                    return Err("a row is a text, then perhaps a detail, icon, face and match");
+                }
+                let mut parts = row.into_iter();
+                let mut next = || parts.next().unwrap_or_default();
+                Ok(CursorRow {
+                    text: next(),
+                    detail: next(),
+                    icon: next(),
+                    icon_face: next(),
+                    matched: next(),
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        self.act(Action::ShowRowsAtCursor(CursorRows {
+            rows,
+            selected: usize::try_from(selected).ok(),
+            above,
+            back: usize::try_from(back).unwrap_or(0),
+        }))
     }
 
     pub(crate) fn start_process(
