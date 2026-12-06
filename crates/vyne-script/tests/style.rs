@@ -333,13 +333,13 @@ fn a_script_can_define_themes_and_change_settings() {
     };
     assert_eq!(faces.keys().filter(|name| own(name)).count(), 21);
     faces.retain(|name, _| !own(name));
-    // So are those of Markdown drawn as it reads: six levels of headings and nine others.
+    // So are those of Markdown drawn as it reads: six levels of headings and eleven others.
     assert_eq!(
         faces
             .keys()
             .filter(|name| name.starts_with("markdown-live-"))
             .count(),
-        15
+        17
     );
     faces.retain(|name, _| !name.starts_with("markdown-live-"));
     assert_eq!(

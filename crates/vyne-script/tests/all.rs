@@ -22,6 +22,7 @@ mod interactive;
 mod killing;
 mod menus;
 mod modes;
+mod notes;
 mod projects;
 mod prompts;
 mod query_replace;

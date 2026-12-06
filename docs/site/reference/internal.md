@@ -2755,6 +2755,216 @@ Example:
 (%no-symbols (list "failed" "no language server is running"))
 ```
 
+## `%notes-backlinks`
+
+```scheme
+(%notes-backlinks root path)
+```
+
+Return the notes that link to a note, each as the path, the title, the line counted from one and the line that links.
+
+Example:
+
+```scheme
+(%notes-backlinks "/home/ada/notes" "Plan.md")
+```
+
+## `%notes-bytes`
+
+```scheme
+(%notes-bytes text)
+```
+
+Return how many bytes a text takes, which positions in a buffer count.
+
+Example:
+
+```scheme
+(%notes-bytes "é")
+```
+
+## `%notes-candidates`
+
+```scheme
+(%notes-candidates root typed)
+```
+
+Return the notes of a folder for a prompt whose title or alias holds every word typed: a list of it and the path within the folder, for each, and last the name typed, as a new note, if no note has it.
+
+Example:
+
+```scheme
+(%notes-candidates "/home/ada/notes" "pla")
+```
+
+## `%notes-find`
+
+```scheme
+(%notes-find root name)
+```
+
+Return the whole path of the note a link's name stands for (its file's name, a path in the folder, or an alias, capitals not counting), or an empty string. A name not found is looked for again after the folder is walked.
+
+Example:
+
+```scheme
+(%notes-find "/home/ada/notes" "Plan")
+```
+
+## `%notes-folder`
+
+```scheme
+(%notes-folder setting)
+```
+
+Return the whole path of the folder a notes-directory setting names, or an empty string if it names none.
+
+Example:
+
+```scheme
+(%notes-folder "~/notes")
+```
+
+## `%notes-heading-line`
+
+```scheme
+(%notes-heading-line root path heading)
+```
+
+Return the line, counted from zero, of a heading of a note, or -1 if it has none of the name.
+
+Example:
+
+```scheme
+(%notes-heading-line "/home/ada/notes" "Plan.md" "Goals")
+```
+
+## `%notes-join`
+
+```scheme
+(%notes-join directory link)
+```
+
+Return the whole path of the file a link names from a directory, with . and .. worked out, or an empty string if there is no such file.
+
+Example:
+
+```scheme
+(%notes-join "/home/ada/notes" "../other.md")
+```
+
+## `%notes-link-at`
+
+```scheme
+(%notes-link-at line column)
+```
+
+Return what a line links to at a column, in bytes: the list wiki, the note named and its heading (empty for none), or file, the path as written and the heading, for \[text](file.md); an empty list if there is no link there.
+
+Example:
+
+```scheme
+(%notes-link-at "see [[Plan]]" 6)
+```
+
+## `%notes-link-name`
+
+```scheme
+(%notes-link-name root path)
+```
+
+Return what a link to a note is written with: its file's name, or its path in the folder if another note has the name.
+
+Example:
+
+```scheme
+(%notes-link-name "/home/ada/notes" "Plan.md")
+```
+
+## `%notes-make!`
+
+```scheme
+(%notes-make! root name)
+```
+
+Make the note of a name in the folder, with # and the name as its first line, unless there is one, and return its whole path. A name that is not one a note can have, such as one with .. in it, is an error.
+
+Example:
+
+```scheme
+(%notes-make! "/home/ada/notes" "Plan")
+```
+
+## `%notes-pick`
+
+```scheme
+(%notes-pick root answer)
+```
+
+Return the path within the folder of the note that an answer of the prompt of %notes-candidates names, or an empty string if it names none.
+
+Example:
+
+```scheme
+(%notes-pick "/home/ada/notes" "Plan")
+```
+
+## `%notes-rebuild!`
+
+```scheme
+(%notes-rebuild! root)
+```
+
+Throw the index of a notes folder away, in memory and in the state directory, build it again from the files and return how many notes there are. Call it in a task.
+
+Example:
+
+```scheme
+(lambda () (%notes-rebuild! "/home/ada/notes"))
+```
+
+## `%notes-refresh!`
+
+```scheme
+(%notes-refresh! root age)
+```
+
+Walk the notes folder and read again the notes that changed, unless that was done within age seconds, and return how many notes there are. The first call of a run reads the index kept in the state directory, or builds it. Call it in a task.
+
+Example:
+
+```scheme
+(lambda () (%notes-refresh! "/home/ada/notes" 2))
+```
+
+## `%notes-relative`
+
+```scheme
+(%notes-relative root path)
+```
+
+Return a Markdown file's path within a notes folder, or an empty string if it is not in it.
+
+Example:
+
+```scheme
+(%notes-relative "/home/ada/notes" "/home/ada/notes/Plan.md")
+```
+
+## `%notes-title`
+
+```scheme
+(%notes-title root path)
+```
+
+Return the title of a note, or an empty string if the index has none of the path.
+
+Example:
+
+```scheme
+(%notes-title "/home/ada/notes" "Plan.md")
+```
+
 ## `%offer-candidate`
 
 ```scheme

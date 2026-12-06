@@ -28,6 +28,7 @@
 - [Language servers](language-servers.md)
 - [Formatting and linting](formatting.md)
 - [Spelling](spelling.md)
+- [Notes](notes.md)
 - [Other programs](outside.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)

@@ -1,11 +1,13 @@
 //! Markdown drawn as it reads while it is edited: what of its marks to hide or draw as
 //! other text, worked out from both of its trees by the kinds of their nodes, once for
-//! each version of a text. See `docs/decisions/0033-markdown-live.md`.
+//! each version of a text. See `docs/decisions/0033-markdown-live.md` and, for tables
+//! and `[[links]]`, `docs/decisions/0034-markdown-notes.md`.
 
 use std::ops::Range;
 
 use vyne_syntax::Part;
 
+use crate::notes::{self, scan_links};
 use crate::text::Text;
 use crate::wrap::columns_with;
 
@@ -28,9 +30,12 @@ const TASK_FACE: &str = "markdown-live-task";
 const QUOTE_FACE: &str = "markdown-live-quote";
 const FENCE_FACE: &str = "markdown-live-fence";
 const TABLE_FACE: &str = "markdown-live-table";
+const TABLE_HEADER_FACE: &str = "markdown-live-table-header";
 /// The face whose background fills the whole of a row.
 pub const CODE_BLOCK_FACE: &str = "markdown-live-code-block";
 const LINK_FACE: &str = "link";
+/// The face of a `[[link]]` to no note.
+pub const LINK_MISSING_FACE: &str = "markdown-live-link-missing";
 const HEADINGS: [&str; 6] = [
     "markdown-live-h1",
     "markdown-live-h2",
@@ -48,6 +53,18 @@ pub struct Conceal {
     pub range: Range<usize>,
     pub text: String,
     pub face: Option<&'static str>,
+    /// The table whose columns and borders it draws, by its number, if it is part of
+    /// one: those are drawn again as the cells being edited change.
+    pub table: Option<usize>,
+}
+
+/// A row above or below a table, drawn as its border.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Border {
+    /// The line it goes beside.
+    pub line: usize,
+    pub above: bool,
+    pub text: String,
 }
 
 /// What Markdown's structure says to draw.
@@ -57,17 +74,186 @@ pub struct Live {
     pub conceals: Vec<Conceal>,
     /// Faces over stretches, in the order they are drawn, by where they start.
     pub faces: Vec<(Range<usize>, &'static str)>,
-    /// Stretches shown as written when a cursor is in any of them: tables and code.
+    /// Stretches shown as written when a cursor is in any of them: fenced code.
     groups: Vec<Range<usize>>,
+    tables: Vec<Table>,
+    /// Where each `[[link]]` is, whole, and the note it names.
+    links: Vec<(Range<usize>, String)>,
+    tab: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Align {
+    Left,
+    Right,
+    Center,
 }
 
 /// A node of a table row: the places it holds, in bytes of the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TableRow {
     start: usize,
     end: usize,
+    header: bool,
     delimiter: bool,
     pipes: Vec<Range<usize>>,
     cells: Vec<Range<usize>>,
+}
+
+/// A table as it was read, to draw its columns again as its cells are edited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Table {
+    /// Without the line break that ends it.
+    range: Range<usize>,
+    delimiter: Range<usize>,
+    rows: Vec<TableRow>,
+    aligns: Vec<Align>,
+    /// The widths of its columns as drawn with no cursor in it.
+    widths: Vec<usize>,
+    /// The text from `base`, which the rows' places are in.
+    base: usize,
+    held: String,
+}
+
+impl Table {
+    fn get(&self, range: &Range<usize>) -> &str {
+        &self.held[range.start - self.base..range.end - self.base]
+    }
+
+    /// The text of a cell as it is drawn, without the blanks about it.
+    fn own(&self, range: &Range<usize>) -> Range<usize> {
+        let held = self.get(range);
+        let start = range.start + (held.len() - held.trim_start().len());
+        let end = range.start + held.trim_end().len();
+        (start.min(end))..end
+    }
+
+    /// The rows above and below, for columns of these widths.
+    fn borders(&self, widths: &[usize], first: usize, last: usize) -> [Border; 2] {
+        let line = |left: &str, mid: &str, right: &str| {
+            let columns: Vec<String> = widths.iter().map(|width| "─".repeat(width + 2)).collect();
+            format!("{left}{}{right}", columns.join(mid))
+        };
+        [
+            Border {
+                line: first,
+                above: true,
+                text: line("┌", "┬", "┐"),
+            },
+            Border {
+                line: last,
+                above: false,
+                text: line("└", "┴", "┘"),
+            },
+        ]
+    }
+
+    /// The conceals that pad the cells to the columns and draw the pipes and the
+    /// delimiter row, and the columns' widths. Rows holding a revealed place are
+    /// measured as written, with their cells' own marks, which `inline` has the others'
+    /// of, in order of their places.
+    fn lay_out(
+        &self,
+        number: usize,
+        inline: &[Conceal],
+        revealed: &[Range<usize>],
+        tab: usize,
+    ) -> (Vec<Conceal>, Vec<usize>) {
+        let shown = |at: usize| {
+            revealed
+                .iter()
+                .any(|reach| reach.start <= at && at <= reach.end)
+        };
+        let drawn = |range: &Range<usize>| -> usize {
+            let mut said = String::new();
+            let mut at = range.start;
+            let from = inline.partition_point(|one| one.range.end <= range.start);
+            let marks = inline[from..]
+                .iter()
+                .take_while(|one| one.range.start < range.end)
+                .filter(|one| one.table.is_none() && !shown(one.range.start));
+            for one in marks {
+                if one.range.start < at || one.range.end > range.end {
+                    continue;
+                }
+                said.push_str(self.get(&(at..one.range.start)));
+                said.push_str(&one.text);
+                at = one.range.end;
+            }
+            said.push_str(self.get(&(at..range.end)));
+            columns_with(&said, tab)
+        };
+        let mut widths: Vec<usize> = Vec::new();
+        for row in self.rows.iter().filter(|row| !row.delimiter) {
+            for (index, cell) in row.cells.iter().enumerate() {
+                let width = drawn(&self.own(cell));
+                match widths.get_mut(index) {
+                    Some(most) => *most = (*most).max(width),
+                    None => widths.push(width),
+                }
+            }
+        }
+        let mut fresh: Vec<Conceal> = Vec::new();
+        let mut put = |range: Range<usize>, text: String, face: Option<&'static str>| {
+            fresh.push(Conceal {
+                range,
+                text,
+                face,
+                table: Some(number),
+            });
+        };
+        for row in &self.rows {
+            let edge = |index: usize| -> &'static str {
+                match (row.delimiter, index) {
+                    (false, _) => "│",
+                    (true, 0) => "├",
+                    (true, last) if last + 1 == row.pipes.len() => "┤",
+                    (true, _) => "┼",
+                }
+            };
+            // What is drawn before and after each pipe: where a cell has no blank
+            // beside its pipe, the space it is padded by goes there instead.
+            let mut around: Vec<(String, String)> = vec![Default::default(); row.pipes.len()];
+            for (index, cell) in row.cells.iter().enumerate() {
+                let width = widths.get(index).copied().unwrap_or(0);
+                // Between the pipe before it and the one after, or the row's ends.
+                let before = row.pipes.iter().rposition(|pipe| pipe.end <= cell.start);
+                let after = row.pipes.iter().position(|pipe| pipe.start >= cell.end);
+                let from = before.map_or(row.start, |at| row.pipes[at].end);
+                let to = after.map_or(row.end, |at| row.pipes[at].start);
+                if row.delimiter {
+                    put(from..to, "─".repeat(width + 2), Some(TABLE_FACE));
+                    continue;
+                }
+                let content = self.own(cell);
+                let pad = width.saturating_sub(drawn(&content));
+                let (left, right) = match self.aligns.get(index) {
+                    Some(Align::Right) => (pad, 0),
+                    Some(Align::Center) => (pad / 2, pad - pad / 2),
+                    _ => (0, pad),
+                };
+                let (blank, space) = (" ".repeat(1 + left), " ".repeat(right + 1));
+                match (from < content.start, before) {
+                    (true, _) => put(from..content.start, blank, None),
+                    (false, Some(at)) => around[at].1 = blank,
+                    _ => {}
+                }
+                match (content.end < to, after) {
+                    (true, _) => put(content.end..to, space, None),
+                    (false, Some(at)) => around[at].0 = space,
+                    _ => {}
+                }
+            }
+            for (index, pipe) in row.pipes.iter().enumerate() {
+                let (before, after) = &around[index];
+                let text = format!("{before}{}{after}", edge(index));
+                put(pipe.clone(), text, Some(TABLE_FACE));
+            }
+        }
+        // A line break is never within what is drawn in its place.
+        fresh.retain(|one| one.range.start < one.range.end && !self.get(&one.range).contains('\n'));
+        (fresh, widths)
+    }
 }
 
 impl Live {
@@ -84,7 +270,11 @@ impl Live {
             .cloned()
             .collect();
         let parts = parts.as_slice();
-        let mut live = Self::default();
+        let mut live = Self {
+            tab,
+            ..Self::default()
+        };
+        let mut code: Vec<Range<usize>> = Vec::new();
         let mut index = 0;
         while index < parts.len() {
             let part = &parts[index];
@@ -129,12 +319,11 @@ impl Live {
                         );
                     }
                 }
-                (false, "fenced_code_block") => live.fence(text, &source, range),
-                (false, "pipe_table") => {
-                    // Its rows are read below, and the conceals of its cells' text,
-                    // which come later among the parts, are known by then.
-                    live.groups.push(trimmed(&source, range));
+                (false, "fenced_code_block") => {
+                    code.push(range.clone());
+                    live.fence(text, &source, range);
                 }
+                (false, "indented_code_block") => code.push(range),
                 (true, "emphasis_delimiter" | "code_span_delimiter") => live.put(range, "", None),
                 (true, "emphasis") => live.faces.push((range, "markdown-live-emphasis")),
                 (true, "strong_emphasis") => live.faces.push((range, "markdown-live-strong")),
@@ -163,6 +352,7 @@ impl Live {
                 _ => {}
             }
         }
+        live.wiki_links(&source, &code);
         live.conceals.retain(|one| apt(&source, &one.range));
         live.tables(&source, parts, tab);
         live.settle(text);
@@ -174,7 +364,39 @@ impl Live {
             range,
             text: text.to_owned(),
             face,
+            table: None,
         });
+    }
+
+    /// Every `[[link]]` outside code drawn as the words it shows.
+    fn wiki_links(&mut self, source: &str, code: &[Range<usize>]) {
+        if !source.contains("[[") {
+            return;
+        }
+        let mut start = 0;
+        for line in source.split('\n') {
+            let range = start..start + line.len();
+            start = range.end + 1;
+            if !line.contains("[[") || code.iter().any(|block| block.contains(&range.start)) {
+                continue;
+            }
+            for found in scan_links(line) {
+                let whole = range.start + found.range.start..range.start + found.range.end;
+                self.links.push((whole.clone(), found.target.clone()));
+                self.put(whole, &found.drawn(), Some(LINK_FACE));
+            }
+        }
+    }
+
+    /// Whether a conceal is a `[[link]]` to a note that an index does not have.
+    pub fn is_missing_link(&self, conceal: &Conceal, index: &notes::Index) -> bool {
+        let at = self
+            .links
+            .binary_search_by_key(&conceal.range.start, |(range, _)| range.start);
+        let Some((range, target)) = at.ok().map(|at| &self.links[at]) else {
+            return false;
+        };
+        *range == conceal.range && !target.is_empty() && index.resolve(target).is_none()
     }
 
     /// A heading's marks hidden, and its line in the face of its level.
@@ -207,16 +429,20 @@ impl Live {
         self.groups.push(block);
     }
 
-    /// Pads every cell of every table to its column and draws its borders.
+    /// Reads each table, pads its cells to its columns and draws its pipes.
     fn tables(&mut self, source: &str, parts: &[Part], tab: usize) {
-        let tables: Vec<usize> = (0..parts.len())
+        let found: Vec<usize> = (0..parts.len())
             .filter(|&at| !parts[at].inline && parts[at].kind == "pipe_table")
             .collect();
-        for at in tables {
-            let table = parts[at].range.clone();
+        // Those so far are the cells' inline marks, which the widths are after.
+        self.conceals
+            .sort_by_key(|one| (one.range.start, one.range.end));
+        let mut fresh: Vec<Conceal> = Vec::new();
+        for at in found {
+            let whole = parts[at].range.clone();
             let mut rows: Vec<TableRow> = Vec::new();
             for part in &parts[at + 1..] {
-                if part.inline || part.range.start >= table.end {
+                if part.inline || part.range.start >= whole.end {
                     break;
                 }
                 match part.kind.as_str() {
@@ -224,6 +450,7 @@ impl Live {
                         rows.push(TableRow {
                             start: part.range.start,
                             end: part.range.end,
+                            header: part.kind == "pipe_table_header",
                             delimiter: part.kind == "pipe_table_delimiter_row",
                             pipes: Vec::new(),
                             cells: Vec::new(),
@@ -242,111 +469,34 @@ impl Live {
                     _ => {}
                 }
             }
-            self.table(source, &rows, tab);
-        }
-    }
-
-    fn table(&mut self, source: &str, rows: &[TableRow], tab: usize) {
-        // The text of a cell as it is drawn, without the blanks about it.
-        let own = |range: &Range<usize>| -> Range<usize> {
-            let held = &source[range.clone()];
-            let start = range.start + (held.len() - held.trim_start().len());
-            let end = range.start + held.trim_end().len();
-            (start.min(end))..end
-        };
-        let drawn = |range: &Range<usize>, conceals: &[Conceal]| -> usize {
-            let mut said = String::new();
-            let mut at = range.start;
-            let from = conceals.partition_point(|one| one.range.end <= range.start);
-            for one in conceals[from..]
-                .iter()
-                .take_while(|one| one.range.start < range.end)
-            {
-                if one.range.start < at || one.range.end > range.end {
-                    continue;
-                }
-                said.push_str(&source[at..one.range.start]);
-                said.push_str(&one.text);
-                at = one.range.end;
+            // A row's end is its line's, without the line break.
+            for row in &mut rows {
+                row.end = trimmed(source, row.start..row.end).end;
             }
-            said.push_str(&source[at..range.end]);
-            columns_with(&said, tab)
-        };
-        // Those so far are the cells' inline marks, which the widths are after.
-        self.conceals
-            .sort_by_key(|one| (one.range.start, one.range.end));
-        let mut widths: Vec<usize> = Vec::new();
-        for row in rows.iter().filter(|row| !row.delimiter) {
-            for (index, cell) in row.cells.iter().enumerate() {
-                let width = drawn(&own(cell), &self.conceals);
-                match widths.get_mut(index) {
-                    Some(most) => *most = (*most).max(width),
-                    None => widths.push(width),
-                }
-            }
-        }
-        let mut fresh: Vec<Conceal> = Vec::new();
-        for row in rows {
-            let edge = |index: usize| -> &'static str {
-                match (row.delimiter, index) {
-                    (false, _) => "│",
-                    (true, 0) => "├",
-                    (true, last) if last + 1 == row.pipes.len() => "┤",
-                    (true, _) => "┼",
-                }
+            let Some(delimiter) = rows.iter().find(|row| row.delimiter) else {
+                continue;
             };
-            // What is drawn before and after each pipe: where a cell has no blank
-            // beside its pipe, the space it is padded by goes there instead.
-            let mut around: Vec<(String, String)> = vec![Default::default(); row.pipes.len()];
-            for (index, cell) in row.cells.iter().enumerate() {
-                let width = widths.get(index).copied().unwrap_or(0);
-                // Between the pipe before it and the one after, or the row's ends.
-                let before = row.pipes.iter().rposition(|pipe| pipe.end <= cell.start);
-                let after = row.pipes.iter().position(|pipe| pipe.start >= cell.end);
-                let from = before.map_or(row.start, |at| row.pipes[at].end);
-                let to = after.map_or(row.end, |at| row.pipes[at].start);
-                if row.delimiter {
-                    fresh.push(Conceal {
-                        range: from..to,
-                        text: "─".repeat(width + 2),
-                        face: Some(TABLE_FACE),
-                    });
-                    continue;
-                }
-                let content = own(cell);
-                let pad = width.saturating_sub(drawn(&content, &self.conceals));
-                match (from < content.start, before) {
-                    (true, _) => fresh.push(Conceal {
-                        range: from..content.start,
-                        text: " ".to_owned(),
-                        face: None,
-                    }),
-                    (false, Some(at)) => around[at].1.push(' '),
-                    _ => {}
-                }
-                match (content.end < to, after) {
-                    (true, _) => fresh.push(Conceal {
-                        range: content.end..to,
-                        text: " ".repeat(pad + 1),
-                        face: None,
-                    }),
-                    (false, Some(at)) => around[at].0 = " ".repeat(pad + 1),
-                    _ => {}
-                }
+            let delimiter = delimiter.start..delimiter.end;
+            let range = trimmed(source, whole.clone());
+            let mut table = Table {
+                range,
+                delimiter,
+                aligns: Vec::new(),
+                widths: Vec::new(),
+                base: whole.start,
+                held: source[whole.clone()].to_owned(),
+                rows,
+            };
+            table.aligns = aligns_of(&table);
+            let number = self.tables.len();
+            let (chrome, widths) = table.lay_out(number, &self.conceals, &[], tab);
+            table.widths = widths;
+            for row in table.rows.iter().filter(|row| row.header) {
+                self.faces.push((row.start..row.end, TABLE_HEADER_FACE));
             }
-            for (index, pipe) in row.pipes.iter().enumerate() {
-                let (before, after) = &around[index];
-                fresh.push(Conceal {
-                    range: pipe.clone(),
-                    text: format!("{before}{}{after}", edge(index)),
-                    face: Some(TABLE_FACE),
-                });
-            }
+            fresh.extend(chrome);
+            self.tables.push(table);
         }
-        // A line break is never within what is drawn in its place.
-        fresh.retain(|one| {
-            one.range.start < one.range.end && !source[one.range.clone()].contains('\n')
-        });
         self.conceals.extend(fresh);
     }
 
@@ -370,31 +520,36 @@ impl Live {
         self.faces.sort_by_key(|(range, _)| range.start);
         self.faces.retain(|(range, _)| range.end <= text.len());
         self.groups.sort_by_key(|range| range.start);
+        self.links.sort_by_key(|(range, _)| range.start);
     }
 
-    /// The conceals in lines of a text, as a window with these selections draws them:
-    /// not those of a line a selection touches, nor of a whole table or fenced block
-    /// it touches. The selections are by where they start and end.
-    pub fn visible<'a>(
-        &'a self,
+    /// Where selections are, grown to the lines and the groups they touch, apart and in
+    /// order: a fenced block, and a table whose delimiter row is touched, whole. Those
+    /// of the tables that a place is within but not all of are drawn again, with the
+    /// places' rows as written, by their numbers, with their conceals and the widths of
+    /// their columns.
+    fn reach(
+        &self,
         text: &Text,
         selections: impl IntoIterator<Item = (usize, usize)>,
-        lines: Range<usize>,
-    ) -> Vec<&'a Conceal> {
-        if self.conceals.is_empty() || lines.is_empty() || text.line_count() == 0 {
-            return Vec::new();
-        }
-        let last = (lines.end - 1).min(text.line_count() - 1);
-        let span = text.line_range(lines.start.min(last)).start..text.line_range(last).end;
-        // Where a cursor is, grown to the lines and the groups it touches.
+        span: &Range<usize>,
+    ) -> (Vec<Range<usize>>, Vec<(usize, Vec<Conceal>, Vec<usize>)>) {
         let mut shown: Vec<Range<usize>> = Vec::new();
         for (from, to) in selections {
             let (from, to) = (from.min(to), from.max(to));
             let mut reach =
                 text.line_range(text.line_of(from)).start..text.line_range(text.line_of(to)).end;
+            let raw = self
+                .tables
+                .iter()
+                .filter(|table| {
+                    table.delimiter.start <= reach.end && table.delimiter.end >= reach.start
+                })
+                .map(|table| &table.range);
             let near = self
                 .groups
                 .iter()
+                .chain(raw)
                 .filter(|group| group.start <= reach.end && group.end >= reach.start);
             let (low, high) = near.fold((reach.start, reach.end), |(low, high), group| {
                 (low.min(group.start), high.max(group.end))
@@ -412,20 +567,121 @@ impl Live {
                 _ => apart.push(reach),
             }
         }
+        let mut again = Vec::new();
+        for (number, table) in self.tables.iter().enumerate() {
+            let touching: Vec<Range<usize>> = apart
+                .iter()
+                .filter(|reach| reach.start <= table.range.end && reach.end >= table.range.start)
+                .cloned()
+                .collect();
+            let whole = touching
+                .iter()
+                .any(|reach| reach.start <= table.range.start && reach.end >= table.range.end);
+            if !touching.is_empty() && !whole {
+                let (chrome, widths) = table.lay_out(number, &self.conceals, &touching, self.tab);
+                again.push((number, chrome, widths));
+            }
+        }
+        (apart, again)
+    }
+
+    /// The conceals in lines of a text, as a window with these selections draws them:
+    /// not those of a line a selection touches, nor of a whole fenced block it touches,
+    /// nor of a table whose delimiter row it touches. A table a selection is in is
+    /// still drawn, its columns as wide as its cells are as written. The selections are
+    /// by where they start and end.
+    pub fn visible(
+        &self,
+        text: &Text,
+        selections: impl IntoIterator<Item = (usize, usize)>,
+        lines: Range<usize>,
+    ) -> Vec<Conceal> {
+        if self.conceals.is_empty() || lines.is_empty() || text.line_count() == 0 {
+            return Vec::new();
+        }
+        let last = (lines.end - 1).min(text.line_count() - 1);
+        let span = text.line_range(lines.start.min(last)).start..text.line_range(last).end;
+        let (apart, again) = self.reach(text, selections, &span);
         let from = self
             .conceals
             .partition_point(|one| one.range.end < span.start);
-        self.conceals[from..]
+        let mut found: Vec<Conceal> = self.conceals[from..]
             .iter()
             .take_while(|one| one.range.start <= span.end)
             .filter(|one| {
                 let at = apart.partition_point(|reach| reach.end < one.range.start);
-                !apart
+                let hidden = apart
                     .get(at)
-                    .is_some_and(|reach| reach.start <= one.range.end)
+                    .is_some_and(|reach| reach.start <= one.range.end);
+                let drawn_again = one
+                    .table
+                    .is_some_and(|table| again.iter().any(|(number, ..)| *number == table));
+                !hidden && !drawn_again
             })
-            .collect()
+            .cloned()
+            .collect();
+        for (_, chrome, _) in again {
+            let within =
+                |one: &&Conceal| one.range.end >= span.start && one.range.start <= span.end;
+            found.extend(chrome.iter().filter(within).cloned());
+        }
+        found.sort_by_key(|one| (one.range.start, one.range.end));
+        found
     }
+
+    /// The rows to draw above and below the tables with a line among these, as these
+    /// selections leave them: none for a table shown as written.
+    pub fn borders(
+        &self,
+        text: &Text,
+        selections: impl IntoIterator<Item = (usize, usize)>,
+        lines: Range<usize>,
+    ) -> Vec<Border> {
+        if self.tables.is_empty() || lines.is_empty() || text.line_count() == 0 {
+            return Vec::new();
+        }
+        let last = (lines.end - 1).min(text.line_count() - 1);
+        let span = text.line_range(lines.start.min(last)).start..text.line_range(last).end;
+        let (apart, again) = self.reach(text, selections, &span);
+        let mut found = Vec::new();
+        for (number, table) in self.tables.iter().enumerate() {
+            let whole = apart
+                .iter()
+                .any(|reach| reach.start <= table.range.start && reach.end >= table.range.end);
+            if whole || table.range.end < span.start || table.range.start > span.end {
+                continue;
+            }
+            let widths = match again.iter().find(|(at, ..)| *at == number) {
+                Some((_, _, widths)) => widths,
+                None => &table.widths,
+            };
+            let (first, end) = (
+                text.line_of(table.range.start),
+                text.line_of(table.range.end),
+            );
+            found.extend(table.borders(widths, first, end));
+        }
+        found
+    }
+}
+
+/// What the colons of a table's delimiter row say of each column.
+fn aligns_of(table: &Table) -> Vec<Align> {
+    let delimiter = table.rows.iter().find(|row| row.delimiter);
+    let cells = delimiter
+        .map(|row| row.cells.as_slice())
+        .unwrap_or_default();
+    cells
+        .iter()
+        .map(|cell| {
+            let held = table.get(cell).trim();
+            match (held.starts_with(':'), held.ends_with(':')) {
+                (true, true) => Align::Center,
+                (false, true) => Align::Right,
+                _ => Align::Left,
+            }
+        })
+        .collect()
 }
 
 /// Whether a range of the text is whole characters of it.
@@ -497,7 +753,11 @@ mod tests {
         let faces: Vec<&str> = found.faces.iter().map(|(_, face)| *face).collect();
         assert_eq!(
             faces,
-            ["markdown-live-strong", "markdown-live-emphasis", "markdown-live-strike"]
+            [
+                "markdown-live-strong",
+                "markdown-live-emphasis",
+                "markdown-live-strike"
+            ]
         );
     }
 
@@ -528,27 +788,105 @@ mod tests {
         );
     }
 
+    /// What a text reads as with these conceals applied, one row to a line.
+    fn shown(source: &str, at: usize) -> String {
+        let (text, found) = live(source);
+        let seen = found.visible(&text, [(at, at)], 0..text.line_count());
+        apply(source, seen.iter())
+    }
+
     #[test]
-    fn a_line_with_a_cursor_and_a_whole_table_or_block_are_shown_as_written() {
-        let source = "# a\n\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n";
+    fn a_line_with_a_cursor_and_a_whole_block_are_shown_as_written() {
+        let source = "# a\n\n- b\n\n```\ncode\n```\n";
         let (text, found) = live(source);
         let all = found.conceals.len();
         let on = |at: usize| found.visible(&text, [(at, at)], 0..text.line_count());
         // On the heading, its marks show and the others stay hidden.
         assert!(on(1).iter().all(|one| one.range.start > 3));
         assert_eq!(on(1).len() + 1, all);
-        // In a table, none of its conceals are left, but those elsewhere are.
-        let in_table = on(source.find("| 1").unwrap() + 2);
-        assert!(
-            in_table
-                .iter()
-                .all(|one| one.range.end <= 12 || one.range.start > 56)
-        );
-        assert!(!in_table.is_empty());
-        // A selection reaching into the table shows it whole too.
-        let across = found.visible(&text, [(0, source.find("| 1").unwrap())], 0..11);
-        assert!(across.is_empty());
         // In the block, it is the code only, which has no conceals: the rest stays.
         assert_eq!(on(source.find("code").unwrap()).len(), all);
+    }
+
+    #[test]
+    fn a_table_stays_drawn_while_a_cell_is_edited_and_is_raw_only_on_its_delimiter_row() {
+        let source = "x\n\n| a | **b** |\n|---|---|\n| 1 | 2 |\n";
+        let drawn = "x\n\n│ a │ b │\n├───┼───┤\n│ 1 │ 2 │\n";
+        assert_eq!(shown(source, 0), drawn);
+        // The cell being edited shows its marks, and the borders and columns fit them.
+        let editing = shown(source, source.find("**").unwrap());
+        assert_eq!(
+            editing,
+            "x\n\n│ a │ **b** │\n├───┼───────┤\n│ 1 │ 2     │\n"
+        );
+        let on_delimiter = shown(source, source.find("---").unwrap() + 1);
+        assert_eq!(on_delimiter, source);
+        let on_last = shown(source, source.find("| 1").unwrap() + 2);
+        assert_eq!(on_last, "x\n\n│ a │ b │\n├───┼───┤\n│ 1 │ 2 │\n");
+        // A selection reaching the delimiter row shows it as written.
+        let (text, found) = live(source);
+        assert!(
+            found
+                .visible(&text, [(3, source.len() - 2)], 2..5)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn colons_align_cells_and_the_header_is_in_its_face() {
+        let source = "| left | right | mid |\n|:--|--:|:-:|\n| a | b | c |\n";
+        assert_eq!(
+            drawn(source),
+            "│ left │ right │ mid │\n├──────┼───────┼─────┤\n│ a    │     b │  c  │\n"
+        );
+        let (_, found) = live(source);
+        assert!(found.faces.contains(&(0..22, TABLE_HEADER_FACE)));
+    }
+
+    #[test]
+    fn a_table_is_boxed_by_rows_above_and_below_that_follow_the_cell_being_edited() {
+        let source = "x\n\n| a | b |\n|---|---|\n| cc | d |\n";
+        let (text, found) = live(source);
+        let borders = |at: usize| found.borders(&text, [(at, at)], 0..text.line_count());
+        let want = |top: &str, bottom: &str| {
+            vec![
+                Border {
+                    line: 2,
+                    above: true,
+                    text: top.to_owned(),
+                },
+                Border {
+                    line: 4,
+                    above: false,
+                    text: bottom.to_owned(),
+                },
+            ]
+        };
+        assert_eq!(borders(0), want("┌────┬───┐", "└────┴───┘"));
+        let raw = source.find("---").unwrap();
+        assert!(borders(raw).is_empty());
+        let (text, found) = live("| a | **b** |\n|---|---|\n| 1 | 2 |\n");
+        let editing = found.borders(&text, [(8, 8)], 0..3);
+        assert_eq!(editing[0].text, "┌───┬───────┐");
+    }
+
+    #[test]
+    fn wiki_links_are_drawn_as_the_words_they_show_but_not_in_code() {
+        assert_eq!(drawn("a [[Note]] b\n"), "a Note b\n");
+        assert_eq!(
+            drawn("[[Note|alias]] [[Note#Part]]\n"),
+            "alias Note › Part\n"
+        );
+        assert_eq!(
+            drawn("`[[Note]]`\n\n```\n[[Note]]\n```\n\n    [[Note]]\n"),
+            "[[Note]]\n\n```\n[[Note]]\n```\n\n    [[Note]]\n"
+        );
+        let (_, found) = live("[[Note]]\n");
+        assert_eq!(found.conceals[0].face, Some("link"));
+        // In a table cell, its drawn width counts.
+        assert_eq!(
+            drawn("| [[A\\|bb]] |\n|---|\n| x |\n"),
+            "│ bb │\n├────┤\n│ x  │\n"
+        );
     }
 }

@@ -78,6 +78,7 @@ command apropos
 command apropos-command
 command astro-mode
 command awk-mode
+command backlinks-mode
 command backward-char
 command backward-kill-word
 command backward-word
@@ -696,6 +697,7 @@ command mail-mode
 command make-mode
 command mark-whole-buffer
 command markdoc-mode
+command markdown-live-toggle
 command markdown-mode
 command markdown-preview
 command markdown-rustdoc-mode
@@ -751,6 +753,15 @@ command nginx-mode
 command nickel-mode
 command nim-mode
 command nix-mode
+command notes-backlink-open
+command notes-backlinks
+command notes-bracket
+command notes-enter
+command notes-find
+command notes-follow
+command notes-insert-link
+command notes-rebuild-index
+command notes-search
 command nu-mode
 command nunjucks-mode
 command ocaml-interface-mode
@@ -1562,6 +1573,23 @@ face markdown-emphasis
 face markdown-h1
 face markdown-h2
 face markdown-heading
+face markdown-live-bullet
+face markdown-live-code-block
+face markdown-live-emphasis
+face markdown-live-fence
+face markdown-live-h1
+face markdown-live-h2
+face markdown-live-h3
+face markdown-live-h4
+face markdown-live-h5
+face markdown-live-h6
+face markdown-live-link-missing
+face markdown-live-quote
+face markdown-live-strike
+face markdown-live-strong
+face markdown-live-table
+face markdown-live-table-header
+face markdown-live-task
 face markdown-strong
 face mention
 face menu
@@ -2266,6 +2294,7 @@ mode alloy-mode major
 mode amber-mode major
 mode astro-mode major
 mode awk-mode major
+mode backlinks-mode major
 mode basic-mode major
 mode bass-mode major
 mode batch-mode major
@@ -2715,9 +2744,11 @@ setting line-numbers string
 setting lint-on-idle boolean
 setting lint-on-save boolean
 setting margin-width integer
+setting markdown-live boolean
 setting matching-style string
 setting menu-row-height integer
 setting message-area-height integer
+setting notes-directory string
 setting popup-radius integer
 setting preview-server-changes boolean
 setting project-markers string

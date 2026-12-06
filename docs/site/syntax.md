@@ -417,12 +417,21 @@ preview draws it. Away from the cursor:
   text in the `link` face without its brackets and address;
 - block quotes get a bar `▎` before them, and fenced code is set apart: its lines have the
   background of `markdown-live-code-block`, across the row, and its fences are muted;
-- tables are laid out in columns with borders `│`, `├───┼───┤`, each cell padded to the width
-  its column is drawn at, with the marks inside cells hidden.
+- tables are laid out in columns with borders `│`, `├───┼───┤`, and a box drawn above and
+  below them, `┌───┬───┐` and `└───┴───┘`. Each cell is padded to the width its column is drawn
+  at, with the marks inside cells hidden, and to the side the colons of the delimiter row
+  say: `:---` left, `---:` right, `:---:` centred. The header row is bold, in the face
+  `markdown-live-table-header`;
+- `[[Note]]` is drawn as `Note`, `[[Note|alias]]` as `alias` and `[[Note#Heading]]` as
+  `Note › Heading`, in the `link` face, or in `markdown-live-link-missing` when no
+  [note](notes.md) has the name.
 
 The marks show on every line that holds a cursor or part of a selection, so that you can edit
-them. A table, or a fenced code block, shows as written while a cursor or selection is anywhere
-in it, so that its columns stay aligned. Text drawn in place of marks wraps as it is drawn, with
+them. A fenced code block shows as written while a cursor or selection is anywhere in it. A
+table stays drawn while you edit one of its cells: only the cell's own marks show, on the lines
+that hold a cursor, and the columns and the box are measured with them as written, so that they
+stay aligned as the cell grows. Only with the cursor, or a selection, on the delimiter row (the
+`|---|---|` line) is the whole table shown as written, to change its alignment. Text drawn in place of marks wraps as it is drawn, with
 wrapping on, and with lines folded; a click or a cursor movement on a hidden mark lands at its
 edge. Moving by lines keeps the column in the buffer, so it can land a column or two from where
 the drawn text is.

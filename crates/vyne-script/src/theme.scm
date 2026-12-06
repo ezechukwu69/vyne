@@ -449,6 +449,7 @@
         (%fore "markdown-live-quote" "#6f788a")
         (%fore "markdown-live-fence" "#6f788a")
         (%fore "markdown-live-table" "#6f788a")
+        (%fore "markdown-live-link-missing" "#ff7a85" "underline")
         (%back "markdown-live-code-block" "#151821")
         (%fore "compile-place" "#74b8ff" "underline")
         (%fore "diagnostic-error" "#ff7a85" "underline")
@@ -542,6 +543,7 @@
         (%fore "markdown-live-quote" "#737c8d")
         (%fore "markdown-live-fence" "#737c8d")
         (%fore "markdown-live-table" "#737c8d")
+        (%fore "markdown-live-link-missing" "#b4232c" "underline")
         (%back "markdown-live-code-block" "#f5f6f8")
         (%fore "compile-place" "#1857b0" "underline")
         (%fore "diagnostic-error" "#b4232c" "underline")
@@ -583,6 +585,8 @@
 (define-face 'markdown-live-quote 'foreground "#6f788a")
 (define-face 'markdown-live-fence 'foreground "#6f788a")
 (define-face 'markdown-live-table 'foreground "#6f788a")
+(define-face 'markdown-live-table-header 'bold)
+(define-face 'markdown-live-link-missing 'foreground "#ff7a85" 'underline)
 (define-face 'markdown-live-code-block 'background "#151821")
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
@@ -664,7 +668,7 @@
 (document-setting! 'wrap
                    "Whether a line longer than its window is wide goes on to further rows, parted after a space where it can be. It can differ by mode or buffer.")
 (document-setting! 'markdown-live
-                   "Whether a buffer in markdown-mode is drawn as it reads: headings larger with their marks hidden, bullets, check boxes, emphasis and links without their marks, and tables in bordered columns. The marks of a line show where the cursor or a selection is, and a table or code block shows as written while it holds one. It can differ by buffer; markdown-live-toggle turns it off or on in one.")
+                   "Whether a buffer in markdown-mode is drawn as it reads: headings larger with their marks hidden, bullets, check boxes, emphasis and links without their marks, and tables in bordered columns, aligned as their colons say, which stay drawn while a cell is edited, and [[links]] to notes as the words they show. The marks of a line show where the cursor or a selection is, and a table or code block shows as written while it holds one. It can differ by buffer; markdown-live-toggle turns it off or on in one.")
 (document-setting! 'scrollbar
                    "Whether a window with more lines than it shows marks at its right edge which of them are shown. The mark cannot be dragged.")
 (document-setting! 'tab-line

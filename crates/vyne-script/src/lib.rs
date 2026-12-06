@@ -16,6 +16,7 @@ mod host;
 mod http;
 mod loading;
 pub mod monitor;
+mod notes;
 mod outside;
 mod packages;
 mod pending;

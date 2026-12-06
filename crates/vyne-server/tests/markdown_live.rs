@@ -22,7 +22,8 @@ fn lines_with_conceals(client: &TestClient) -> Vec<u64> {
 }
 
 #[test]
-fn marks_are_left_out_of_the_lines_with_a_cursor_and_a_table_is_shown_whole() {
+fn marks_are_left_out_of_the_lines_with_a_cursor_and_a_table_stays_drawn_but_for_its_delimiter_row()
+{
     let d = Directory::new();
     let path = d.path("live.md");
     fs::write(&path, FILE).unwrap();
@@ -48,22 +49,41 @@ fn marks_are_left_out_of_the_lines_with_a_cursor_and_a_table_is_shown_whole() {
         .unwrap();
     assert_eq!((bold.start, bold.end, bold.text.as_str()), (5, 6, ""));
 
-    // Down onto the prose, then into the table: it is all as written, whichever line.
+    // The table is boxed by rows of its own, above its first line and below its last.
+    let borders = |client: &TestClient| -> Vec<(u64, bool)> {
+        let notes = &client.window().notes;
+        let own = notes
+            .iter()
+            .filter(|note| note.face == "markdown-live-table");
+        own.map(|note| (note.line, note.above)).collect()
+    };
+    assert_eq!(borders(&client), [(4, true), (6, false)]);
+
+    // Down onto the prose, then into the table: it stays drawn, its cells' marks shown
+    // on the line the cursor is on.
     client.run("C-n");
     client.run("C-n");
     client.until(|client| lines_with_conceals(client) == [0, 4, 5, 6, 8]);
     client.run("C-n");
     client.run("C-n");
     client.until(|client| client.window().cursor.line == 4);
+    client.until(|client| lines_with_conceals(client) == [0, 2, 4, 5, 6, 8]);
+    assert_eq!(borders(&client), [(4, true), (6, false)]);
+    // On its delimiter row it is all as written.
+    client.run("C-n");
+    client.until(|client| client.window().cursor.line == 5);
     client.until(|client| lines_with_conceals(client) == [0, 2, 8]);
+    assert!(borders(&client).is_empty());
 
     // A selection reaching from the prose into it reveals both.
+    client.run("C-p");
     client.run("C-p");
     client.run("C-p");
     client.press("C-SPC");
     client.run("C-n");
     client.run("C-n");
-    client.until(|client| client.window().cursor.line == 4);
+    client.run("C-n");
+    client.until(|client| client.window().cursor.line == 5);
     client.until(|client| lines_with_conceals(client) == [0, 8]);
     server.stop().unwrap();
 }

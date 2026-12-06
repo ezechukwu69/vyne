@@ -519,6 +519,10 @@ fn run_example(command: &Command) {
             | "workspace-for-project"
             | "project-kill-buffers"
             | "project-reload-settings" => Some("/ is in no project"),
+            // The example runs in no note.
+            "notes-backlinks" => Some("This buffer is not a note in the notes folder"),
+            "notes-backlink-open" => Some("No note is chosen"),
+            "notes-follow" => Some("No note link here"),
             // Nothing was trusted where the example runs.
             "project-revoke-trust" => Some("/ was not trusted"),
             _ => None,

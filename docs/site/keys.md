@@ -1458,6 +1458,28 @@ any other key ends the search and does what it always does.
 | `spell-ignore-word` | `z G` | Accept the misspelled word at the cursor, or the next on its line, until Vyne stops, without keeping it. |
 | `toggle-spell-check` |  | Check the spelling of this buffer as you pause, or stop. What is checked and in which language are the settings spell-scopes and spell-language. |
 
+## Notes
+
+[Notes](notes.md) are a folder of Markdown files linked by `[[wiki links]]`.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `backlinks-mode` |  | Show this buffer as the list of the notes that link to the note beside it. |
+| `notes-backlink-open` |  | Open the note the cursor is on in the list of backlinks, at the line that links, in another window. |
+| `notes-backlinks` | `C-c n b` | Show the notes that link to the note in this buffer in a panel at the right, which follows the note you go to; RET opens the one the cursor is on, at the line that links. |
+| `notes-bracket` | `[` | Type [ as usual; typing a second one, making [[, asks which note to link to and completes the link. |
+| `notes-enter` | `RET` | In a Markdown buffer drawn as it reads, follow the link at the cursor as notes-follow does, and else break the line. |
+| `notes-find` | `C-c n f` | Choose a note by its title or alias to open it; a name that is no note's makes the note, with its name as its first line. |
+| `notes-follow` | `C-c C-o` | Open the note the [[link]] at the cursor names, at its heading if it names one, and make the note if there is none; a [text](file.md) link opens that file. |
+| `%notes-found` |  | Open the note chosen, or make the one named. |
+| `notes-insert-link` | `C-c n l` | Choose a note, or name a new one, and write a [[link]] to it at the cursor. |
+| `%notes-linked` |  | Write the link to the note chosen. |
+| `notes-rebuild-index` |  | Throw the index of the notes away and build it again from the files, which is what a machine that has only the folder does by itself. |
+| `%notes-rebuilt` |  | Say how many notes the index has. |
+| `%notes-reindexed` |  | Show the backlinks as the index of the notes now has them. |
+| `notes-search` | `C-c n s` | Search the text of every note as you type, to open the note at the line that matches. |
+| `%notes-searched` |  | Open the note at the line that matches. |
+
 ## Git
 
 See [Git](git.md).

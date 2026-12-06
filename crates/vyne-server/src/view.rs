@@ -936,6 +936,23 @@ fn notes(
             });
         }
     }
+    // The borders of tables drawn as such, as rows of their own.
+    if let (Some(&(from, _)), Some(&(to, _))) = (whole.first(), whole.last()) {
+        for border in editor.table_borders(window.buffer, Some(window.view), from..to + 1) {
+            if shown(border.line) {
+                notes.push(Note {
+                    line: border.line as u64,
+                    text: border.text,
+                    face: "markdown-live-table".to_owned(),
+                    below: !border.above,
+                    above: border.above,
+                    clickable: false,
+                    within: None,
+                });
+            }
+        }
+        notes.sort_by_key(|note| note.line);
+    }
     if !editor.writes_diagnostics(window.buffer) {
         return notes;
     }

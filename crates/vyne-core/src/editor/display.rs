@@ -428,21 +428,42 @@ impl Editor {
             .map(|selection| selection.ranges())
             .unwrap_or_default();
         let ranges = ranges.iter().map(|range| (range.start(), range.end()));
+        let index = crate::notes::current();
         live.visible(text, ranges, lines)
             .into_iter()
             .map(|one| {
                 let line = text.line_of(one.range.start);
                 let start = text.line_range(line).start;
+                let missing = index
+                    .as_ref()
+                    .is_some_and(|index| live.is_missing_link(&one, index));
                 let range = one.range.start - start..one.range.end - start;
-                (
-                    line,
-                    Conceal {
-                        range,
-                        ..one.clone()
-                    },
-                )
+                let face = match missing {
+                    true => Some(crate::markdown_live::LINK_MISSING_FACE),
+                    false => one.face,
+                };
+                (line, Conceal { range, face, ..one })
             })
             .collect()
+    }
+
+    /// The rows drawn above and below the tables among some lines of a buffer, as a
+    /// view with its selections sees them.
+    pub fn table_borders(
+        &self,
+        id: BufferId,
+        view: Option<crate::buffer::ViewId>,
+        lines: Range<usize>,
+    ) -> Vec<crate::markdown_live::Border> {
+        let (Some(live), Some(open)) = (self.markdown_live(id), self.buffers.get(&id)) else {
+            return Vec::new();
+        };
+        let selection = view.and_then(|view| open.buffer.selection(view));
+        let ranges = selection
+            .map(|selection| selection.ranges())
+            .unwrap_or_default();
+        let ranges = ranges.iter().map(|range| (range.start(), range.end()));
+        live.borders(open.buffer.text(), ranges, lines)
     }
 
     /// The faces of Markdown's structure over a stretch of a buffer's text.
