@@ -316,34 +316,35 @@ fn text_window(
     // Lines that follow one another are asked about together, so that what is folded
     // away between them is not.
     let runs = whole.chunk_by(|(above, _), (below, _)| above + 1 == *below);
-    let parsed = open.tree().into_iter().flat_map(|tree| {
-        runs.clone().flat_map(move |run| {
-            // From the first byte sent to the last, as a long line is sent in part.
-            let sent = |(number, line): &(usize, Line)| {
-                let start = text.line_range(*number).start + line.start as usize;
-                start..start + line.text.len()
+    let parsed = runs.clone().flat_map(move |run| {
+        // From the first byte sent to the last, as a long line is sent in part.
+        let sent = |(number, line): &(usize, Line)| {
+            let start = text.line_range(*number).start + line.start as usize;
+            start..start + line.text.len()
+        };
+        let from = run.first().map_or(0, |line| sent(line).start);
+        let to = run.last().map_or(0, |line| sent(line).end);
+        // A tree not yet parsed again may part a character.
+        let floor = |at: usize| text.floor_char_boundary(at);
+        // What was asked about for the lines' sizes answers this too, so what is not
+        // within what is sent is left out here.
+        let found = open.highlights(from..to);
+        let within: Vec<_> = found
+            .iter()
+            .filter(|found| found.range.start < to && found.range.end > from)
+            .cloned()
+            .collect();
+        within.into_iter().flat_map(move |found| {
+            let start = floor(found.range.start.max(from));
+            let end = floor(found.range.end.min(to));
+            let faces = match start < end {
+                true => syntax_faces(editor.style(), found.capture, found.face),
+                false => Vec::new(),
             };
-            let from = run.first().map_or(0, |line| sent(line).start);
-            let to = run.last().map_or(0, |line| sent(line).end);
-            // A tree not yet parsed again may part a character.
-            let floor = |at: usize| text.floor_char_boundary(at);
-            let read = |range: Range<usize>| {
-                let read = text.slice(floor(range.start)..floor(range.end));
-                read.unwrap_or_default()
-            };
-            let found = tree.highlights(from..to, read);
-            found.into_iter().flat_map(move |found| {
-                let start = floor(found.range.start.max(from));
-                let end = floor(found.range.end.min(to));
-                let faces = match start < end {
-                    true => syntax_faces(editor.style(), found.capture, found.face),
-                    false => Vec::new(),
-                };
-                faces.into_iter().map(move |face| Highlight {
-                    start: at(start),
-                    end: at(end),
-                    face,
-                })
+            faces.into_iter().map(move |face| Highlight {
+                start: at(start),
+                end: at(end),
+                face,
             })
         })
     });

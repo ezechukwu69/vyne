@@ -1127,14 +1127,19 @@ terminal client, and a bad configuration can leave the editor unusable.
       wrapped heading with inline code, prose in a proportional family, dark and light),
       and `latency -- scaled` was run in a debug build at a load average of 5 to 6, twice:
       with scaled faces the median was 4.9 to 5.0 ms a letter and 3.4 to 3.6 ms a `C-n`,
-      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
-      as much. Much of that was every face of every theme being looked at, each time a run
+      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` cost a little over twice
+      as much then. Much of that was every face of every theme being looked at, each time a run
       of lines was measured, for whether any had a family; that is now found when faces
       change (2026-12-06, measured the same way at a load average of 4 to 5): the median
       `C-n` went from 3.5 to 3.7 ms to 2.8 to 2.9 ms and a letter from 5.0 to 5.5 ms to
-      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest is mostly the
-      syntax query for the lines' sizes, asked again by the command, the scrolling and the
-      view; that is still more than the 1.5 times of decision 0009's release figures. A
+      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest was
+      the syntax of the lines, asked and named again by the command, the scrolling and the
+      view. The answer of the highlight query is now kept for the text's version and tree,
+      with 32 lines around, and the faces are named once for each capture (2026-12-06,
+      measured the same way at a load average of 4 to 5, before and after): the median
+      `C-n` with sizes went from 3.0 to 4.2 ms to 1.85 to 1.97 ms, against 1.5 ms without,
+      so about 1.25 times it; a letter, parsed anew each time, from 4.9 to 8.2 ms (the
+      higher at a load of 7 to 11) to 4.3 to 4.6 ms, against 3.6 ms. A
       release build has not been timed, nor typing in a proportional family, which the
       latency example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
       shown formatted, the section lines of `*help*`, the start screen's title, the vc

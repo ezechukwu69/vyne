@@ -438,17 +438,21 @@ impl Editor {
         for (covered, face) in open.faces() {
             reached(covered, face);
         }
-        if let Some(tree) = open.tree() {
-            let floor = |at: usize| text.floor_char_boundary(at);
-            let read = |range: Range<usize>| {
-                text.slice(floor(range.start)..floor(range.end))
-                    .unwrap_or_default()
-            };
-            for found in tree.highlights(span.clone(), read) {
-                if found.range.start < found.range.end {
-                    for face in syntax_faces(&self.style, found.capture, found.face) {
-                        reached(&found.range, &face);
-                    }
+        // Naming a capture's faces costs more than the query did: once for each capture,
+        // and not for those of the kept answer that are outside these lines.
+        let mut named = std::collections::HashMap::new();
+        for found in open
+            .parsing
+            .highlights(&open.buffer, span.clone(), true)
+            .iter()
+        {
+            let within = found.range.end > span.start && found.range.start <= span.end;
+            if within && found.range.start < found.range.end {
+                let faces = named
+                    .entry((found.capture, found.face))
+                    .or_insert_with(|| syntax_faces(&self.style, found.capture, found.face));
+                for face in faces {
+                    reached(&found.range, face);
                 }
             }
         }

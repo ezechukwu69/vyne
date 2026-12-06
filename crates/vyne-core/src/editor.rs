@@ -965,6 +965,12 @@ impl OpenBuffer {
         self.parsing.tree()
     }
 
+    /// What syntax says of the faces of a stretch of the text, and maybe of more
+    /// about it, which the caller leaves out.
+    pub fn highlights(&self, span: Range<usize>) -> Arc<[vyne_syntax::Highlight]> {
+        self.parsing.highlights(&self.buffer, span, false)
+    }
+
     /// The syntax moved along to the text as it is, as keys may come faster than the
     /// trees are settled.
     pub(crate) fn current_tree(&mut self) -> Option<Tree> {
