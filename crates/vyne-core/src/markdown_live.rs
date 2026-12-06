@@ -497,7 +497,11 @@ mod tests {
         let faces: Vec<&str> = found.faces.iter().map(|(_, face)| *face).collect();
         assert_eq!(
             faces,
-            ["markdown-live-strong", "markdown-live-emphasis", "markdown-live-strike"]
+            [
+                "markdown-live-strong",
+                "markdown-live-emphasis",
+                "markdown-live-strike"
+            ]
         );
     }
 
