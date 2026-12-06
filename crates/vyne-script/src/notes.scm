@@ -357,8 +357,6 @@
     (define count (hash-ref state 'count))
     (framed
      (list 'border 'none 'padding 1)
-     (column
-     (list 'gap 0)
      (text (hash-ref state 'title) 'face 'ui-heading)
      (text (string-append (number->string count) (if (= count 1) " note links here" " notes link here"))
            'face 'ui-muted)
@@ -369,7 +367,7 @@
                'focus #t)
      (row (list 'gap 1)
           (text (%ui-keycaps "RET")) (text "open" 'face 'ui-muted)
-          (text (%ui-keycaps "q")) (text "close" 'face 'ui-muted)))))
+          (text (%ui-keycaps "q")) (text "close" 'face 'ui-muted))))
   #f
   (hash 'title "" 'count 0))
 

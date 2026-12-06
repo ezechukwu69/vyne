@@ -236,10 +236,6 @@
 (define (%agenda-heading key first face)
   (list key "" first "" #f face))
 
-;; A line of the list that says something under the item column; a blank is one with no text.
-(define (%agenda-blank key first face)
-  (list key "" "" "" #f face (list "" "ui-text") (list first face)))
-
 ;; The rows of the table for the rows Rust gave, and the items among them.
 (define (%agenda-model-rows rows)
   (let loop ([left rows] [n 0] [out (list)] [items (list)])
@@ -247,20 +243,20 @@
         (list (reverse out) (reverse items))
         (let* ([one (car left)] [kind (car one)] [key (string-append "r" (number->string n))])
           (cond
-            [(equal? kind "day")
-             (loop (cdr left) (+ n 2)
-                   (append
-                    (list (%agenda-heading key
-                                           (if (equal? (caddr one) "1") (string-append (cadr one) "  ·  today") (cadr one))
-                                           (if (equal? (caddr one) "1") "agenda-today" "agenda-day")))
-                    ;; The space above a day, but for the first.
-                    (if (null? out) (list) (list (%agenda-heading (string-append key "b") "" "ui-text")))
-                    out)
-                   items)]
-            [(equal? kind "empty")
-             (loop (cdr left) (+ n 1) (cons (%agenda-blank key (cadr one) "agenda-muted") out) items)]
+            [(or (equal? kind "day") (equal? kind "empty"))
+             (let ([today (and (equal? kind "day") (equal? (caddr one) "1"))])
+               (loop (cdr left) (+ n 2)
+                     (append
+                      (list (%agenda-heading key
+                                             (if today (string-append (cadr one) "  ·  today") (cadr one))
+                                             (cond [(equal? kind "empty") "agenda-muted"] [today "agenda-today"] [else "agenda-day"])))
+                      ;; The space above a day, but for the first.
+                      (if (null? out) (list) (list (%agenda-heading (string-append key "b") "" "ui-text")))
+                      out)
+                     items))]
             [(equal? kind "nothing")
-             (loop (cdr left) (+ n 1) (cons (%agenda-blank key "nothing" "agenda-muted") out) items)]
+             (loop (cdr left) (+ n 1)
+                   (cons (list key "" "nothing" "" #f "agenda-muted" (list "" "ui-text")) out) items)]
             [(equal? kind "item")
              (let* ([number (length items)]
                     [done (equal? (list-ref one 11) "1")]
