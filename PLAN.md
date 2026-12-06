@@ -2360,7 +2360,11 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       dired-style listing stays text, since its names are edited in place, see the inventory)
 - [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
       links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
-      the framework's `ui-link` element)
+      the framework's `ui-link` element. Looked at 2026-12-06 and left as text: `ui-link` is
+      a control on a line of its own, not a link within prose, and a surface holds no text,
+      so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
+      of which [help](docs/site/help.md) promises. It needs a text element with inline links
+      that can be searched and copied, which is the owner's call to build)
 - [ ] Transient menus, which-key, prompts and the command menu (M2)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
