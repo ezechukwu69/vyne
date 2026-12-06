@@ -718,6 +718,9 @@ pub(crate) struct Choice {
     skipped: BTreeSet<String>,
     /// What is said of each group and its candidates, for the user.
     pub(crate) lines: Arc<Vec<String>>,
+    /// Each declared server: its name, its program, "alternative" if a group does not
+    /// run it or else nothing, then the major modes it serves.
+    pub(crate) servers: Arc<Vec<Vec<String>>>,
 }
 
 /// Whether a program is where the shell would find it, in `path` or else in `PATH`.
@@ -862,6 +865,21 @@ impl Languages {
             }
         }
         choice.lines = Arc::new(lines);
+        let declared = self
+            .servers
+            .values()
+            .filter(|server| !server.command.is_empty());
+        let rows = declared.map(|server| {
+            let skipped = choice.skipped.contains(&server.name);
+            let mut row = vec![
+                server.name.clone(),
+                server.command[0].clone(),
+                if skipped { "alternative" } else { "" }.to_owned(),
+            ];
+            row.extend(server.modes.iter().map(|(mode, _)| mode.clone()));
+            row
+        });
+        choice.servers = Arc::new(rows.collect());
         choice
     }
 
@@ -1410,6 +1428,10 @@ mod tests {
         );
         assert_eq!(lines[1], "  ty: not on PATH");
         assert_eq!(lines[3], "  pyright: on PATH, not run");
+        let servers = languages.choice().servers.clone();
+        let row = |name: &str| servers.iter().find(|row| row[0] == name).unwrap().clone();
+        assert_eq!(row("pyrefly"), ["pyrefly", "pyrefly", "", "python-mode"]);
+        assert_eq!(row("pyright")[2], "alternative");
         let order = ["pyright", "ty", "pyrefly"].map(str::to_owned).to_vec();
         languages.declare_group("python".to_owned(), order);
         assert_eq!(started(&mut languages), ["pyright"]);

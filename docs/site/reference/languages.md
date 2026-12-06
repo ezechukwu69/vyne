@@ -338,6 +338,20 @@ Example:
 (for-each (lambda (line) (message! cx line)) (language-server-choices cx))
 ```
 
+## `language-servers`
+
+```scheme
+(language-servers cx)
+```
+
+Return a list for each declared language server: its name, its program, "alternative" if it is a group's candidate that is not run or else an empty string, then the major modes it serves.
+
+Example:
+
+```scheme
+(for-each (lambda (row) (message! cx (car row))) (language-servers cx))
+```
+
 ## `override-language-server-settings!`
 
 ```scheme

@@ -209,6 +209,7 @@ impl Editor {
                 served: self.languages.is_document(buffer),
                 servers: self.languages.servers_of(buffer),
                 server_choices: std::sync::Arc::clone(&self.languages.choice().lines),
+                server_table: std::sync::Arc::clone(&self.languages.choice().servers),
                 markers: open.markers(),
                 git: self.git_file(buffer),
                 comparison: self.git_comparison(buffer, hook == STATUS_HOOK),

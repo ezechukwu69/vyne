@@ -6131,6 +6131,7 @@ impl Editor {
                     served: self.languages.is_document(buffer_id),
                     servers: self.languages.servers_of(buffer_id),
                     server_choices: Arc::clone(&self.languages.choice().lines),
+                    server_table: Arc::clone(&self.languages.choice().servers),
                     markers,
                     git: self.git_file(buffer_id),
                     comparison: self.git_comparison(buffer_id, false),

@@ -114,6 +114,9 @@ pub struct ScriptCall {
     pub servers: Vec<String>,
     /// Which of the servers declared as alternatives run, and why, as lines.
     pub server_choices: Arc<Vec<String>>,
+    /// Each declared language server: its name, program, "alternative" if a group
+    /// does not run it or else nothing, then the major modes it serves.
+    pub server_table: Arc<Vec<Vec<String>>>,
     /// The places kept by name in the buffer, and where they were.
     pub markers: Vec<(String, usize)>,
     /// What Git says of the buffer's file, if it is asked and knows of it.

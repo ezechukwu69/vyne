@@ -1840,8 +1840,14 @@
   (list "*.txt"))
 
 ;; A mode for the files of a language, whose text a grammar parses.
+;; Each language mode, newest first: its name, title and grammar, for language-health.
+(define %language-modes (list))
+
 (define (%language-mode name title grammar comment files)
   (define-major-mode name title (string-append "Edit this buffer as " title ".") files)
+  (set! %language-modes
+        (cons (list name title grammar)
+              (filter (lambda (mode) (not (equal? (car mode) name))) %language-modes)))
   (set-setting-for! (list 'mode (string->symbol name)) 'grammar grammar)
   (set-setting-for! (list 'mode (string->symbol name)) 'comment-string comment))
 

@@ -3968,6 +3968,10 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       2026-12-06; `define-language-server-group!`, the settings `python-language-server`
       and `python-language-servers-together`, and `M-x list-language-servers`; other
       languages' alternatives are not declared yet)
+- [x] A list of every language with its Tree-sitter grammar and language servers,
+      saying whether each grammar is there and each server's program is installed, as
+      `hx --health` does (asked for by the owner on 2026-12-06; `M-x language-health`,
+      and `language-servers` for scripts)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

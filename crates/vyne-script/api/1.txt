@@ -520,6 +520,7 @@ command kill-line
 command kill-region
 command kill-ring-save
 command kill-word
+command language-health
 command lint-buffer
 command lint-fix
 command list-diagnostics
@@ -1544,6 +1545,7 @@ function (kill-ring-ref cx back)
 function (known-projects)
 function (language-server-buffer? cx)
 function (language-server-choices cx)
+function (language-servers cx)
 function (last-command-killed? cx)
 function (last-command-recentered cx)
 function (last-command-yanked cx)

@@ -478,6 +478,13 @@ A command that is empty takes a server away:
 (define-language-server! "bash" (list) (list) (list))
 ```
 
+## Which languages are ready
+
+`M-x language-health` lists every language, as `hx --health` does: its Tree-sitter
+grammar, and whether it is there or still to be built with `M-x install-grammar`, then
+each of its language servers and whether that program is installed. Of a group of
+servers, one that is installed but not the one picked says so.
+
 ## Several servers for one language
 
 Python has four servers, and you need only one of them. They are declared as a group,
