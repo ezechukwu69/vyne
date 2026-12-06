@@ -494,8 +494,16 @@ impl Live {
             let number = self.tables.len();
             let (chrome, widths) = table.lay_out(number, &self.conceals, &[], tab);
             table.widths = widths;
+            // The cells' text only: a border drawn in bold would stand out of line.
             for row in table.rows.iter().filter(|row| row.header) {
-                self.faces.push((row.start..row.end, TABLE_HEADER_FACE));
+                for cell in &row.cells {
+                    let held = &source[cell.clone()];
+                    let start = cell.start + (held.len() - held.trim_start().len());
+                    let text = start..cell.start + held.trim_end().len();
+                    if start < text.end {
+                        self.faces.push((text, TABLE_HEADER_FACE));
+                    }
+                }
             }
             fresh.extend(chrome);
             self.tables.push(table);
@@ -843,7 +851,8 @@ mod tests {
             "│ left │ right │ mid │\n├──────┼───────┼─────┤\n│ a    │     b │  c  │\n"
         );
         let (_, found) = live(source);
-        assert!(found.faces.contains(&(0..22, TABLE_HEADER_FACE)));
+        assert!(found.faces.contains(&(2..6, TABLE_HEADER_FACE)));
+        assert!(found.faces.contains(&(9..14, TABLE_HEADER_FACE)));
     }
 
     #[test]
