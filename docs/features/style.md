@@ -66,6 +66,7 @@ The names are the design's, with three Vyne adds: two for [searching](search.md)
 | `lazy-highlight` | The other matches near it | The design's `merge-ours` |
 | `link` | A name that leads to its help | The design's `info`, underlined |
 
+[Spelling](spelling.md) adds `misspelling`, an underline in the colour of `warning`.
 [Diffs](diffs.md) add `diff-heading`, drawn behind their headings in the design's
 `surface`. [Language servers](language-servers.md) add `deprecated`, which strikes
 through and has no colour.

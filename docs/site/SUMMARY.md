@@ -27,6 +27,7 @@
 - [Bookmarks](bookmarks.md)
 - [Language servers](language-servers.md)
 - [Formatting and linting](formatting.md)
+- [Spelling](spelling.md)
 - [Other programs](outside.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)

@@ -412,8 +412,9 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
 - M24: Scheme lays out windows, mode line and minibuffer (L; M20).
 - M14: per-face font family and size (M; the owner decides on the cell grid); the rest
   of frame and widgets (M).
-- M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
-  agree to).
+- M29: spelling is built (done 2026-12-06); what is left is `zw`, `zug` and spell files,
+  and a dictionary for any other language, which Vyne does not fetch (the owner
+  downloads one and gives it as `spell-language`).
 - M12: Linux and Windows (L; Linux follows M34, Windows M49). Pages' events, link clicks
   in pages and `'script` were seen, and the events fixed, on 2026-12-03.
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
@@ -1908,10 +1909,25 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       :ldiagnostics with ]l and [l, and [a tag stack](docs/site/evil.md#tags) on C-] and
       C-t over the language server or a ctags file; there is no :lmake; tested by a
       script of keys while a server runs, not tried by hand or seen in a window)
-- [ ] Spelling, ]s, z= and the rest: needs a dictionary dependency, which waits for the
-      owner's permission (the rest of the old item, done 2026-12-03: [n and ]n in every state,
-      and CTRL-W H, J, K and L move the window you are in to that edge where no popup is
-      up, and the popup where one is)
+- [x] Spelling, ]s, z= and the rest (done 2026-12-06 with the two additions the owner
+      approved the same day, the `spellbook` crate and the SCOWL `en_US` Hunspell
+      dictionary, [with their notices](docs/spelling-notices.md) and
+      [decision 0031](docs/decisions/0031-spelling.md); [the user page](docs/site/spelling.md)
+      and [the feature page](docs/features/spelling.md) say it: words in sight are
+      checked as you pause (at most 3,000, beside typing, which showed no delay in a
+      debug build), underlined in the new face `misspelling`; `M-g w`/`M-g W` (`]s`,
+      `[s`), `M-$` (`z=`) with a menu of corrections, adding the word to a dictionary
+      in the state directory (`zg`) and ignoring it (`zG`); in text, Markdown and Git
+      commit buffers the whole text, and in code, once `spell-check` is on, only
+      comments and strings, by `spell-scopes`; `spell-language` takes the path of any
+      Hunspell `.aff` or `.dic`. The decision is that no dictionary but `en_US` is
+      downloaded. Not built: grammar checking (it needs a language server for it),
+      phonetic suggestions, `zw`, `zug`, `:spellgood` and spell files, and Markdown's
+      code blocks are not told from prose. Tested by a script of keys while a server
+      runs, the checker's own tests, drawn windows and a terminal; not tried by hand) (the rest of
+      the old item, done 2026-12-03: [n and ]n in every state, and CTRL-W H, J, K and L
+      move the window you are in to that edge where no popup is up, and the popup where
+      one is)
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including
