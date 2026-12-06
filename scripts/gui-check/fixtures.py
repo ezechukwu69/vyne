@@ -137,15 +137,30 @@ def markdown_live(base):
     d = base / "notes"
     d.mkdir(parents=True)
     path = d / "note.md"
+    write(d / "Other note.md", "# Other note\n\n## Part\n\nText.\n")
     write(path, "# Live Markdown\n\n"
           "Prose with **bold**, *italic*, ~~struck~~ and `code`, and a [link to Vyne](https://example.org/vyne) "
           "that runs on long enough to be wrapped onto a second row of the window.\n\n"
+          "Notes link as [[Other note]], [[Other note|by an alias]], [[Other note#Part]] and [[Nowhere yet]].\n\n"
           "## Lists\n\n- one\n- two\n  - nested\n1. first\n2. second\n- [ ] to do\n- [x] done\n\n"
           "### A quote and code\n\n> Quoted text\n> on two lines\n\n"
           "```rust\nfn main() {}\n```\n\n"
-          "#### A table\n\n| Name | **Size** |\n|---|---:|\n| a | 1 |\n| longer | 22 |\n\n"
+          "#### A table\n\n| Name | **Size** | Kind |\n|:---|---:|:---:|\n| a | 1 | x |\n| longer | 22 | [[Other note]] |\n\n"
           "The cursor's line shows its **marks**.\n")
-    return {"file": path, "cwd": d, "init": "(set-setting! 'wrap #t)\n"}
+    init = f"(set-setting! 'wrap #t)\n(set-setting! 'notes-directory \"{d}\")\n"
+    return {"file": path, "cwd": d, "init": init}
+
+
+def notes_backlinks(base):
+    """A folder of three linked notes, the middle one open."""
+    d = base / "notes"
+    d.mkdir(parents=True)
+    write(d / "Alpha.md", "# Alpha\n\nThe start. It leads to [[Beta]] and then to [[Gamma]].\n")
+    path = d / "Beta.md"
+    write(path, "---\naliases: [Second]\n---\n# Beta\n\nBack to [[Alpha]], then on to [[Gamma]].\n\n"
+          "## Details\n\nLinked from elsewhere too.\n")
+    write(d / "Gamma.md", "# Gamma\n\nThe end. See [[Second]] and [[Alpha]] for how it began.\n")
+    return {"file": path, "cwd": d, "init": f"(set-setting! 'notes-directory \"{d}\")\n"}
 
 
 def spelling(base):
@@ -529,7 +544,7 @@ def nofile(base):
 
 FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

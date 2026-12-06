@@ -81,3 +81,39 @@ inline text, as the grammar has no node for them.
 - The index is per machine and per folder path; moving the folder rebuilds it.
 - Deadlines on headings and the agenda (planned beside this in M26 and M11) will read
   this index.
+
+## Notes from building
+
+The decision held. Where the building differed or settled what it left open:
+
+- **Missing links.** Live Markdown cannot see the index, which is per folder and not the
+  core's. It draws every `[[link]]` in the `link` face and records where each is; when the
+  window's conceals are made, the editor asks `vyne_core::notes::current()`, the index the
+  notes commands last brought up to date, and gives a link to no note
+  `markdown-live-link-missing`. A note opened has its index read in a task (`file-opened-hook`)
+  so that this holds at once; with no index yet every link shows as a link. A link is a single
+  conceal of the whole `[[…]]`, with the drawn words as its text, not hidden brackets.
+- **Reconciling.** The index is read, built or brought up to date in a task before a prompt's
+  candidates are given (at most every two seconds, so each key of a prompt does not walk the
+  folder) and when a note is saved. The commands that open a file (follow, and making a note)
+  cannot wait for a task, so they use the index in memory, which the first one of a run reads
+  from the state directory or builds, and a name not found is looked for again after the folder
+  is walked, so that a note that came with a `git pull` is not made a second time.
+- **Pickers.** `prompt!` answers only with a candidate, so the source filters the notes by the
+  words typed (a title or alias holding each) and offers the typed name last as a new note.
+  Two notes that have one title are told apart by their paths in the list.
+- **Typing `[[`.** A hook beside typing may not ask, so `[` in `markdown-mode` is a command,
+  `notes-bracket`, which types a `[` as usual (and its pair, by `auto-pairs`) and, after a `[`,
+  completes `[[]]` and asks which note. `RET` in `markdown-mode` is `notes-enter` likewise.
+- **Search.** `notes-search` is a prompt over `%project-grep`, which lists matches as the
+  input changes, where `project-search!` would need a results buffer.
+- **Tables.** The conceals that pad and draw a table are marked with the table they belong to,
+  so that a table a cursor is in is laid out again, with the cursor's lines as written, each
+  time the window is made, and the rest of the table is kept as it was worked out. The boxes
+  above and below are not conceals but notes, rows of their own, added by the server from
+  `Editor::table_borders`; the client's layout draws them as it draws any note above or below
+  a line, with wrapping on or off.
+- **The index file** is JSON, as decided, in `vyne-core` (which gained `serde` and
+  `serde_json`, both already in the lock file).
+- **Symbolic links.** A notes folder reached through a link is the same folder by its real
+  path, so the note shown is found in it.

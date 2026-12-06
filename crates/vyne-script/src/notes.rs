@@ -219,9 +219,17 @@ fn make(root: String, name: String) -> Result<String, String> {
     Ok(whole.to_string_lossy().into_owned())
 }
 
-/// A whole path as the folder holds it, or none if it is not in it.
+/// A whole path as the folder holds it, or none if it is not in it. A folder reached by
+/// a link, as `/tmp` is on macOS, is the same folder by its real path.
 fn relative(root: String, path: String) -> String {
-    let within = Path::new(&path).strip_prefix(&root).ok();
+    let within = Path::new(&path)
+        .strip_prefix(&root)
+        .ok()
+        .map(Path::to_owned);
+    let within = within.or_else(|| {
+        let (root, path) = (fs::canonicalize(&root).ok()?, fs::canonicalize(&path).ok()?);
+        path.strip_prefix(root).ok().map(Path::to_owned)
+    });
     let within = within.filter(|within| within.extension().is_some_and(|ext| ext == "md"));
     within.map_or_else(String::new, |within| within.to_string_lossy().into_owned())
 }

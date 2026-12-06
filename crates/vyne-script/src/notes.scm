@@ -339,7 +339,7 @@
      (if (null? left)
          (list)
          (let ([one (car left)])
-           (cons (list (number->string number) "" (string-append (cadr one) "  :" (caddr one)) "" #f "ui-text")
+           (cons (list (number->string number) "" (string-append (cadr one) ":" (caddr one) "  " (list-ref one 3)) "" #f "ui-text")
                  (loop (cdr left) (+ number 1))))))))
 
 ;; The panel follows the note in the window, once it is open.
@@ -403,6 +403,16 @@
                (not (equal? (%notes-relative root file) "")))
       (start-task! cx "notes" "%notes-reindexed"
                    (lambda () (%notes-refresh! root 0) "")))))
+
+;; A note opened has its index read, so that links to no note are drawn as such.
+(add-hook! "file-opened-hook" "notes-index"
+  (lambda (cx)
+    (define root (%notes-root))
+    (define file (buffer-path cx))
+    (when (and file (not (equal? root ""))
+               (not (equal? (%notes-relative root file) "")))
+      (start-task! cx "notes" "%notes-reindexed"
+                   (lambda () (%notes-refresh! root 5) "")))))
 
 ;;; Searching and the index.
 

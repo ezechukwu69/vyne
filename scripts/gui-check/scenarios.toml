@@ -42,10 +42,18 @@ keys = "wait:2500 alt-x type(markdown-preview) enter wait:1200"
 
 [[scenario]]
 name = "markdown-live"
-about = "A Markdown note drawn as it reads: headings, bullets, check boxes, emphasis, a link, a quote, a code block and a table; the cursor's line shows its marks"
+about = "A Markdown note drawn as it reads: headings, bullets, check boxes, emphasis, a link, a quote, a code block, wiki links (one to no note) and an aligned table in a box; the cursor's line shows its marks"
 fixture = "markdown-live"
 size = "760x1100"
 keys = "wait:2500 alt-x type(end-of-buffer) enter ctrl-p wait:1000"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "notes-backlinks"
+about = "C-c n b: the notes that link to the note shown, in a panel at the right, laid out as the explorer is"
+fixture = "notes-backlinks"
+size = "1100x600"
+keys = "wait:2500 ctrl-c type(n) type(b) wait:2000"
 appearances = ["dark", "light"]
 
 [[scenario]]

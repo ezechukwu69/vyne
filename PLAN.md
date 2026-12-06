@@ -3289,19 +3289,35 @@ editing of outlines needs M4 and M7, as before.
       with wrapping on and with folds; the setting `markdown-live`, the command
       `markdown-live-toggle` and the faces `markdown-live-*` are Scheme's;
       [Markdown as it reads](docs/site/syntax.md#markdown-as-it-reads))
-- [ ] Notes: a knowledge base of Markdown files linked to one another, as Org-roam and
+- [x] Notes: a knowledge base of Markdown files linked to one another, as Org-roam and
       Obsidian do: links written `[[Note]]`, `[[Note|alias]]` and `[[Note#Heading]]`, so
       that the folder is also an Obsidian vault; completion of note names while a link
       is typed; following a link, and making the note it names if there is none; a
       note's backlinks, the notes that link to it, in a panel beside it; finding a note
       by title, alias or text; links drawn as their names by live Markdown (asked for
-      by the owner on 2026-12-06)
-- [ ] The notes are kept in one folder that a setting, `notes-directory`, points at,
+      by the owner on 2026-12-06; built the same day as
+      [decision 0034](docs/decisions/0034-markdown-notes.md): `notes-find`,
+      `notes-insert-link` (also by typing `[[`), `notes-follow` (`C-c C-o`, and `RET` on
+      a link, which also follows `[text](file.md)`), `notes-backlinks`, a panel at the
+      right laid out as the explorer is, which follows the note shown, `notes-search`
+      and `notes-rebuild-index`, in `notes.scm` over `vyne-core`'s `notes` module;
+      live Markdown draws links as the words they show, in `markdown-live-link-missing`
+      when no note has the name; and tables, which now honour the colons' alignment,
+      have a bold header row, a box above and below drawn as rows of their own, and stay
+      drawn while a cell is edited, measured with that cell as written, so the
+      borders stay aligned, and are raw only on the delimiter row;
+      [Notes](docs/site/notes.md))
+- [x] The notes are kept in one folder that a setting, `notes-directory`, points at,
       plain files that can be committed to Git or any VCS and carried to another
       machine; the index of titles, links and backlinks is kept outside the folder, in
       Vyne's own cache, never committed, built again from the files when there is none
       (on a new machine) and kept current as files change, by Vyne or outside it such
-      as by a `git pull` (asked for by the owner on 2026-12-06)
+      as by a `git pull` (asked for by the owner on 2026-12-06; built the same day: the
+      index is JSON in the state directory by a hash of the folder's path, brought up to
+      date by comparing each file's time and size and reading again only what changed,
+      before notes commands answer and when a note is saved, with no watcher, and built
+      from nothing when it is missing or spoiled, as on a new machine;
+      [Notes](docs/site/notes.md#on-a-new-machine))
 - [ ] Deadlines on headings, as Org's agenda has them: a heading of a note may carry a
       `TODO` or `DONE` keyword and a `DEADLINE: <2026-12-10 Thu>` or
       `SCHEDULED: <…>` line under it, which Obsidian shows as plain text; the agenda

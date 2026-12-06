@@ -100,6 +100,9 @@ struct TableRow {
     cells: Vec<Range<usize>>,
 }
 
+/// A table drawn again: its number, its conceals and the widths of its columns.
+type Again = (usize, Vec<Conceal>, Vec<usize>);
+
 /// A table as it was read, to draw its columns again as its cells are edited.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Table {
@@ -533,7 +536,7 @@ impl Live {
         text: &Text,
         selections: impl IntoIterator<Item = (usize, usize)>,
         span: &Range<usize>,
-    ) -> (Vec<Range<usize>>, Vec<(usize, Vec<Conceal>, Vec<usize>)>) {
+    ) -> (Vec<Range<usize>>, Vec<Again>) {
         let mut shown: Vec<Range<usize>> = Vec::new();
         for (from, to) in selections {
             let (from, to) = (from.min(to), from.max(to));

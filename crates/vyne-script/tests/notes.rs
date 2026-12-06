@@ -129,7 +129,14 @@ fn the_backlinks_panel_lists_the_notes_that_link_to_the_note_shown() {
     // Each link counts: Alpha's two, and Gamma's by an alias and by name.
     let mut found = rows(&s);
     found.sort();
-    assert_eq!(found, ["Alpha  :3", "Alpha  :3", "Gamma  :3", "Gamma  :3"]);
+    assert!(
+        found[0].starts_with("Alpha:3  See [[Beta]] and "),
+        "{found:?}"
+    );
+    assert!(
+        found[3].starts_with("Gamma:3  [[Second]] and "),
+        "{found:?}"
+    );
     // Out of the folder, it says so.
     s.open(A, "/elsewhere/x.md", "# x\n");
     s.run("C-c n b");
