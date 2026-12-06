@@ -1863,7 +1863,6 @@ fn takes_over(action: &Action) -> bool {
             | Action::ShowSignature
             | Action::FollowLink
             | Action::ShowAtCursor(_)
-            | Action::ShowRowsAtCursor(_)
             | Action::Run(_)
             | Action::Evaluate(_)
             | Action::Menu(_)
@@ -2430,8 +2429,7 @@ impl Editor {
             Event::Key { session, key } => {
                 // What is shown beside the cursor goes with the next key, and C-g
                 // does no more than that.
-                let beside = self.shown_at_cursor(session).is_some()
-                    || self.rows_at_cursor(session).is_some();
+                let beside = self.shown_at_cursor(session).is_some();
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.hover.beside = None;
                 }
@@ -3736,7 +3734,6 @@ impl Editor {
         let mut signature = false;
         let mut at_cursor = None;
         let mut follow = false;
-        let mut rows_at_cursor = None;
         let mut rewriting = None;
         let mut preview = false;
         let mut evaluate = None;
@@ -3872,10 +3869,6 @@ impl Editor {
                 }
                 Action::ShowSignature => {
                     signature = true;
-                    continue;
-                }
-                Action::ShowRowsAtCursor(rows) => {
-                    rows_at_cursor = Some(rows);
                     continue;
                 }
                 Action::ShowAtCursor(source) => {
@@ -4231,7 +4224,6 @@ impl Editor {
                 | Action::ShowSignature
                 | Action::FollowLink
                 | Action::ShowAtCursor(_)
-                | Action::ShowRowsAtCursor(_)
                 | Action::Preview
                 | Action::Matched(_)
                 | Action::ReadKey(..)
@@ -4496,9 +4488,6 @@ impl Editor {
         }
         if let Some(source) = at_cursor {
             self.show_at_cursor(session, &source);
-        }
-        if let Some(rows) = rows_at_cursor {
-            self.show_rows_at_cursor(session, rows);
         }
         if let Some(action) = rewriting {
             let command = command.clone();

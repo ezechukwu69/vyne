@@ -1863,35 +1863,6 @@ fn the_hooks_that_follow_typing_run_by_themselves_and_hold_up_no_key() {
 }
 
 #[test]
-fn rows_of_ones_own_are_drawn_beside_the_cursor_until_the_next_key() {
-    let scheme = r#"(define-command 'rows 'user "Show rows." "C-c 1"
-        (lambda (cx)
-          (show-rows-at-cursor! cx (list (list "one") (list "print" "fn" "f" "function" "in")) 1 #t 2)))
-      (bind-key "C-c 1" "rows")"#;
-    let options = Options {
-        scheme: Some(scheme.to_owned()),
-        ..Options::default()
-    };
-    let server = common::isolated(options).unwrap();
-    let mut a = TestClient::new(&server);
-    a.send(Request::Resize { rows: 20 });
-    a.run("C-c 1");
-    a.until(|a| a.window().popup.is_some());
-    let popup = a.window().popup.clone().unwrap();
-    assert_eq!(
-        (popup.selected, popup.above, popup.back, popup.rows.len()),
-        (Some(1), true, 2, 2)
-    );
-    let row = &popup.rows[1];
-    assert_eq!(
-        (row.mark, &*row.detail, &*row.icon),
-        (Some((2, 4)), "fn", "f")
-    );
-    a.run("C-f");
-    a.until(|a| a.window().popup.is_none());
-}
-
-#[test]
 fn a_floating_popup_is_sent_its_width_and_takes_a_dragged_one() {
     let scheme = r#"(display-rule! 'help (list 'name "*help*") (list 'popup-float) #f #f)"#;
     let options = Options {

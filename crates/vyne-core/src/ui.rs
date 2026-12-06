@@ -189,6 +189,10 @@ pub enum UiAction {
     /// Show a surface at the cursor, or with an empty name none.
     Popup {
         name: String,
+        /// Above the cursor's line where there is room, and not below.
+        above: bool,
+        /// How many characters before the cursor it begins.
+        back: u32,
     },
     /// Put a model's cursor on a key ("" leaves it) and replace which of its nodes are
     /// open with these keys.
@@ -281,7 +285,7 @@ pub struct Surfaces {
     next: u64,
     list: BTreeMap<u64, Surface>,
     /// The surface shown at the cursor of the window with the keyboard, by name.
-    popup: Option<String>,
+    popup: Option<(String, bool, u32)>,
 }
 
 impl Surfaces {
@@ -430,14 +434,21 @@ impl Surfaces {
     }
 
     /// Shows the surface of a name at the cursor, or with an empty name takes it away.
-    pub fn set_popup(&mut self, name: &str) {
-        self.popup = (!name.is_empty()).then(|| name.to_owned());
+    pub fn set_popup(&mut self, name: &str, above: bool, back: u32) {
+        self.popup = (!name.is_empty()).then(|| (name.to_owned(), above, back));
     }
 
     /// The number of the surface shown at the cursor, if it is still open.
     pub fn popup(&self) -> Option<u64> {
-        self.by_name(self.popup.as_deref()?)
+        self.by_name(&self.popup.as_ref()?.0)
             .map(|surface| surface.id)
+    }
+
+    /// Whether the surface at the cursor goes above it, and how far back it begins.
+    pub fn popup_place(&self) -> (bool, u32) {
+        self.popup
+            .as_ref()
+            .map_or((false, 0), |(_, above, back)| (*above, *back))
     }
 
     pub fn get(&self, id: u64) -> Option<&Surface> {

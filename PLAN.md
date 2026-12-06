@@ -2388,13 +2388,16 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing. 2026-12-06: the framework now has popup placement and
-      selection: `show-rows-at-cursor!` gives a plugin the rows completion is drawn with (icon
-      column, detail, matched text, chosen row, above or below, back), and with
-      `show-markdown-at-cursor!` completion, signature and hover, language servers' among them,
-      are drawn by a popup a plugin can use, once in each client. Not done: surface popups
-      (`ui-popup!`) still take no placement, and the window draws them at its foot, not at the
-      cursor. That placement, and drawing these popups as surface elements, remain)
+      remove none of the row drawing. 2026-12-06: the framework part is built: `ui-popup-beside!`
+      places `ui-popup!`'s surface above or below and back (a new name, as the
+      signature of `ui-popup!` is promised), both clients put it at the cursor, and a list in it has the
+      chosen row, the icons and the filter's match. It was captured in the window beside
+      completion. Moving completion, signature and hover onto it would lose, as seen: a box
+      as wide and as high as its rows (a surface popup is 60 columns wide and as high as the
+      list's `'rows`, even with fewer rows) and its text standing under the word (`'back` does
+      not allow for the icon column). From the code: completion's detail column, and a
+      surface built and sent whole on each key. So they stay in the popup of rows, and the
+      item stays unchecked)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,

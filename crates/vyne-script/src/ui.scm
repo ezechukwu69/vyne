@@ -370,6 +370,15 @@
             "(ui-popup! cx \"start-screen\" \"*start*\")")
 
 (define (ui-popup! cx component name)
+  (ui-popup-beside! cx component name #f 0))
+
+(%document! "ui-popup-beside!"
+            "ui"
+            "cx component name above back"
+            "As ui-popup!, put where asked: with above #t over the cursor's line where there is room, and not below; back is how many characters before the cursor it begins. A list in it shows the row its cursor is on as chosen (ui-model-view! puts it there), draws each row's icon before its text, and marks what ui-model-filter! matched."
+            "(ui-popup-beside! cx \"start-screen\" \"*start*\" #t 2)")
+
+(define (ui-popup-beside! cx component name above back)
   (define made (%ui-component (%name component)))
   (define state (car (cdr (cdr made))))
   (define tree (%ui-render made state))
@@ -379,7 +388,7 @@
   (set! %ui-states (hash-insert %ui-states name state))
   (set-buffer-text! cx name (string-append name ": a surface, which this client cannot draw"))
   (%ui-open! cx name owner (%name component) state tree)
-  (%ui-popup! cx name))
+  (%ui-popup! cx name above back))
 
 (%document! "ui-popup-close!"
             "ui"
@@ -388,7 +397,7 @@
             "(ui-popup-close! cx)")
 
 (define (ui-popup-close! cx)
-  (%ui-popup! cx ""))
+  (%ui-popup! cx "" #f 0))
 
 ;; The model's cursor key, or "" when there is none. Read at the time of the command.
 (%document! "ui-model-cursor"

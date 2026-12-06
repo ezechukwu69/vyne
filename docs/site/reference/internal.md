@@ -5153,7 +5153,7 @@ Example:
 ## `%ui-popup!`
 
 ```scheme
-(%ui-popup! cx name)
+(%ui-popup! cx name above back)
 ```
 
 Show the surface of a name at the cursor, once the command ends; an empty name takes it away.
@@ -5161,7 +5161,7 @@ Show the surface of a name at the cursor, once the command ends; an empty name t
 Example:
 
 ```scheme
-(%ui-popup! cx "hover")
+(%ui-popup! cx "hover" #f 0)
 ```
 
 ## `%ui-remove-rows!`

@@ -178,6 +178,8 @@ pub(super) struct Painter<'a> {
     pub surfaces: std::collections::BTreeMap<u64, vyne_protocol::Surface>,
     /// The web pages that browser elements of them show.
     pub pages: &'a super::browser::Pages,
+    /// Where the text cursor was drawn last, for what stands beside it.
+    pub cursor: Option<gpui::Bounds<Pixels>>,
     /// The fonts asked for that are not installed.
     pub missing: Vec<String>,
     /// The themes asked for that there are none of.
@@ -682,6 +684,55 @@ impl Painter<'_> {
     }
 
     /// One window: its text, then its status line. A click in it gives it the focus.
+    /// A surface shown at the cursor: below it or above, beginning where asked, and
+    /// kept within the window. At the foot of the pane where no cursor has been drawn.
+    fn surface_popup(
+        &self,
+        popup: &vyne_protocol::Popup,
+        window: &vyne_protocol::TextWindow,
+        width: f32,
+    ) -> Option<AnyElement> {
+        let shown = self.surfaces.get(&popup.surface?)?;
+        let drawing = &self.drawing;
+        let columns = (width / drawing.cell.as_f32().max(1.)) as u32;
+        let columns = columns.saturating_sub(2).clamp(4, 60);
+        let rows =
+            vyne_client::surface::used_rows(&shown.root, columns, 10, |text| text.chars().count());
+        let clicks = super::surface::Clicks {
+            editor: &self.editor,
+            window: window.id,
+        };
+        let drawn = div()
+            .bg(rgb(drawing.palette.either_background("menu", "raised")))
+            .border(px(drawing.metrics.border))
+            .border_color(rgb(drawing
+                .palette
+                .either_foreground("popup-border", "subtle")))
+            .child(super::surface::draw(
+                drawing, self.pages, shown, columns, rows, clicks,
+            ));
+        let Some(at) = self.cursor.filter(|_| window.focused) else {
+            let foot = div()
+                .absolute()
+                .left(drawing.cell)
+                .bottom(px(drawing.metrics.spacing));
+            return Some(foot.child(drawn).into_any_element());
+        };
+        // A gap parts it from the line it is about, which its border would meet.
+        let gap = px(drawing.metrics.line_height) / 6.;
+        let x = at.left() - drawing.cell * popup.back as f32;
+        let (corner, y) = match popup.above {
+            true => (gpui::Anchor::BottomLeft, at.top() - gap),
+            false => (gpui::Anchor::TopLeft, at.bottom() + gap),
+        };
+        let placed = gpui::anchored()
+            .position(gpui::point(x, y))
+            .anchor(corner)
+            .snap_to_window()
+            .child(drawn);
+        Some(gpui::deferred(placed).into_any_element())
+    }
+
     fn pane(&self, pane: Pane<'_>, edges: Edges, width: f32) -> AnyElement {
         let metrics = self.drawing.metrics;
         let id = pane.text.window.id;
@@ -756,36 +807,11 @@ impl Painter<'_> {
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
                     })
-                    // A surface shown at the cursor stands at the foot of the window:
-                    // the cursor is known only to the text as it paints.
                     .children(
                         window
                             .popup
                             .as_ref()
-                            .and_then(|popup| popup.surface)
-                            .and_then(|id| self.surfaces.get(&id))
-                            .map(|shown| {
-                                let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
-                                let columns = columns.saturating_sub(2).clamp(4, 60);
-                                div()
-                                    .absolute()
-                                    .left(self.drawing.cell)
-                                    .bottom(px(self.drawing.metrics.spacing))
-                                    .bg(rgb(self.drawing.palette.background("raised")))
-                                    .border(px(self.drawing.metrics.border))
-                                    .border_color(rgb(self.drawing.palette.foreground("border")))
-                                    .child(super::surface::draw(
-                                        &self.drawing,
-                                        self.pages,
-                                        shown,
-                                        columns,
-                                        10,
-                                        super::surface::Clicks {
-                                            editor: &self.editor,
-                                            window: id,
-                                        },
-                                    ))
-                            }),
+                            .and_then(|popup| self.surface_popup(popup, window, width)),
                     )
                     .children(mark),
             )

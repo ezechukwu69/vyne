@@ -127,8 +127,8 @@ impl Editor {
                 let updated = self.surfaces.update(&name, state, tree);
                 updated.map_err(|why| self.surfaces.failed(&name, &why))
             }
-            UiAction::Popup { name } => {
-                self.surfaces.set_popup(&name);
+            UiAction::Popup { name, above, back } => {
+                self.surfaces.set_popup(&name, above, back);
                 Ok(())
             }
             UiAction::Failed { name, why } => Err(self.surfaces.failed(&name, &why)),

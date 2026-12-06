@@ -213,19 +213,25 @@ keyboard, bind `follow-text-link` in the buffer's mode.
     (display-buffer cx "*notes*")))
 ```
 
-## Rows beside the cursor
+## A box beside the cursor
 
-`show-rows-at-cursor!` draws what completion's list is drawn with: rows with an icon in a
-column of their own, a detail at the right, a part of the text that stands out and a chosen
-row, below the cursor or above it, starting some characters back. They go with the next key,
-so a command that moves the choice shows them again.
+`ui-popup!` shows a component below the cursor, in no window, and it takes no keys.
+`ui-popup-beside!` says where: over the cursor's line or not, and how many characters before
+the cursor it begins. A list in it draws each row's icon, shows the row of its cursor as chosen
+(`ui-model-view!` puts it there) and marks what `ui-model-filter!` matched.
+`ui-popup-close!` takes it away.
 
 ```scheme
-(define-command 'offer-words 'user "Show words beside the cursor." "C-c 9"
+(define-component "words"
+  (lambda (state) (column (ui-list "w" 'label "Words" 'rows 4)))
+  #f
+  (hash))
+(define-command 'show-words 'user "Show words beside the cursor." "M-x s h o w - w o r d s RET"
   (lambda (cx)
-    (show-rows-at-cursor! cx
-      (list (list "print" "fn" "ƒ" "function" "pr") (list "private" "keyword"))
-      0 #f 0)))
+    (ui-popup-beside! cx "words" "*words*" #f 2)
+    (ui-model-set! cx "*words*" "w"
+      (list (list "print" "" "print" "ƒ") (list "private" "" "private" "§")))
+    (ui-model-view! cx "*words*" "w" "print" (list))))
 ```
 
 ## Marks on text, status items and the context menu

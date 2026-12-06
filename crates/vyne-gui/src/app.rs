@@ -1046,6 +1046,7 @@ impl Render for Editor {
             editor: cx.entity(),
             surfaces: self.frontend.model().surfaces.clone(),
             pages: &self.pages,
+            cursor: self.cursor,
             missing,
             themes,
             workspaces,

@@ -628,6 +628,15 @@ fn a_popup_surface_shows_beside_the_cursor_in_no_window_and_a_link_is_a_control(
         .expect("it is open")
         .id;
     assert_eq!(s.editor.surfaces().popup(), Some(id));
+    assert_eq!(s.editor.surfaces().popup_place(), (false, 0));
+    s.command(
+        "hint-over",
+        "C-c 3",
+        r#"(ui-popup-beside! cx "hint" "*hint*" #t 2)"#,
+    );
+    s.run("C-c 3");
+    assert_eq!(s.editor.surfaces().popup_place(), (true, 2));
+    let id = s.editor.surfaces().popup().expect("it is shown");
     // No window shows its buffer: the one in front is still the buffer it was.
     let held = s.editor.surfaces().get(id).unwrap().buffer;
     assert_ne!(s.editor.session(A).unwrap().window().buffer, held);
