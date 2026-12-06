@@ -131,6 +131,19 @@ def mixed_sizes(base):
     return {"file": path, "cwd": d, "init": init}
 
 
+def spelling(base):
+    """Plain text with three misspelled words, and a Rust file with a misspelling in a comment, a string and a name."""
+    d = base / "notes"
+    d.mkdir(parents=True)
+    path = d / "notes.txt"
+    write(path, "Notes on spelling in this editor.\n\nThe quik brown fox jumps over the lazy dog.\n"
+          "A lien of ordinary lenth, such as cats running and edited files have.\n"
+          "Words like speling_error, camelCaseWrd and HTTPX are left alone.\n")
+    write(d / "code.rs", "// A comment with a mispelled word.\nfn wrng_name() {\n    let text = \"a strng with an erorr\";\n}\n")
+    init = "(set-setting-for! (list 'mode 'rust-mode) 'spell-check #t)\n"
+    return {"file": path, "cwd": d, "init": init}
+
+
 def commit(d, msg, files=None, when=None):
     for name, text in (files or {}).items():
         write(Path(d) / name, text)
@@ -488,7 +501,7 @@ def nofile(base):
     return fx
 
 
-FIXTURES = {"popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
+FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
