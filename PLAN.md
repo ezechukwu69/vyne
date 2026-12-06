@@ -2382,7 +2382,8 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       `status.rs` shared between them, while a surface is a tree held by a buffer and laid out
       in cells, so the window's lines would look different and cost more)
 - [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
-      results stay editable (decided 2026-12-02: they stay text with decorations, see the inventory)
+      results stay editable (decided 2026-12-02: they stay text with decorations, see the
+      inventory; the list of all diagnostics has since become a `ui-table` surface)
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)
       (plugin marks already go through `decorate.rs`; language server signs and Git's changes stay
       in `view.rs` for speed, see the inventory)
@@ -2399,10 +2400,12 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       lines; the browser, process monitor, debug panel and help have no reload; Git's
       views register theirs with D1. Looked at 2026-12-06 and left: the process monitor
       already reads on its timer and the debug panel on the debugger's events, so a reload
-      command, mode and key row would gain at most one interval; help pages are kept as text, so there is nothing to read again; reloading the
+      command, mode and key row would gain at most one interval; help pages are kept as text, so
+      there is nothing to read again; reloading the
       browser's page needs a new request to the window client (M12). The core helper and the
       summary's order change how every command and revert runs, for little gain)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
+      (brought up to date 2026-12-06 in the inventory; stays open while milestones are built)
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
       `explorer-next` and `explorer-previous`, and `RET`, `SPC`, `C-f` and `C-b` are the tree's own)
