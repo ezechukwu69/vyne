@@ -230,6 +230,10 @@ pub enum Request {
         /// `directory` a folder there; "" for this machine.
         #[serde(default)]
         host: String,
+        /// The Board project (its folder on this machine) an agent on `host` works for: it
+        /// is then given the Board's MCP tools there. "" gives it none.
+        #[serde(default)]
+        board: String,
     },
     /// Asks the editor to open its merge editor on the four files Git's merge tool gives
     /// (`vyne mergetool`), in the window of one of its sessions. The paths must be

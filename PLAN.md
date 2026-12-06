@@ -2942,11 +2942,14 @@ needs its interface. Depends on M7 and M22.
       installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
       else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
       the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
-- [ ] **The Board's MCP for a remote agent** (M): a card's agent started on a host cannot
-      reach the Board's tools, so it never claims or completes its card. Needs `board-exec`'s
-      `Session` (the `vyne` build installed there, the engine's socket tunnelled with
-      `ssh -R`) opened when `s` starts one, and its MCP command given to the agent; then the
-      wake starts can go there too. Installing on the host needs the owner's yes
+- [x] **The Board's MCP for a remote agent** (M): a card's agent started on a host is given
+      the Board's tools. The server opens `board-exec`'s `Session` per host (this `vyne`
+      build installed there, the engine's socket tunnelled with `ssh -R`), adds the MCP
+      server to Claude Code's or Codex's command line, and the engine's wake starts go to the
+      host too ([wiring](docs/board/wiring.md)). Tested with a fake `ssh`; not run against a
+      real host, since installing there needs the owner's yes. Not built: a host that asks
+      for a password gets no tools (`ssh` runs in batch mode); a build for another OS or CPU
+      has to be put in `<data directory>/builds/<triple>/vyne` by hand
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.

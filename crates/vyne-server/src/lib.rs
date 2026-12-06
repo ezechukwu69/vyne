@@ -20,6 +20,8 @@ mod processes;
 mod terminals;
 pub use terminals::{HELPER as TERMINAL_HELPER, helper as terminal_helper};
 mod recovery;
+#[cfg(feature = "board")]
+mod remote_board;
 mod remote_files;
 mod server;
 mod socket;

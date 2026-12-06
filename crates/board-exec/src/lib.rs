@@ -367,7 +367,9 @@ pub struct Session {
     pub installed: Installed,
     /// What an agent on the remote runs as its MCP server.
     pub command: String,
-    _tunnel: Tunnel,
+    /// The forwarded engine socket, a path on the remote.
+    pub socket: String,
+    tunnel: Tunnel,
 }
 
 impl Session {
@@ -387,8 +389,14 @@ impl Session {
         Ok(Self {
             installed,
             command,
-            _tunnel: tunnel,
+            socket,
+            tunnel,
         })
+    }
+
+    /// Whether the tunnel's `ssh` still runs.
+    pub fn alive(&mut self) -> bool {
+        matches!(self.tunnel.child.try_wait(), Ok(None))
     }
 }
 
