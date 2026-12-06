@@ -2587,9 +2587,17 @@ impl Context {
 
     /// Docks (or takes away) one of the Board's panels in the window process's editor window.
     pub(crate) fn dock_board(self, panel: String) -> Result<(), String> {
-        if !["board", "needs-you", "knowledge"].contains(&panel.as_str()) {
+        if ![
+            "board",
+            "needs-you",
+            "knowledge",
+            "deliverables",
+            "settings",
+        ]
+        .contains(&panel.as_str())
+        {
             return Err(format!(
-                "{panel} is not a Board panel: board, needs-you or knowledge"
+                "{panel} is not a Board panel: board, needs-you, knowledge, deliverables or settings"
             ));
         }
         self.act(Action::OpenBoard(Some(format!("dock:{panel}"))))
