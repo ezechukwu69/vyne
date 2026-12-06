@@ -3894,7 +3894,7 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [ ] Several language servers declared for a language, of which the one installed is
       started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
       change, with a setting to name one outright and to run more than one at once;
-      `language-server-status` says which was picked and why (asked for by the owner on
+      the server list says which was picked and why (asked for by the owner on
       2026-12-06)
 
 **Done when:** each item above is built, or the owner has dropped it.
