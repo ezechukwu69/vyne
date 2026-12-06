@@ -523,6 +523,7 @@ command kill-word
 command lint-buffer
 command lint-fix
 command list-diagnostics
+command list-language-servers
 command list-outside-access
 command load-theme
 command location-list-mode
@@ -1448,6 +1449,7 @@ function (define-helper-command name helper category description example interac
 function (define-interactive name category description example readers procedure)
 function (define-key-row! which keys)
 function (define-language-server! name command modes roots [files options])
+function (define-language-server-group! name servers)
 function (define-linter! mode name command pattern fix)
 function (define-major-mode name title description files)
 function (define-matching-style name procedure)
@@ -1541,6 +1543,7 @@ function (kill-ring-length cx)
 function (kill-ring-ref cx back)
 function (known-projects)
 function (language-server-buffer? cx)
+function (language-server-choices cx)
 function (last-command-killed? cx)
 function (last-command-recentered cx)
 function (last-command-yanked cx)
@@ -2087,6 +2090,8 @@ setting preview-server-changes boolean
 setting project-markers string
 setting project-state-directory string
 setting prompt-position string
+setting python-language-server string
+setting python-language-servers-together boolean
 setting read-only-libraries boolean
 setting save-history boolean
 setting save-workspaces boolean

@@ -1946,6 +1946,12 @@
             "Tell the core what a declared language server goes without: see disable-language-server-features!."
             "(lambda () (%disable-language-server-features! \"gopls\" (list)))")
 
+(%document! "%declare-language-server-group!"
+            "languages"
+            "name servers"
+            "Tell the core which declared language servers are alternatives for one language: see define-language-server-group!."
+            "(lambda () (%declare-language-server-group! \"python\" (list \"ty\" \"pyright\")))")
+
 (%document! "%set-language-server-settings!"
             "languages"
             "name settings"

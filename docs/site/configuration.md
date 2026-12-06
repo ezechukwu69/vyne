@@ -165,6 +165,8 @@ This changes every window of the server.
 | `explorer-follow` | `#t` | Whether [the explorer moves](explorer.md#staying-up-to-date) to the file you come to |
 | `save-history` | `#f` | Whether [answers to prompts are saved](prompts.md#saved-history) for the next run |
 | `language-servers` | `#t` | Whether [language servers](language-servers.md) run for the files they serve. A server may run a project's own code |
+| `python-language-server` | `""` | Which of [Python's servers](language-servers.md#several-servers-for-one-language) runs: `ty`, `pyrefly`, `basedpyright` or `pyright`. Empty runs the first found on `PATH` |
+| `python-language-servers-together` | `#f` | Whether every Python server found runs, not only the first |
 | `symbol-highlights` | `#t` | Whether [the other uses of what is at the cursor](language-servers.md#other-uses-of-a-name) are marked |
 | `inlay-hints` | `#f` | Whether [types and argument names](language-servers.md#inlay-hints) are written in the text |
 | `code-lenses` | `#t` | Whether what a language server [offers beside lines](language-servers.md#code-lenses) is shown |

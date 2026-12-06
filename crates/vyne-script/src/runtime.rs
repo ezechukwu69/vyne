@@ -91,6 +91,8 @@ pub(crate) struct Declared {
     languages: Vec<LanguageServer>,
     forwards: Vec<(String, Forward)>,
     server_settings: Vec<(String, ServerSetting)>,
+    /// Groups of alternative servers the core has not been told of.
+    server_groups: Vec<(String, Vec<String>)>,
     /// What about display rules the core has not been told of.
     rules: Vec<RuleChange>,
     /// What about the status line the core has not been told of.
@@ -563,7 +565,7 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     if completes {
         report(Event::DeclareCompletionSources);
     }
-    let (servers, forwards, settings) = {
+    let (servers, forwards, settings, groups) = {
         let mut declared = lock(declared);
         let servers = std::mem::take(&mut declared.languages);
         let forwards = std::mem::take(&mut declared.forwards);
@@ -571,13 +573,15 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
             servers,
             forwards,
             std::mem::take(&mut declared.server_settings),
+            std::mem::take(&mut declared.server_groups),
         )
     };
-    if !(servers.is_empty() && forwards.is_empty() && settings.is_empty()) {
+    if !(servers.is_empty() && forwards.is_empty() && settings.is_empty() && groups.is_empty()) {
         report(Event::DeclareLanguageServers {
             servers,
             forwards,
             settings,
+            groups,
         });
     }
     let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting, segments) = {
@@ -956,6 +960,17 @@ fn register_languages(engine: &mut Engine, declared: &Shared<Declared>) {
             let modes = modes.collect::<Result<_, _>>()?;
             let server = LanguageServer::new(name, command, modes, &files, roots, options)?;
             lock(&theirs).languages.push(server);
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-language-server-group!",
+        move |name: String, names: Vec<String>| {
+            if name.trim().is_empty() || names.iter().any(|one| one.trim().is_empty()) {
+                return Err("a group of language servers needs names".to_owned());
+            }
+            lock(&theirs).server_groups.push((name, names));
             Ok::<(), String>(())
         },
     );
