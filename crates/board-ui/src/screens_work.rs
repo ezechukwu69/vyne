@@ -7,7 +7,8 @@ use gpui::{Div, ParentElement, Styled, div, prelude::*, px, rgb};
 use crate::Palette;
 use crate::screens::{page, row};
 use crate::state::{
-    DELIVERABLE_FIELDS, Mode, Pane, RULE_FIELDS, RuleEditor, RulesTab, Target, WorkTab,
+    DELIVERABLE_FIELDS, DELIVERABLE_HINTS, Mode, Pane, RULE_FIELDS, RuleEditor, RulesTab, Target,
+    WorkTab,
 };
 use crate::views::{RuleView, format_allow, format_attempts};
 use crate::window::{Board, heading, hint};
@@ -283,20 +284,29 @@ impl Board {
                 },
             ));
             for (i, name) in DELIVERABLE_FIELDS.iter().enumerate() {
-                let shown = match &typing {
-                    Some((f, text)) if *f == i => format!("{text}▌"),
-                    _ => editor.value(i),
+                let (shown, face) = match &typing {
+                    Some((f, text)) if *f == i => (format!("{text}▌"), p.text),
+                    _ => match editor.value(i) {
+                        empty if empty.is_empty() => (DELIVERABLE_HINTS[i].to_owned(), p.subtle),
+                        value => (value, p.text),
+                    },
                 };
                 out = out.child(
                     self.pointed(row(p, editor.at == i), "field", i)
                         .child(
                             div()
-                                .w(px(260.))
+                                .w(px(180.))
                                 .flex_none()
                                 .text_color(rgb(p.muted))
                                 .child(*name),
                         )
-                        .child(div().flex_1().min_w(px(0.)).child(shown)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .text_color(rgb(face))
+                                .child(shown),
+                        ),
                 );
             }
             return out.child(

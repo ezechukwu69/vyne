@@ -321,6 +321,56 @@ fn a_deliverable_is_made_edited_and_removed_from_the_keyboard() {
     );
 }
 
+#[test]
+fn a_deliverable_s_agent_model_and_host_are_chosen_from_menus() {
+    let mut s = work_state(Work::default());
+    // The model is an agent's: with none chosen it says so.
+    press(&mut s, "n j j j j j enter");
+    assert!(
+        s.message.contains("choose the agent first"),
+        "{}",
+        s.message
+    );
+    press(&mut s, "k enter");
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("{:?}", s.mode)
+    };
+    assert!(
+        menu.items[0].starts_with("by the rules"),
+        "{:?}",
+        menu.items
+    );
+    type_text(&mut s, "claude-code");
+    press(&mut s, "enter j enter");
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("{:?}", s.mode)
+    };
+    assert!(menu.items.iter().any(|i| i == "opus"), "{:?}", menu.items);
+    type_text(&mut s, "opus");
+    press(&mut s, "enter j enter");
+    assert_eq!(s.take_jobs(), [Job::Machines(None)]);
+    s.apply(Reply::Machines(None, vec![]));
+    type_text(&mut s, "local");
+    press(&mut s, "enter");
+    let editor = s.work.editor.as_ref().unwrap();
+    assert_eq!(
+        (editor.value(4), editor.value(5), editor.value(6)),
+        ("claude-code".into(), "opus".into(), "local".into())
+    );
+    // Another agent takes the model away; "other…" types one.
+    press(&mut s, "k k enter");
+    type_text(&mut s, "codex");
+    press(&mut s, "enter");
+    assert_eq!(s.work.editor.as_ref().unwrap().value(5), "");
+    press(&mut s, "j enter");
+    type_text(&mut s, "other");
+    press(&mut s, "enter");
+    assert!(matches!(
+        s.mode,
+        Mode::Typing(Target::DeliverableField(5), _)
+    ));
+}
+
 fn plan(id: i64, status: &str, items: usize) -> PlanView {
     PlanView {
         id,

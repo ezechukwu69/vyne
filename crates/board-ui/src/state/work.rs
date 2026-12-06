@@ -8,7 +8,10 @@ use std::collections::BTreeSet;
 use board_core::{Deliverable, slug_of};
 use serde_json::json;
 
-use super::{Armed, Input, Job, Key, Mode, SettingRow, State, Target};
+use super::{
+    Armed, CLAUDE_MODELS, HOST_DEFAULT, HOST_LOCAL, HOST_TYPED, Input, Job, Key, Menu, Mode,
+    SettingRow, State, Target, Then,
+};
 use crate::engine::Work;
 use crate::views::{SOURCES, parse_list};
 
@@ -35,12 +38,31 @@ impl WorkTab {
 pub const FIELDS: [&str; 7] = [
     "Title",
     "Description",
-    "Acceptance criteria (separated by ;)",
-    "Tags (comma separated)",
-    "Agent for every card (empty: by rules)",
+    "Acceptance criteria",
+    "Tags",
+    "Agent",
     "Model",
-    "Host for every card (empty: the setting; local: this machine)",
+    "Runs on",
 ];
+
+/// What each field holds, shown dimmed while it is empty.
+pub const HINTS: [&str; 7] = [
+    "what it delivers, in a few words",
+    "what it is for, which its cards' agents read",
+    "the checks that say it is done, separated by ;",
+    "words to find it by, separated by commas",
+    "the agent of every card: RET to choose; empty, the rules choose",
+    "the agent's model: RET to choose; empty, its default",
+    "the machine its cards' agents run on: RET to choose; empty, Agents run on in Settings",
+];
+
+/// The fields chosen from a menu: the agent, the model and the host.
+const AGENT: usize = 4;
+const MODEL: usize = 5;
+const HOST: usize = 6;
+const BY_RULES: &str = "by the rules";
+const ITS_DEFAULT: &str = "its default";
+const TYPED: &str = "other…  type one";
 
 #[derive(Clone, Debug)]
 pub struct DeliverableEditor {
@@ -203,9 +225,124 @@ impl State {
             self.save_deliverable();
         } else if key.name == "enter" || key.is("e") {
             let at = editor.at;
-            let current = editor.value(at);
-            self.mode = Mode::Typing(Target::DeliverableField(at), Input(current));
+            match at {
+                AGENT => self.deliverable_agent_menu(),
+                MODEL => self.deliverable_model_menu(),
+                HOST => {
+                    self.message = "listing the machines…".to_owned();
+                    self.jobs.push(Job::Machines(None));
+                }
+                _ => {
+                    let current = editor.value(at);
+                    self.mode = Mode::Typing(Target::DeliverableField(at), Input(current));
+                }
+            }
         }
+    }
+
+    fn deliverable_menu(&mut self, title: &str, items: Vec<String>, now: &str, then: Then) {
+        let selected = items
+            .iter()
+            .position(|i| i.split("  ").next() == Some(now))
+            .unwrap_or(0);
+        self.mode = Mode::Menu(Menu {
+            title: title.to_owned(),
+            items,
+            filter: String::new(),
+            selected,
+            then,
+        });
+    }
+
+    fn deliverable_agent_menu(&mut self) {
+        let now = self
+            .work
+            .editor
+            .as_ref()
+            .map(|e| e.value(AGENT))
+            .unwrap_or_default();
+        let mut items = vec![format!("{BY_RULES}  each card's agent as the rules choose")];
+        items.extend(self.agent_names());
+        items.push(TYPED.to_owned());
+        self.deliverable_menu("Agent of every card", items, &now, Then::DeliverableAgent);
+    }
+
+    fn deliverable_model_menu(&mut self) {
+        let Some(editor) = self.work.editor.as_ref() else {
+            return;
+        };
+        let (agent, now) = (editor.value(AGENT), editor.value(MODEL));
+        if agent.is_empty() {
+            self.message = "choose the agent first: a model is an agent's".to_owned();
+            return;
+        }
+        let mut items = vec![format!("{ITS_DEFAULT}  the model {agent} starts with")];
+        items.extend(self.default_model(&agent));
+        if agent == "claude-code" {
+            items.extend(CLAUDE_MODELS.iter().map(|m| (*m).to_owned()));
+        }
+        items.dedup();
+        items.push(TYPED.to_owned());
+        self.deliverable_menu(
+            &format!("Model of {agent}"),
+            items,
+            &now,
+            Then::DeliverableModel,
+        );
+    }
+
+    pub(super) fn deliverable_host_menu(&mut self, machines: &[crate::Machine]) {
+        let Some(now) = self.work.editor.as_ref().map(|e| e.value(HOST)) else {
+            return;
+        };
+        let mut items = vec![
+            format!("{HOST_DEFAULT}  Agents run on, in Settings"),
+            format!("{HOST_LOCAL}  this machine"),
+        ];
+        items.extend(
+            machines
+                .iter()
+                .map(|m| format!("{}  {} · {}", m.host, m.name, m.what)),
+        );
+        items.push(format!("{HOST_TYPED}  type a host"));
+        let now = if now.is_empty() {
+            HOST_DEFAULT.to_owned()
+        } else {
+            now
+        };
+        self.deliverable_menu(
+            "Its cards' agents run on",
+            items,
+            &now,
+            Then::DeliverableHost,
+        );
+    }
+
+    /// An item of the agent, model or host menu of the deliverable edited: its first word.
+    pub(super) fn deliverable_chosen(&mut self, then: &Then, item: &str) {
+        let field = match then {
+            Then::DeliverableAgent => AGENT,
+            Then::DeliverableModel => MODEL,
+            _ => HOST,
+        };
+        let word = item.split("  ").next().unwrap_or_default();
+        let Some(editor) = self.work.editor.as_mut() else {
+            return;
+        };
+        if word == TYPED.split("  ").next().unwrap_or_default() || word == HOST_TYPED {
+            let current = editor.value(field);
+            self.mode = Mode::Typing(Target::DeliverableField(field), Input(current));
+            return;
+        }
+        let value = match word {
+            BY_RULES | ITS_DEFAULT | HOST_DEFAULT => "",
+            other => other,
+        };
+        // Another agent's model is not this one's.
+        if field == AGENT && editor.value(AGENT) != value {
+            editor.set(MODEL, "");
+        }
+        editor.set(field, value);
     }
 
     fn save_deliverable(&mut self) {

@@ -600,13 +600,13 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
     // o asks the host for the machines, then offers them in a menu: its default, this
     // machine, each machine listed and a typed host.
     press(&mut s, "o");
-    assert_eq!(s.take_jobs(), [Job::Machines(CardId(1))]);
+    assert_eq!(s.take_jobs(), [Job::Machines(Some(CardId(1)))]);
     let machines = vec![crate::Machine {
         host: "tailscale:vps".into(),
         name: "vps".into(),
         what: "tailscale ssh".into(),
     }];
-    s.apply(Reply::Machines(CardId(1), machines));
+    s.apply(Reply::Machines(Some(CardId(1)), machines));
     let Mode::Menu(menu) = &s.mode else {
         panic!("{:?}", s.mode)
     };
@@ -625,7 +625,7 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
     // Its last item types one, and a host ssh would read as an option is refused.
     press(&mut s, "o");
     s.take_jobs();
-    s.apply(Reply::Machines(CardId(1), vec![]));
+    s.apply(Reply::Machines(Some(CardId(1)), vec![]));
     press(&mut s, "o t h e r");
     press(&mut s, "enter");
     assert!(matches!(s.mode, Mode::Typing(Target::Host(_), _)));

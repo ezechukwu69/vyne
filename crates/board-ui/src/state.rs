@@ -19,7 +19,9 @@ mod rules;
 mod work;
 
 pub use rules::{FIELDS as RULE_FIELDS, Pane, RuleEditor, RulesTab, RulesView};
-pub use work::{DeliverableEditor, FIELDS as DELIVERABLE_FIELDS, WorkTab, WorkView};
+pub use work::{
+    DeliverableEditor, FIELDS as DELIVERABLE_FIELDS, HINTS as DELIVERABLE_HINTS, WorkTab, WorkView,
+};
 
 /// One keystroke, as the window reads it.
 #[derive(Clone, Debug, Default)]
@@ -140,13 +142,13 @@ pub struct Menu {
 }
 
 /// The words of the host menu that are not hosts.
-const HOST_DEFAULT: &str = "default";
-const HOST_LOCAL: &str = "local";
-const HOST_TYPED: &str = "other…";
+pub(super) const HOST_DEFAULT: &str = "default";
+pub(super) const HOST_LOCAL: &str = "local";
+pub(super) const HOST_TYPED: &str = "other…";
 /// The menu word for an agent's own default model.
-const DEFAULT_MODEL: &str = "default";
+pub(super) const DEFAULT_MODEL: &str = "default";
 /// The model aliases Claude Code's `--model` takes; another model is typed in Settings.
-const CLAUDE_MODELS: &[&str] = &["opus", "sonnet", "haiku"];
+pub(super) const CLAUDE_MODELS: &[&str] = &["opus", "sonnet", "haiku"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Then {
@@ -163,6 +165,10 @@ pub enum Then {
     Host(CardId),
     /// The stage to put this card in.
     Stage(CardId),
+    /// The agent, the model or the host of the deliverable edited.
+    DeliverableAgent,
+    DeliverableModel,
+    DeliverableHost,
 }
 
 impl Menu {
@@ -215,7 +221,8 @@ pub enum Job {
     },
     Detail(CardId),
     /// Lists the machines a card's agent can run on, for its host menu.
-    Machines(CardId),
+    /// The machines an agent can run on, for a card or, with none, the deliverable edited.
+    Machines(Option<CardId>),
     Knowledge {
         project: String,
         query: String,
@@ -294,7 +301,7 @@ pub enum Reply {
     /// The ACP agents Vyne can start, from the host.
     Acp(Vec<AcpAgent>),
     /// The machines for the host menu of a card.
-    Machines(CardId, Vec<crate::Machine>),
+    Machines(Option<CardId>, Vec<crate::Machine>),
     Diff {
         slug: &'static str,
         install: bool,
@@ -790,7 +797,10 @@ impl State {
             Reply::Acp(acp) => self.agents.acp = acp,
             Reply::Machines(card, machines) => {
                 self.message.clear();
-                self.host_menu(card, &machines);
+                match card {
+                    Some(card) => self.host_menu(card, &machines),
+                    None => self.deliverable_host_menu(&machines),
+                }
             }
             Reply::Diff {
                 slug,
@@ -1186,6 +1196,9 @@ impl State {
             Then::Attach(card) => self.attach_chosen(*card, item),
             Then::Host(card) => self.host_chosen(*card, item),
             Then::Stage(card) => self.stage_chosen(*card, item),
+            Then::DeliverableAgent | Then::DeliverableModel | Then::DeliverableHost => {
+                self.deliverable_chosen(then, item);
+            }
             Then::Press(card, keys) => {
                 if let Some((_, key)) = keys.iter().find(|(label, _)| label == item) {
                     let key = key.clone();
@@ -1456,7 +1469,7 @@ impl State {
             });
         } else if key.is("o") {
             self.message = "listing the machines…".to_owned();
-            self.jobs.push(Job::Machines(card));
+            self.jobs.push(Job::Machines(Some(card)));
         } else if key.is("s") {
             self.start_agent(card);
         } else if key.is("u") {

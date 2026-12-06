@@ -592,6 +592,13 @@ fixture = "board-hosts"
 size = "900x700"
 keys = "wait:2500 ctrl-c b s wait:1500 j j j j j j j j j j j j j j j j j j wait:800"
 
+[[scenario]]
+name = "board-deliverable-form"
+about = "The docked Board's new deliverable: short labels, each empty field saying what it holds, and the agent chosen from a menu"
+fixture = "board-hosts"
+size = "1000x760"
+keys = "wait:2500 ctrl-c b d wait:1500 ctrl-x p p wait:500 type(vyne) enter wait:800 n wait:500 j j j j enter wait:600 down down down down down down down down down down down wait:400"
+
 # The terminal UI: `vyne tui` in a pseudo-terminal, read through an emulator. Keys are in Emacs
 # notation here. Compared as text.
 [[scenario]]

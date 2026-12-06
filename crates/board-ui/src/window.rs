@@ -955,22 +955,29 @@ impl Board {
         };
         let room = (f32::from(window.viewport_size().width) - SIDEBAR - 32.).max(120.);
         let visible = menu.visible();
-        let rows = visible.iter().enumerate().take(10).map(|(row, item)| {
-            let chosen = row == menu.selected;
-            div()
-                .id(("menu-row", row))
-                .cursor_pointer()
-                .hover(|d| d.bg(rgb(p.menu_selected)))
-                .on_click(self.act(move |board, _: &ClickEvent, _| board.state.choose_row(row)))
-                .h(p.r(28.))
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .text_size(p.t(13.))
-                .text_color(rgb(if chosen { p.text } else { p.muted }))
-                .when(chosen, |d| d.bg(rgb(p.menu_selected)))
-                .child(div().min_w_0().truncate().child(menu.items[*item].clone()))
-        });
+        // Ten rows show, those around the one chosen.
+        let first = menu.selected.saturating_sub(9);
+        let rows = visible
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(10)
+            .map(|(row, item)| {
+                let chosen = row == menu.selected;
+                div()
+                    .id(("menu-row", row))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(p.menu_selected)))
+                    .on_click(self.act(move |board, _: &ClickEvent, _| board.state.choose_row(row)))
+                    .h(p.r(28.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .text_size(p.t(13.))
+                    .text_color(rgb(if chosen { p.text } else { p.muted }))
+                    .when(chosen, |d| d.bg(rgb(p.menu_selected)))
+                    .child(div().min_w_0().truncate().child(menu.items[*item].clone()))
+            });
         Some(
             div()
                 .id("menu")
