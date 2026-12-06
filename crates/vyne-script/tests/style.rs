@@ -344,13 +344,13 @@ fn a_script_can_define_themes_and_change_settings() {
         17
     );
     faces.retain(|name, _| !name.starts_with("markdown-live-"));
-    // The agenda's, for states, days, tags and warnings: eleven.
+    // The agenda's, for states, days, tags and warnings: twelve.
     assert_eq!(
         faces
             .keys()
             .filter(|name| name.starts_with("agenda-"))
             .count(),
-        11
+        12
     );
     faces.retain(|name, _| !name.starts_with("agenda-"));
     assert_eq!(

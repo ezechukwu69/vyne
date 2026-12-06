@@ -454,6 +454,7 @@
         (%fore "agenda-muted" "#6f788a")
         (%fore "agenda-warning" "#f2c97d")
         (%fore "agenda-late" "#ff7a85")
+        (%back "agenda-panel" "#151821")
         (%fore "link" "#74b8ff" "underline")
         (%fore "markdown-live-bullet" "#6ee7a8")
         (%fore "markdown-live-task" "#6ee7a8")
@@ -559,6 +560,7 @@
         (%fore "agenda-muted" "#737c8d")
         (%fore "agenda-warning" "#805000")
         (%fore "agenda-late" "#b4232c")
+        (%back "agenda-panel" "#f5f6f8")
         (%fore "link" "#1857b0" "underline")
         (%fore "markdown-live-bullet" "#0f7048")
         (%fore "markdown-live-task" "#0f7048")
@@ -598,6 +600,7 @@
 (define-face 'agenda-muted 'foreground "#6f788a")
 (define-face 'agenda-warning 'foreground "#f2c97d")
 (define-face 'agenda-late 'foreground "#ff7a85")
+(define-face 'agenda-panel 'background "#151821")
 ;; The faces of the blame margin, its card and the start screen's title, for a theme that has none
 ;; of its own: the colours of the night theme.
 (for-each

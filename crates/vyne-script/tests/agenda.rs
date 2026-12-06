@@ -62,7 +62,12 @@ fn rows(s: &Server) -> Vec<Vec<String>> {
 fn titles(s: &Server) -> Vec<String> {
     rows(s)
         .iter()
-        .map(|row| row[2].clone())
+        .filter(|row| !row[0].is_empty())
+        // The item cell is the title, then its tags and its warning, two blanks apart.
+        .filter_map(|row| {
+            row.get(2)
+                .map(|cell| cell.split("  ").next().unwrap_or("").to_owned())
+        })
         .filter(|t| !t.is_empty())
         .collect()
 }
@@ -87,11 +92,15 @@ fn the_agenda_lists_the_items_of_notes_and_org_files_by_day() {
         all.iter().any(|row| row[0].ends_with("·  today")),
         "{all:?}"
     );
-    let bill = all.iter().find(|row| row[2] == "Pay the bill").unwrap();
+    let of = |title: &str| {
+        all.iter()
+            .find(|row| row.get(2).is_some_and(|cell| cell.starts_with(title)))
+            .unwrap()
+    };
+    let bill = of("Pay the bill");
     assert_eq!(bill[..2], ["Deadline", "TODO"]);
-    assert_eq!(bill[3], ":home:");
-    let ship = all.iter().find(|row| row[2] == "Ship it").unwrap();
-    assert_eq!(ship[4], "in 2 d");
+    assert!(bill[2].contains(":home:"), "{bill:?}");
+    assert!(of("Ship it")[2].contains("in 2 d"));
 }
 
 /// Puts the cursor of the agenda on the item of a title.

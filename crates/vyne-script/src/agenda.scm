@@ -232,8 +232,13 @@
   (cond [(or (equal? how "late") (equal? how "due")) "agenda-late"]
         [else "agenda-warning"]))
 
+;; A day's heading: one cell, so that it goes across the table; the canvas rules it.
+(define (%agenda-heading key first face)
+  (list key "" first "" #f face))
+
+;; A line of the list that says something under the item column; a blank is one with no text.
 (define (%agenda-blank key first face)
-  (list key "" first "" #f face (list "" "ui-text") (list "" "ui-text") (list "" "ui-text") (list "" "ui-text")))
+  (list key "" "" "" #f face (list "" "ui-text") (list first face)))
 
 ;; The rows of the table for the rows Rust gave, and the items among them.
 (define (%agenda-model-rows rows)
@@ -243,11 +248,14 @@
         (let* ([one (car left)] [kind (car one)] [key (string-append "r" (number->string n))])
           (cond
             [(equal? kind "day")
-             (loop (cdr left) (+ n 1)
-                   (cons (%agenda-blank key
-                                        (if (equal? (caddr one) "1") (string-append (cadr one) "  ·  today") (cadr one))
-                                        (if (equal? (caddr one) "1") "agenda-today" "agenda-day"))
-                         out)
+             (loop (cdr left) (+ n 2)
+                   (append
+                    (list (%agenda-heading key
+                                           (if (equal? (caddr one) "1") (string-append (cadr one) "  ·  today") (cadr one))
+                                           (if (equal? (caddr one) "1") "agenda-today" "agenda-day")))
+                    ;; The space above a day, but for the first.
+                    (if (null? out) (list) (list (%agenda-heading (string-append key "b") "" "ui-text")))
+                    out)
                    items)]
             [(equal? kind "empty")
              (loop (cdr left) (+ n 1) (cons (%agenda-blank key (cadr one) "agenda-muted") out) items)]
@@ -260,9 +268,11 @@
                (loop (cdr left) (+ n 1)
                      (cons (list (string-append "i" (number->string number)) "" (list-ref one 2) "" #f (ink "agenda-time")
                                  (list (list-ref one 5) (%agenda-face (list-ref one 6)))
-                                 (list (list-ref one 7) (ink "ui-text"))
-                                 (list (list-ref one 8) (ink "agenda-tag"))
-                                 (list (list-ref one 9) (%agenda-mark-face (list-ref one 10))))
+                                 ;; The title, its tags right after it, the warning after them.
+                                 (append
+                                  (list (list (list-ref one 7) (ink "ui-text")))
+                                  (if (equal? (list-ref one 8) "") (list) (list (list "  " "ui-text") (list (list-ref one 8) (ink "agenda-tag"))))
+                                  (if (equal? (list-ref one 9) "") (list) (list (list "  " "ui-text") (list (list-ref one 9) (%agenda-mark-face (list-ref one 10)))))))
                            out)
                      (cons one items)))]
             [else (loop (cdr left) n out items)])))))
@@ -368,45 +378,50 @@
 (define (%agenda-keys-row)
   (define (cap key label)
     (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
-  (apply row
-         (cons (list 'gap 1)
-               (append (cap "t" "state") (cap "s" "schedule") (cap "d" "deadline")
-                       (cap "TAB" "fold") (cap "f b" "week") (cap "RET" "open")
-                       (list (%ui-grow))))))
+  (append (cap "t" "state") (cap "s" "schedule") (cap "d" "deadline")
+          (cap "TAB" "fold") (cap "f b" "week") (cap "RET" "open")
+          (list (%ui-grow))))
 
 (define-component "agenda"
   (lambda (state)
     (define outline (hash-ref state 'outline))
     (define count (hash-ref state 'count))
     (define pane (hash 'file (hash-ref outline 'file) 'outline-rows (hash-ref outline 'rows)))
-    (column
-     (list 'gap 0)
-     (framed (list 'border 'none 'padding 1)
-             (row (list 'gap 2)
-                  (text (hash-ref state 'week) 'face 'ui-heading)
-                  (text (hash-ref state 'range) 'face 'ui-muted)))
-     (ui-split
-      'row 94
+    (framed
+     (list 'border 'none 'full #t)
       (framed (list 'border 'none 'padding 1)
-              (ui-table %agenda-model (list "When" "State" "Item" "Tags" "")
-                        'label "Agenda"
-                        'rows (hash-ref state 'rows)
-                        'on-activate "agenda-open"
-                        'on-select "agenda-select"
-                        'focus #t))
-      (framed (list 'border 'none 'padding 1)
-              (apply column
-                     (cons (list 'gap 0)
-                           (cons (text (list (list (if (equal? (hash-ref outline 'file) "") "" (%agenda-basename (hash-ref outline 'file))) "agenda-time")
-                                             (list "  outline" "agenda-muted")))
-                                 (cons (spacer 1) (%agenda-outline-lines pane)))))))
-     (framed (list 'border 'none 'padding 1)
-             (apply row
-                    (append
-                     (list (list 'gap 1))
-                     (list (%agenda-keys-row))
-                     (list (text (string-append " " (number->string count) (if (= count 1) " item " " items ")) 'face 'chip-muted)
-                           (text "Agenda" 'face 'ui-muted)))))))
+              (row (list 'gap 2)
+                   (text (string-append " " (hash-ref state 'week)) 'face 'ui-heading)
+                   (text (hash-ref state 'range) 'face 'ui-muted)))
+      (ui-split
+       'row 94
+       (framed (list 'border 'none 'padding 1 'grow #t)
+               (row (list 'grow #t)
+                    (spacer 1)
+                    (ui-table %agenda-model (list "" "" "")
+                              'label "Agenda"
+                              'rows 1
+                              'grow #t
+                              'on-activate "agenda-open"
+                              'on-select "agenda-select"
+                              'focus #t)))
+       (framed (list 'border 'none 'padding 1 'background 'agenda-panel)
+               (row (list 'gap 0)
+                    (spacer 1)
+                    (apply column
+                           (cons (list 'gap 0)
+                                 (cons (text (list (list (if (equal? (hash-ref outline 'file) "") "" (%agenda-basename (hash-ref outline 'file))) "agenda-time")
+                                                   (list "  outline" "agenda-muted")))
+                                       (cons (spacer 1) (%agenda-outline-lines pane))))))))
+      (framed (list 'border 'none 'background 'agenda-panel)
+               (separator)
+               (apply row
+                      (append
+                       (list (list 'gap 1))
+                       (list (spacer 1))
+                       (%agenda-keys-row)
+                       (list (text (string-append " " (number->string count) (if (= count 1) " item " " items ")) 'face 'chip-muted)
+                             (text "Agenda " 'face 'ui-muted)))))))
   (lambda (state event)
     (when (equal? (ui-event-name event) "tick")
       (%agenda-redraw! (ui-event-context) #f))

@@ -142,9 +142,17 @@ fn piece(
             title,
             border,
             face,
+            background,
         } => {
+            let ground = (!background.is_empty()).then(|| {
+                spot()
+                    .top(y)
+                    .w(w)
+                    .h(h)
+                    .bg(rgb(palette.background(&background)))
+            });
             if border == Border::None {
-                return div().into_any_element();
+                return div().children(ground).into_any_element();
             }
             let colour = rgb(palette.foreground(if face.is_empty() { "border" } else { &face }));
             let card = palette.background("surface");
@@ -173,7 +181,11 @@ fn piece(
                     .text_color(rgb(palette.foreground("ui-muted")))
                     .child(SharedString::from(title))
             });
-            div().child(frame).children(title).into_any_element()
+            div()
+                .children(ground)
+                .child(frame)
+                .children(title)
+                .into_any_element()
         }
         Paint::Rule { across } => {
             let colour = rgb(palette.foreground("border"));
@@ -442,10 +454,11 @@ fn piece(
             };
             let focused = shown.focus == Some(element);
             let table = !columns.is_empty();
-            let height = (one.height as usize).saturating_sub(usize::from(table));
+            let headed = surface::headed(&columns);
+            let height = (one.height as usize).saturating_sub(usize::from(headed));
             let (rows, cursor) = surface::visible(page, height);
             let widths = surface::widths(&columns, rows, one.width as usize);
-            let head = table.then(|| {
+            let head = headed.then(|| {
                 let look = drawing.palette.look(Some("ui-muted"));
                 div()
                     .w(w)
@@ -506,6 +519,14 @@ fn piece(
                     .whitespace_nowrap()
                     .text_color(rgb(look.foreground))
                     .when(by_cell, |row| row.flex().flex_row())
+                    // A heading across the table, such as a day's, has a rule under it.
+                    .when(
+                        table && surface::across(row.cells.len(), &widths) && !cell.text.is_empty(),
+                        |row| {
+                            row.border_b_1()
+                                .border_color(rgb(drawing.palette.foreground("border")))
+                        },
+                    )
                     .children(runs.into_iter().flatten().map(|(text, face)| {
                         let look = drawing.palette.look(Some(if face.is_empty() {
                             "ui-text"

@@ -852,7 +852,12 @@ impl Painter<'_> {
                     title,
                     border,
                     face,
+                    background,
                 } => {
+                    if !background.is_empty() {
+                        let style = self.style(&[background.as_str()]);
+                        self.grid.fill(x, y, w, h, style);
+                    }
                     self.surface_frame(&title, border, &face, (x, y, w, h));
                 }
                 Paint::Rule { across } => {
@@ -1037,14 +1042,15 @@ impl Painter<'_> {
     ) {
         // A table's first line names its columns.
         let table = !columns.is_empty();
-        let (y, h) = if table {
+        let headed = surface::headed(columns);
+        let (y, h) = if headed {
             (y + 1, h.saturating_sub(1))
         } else {
             (y, h)
         };
         let (rows, cursor) = surface::visible(page, h);
         let widths = surface::widths(columns, rows, w);
-        if table {
+        if headed {
             let style = self.style(&["ui-muted"]);
             let head = surface::header(columns, page, &widths);
             self.grid

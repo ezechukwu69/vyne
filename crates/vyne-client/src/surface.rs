@@ -45,6 +45,8 @@ pub enum Paint {
         border: Border,
         /// A face whose colour the border is drawn in; empty for the usual.
         face: String,
+        /// A face whose background fills the box, border or none; empty for none.
+        background: String,
     },
     /// A line along the width of the box, or down its height.
     Rule { across: bool },
@@ -109,7 +111,11 @@ pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize>
         .iter()
         .enumerate()
         .map(|(n, name)| {
-            let cells = rows.iter().filter_map(|row| row.cells.get(n));
+            // A row of one cell goes across the table, and is no column's.
+            let cells = rows
+                .iter()
+                .filter(|row| row.cells.len() > 1 || columns.len() < 2)
+                .filter_map(|row| row.cells.get(n));
             let widest = cells
                 .map(|cell| cell.text.chars().count())
                 .max()
@@ -128,9 +134,26 @@ pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize>
     widths
 }
 
+/// Whether a table names its columns, and so draws a line of the names. One whose names
+/// are all empty does not.
+#[must_use]
+pub fn headed(columns: &[String]) -> bool {
+    columns.iter().any(|name| !name.is_empty())
+}
+
+/// A row of one cell in a table of several columns: it goes across the whole table, as a
+/// heading between its rows does.
+#[must_use]
+pub fn across(cells: usize, widths: &[usize]) -> bool {
+    cells == 1 && widths.len() > 1
+}
+
 /// One line of a table: the cells cut or padded to `widths`.
 #[must_use]
 pub fn line(cells: &[&str], widths: &[usize]) -> String {
+    if across(cells.len(), widths) {
+        return cells[0].to_owned();
+    }
     let parts: Vec<String> = widths
         .iter()
         .enumerate()
@@ -163,6 +186,9 @@ pub fn icon_face(icon: &str, name: &str) -> &'static str {
 #[must_use]
 pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(String, &'a str)> {
     let row = cells.first().map_or("", |cell| cell.face.as_str());
+    if across(cells.len(), widths) {
+        return vec![(cells[0].text.clone(), row)];
+    }
     widths
         .iter()
         .enumerate()
@@ -410,6 +436,12 @@ fn grows(node: &Node) -> bool {
         && node.attributes.get("grow") == Some(&Value::Bool(true))
 }
 
+/// Whether an element in a column takes the height the column has left over: one told to
+/// `grow`, and a split.
+fn grows_tall(node: &Node) -> bool {
+    node.kind == "split" || node.attributes.get("grow") == Some(&Value::Bool(true))
+}
+
 /// A flat button in a row takes the width the others leave, unless it is told to `fit` its
 /// content (a small control at the end of the row, such as a board button).
 fn stretching_flat(node: &Node) -> bool {
@@ -496,7 +528,15 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         "browser" => (0, number(node, "rows", 1000).max(1)),
         "list" | "tree" => (0, number(node, "rows", LIST_ROWS).max(1)),
         // One more than a list: the line of column names.
-        "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
+        "table" => {
+            let named = match node.attributes.get("columns") {
+                Some(Value::List(names)) => names
+                    .iter()
+                    .any(|name| matches!(name, Value::Text(name) if !name.is_empty())),
+                _ => true,
+            };
+            (0, number(node, "rows", LIST_ROWS).max(1) + u32::from(named))
+        }
         "progress" => (0, 1),
         "button" | "link" | "toggle" | "field" | "choice" => {
             (measure(&control_text(node)) as u32, 1)
@@ -801,7 +841,7 @@ fn place(
             let mut at = x;
             for (child, &(w, h)) in children.iter().zip(&sizes) {
                 let w = if stretches(child) { share } else { w };
-                let h = if matches!(child.kind.as_str(), "separator" | "box") {
+                let h = if matches!(child.kind.as_str(), "separator" | "box") || grows_tall(child) {
                     height
                 } else {
                     h.min(height)
@@ -824,8 +864,31 @@ fn place(
             let gap = number(node, "gap", 0);
             let align = text_of(node, "align").unwrap_or("start");
             let mut at = y;
-            for child in stacked_nodes(node) {
-                let (w, h) = natural(child, width, false, measure);
+            let children: Vec<&Node> = stacked_nodes(node).collect();
+            // The height a column has beyond what its elements need goes to those that grow.
+            let sizes: Vec<u32> = children
+                .iter()
+                .map(|child| natural(child, width, false, measure).1)
+                .collect();
+            let used = sizes.iter().sum::<u32>()
+                + gap * u32::try_from(children.len()).unwrap_or(0).saturating_sub(1);
+            let tall = u32::try_from(children.iter().filter(|child| grows_tall(child)).count())
+                .unwrap_or(0);
+            let extra = if tall > 0 {
+                height.saturating_sub(used)
+            } else {
+                0
+            };
+            let mut left_over = extra;
+            let mut growing = tall;
+            for child in children {
+                let (w, mut h) = natural(child, width, false, measure);
+                if grows_tall(child) {
+                    let more = left_over / growing.max(1);
+                    h += more;
+                    left_over -= more;
+                    growing -= 1;
+                }
                 let w = if fills(child) { width } else { w.min(width) };
                 let left = match align {
                     "center" => x + (width - w) / 2,
@@ -841,6 +904,7 @@ fn place(
                 title: text_of(node, "title").unwrap_or_default().to_owned(),
                 border: border(node),
                 face: text_of(node, "face").unwrap_or_default().to_owned(),
+                background: text_of(node, "background").unwrap_or_default().to_owned(),
             });
             let edge = edge(node);
             let inside = (
@@ -873,7 +937,15 @@ pub fn layout(root: &Node, columns: u32, rows: u32, measure: Measure) -> Vec<Pla
     } else {
         0
     };
-    let height = if follow { height } else { height.min(rows) };
+    // A root marked `full` takes the whole surface, so that what grows in it has room.
+    let full = root.attributes.get("full") == Some(&Value::Bool(true));
+    let height = if follow {
+        height
+    } else if full {
+        rows
+    } else {
+        height.min(rows)
+    };
     place(root, (0, 0, columns, height), measure, &mut out);
     out.retain_mut(|placed| {
         if placed.y < over {
@@ -947,6 +1019,46 @@ mod tests {
         assert_eq!(at(&placed, "a"), (0, 2, 1, 1));
         // After a, a gap, a spacer of three and another gap.
         assert_eq!(at(&placed, "b"), (8, 2, 1, 1));
+    }
+
+    #[test]
+    fn a_full_root_gives_what_is_left_to_what_grows() {
+        let panel = node(
+            "box",
+            &[("padding", Value::Integer(1)), ("grow", Value::Bool(true))],
+            vec![node(
+                "row",
+                &[("grow", Value::Bool(true))],
+                vec![text("body")],
+            )],
+        );
+        let tree = node(
+            "box",
+            &[
+                ("border", Value::Text("none".into())),
+                ("full", Value::Bool(true)),
+            ],
+            vec![
+                node(
+                    "box",
+                    &[
+                        ("border", Value::Text("none".into())),
+                        ("padding", Value::Integer(1)),
+                    ],
+                    vec![text("head")],
+                ),
+                node("split", &[], vec![panel, text("side")]),
+                text("foot"),
+            ],
+        );
+        let placed = layout(&tree, 40, 20, count);
+        let boxes: Vec<_> = placed
+            .iter()
+            .map(|p| (p.x, p.y, p.width, p.height))
+            .collect();
+        assert_eq!(at(&placed, "foot").1, 19, "{boxes:?}");
+        let body = at(&placed, "body");
+        assert!(body.1 >= 1, "{body:?}");
     }
 
     #[test]
@@ -1038,6 +1150,7 @@ mod tests {
             title: "Load".into(),
             border: Border::Line,
             face: String::new(),
+            background: String::new(),
         };
         assert_eq!(placed[0].paint, frame);
         assert_eq!((placed[0].width, placed[0].height), (30, 3));
