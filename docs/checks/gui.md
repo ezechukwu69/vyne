@@ -76,7 +76,7 @@ appearances = ["dark", "light"]   # dark if left out
 mask = [[895, 115, 70, 200]]      # x, y, width, height of what changes with the day
 ```
 
-Keys are GPUI's notation (`ctrl-x`, `alt-x`, `enter`, `down`), a click is `click:X,Y`, a drag
+Keys are GPUI's notation (`ctrl-x`, `alt-x`, `enter`, `down`), a click is `click:X,Y` (`right-click:X,Y` with the right button), a drag
 `drag:X,Y:X,Y` (pixels), `type(some text)` types a text, `wait:MS` waits, and
 `wait-for:TEXT` (`+` is a space) waits until a window or the message area shows the text.
 Prefer `wait-for` to `wait`: git and the forge run in the background, and a key pressed

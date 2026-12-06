@@ -27,19 +27,21 @@ pub(super) struct Posted {
 const SCRIPT: &str =
     r#"window.vyne = { postMessage: (text) => window.ipc.postMessage(String(text)) };"#;
 
-/// Added to [`SCRIPT`] where the element names `on-link`: stops a click on a web link
-/// (Enter on a link is a click too) so that Vyne asks where to open it, as it does for
+/// Added to [`SCRIPT`] where the element names `on-link`: stops a click or a right click on
+/// a web link (Enter on a link is a click too) so that Vyne asks where to open it, as it does for
 /// links elsewhere. A link is told with [`LINK`] before it; a page could send that itself,
 /// which only asks the same question. Without `on-link` a link is followed in the page.
 const LINKS: &str = r#"
-document.addEventListener("click", (event) => {
+const ask = (event) => {
   const link = event.target instanceof Element && event.target.closest("a[href]");
-  if (!link || event.defaultPrevented || event.button !== 0) return;
+  if (!link || event.defaultPrevented || (event.type === "click" && event.button !== 0)) return;
   const href = link.href;
   if (!/^https?:\/\//.test(href)) return;
   event.preventDefault();
   window.ipc.postMessage("\uE000link:" + href);
-}, true);"#;
+};
+document.addEventListener("click", ask, true);
+document.addEventListener("contextmenu", ask, true);"#;
 
 /// What starts a message from [`LINKS`] that a link was chosen: a character of private
 /// use, as the channel cuts a message at a NUL.

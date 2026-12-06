@@ -45,6 +45,6 @@ macOS-only dependency of `vyne-gui`. The view is taken out of the window's own v
 handed to GPUI's `NativeView`, so that popups and the command menu are drawn over it as the
 spike showed. `NativeView::new` is an `unsafe fn`, so `vyne-gui` denies unsafe code
 instead of forbidding it, and the one call is allowed in `app/browser.rs` with a safety
-comment (the owner agreed to exactly that one). Not reserved yet: `NativeView::reserve_action`
-for the keys the editor needs while a page has the keyboard; clicking outside the page gives
-the keyboard back. Not seen in a real window.
+comment (the owner agreed to exactly that one). The keys the editor needs while a page has
+the keyboard are kept by a script in the page, which sends them back, not by
+`NativeView::reserve_action` (built 2026-12-04, not yet seen in a window).
