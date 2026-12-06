@@ -11566,6 +11566,8 @@
              (vc-forge-compose-close! cx)
              (vc-forge-act! cx root "pull" 0 (car parts) (cadr parts)
                             (string-append head " " onto " " (if draft "draft" "ready")) key)])]
+         [(and (equal? kind "merge") (not (hash-try-get vc-forge-writing "sha")))
+          (message! cx "The pull request is still being read")]
          [(equal? kind "merge")
           (define method (hash-ref vc-forge-writing "method"))
           (define branch (hash-ref vc-forge-writing "head"))
@@ -11716,7 +11718,14 @@
        (define base vc-forge-base)
        (set! vc-forge-merging (hash "root" root "number" number "method" method
                                     "delete" (if (member "--delete-branch" arguments) #t #f)))
-       (message! cx "Reading the pull request...")
+       ;; A task's command may not open a file, so the message is opened now and filled in
+       ;; when the pull request has been read.
+       (let ([existing (buffer-id cx "FORGE_EDITMSG")])
+         (when existing (discard-buffer! cx existing (buffer-version cx existing))))
+       (set! vc-forge-writing (hash "root" root "kind" "merge" "number" number
+                                    "key" (string-append "merge " (number->string number)) "buffer" (buffer-name cx)))
+       (set-buffer-text! cx "FORGE_EDITMSG" "# Reading the pull request...\n")
+       (display-buffer cx "FORGE_EDITMSG")
        (vc-forge-task! cx "vc forge merge" "vc-forge-merge-read" root
                        (lambda () (forge-merge-facts root hosts base number)))])))
 
@@ -11732,13 +11741,18 @@
        (define number (hash-ref vc-forge-merging "number"))
        (define method (hash-ref vc-forge-merging "method"))
        (define title (string-append (list-ref facts 1) " (#" (number->string number) ")"))
-       (vc-forge-compose!
-        cx root "merge" number
-        (string-append "# #" (number->string number) " " (list-ref facts 1)
-                       "\n# " (list-ref facts 5) " · " (list-ref facts 4)
-                       "\n# " (cond [(equal? method "squash") "Squash"] [(equal? method "rebase") "Rebase (no message is sent)"] [else "Merge commit"])
-                       " into " (list-ref facts 2) ": the commit message")
-        (string-append title "\n\n" (list-ref facts 6)))
+       (define key (string-append "merge " (number->string number)))
+       (define kept (with-handler (lambda (failure) "") (forge-draft root key)))
+       (define heading
+         (string-append "# #" (number->string number) " " (list-ref facts 1)
+                        "\n# " (list-ref facts 5) " · " (list-ref facts 4)
+                        "\n# " (cond [(equal? method "squash") "Squash"] [(equal? method "rebase") "Rebase (no message is sent)"] [else "Merge commit"])
+                        " into " (list-ref facts 2) ": the commit message"))
+       (if (buffer-id cx "FORGE_EDITMSG")
+           (set-buffer-text! cx "FORGE_EDITMSG"
+                             (string-append heading "\n# These heading lines are left out. C-c C-c sends it, C-c C-k keeps it as a draft.\n\n"
+                                            (if (equal? kept "") (string-append title "\n\n" (list-ref facts 6)) kept) "\n"))
+           (message! cx "The merge message was closed before the pull request was read"))
        (for-each (lambda (pair) (set! vc-forge-writing (hash-insert vc-forge-writing (car pair) (cadr pair))))
                  (list (list "sha" (list-ref facts 0)) (list "base" (list-ref facts 2)) (list "head" (list-ref facts 3))
                        (list "method" method) (list "delete" (hash-ref vc-forge-merging "delete"))))])))
@@ -11792,6 +11806,10 @@
     (ui-model-set! cx vc-forge-notes-name "notes"
                    (append (vc-forge-note-group "head:needs" "Needs you" (filter vc-forge-needs? notes))
                            (vc-forge-note-group "head:updates" "Updates" (filter (lambda (n) (not (vc-forge-needs? n))) notes))))
+    (let ([kept (with-handler (lambda (failure) "") (ui-model-cursor cx vc-forge-notes-name "notes"))]
+          [ordered (append (filter vc-forge-needs? notes) (filter (lambda (n) (not (vc-forge-needs? n))) notes))])
+      (when (and (pair? ordered) (not (member kept (map car ordered))))
+        (ui-model-view! cx vc-forge-notes-name "notes" (car (car ordered)) (list))))
     (ui-set-state! cx vc-forge-notes-name
                    (hash 'what "forge-notes" 'root root
                          'title (string-append "From " (vc-forge-forge-name records) " (" (list-ref (vc-forge-repo records) 1) ")"

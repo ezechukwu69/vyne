@@ -165,6 +165,18 @@ fn answer(
         ("GET", "/repos/acme/widgets/issues/88/comments") => json!([
             {"user": {"login": "sam"}, "body": "# Seen\nStatus now runs on a task.", "created_at": "2026-12-02T10:00:00Z"}]),
         ("POST", "/repos/acme/widgets/issues/88/comments") => json!({"id": 1}),
+        ("GET", "/notifications") => json!([
+            {"id": "5", "reason": "review_requested", "unread": true, "updated_at": "2026-12-05T10:00:00Z",
+             "repository": {"full_name": "acme/widgets"},
+             "subject": {"type": "PullRequest", "title": "Fix the bug", "url": "https://api.github.com/repos/acme/widgets/pulls/7"}},
+            {"id": "6", "reason": "mention", "unread": true, "updated_at": "2026-12-05T09:00:00Z",
+             "repository": {"full_name": "acme/widgets"},
+             "subject": {"type": "Issue", "title": "Status is slow", "url": "https://api.github.com/repos/acme/widgets/issues/88"}}]),
+        ("DELETE", "/notifications/threads/5") => json!({}),
+        ("POST", "/repos/acme/widgets/pulls") => json!({"number": 9}),
+        ("PATCH", "/repos/acme/widgets/issues/88") => json!({}),
+        ("PUT", "/repos/acme/widgets/pulls/7/merge") => json!({"merged": true}),
+        ("DELETE", "/repos/acme/widgets/git/refs/heads/feature") => json!({}),
         ("GET", "/repos/acme/widgets/pulls") => json!([{"number": 7}]),
         ("GET", "/repos/acme/widgets/pulls/7") => json!({
             "title": "Fix \u{1b}[31mthe\u{1b}[0m bug", "body": "Line one\nline two", "user": {"login": "alice"},
@@ -3210,4 +3222,130 @@ fn lists_are_read_into_a_store_that_opens_offline_and_a_comment_is_sent_only_whe
             .unwrap()
             .contains("Tried it.")
     });
+}
+
+#[test]
+fn notifications_are_marked_done_and_a_merge_is_edited_asked_and_sent_with_the_head_seen() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-merge");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+
+    // The notifications: what needs you is above the updates, and d takes one away.
+    s.run("N");
+    let notes = "*forge: notifications*";
+    until(&mut s, |s| rows_of(s, notes, "notes").len() == 4);
+    let rows = rows_of(&s, notes, "notes");
+    assert!(rows[1].contains("review requested"), "{rows:?}");
+    s.run("d");
+    until(&mut s, |s| rows_of(s, notes, "notes").len() == 2);
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(method, path, _)| method == "DELETE" && path == "/notifications/threads/5")
+    );
+    s.run("q");
+
+    // The merge: nothing is sent until the message was edited and the question answered.
+    let puts = |bodies: &Mutex<Vec<Sent>>| {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(method, path, _)| method == "PUT" && path.ends_with("/merge"))
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    s.run("M");
+    s.run("m");
+    until(&mut s, |s| {
+        buffer_text(s, "FORGE_EDITMSG").is_some_and(|text| text.contains("Fix the bug (#7)"))
+    });
+    assert!(
+        buffer_text(&s, "FORGE_EDITMSG")
+            .unwrap()
+            .contains("Fix the bug (#7)")
+    );
+    s.run("C-c C-c");
+    assert!(puts(&bodies).is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| !puts(&bodies).is_empty());
+    let sent: Value = serde_json::from_str(&puts(&bodies)[0]).unwrap();
+    assert_eq!(sent["sha"], "c3");
+    assert_eq!(sent["merge_method"], "merge");
+    assert_eq!(sent["commit_title"], "Fix the bug (#7)");
+}
+
+#[test]
+fn a_pull_request_is_begun_from_the_branch_and_an_issue_is_closed_only_after_asking() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-create");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+    let sent = |bodies: &Mutex<Vec<Sent>>, method: &str, path: &str| {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, p, _)| m == method && p == path)
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    s.run("c");
+    open_asked(&mut s);
+    let text = buffer_text(&s, "FORGE_EDITMSG").unwrap();
+    assert!(text.contains("not pushed as it is: push first"), "{text}");
+    assert!(text.contains("Base: main\nDraft: no"), "{text}");
+    s.run("C-c C-c");
+    s.settle();
+    let heard = s.heard();
+    assert!(
+        heard.iter().any(|line| line.contains("push it first")),
+        "{heard:?}"
+    );
+    git(&r, &["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+    s.run("C-c C-c");
+    assert!(sent(&bodies, "POST", "/repos/acme/widgets/pulls").is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        !sent(&bodies, "POST", "/repos/acme/widgets/pulls").is_empty()
+    });
+    let made: Value =
+        serde_json::from_str(&sent(&bodies, "POST", "/repos/acme/widgets/pulls")[0]).unwrap();
+    assert_eq!(
+        (
+            made["head"].as_str(),
+            made["base"].as_str(),
+            made["title"].as_str()
+        ),
+        (Some("feature"), Some("main"), Some("feature"))
+    );
+    assert_eq!(made["draft"], false);
+
+    // An issue is closed from its own screen, and not before the question is answered.
+    s.run("t");
+    s.run("RET");
+    until(&mut s, |s| {
+        buffer_text(s, "*forge: #88*").is_some_and(|text| text.contains("runs on a task"))
+    });
+    s.run("x");
+    assert!(sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88").is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        !sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88").is_empty()
+    });
+    assert_eq!(
+        sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88")[0],
+        r#"{"state":"closed"}"#
+    );
 }
