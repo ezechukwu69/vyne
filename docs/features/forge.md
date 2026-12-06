@@ -82,7 +82,7 @@ a heading.
 `vc-review-mode` (D2a). Everything is text with a row for each line (`vc-review-layout`): the
 rows say what a line stands for, so that keys act on it. The header is three lines (`#N  title  state  Forge host/owner/repo`,
 `head → base  by author  K files · +a −d`, the checks counted), then `▸ details` (folded
-by default; description, commits, each check), then each file as `▾ path  ✓ viewed` or
+by default; a card of reviewers, labels, checks and merge, then description and commits), then each file as `▾ path  ✓ viewed` or
 `○ not viewed · N threads`. Threads are lines under the changed line they are on (the last
 line of a range): `("thread" id)` rows for the comments and `("pending" id thread)` rows for
 your pending replies, `("pending" id "")` for a pending comment. RIGHT is a line of the new text,
@@ -282,7 +282,9 @@ All are reads, GET only; nothing is sent but by submitting. The token stays in R
   carried headers there), or for a check that is no job the check run's output and annotations;
   GitLab's `/jobs/ID/trace`; Forgejo says it keeps no log of a status. `digest` reads a log: strips the
   CI timestamps, finds errors and warnings and the `-->` place under them, errors first, at most 40
-  problems and the last 5000 lines. RET on a place shows it in the diff.
+  problems and the last 5000 lines. RET on a place shows it in the diff. `R` asks, then
+  `Forge::rerun` runs the failed ones again (GitHub: the failed jobs of each Actions run; GitLab: each
+  job; Forgejo cannot).
 - **Commits** (`m`, or RET on a commit in the details; n and p step, A is the whole pull request).
   `Forge::commit_files` reads one commit's files, oldest first.
 - **Since my last review** (`w`). `Forge::compare_files` from the commit of your last submitted review to the

@@ -1300,6 +1300,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: false,
             line: None,
@@ -1311,6 +1312,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: true,
             line: None,
@@ -1327,6 +1329,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: true,
             line: Some(line),
@@ -1346,6 +1349,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: true,
             line: Some(line),
@@ -1462,6 +1466,10 @@ impl Context {
     pub(crate) fn run_code_action(self, key: usize) -> Result<(), String> {
         let key = key as u64;
         self.act(Action::RunAction { key })
+    }
+
+    pub(crate) fn follow_link(self) -> Result<(), String> {
+        self.act(Action::FollowLink)
     }
 
     pub(crate) fn show_signature(self) -> Result<(), String> {
@@ -1961,8 +1969,9 @@ impl Context {
         self.act(Action::Ui(UiAction::Filter { name, model, text }))
     }
 
-    pub(crate) fn ui_popup(self, name: String) -> Result<(), String> {
-        self.act(Action::Ui(UiAction::Popup { name }))
+    pub(crate) fn ui_popup(self, name: String, above: bool, back: isize) -> Result<(), String> {
+        let back = u32::try_from(back).unwrap_or(0);
+        self.act(Action::Ui(UiAction::Popup { name, above, back }))
     }
 
     pub(crate) fn ui_focused_kind(self) -> Result<String, String> {
@@ -2117,7 +2126,18 @@ impl Context {
         name: String,
         text: String,
         links: Vec<Vec<usize>>,
+        follows: Vec<Vec<String>>,
     ) -> Result<(), String> {
+        if links.len() != follows.len() {
+            return Err("each link needs a target and a command".to_owned());
+        }
+        let follows = follows
+            .into_iter()
+            .map(|follow| match <[String; 2]>::try_from(follow) {
+                Ok([target, command]) => Ok((target, command)),
+                Err(_) => Err("each link needs a target and a command".to_owned()),
+            })
+            .collect::<Result<_, _>>()?;
         let mut after = 0;
         let links = links
             .into_iter()
@@ -2138,6 +2158,7 @@ impl Context {
             name,
             text,
             links,
+            follows,
             faces: Vec::new(),
             keep_lines: false,
             line: None,
@@ -2162,6 +2183,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines,
             line: None,
@@ -2187,6 +2209,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: None,
@@ -2203,6 +2226,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: None,
@@ -2225,6 +2249,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: Some(line),

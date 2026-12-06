@@ -16,6 +16,10 @@
 //! `scaled` for a client that draws scaled faces, so the server weighs each line, and
 //! `scaled-off` for one that does not.
 //!
+//! The scenarios `spelling` and `spelling-off` type in a text file of misspelled words,
+//! pausing between bursts so that the spelling check runs beside the next, with the
+//! check on and off.
+//!
 //! The scenario `commands` instead times Vyne's own heavier commands, run one after
 //! another, to show how long they take and how long the collector holds them up.
 
@@ -108,6 +112,11 @@ impl FileStore for Files {
         }
         if path.extension().is_some_and(|found| found == "md") {
             return Ok((path.into(), Some(mixed().into_bytes())));
+        }
+        if path.extension().is_some_and(|found| found == "txt") {
+            // Three words in a line that a dictionary lacks, so that a pause has work.
+            let line = "A lien of ordinary lenth, such as sorce code has.\n";
+            return Ok((path.into(), Some(line.repeat(10_000).into_bytes())));
         }
         let line = "A line of ordinary length, such as source code has.\n";
         Ok((path.into(), Some(line.repeat(10_000).into_bytes())))
@@ -272,19 +281,66 @@ fn scaled(server: &Server, scaled_faces: bool, seconds: u64) -> Result<(), Box<d
     std::process::exit(0);
 }
 
+/// Types the letters of a word with the completion list open and takes them back, and
+/// types into the `M-x` prompt, timing each key: the candidates are drawn at every one.
+fn popups(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
+    let (mut completing, mut prompting) = (Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        for key in ["d", "e", "f", "i", "n", "e"] {
+            completing.push(typist.press(key)?);
+            thread::sleep(PACE);
+        }
+        for _ in 0..6 {
+            typist.press("DEL")?;
+        }
+        typist.press("M-x")?;
+        for key in ["d", "e", "s", "c", "r", "i", "b", "e"] {
+            prompting.push(typist.press(key)?);
+            thread::sleep(PACE);
+        }
+        typist.press("C-g")?;
+    }
+    report("popup", "completion", completing);
+    report("popup", "M-x", prompting);
+    std::process::exit(0);
+}
+
+/// Types bursts of letters in a text buffer whose lines are full of misspellings, each
+/// burst starting as the pause after the one before runs the spelling check beside it.
+fn spelling(typist: &mut Typist, seconds: u64, name: &str) -> Result<(), Box<dyn Error>> {
+    let open = Request::Open {
+        path: "/notes.txt".into(),
+    };
+    typist.send(open, |view| view.opening.is_none())?;
+    let mut letters = Vec::new();
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        for _ in 0..20 {
+            letters.push(typist.press("h")?);
+            thread::sleep(PACE);
+        }
+        // The server's pause is half a second.
+        thread::sleep(Duration::from_millis(505));
+    }
+    report(name, "letter", letters);
+    std::process::exit(0);
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let scenario = args.next().ok_or("name a scenario")?;
     let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
     let background = match scenario.as_str() {
-        "quiet" | "stalled" | "commands" | "scaled" | "scaled-off" => "",
+        "quiet" | "stalled" | "commands" | "popup" | "scaled" | "scaled-off" | "spelling" => "",
+        "spelling-off" => "(set-setting-for! (list 'mode 'text-mode) 'spell-check #f)",
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
         "tasks" => TASKS,
         "hooks" => HOOKS,
         _ => {
             return Err(
-                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, scaled, scaled-off".into(),
+                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, popup, scaled, scaled-off, spelling, spelling-off".into(),
             );
         }
     };
@@ -308,6 +364,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if scenario == "tasks" {
         typist.press("C-j")?;
+    }
+    if scenario.starts_with("spelling") {
+        return spelling(&mut typist, seconds, &scenario);
+    }
+    if scenario == "popup" {
+        return popups(&mut typist, seconds);
     }
     if scenario == "commands" {
         return commands(&mut typist, seconds);

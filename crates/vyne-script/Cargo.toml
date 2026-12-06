@@ -16,6 +16,8 @@ steel-core = { version = "=0.8.3", features = ["sync"] }
 # To read users' definitions before they are evaluated.
 steel-parser = "=0.8.3"
 ureq = { workspace = true }
+# Hunspell-compatible spelling (MPL-2.0): docs/decisions/0031-spelling.md.
+spellbook = "=0.4.2"
 serde_json = "1.0.150"
 board-core = { path = "../board-core" }
 vyne-acp = { path = "../vyne-acp" }

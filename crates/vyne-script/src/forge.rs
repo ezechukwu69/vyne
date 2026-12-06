@@ -252,6 +252,10 @@ pub(crate) trait Forge {
     fn check_log(&self, _check: &Check) -> Result<String, String> {
         Err("this forge keeps no logs of its checks".to_owned())
     }
+    /// Starts the failed checks again, and says what was started.
+    fn rerun(&self, _failed: &[Check]) -> Result<String, String> {
+        Err("this forge's API cannot re-run checks: open their pages with o".to_owned())
+    }
     /// What one commit of the pull request changed.
     fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String>;
     /// What changed from one commit to another, directly (not from their merge base), or
@@ -733,7 +737,6 @@ fn answer(response: Response) -> Result<Value, String> {
             .map(|(_, value)| value.as_str())
     };
     match response.status {
-        204 | 205 => Ok(Value::Null),
         200..=299 if response.body.is_empty() => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| "GitHub's answer could not be read".to_owned()),
@@ -1189,6 +1192,30 @@ impl Forge for GitHub {
             return Err("the pull request was force-pushed since your review, so the commit you reviewed is not part of its history now and GitHub cannot tell what changed since it".to_owned());
         }
         Ok(listed_files(&got))
+    }
+
+    /// Re-runs the failed jobs of each Actions run that a failed check belongs to.
+    fn rerun(&self, failed: &[Check]) -> Result<String, String> {
+        let mut runs: Vec<&str> = failed
+            .iter()
+            .filter_map(|check| check.url.split_once("/actions/runs/"))
+            .filter_map(|(_, rest)| rest.split('/').next())
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            .collect();
+        runs.sort_unstable();
+        runs.dedup();
+        if runs.is_empty() {
+            return Err("none of the failed checks is a run of GitHub Actions".to_owned());
+        }
+        for run in &runs {
+            let path = format!("{}/actions/runs/{run}/rerun-failed-jobs", self.prefix());
+            self.post(&path, &json!({}))?;
+        }
+        Ok(format!(
+            "Asked GitHub to re-run the failed jobs of {} run{}",
+            runs.len(),
+            if runs.len() == 1 { "" } else { "s" }
+        ))
     }
 
     /// The log of the job that ran a check (a check run is a job's number); else what the
@@ -1907,6 +1934,24 @@ pub(crate) fn register(engine: &mut Engine) {
         |root: String, hosts: String, base: String, token: String| {
             in_task("forge-keep-token")?;
             keep_token(root_of(&root)?, &hosts, &base, &token)
+        },
+    );
+    // Starts failed checks again, given their ids and pages in turn; says what was started.
+    engine.register_fn(
+        "forge-check-rerun",
+        |root: String, hosts: String, base: String, ids: Vec<String>, urls: Vec<String>| {
+            in_task("forge-check-rerun")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            let failed: Vec<Check> = ids
+                .into_iter()
+                .zip(urls)
+                .map(|(id, url)| Check {
+                    id,
+                    url,
+                    ..Check::default()
+                })
+                .collect();
+            forge.rerun(&failed)
         },
     );
     // Where a token for the repository's forge may come from, and which of those hold one

@@ -34,29 +34,26 @@
 (define (%link name)
   (string-append %link-start name %link-end))
 
-;; A page without its marks, and where in it, in bytes, the links are.
-(define (%unmarked cx page)
+;; A page's text and links, as parts for set-linked-text!. A link runs help-follow, as
+;; RET on it does.
+(define (%linked-parts page)
   (define parts (split-many page %link-start))
-  (let loop ([parts (cdr parts)]
-             [pieces (list (car parts))]
-             [at (text-size cx (car parts))]
-             [links (list)])
-    (if (null? parts)
-        (list (apply string-append (reverse pieces)) (reverse links))
-        (let* ([split (split-many (car parts) %link-end)]
-               [name (car split)]
-               [rest (string-join (cdr split) "")]
-               [end (+ at (text-size cx name))])
-          (loop (cdr parts)
-                (cons rest (cons name pieces))
-                (+ end (text-size cx rest))
-                (cons (list at end) links))))))
+  (cons (car parts)
+        (apply append
+               (map (lambda (part)
+                      (define split (split-many part %link-end))
+                      (list (ui-link (car split) (car split) 'on-activate "help-follow")
+                            (string-join (cdr split) "")))
+                    (cdr parts)))))
+
+;; A page without its marks.
+(define (%unmarked page)
+  (apply string-append (split-many (apply string-append (split-many page %link-start)) %link-end)))
 
 (font-lock! "help-headings" (list "name" %help-buffer) "^[A-Z][A-Za-z ]*:$" 'help-heading)
 
 (define (%help-show cx page)
-  (define plain (%unmarked cx page))
-  (%set-linked-text! cx %help-buffer (car plain) (car (cdr plain)))
+  (set-linked-text! cx %help-buffer (%linked-parts page))
   (display-buffer cx %help-buffer))
 
 ;; Higher than other popups at the bottom, as there is more to read.
@@ -478,7 +475,7 @@
         [else (show-markdown-at-cursor!
                 cx
                 (string-append "~~~text\n"
-                               (car (%unmarked cx (string-join pages "\n")))
+                               (%unmarked (string-join pages "\n"))
                                "\n~~~"))]))
 
 (define-command "describe-at-cursor" "help"

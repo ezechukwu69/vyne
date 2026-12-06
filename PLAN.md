@@ -412,8 +412,9 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
 - M24: Scheme lays out windows, mode line and minibuffer (L; M20).
 - M14: per-face font family and size (M; the owner decides on the cell grid); the rest
   of frame and widgets (M).
-- M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
-  agree to).
+- M29: spelling is built (done 2026-12-06); what is left is `zw`, `zug` and spell files,
+  and a dictionary for any other language, which Vyne does not fetch (the owner
+  downloads one and gives it as `spell-language`).
 - M12: Linux and Windows (L; Linux follows M34, Windows M49). Pages' events, link clicks
   in pages and `'script` were seen, and the events fixed, on 2026-12-03.
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
@@ -785,13 +786,10 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       `K` does), author avatars on the author line and on thread cards; review-checks as a list with
       durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
       (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
-- [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
-      picker's `m` choices for ACP agents (their mode is set in the panel), intra-line word highlights
-      on changed lines, the review header's details block as the design's labelled card, the
-      sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
+- [ ] The rest of the design: flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
-      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)
@@ -1908,10 +1906,25 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       :ldiagnostics with ]l and [l, and [a tag stack](docs/site/evil.md#tags) on C-] and
       C-t over the language server or a ctags file; there is no :lmake; tested by a
       script of keys while a server runs, not tried by hand or seen in a window)
-- [ ] Spelling, ]s, z= and the rest: needs a dictionary dependency, which waits for the
-      owner's permission (the rest of the old item, done 2026-12-03: [n and ]n in every state,
-      and CTRL-W H, J, K and L move the window you are in to that edge where no popup is
-      up, and the popup where one is)
+- [x] Spelling, ]s, z= and the rest (done 2026-12-06 with the two additions the owner
+      approved the same day, the `spellbook` crate and the SCOWL `en_US` Hunspell
+      dictionary, [with their notices](docs/spelling-notices.md) and
+      [decision 0031](docs/decisions/0031-spelling.md); [the user page](docs/site/spelling.md)
+      and [the feature page](docs/features/spelling.md) say it: words in sight are
+      checked as you pause (at most 3,000, beside typing, which showed no delay in a
+      debug build), underlined in the new face `misspelling`; `M-g w`/`M-g W` (`]s`,
+      `[s`), `M-$` (`z=`) with a menu of corrections, adding the word to a dictionary
+      in the state directory (`zg`) and ignoring it (`zG`); in text, Markdown and Git
+      commit buffers the whole text, and in code, once `spell-check` is on, only
+      comments and strings, by `spell-scopes`; `spell-language` takes the path of any
+      Hunspell `.aff` or `.dic`. The decision is that no dictionary but `en_US` is
+      downloaded. Not built: grammar checking (it needs a language server for it),
+      phonetic suggestions, `zw`, `zug`, `:spellgood` and spell files, and Markdown's
+      code blocks are not told from prose. Tested by a script of keys while a server
+      runs, the checker's own tests, drawn windows and a terminal; not tried by hand) (the rest of
+      the old item, done 2026-12-03: [n and ]n in every state, and CTRL-W H, J, K and L
+      move the window you are in to that edge where no popup is up, and the popup where
+      one is)
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including
@@ -2358,24 +2371,46 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       were already moved by their milestones)
 - [x] Directory editor (M3): the tree explorer is a `ui-tree` surface in the side panel (done 2026-12-02; the
       dired-style listing stays text, since its names are edited in place, see the inventory)
-- [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
-      links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
-      the framework's `ui-link` element. Looked at 2026-12-06 and left as text: `ui-link` is
-      a control on a line of its own, not a link within prose, and a surface holds no text,
-      so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
-      of which [help](docs/site/help.md) promises. It needs a text element with inline links
-      that can be searched and copied, which is the owner's call to build)
+- [x] Help and documentation at the cursor, with links that can be clicked (clicks on help
+      links done 2026-12-04, see [help](docs/site/help.md); done 2026-12-06: M20 has a text
+      element with inline links, `set-linked-text!` with `ui-link`s among strings, and help's
+      pages are drawn with it. The element is the text of a read-only buffer, not a node of a
+      surface, so search, copy, the cursor and `RET`, `s` and `o` on any name are as before;
+      the editor's special case for `help-follow` on a click is gone. Documentation at the
+      cursor holds no links and is the popup of `show-markdown-at-cursor!`, see the popups
+      item. Checked by tests, not seen in a window)
 - [ ] Transient menus, which-key, prompts and the command menu (M2) (looked at 2026-12-06
       and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
-      text and side preview. Moving them means building that first, with no gain to the user)
+      text and side preview. Moving them means building that first, with no gain to the user.
+      2026-12-06: the framework part is built: `ui-field`'s `'list` option lets the field drive
+      a list's cursor while it is typed in, and a narrowed list marks what matched, see
+      [panels and charts](docs/site/plugin-ui.md#a-list-with-an-input-line). It was then built
+      with a file prompt's candidates and captured beside `find-file` in the window. Moving the
+      built-in menus, which-key, prompts and command menu onto it would lose, as seen: the
+      panel under the windows (it takes a window of its own with a status line, and the
+      keyboard leaves the text's window), a height that follows the matches, the rounded inset
+      panel, the icons of file kinds (a surface draws a character), the count, and a chosen
+      row before the first move. From the code: the prompt's input is a buffer, with the
+      minibuffer's keys, history and yanking, where a field only appends and deletes at its
+      end. So they stay as `prompt!` and `define-menu` draw them, which plugins also have.
+      The item stays unchecked, as they are not drawn from surface elements)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing)
+      remove none of the row drawing. 2026-12-06: the framework part is built: `ui-popup-beside!`
+      places `ui-popup!`'s surface above or below and back (a new name, as the
+      signature of `ui-popup!` is promised), both clients put it at the cursor, and a list in it has the
+      chosen row, the icons and the filter's match. It was captured in the window beside
+      completion. Moving completion, signature and hover onto it would lose, as seen: a box
+      as wide and as high as its rows (a surface popup is 60 columns wide and as high as the
+      list's `'rows`, even with fewer rows) and its text standing under the word (`'back` does
+      not allow for the icon column). From the code: completion's detail column, and a
+      surface built and sent whole on each key. So they stay in the popup of rows, and the
+      item stays unchecked)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,
@@ -3926,6 +3961,11 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       default language server, with a command that installs a grammar the first time
       its file is opened (asked for by the owner on 2026-12-03; the queries' licences
       and how their capture names map onto Vyne's faces are to be checked first)
+- [ ] Several language servers declared for a language, of which the one installed is
+      started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
+      change, with a setting to name one outright and to run more than one at once;
+      the server list says which was picked and why (asked for by the owner on
+      2026-12-06)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

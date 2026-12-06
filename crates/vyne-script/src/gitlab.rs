@@ -932,6 +932,26 @@ impl Forge for GitLab {
     }
 
     /// A job's trace, which is plain text.
+    fn rerun(&self, failed: &[Check]) -> Result<String, String> {
+        let jobs: Vec<&str> = failed
+            .iter()
+            .map(|check| check.id.as_str())
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            .collect();
+        if jobs.is_empty() {
+            return Err("none of the failed checks is a job".to_owned());
+        }
+        for job in &jobs {
+            let path = format!("/projects/{}/jobs/{job}/retry", self.project());
+            self.send("POST", &path, &Value::Null)?;
+        }
+        Ok(format!(
+            "Asked GitLab to retry {} job{}",
+            jobs.len(),
+            if jobs.len() == 1 { "" } else { "s" }
+        ))
+    }
+
     fn check_log(&self, check: &Check) -> Result<String, String> {
         if check.id.is_empty() || !check.id.bytes().all(|b| b.is_ascii_digit()) {
             return Err("this check has no log to read".to_owned());

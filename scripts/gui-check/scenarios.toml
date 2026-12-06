@@ -379,6 +379,7 @@ design = "AgentApproval.dc.html"
 about = "An agent waits for permission to run a command"
 fixture = "agent-ask"
 keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
+appearances = ["dark", "light"]
 
 [[scenario]]
 name = "agent-hunks"
@@ -427,8 +428,9 @@ appearances = ["dark", "light"]
 name = "review-checks"
 design = "PrChecks.dc.html"
 about = "Checks of the pull request in place: a failing one's log"
+appearances = ["dark", "light"]
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down enter wait-for:errors+first wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down down enter wait-for:errors+first wait:400"
 
 [[scenario]]
 name = "review-commits"
@@ -441,6 +443,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-signin"
 design = "ReviewSignIn.dc.html"
 about = "Reviewing with no token: how to sign in"
+appearances = ["dark", "light"]
 fixture = "forge-signed-out"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Sign+in+to+a+forge wait-for:use+its+tool wait:400"
 
@@ -462,6 +465,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-details"
 design = "PrHeader.dc.html"
 about = "The pull request's details opened: reviewers, labels, why it cannot merge"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(details) enter ctrl-a enter wait:1500"
 
@@ -608,3 +612,45 @@ fixture = "agent-terminal-claude"
 size = "36x112"
 keys = "wait:1000 M-x type(agent-terminal) RET type(Claude Code) RET wait:6000"
 ignore_rows = [[2, 13]]  # the animated stars and mascot of its welcome screen
+
+[[scenario]]
+name = "surface-popup"
+about = "ui-popup-beside!: a list in a box at the cursor, with icons and a chosen row, following the cursor"
+fixture = "popup-words"
+keys = "wait:1500 ctrl-c 0 wait:600 down down down right right wait:1200"
+
+[[scenario]]
+name = "tui-surface-popup"
+kind = "tui"
+about = "TUI: ui-popup-beside!: a list in a box at the cursor, with icons and a chosen row"
+fixture = "popup-words"
+size = "20x80"
+keys = "C-n C-n C-n C-f C-f C-c 0"
+
+[[scenario]]
+name = "spelling"
+about = "Spelling: the words of a text file that the dictionary lacks, underlined in the warning colour once the cursor has paused"
+fixture = "spelling"
+keys = "wait:2500 ctrl-e wait:1500"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "spelling-correct"
+about = "M-$ on a misspelled word: the list of corrections, with adding the word to the dictionary and ignoring it under them"
+fixture = "spelling"
+keys = "wait:1500 ctrl-n ctrl-n alt-x type(spell-correct) enter wait:1500"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "spelling-code"
+about = "Spelling in code: only the comment and the string of a Rust file are checked, not the names"
+fixture = "spelling"
+keys = "wait:1500 ctrl-x ctrl-f type(code.rs) enter wait:2500 ctrl-e wait:1500"
+
+[[scenario]]
+name = "tui-spelling-correct"
+kind = "tui"
+about = "TUI: M-$ on a misspelled word, with the list of corrections"
+fixture = "spelling"
+size = "20x80"
+keys = "wait:1500 C-n C-n M-x type(spell-correct) RET wait:1000"

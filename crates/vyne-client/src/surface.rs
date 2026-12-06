@@ -82,6 +82,10 @@ pub enum Paint {
         /// A field's placeholder ('placeholder), shown dimmed while it is empty, in place of
         /// its label, which is still what is read out.
         hint: String,
+        /// A button's key cap ('cap), drawn before its label, or empty.
+        cap: String,
+        /// The face a button's border takes its colour from ('face), or empty.
+        face: String,
         /// A flat button (`flat`): a row of a list of choices, drawn without a border, its
         /// `left` spans from the left edge, its `right` spans (key caps, a state) against the
         /// right edge, and the whole width highlighted while it has the keyboard.
@@ -225,7 +229,11 @@ fn control_text(node: &Node) -> String {
                 format!("{}  {}", join(&left), join(&right))
             }
         }
-        "button" => format!("[ {label} ]"),
+        // A key cap ('cap) is written before the label.
+        "button" => match text_of(node, "cap") {
+            Some(cap) => format!("[ {cap}  {label} ]"),
+            None => format!("[ {label} ]"),
+        },
         "link" => format!("{label} →"),
         "toggle" => {
             let mark = if node.attributes.get("checked") == Some(&Value::Bool(true)) {
@@ -307,6 +315,13 @@ pub fn visible(page: &ModelPage, height: usize) -> (&[ModelRow], Option<usize>) 
         &page.rows[start..end],
         cursor.and_then(|at| at.checked_sub(start)),
     )
+}
+
+/// How many of `rows` a surface shown at the cursor needs, in a box `columns` wide.
+pub fn used_rows(root: &Node, columns: u32, rows: u32, measure: Measure) -> u32 {
+    let placed = layout(root, columns, rows, measure);
+    let used = placed.iter().map(|one| one.y + one.height).max();
+    used.unwrap_or(0).clamp(1, rows.max(1))
 }
 
 /// A box in cells, from the top left of the surface.
@@ -632,6 +647,8 @@ fn place(
                 _ => String::new(),
             },
             hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
+            cap: text_of(node, "cap").unwrap_or_default().to_owned(),
+            face: text_of(node, "face").unwrap_or_default().to_owned(),
             flat: flat(node),
             left: if flat(node) {
                 flat_sides(node).0

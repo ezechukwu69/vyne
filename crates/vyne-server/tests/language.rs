@@ -2916,7 +2916,8 @@ fn a_server_hears_of_files_deleted_in_a_listing() {
     assert_eq!(told["didRename"], true);
     fake.expect("textDocument/didOpen");
     a.run("C-x d RET");
-    a.until(|client| client.window().lines.len() > 2);
+    // The listing itself: "Listing..." is three lines too, and D before it is refused.
+    a.until(|client| client.text().contains("a.rs"));
     // Down to the second name, which is a.rs.
     a.run("C-n C-n D");
     a.until(|client| {

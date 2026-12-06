@@ -35,6 +35,7 @@ the code and output behind them.
 | [0028](0028-git-changes.md) | Changes since the last commit come from the user's `git`, run so that it runs nothing | Accepted |
 | [0029](0029-packages.md) | Packages are Git commits named in a lockfile, loaded before the init file | Accepted |
 | [0030](0030-embedded-terminal.md) | The embedded terminal: Vyne owns the process, an emulator behind one trait owns the screen | Proposed; the library awaits the owner |
+| [0031](0031-spelling.md) | Spelling is checked by the `spellbook` crate over a bundled Hunspell dictionary | Accepted |
 
 ## Reproducing the evidence
 

@@ -172,6 +172,33 @@ fn names_are_links_and_their_source_is_shown() {
 }
 
 #[test]
+fn a_text_of_ones_own_has_links_that_run_their_command() {
+    let mut s = Server::new();
+    s.command(
+        "told",
+        "C-c 1",
+        r#"(message! cx (list-ref (command-data cx) 3))"#,
+    );
+    s.command(
+        "notes",
+        "C-c 2",
+        r#"(set-linked-text! cx "*notes*" (list "é " (ui-link "the guide" "guide.md" 'on-activate "told") "."))
+           (display-buffer cx "*notes*")"#,
+    );
+    s.run("C-c 2");
+    assert_eq!(shown(&s), "*notes*");
+    assert_eq!(s.text(), "é the guide.");
+    assert_eq!(links(&s), ["the guide"]);
+    // On the link, by the keyboard.
+    s.run("C-f C-f M-x f o l l o w - t e x t - l i n k RET");
+    assert!(
+        s.said.iter().any(|m| format!("{m:?}").contains("guide.md")),
+        "{:?}",
+        s.said
+    );
+}
+
+#[test]
 fn a_click_on_a_link_follows_it_as_return_does() {
     let mut s = Server::new();
     s.run("C-h b");

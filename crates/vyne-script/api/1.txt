@@ -465,6 +465,7 @@ command flutter-hot-restart
 command fold-all
 command follow-document-link
 command follow-link
+command follow-text-link
 command forget-history
 command format-buffer
 command forward-char
@@ -561,6 +562,7 @@ command next-diff
 command next-error
 command next-function
 command next-line
+command next-misspelling
 command next-popup
 command next-syntax-capture
 command open-link
@@ -592,6 +594,7 @@ command previous-diff
 command previous-error
 command previous-function
 command previous-line
+command previous-misspelling
 command previous-syntax-capture
 command process-monitor
 command process-monitor-close
@@ -688,6 +691,9 @@ command shrink-window-horizontally
 command signature-help
 command snippet-next-place
 command snippet-previous-place
+command spell-add-word
+command spell-correct
+command spell-ignore-word
 command split-window-below
 command split-window-right
 command start-activate
@@ -745,6 +751,7 @@ command toggle-inline-diagnostics
 command toggle-popup
 command toggle-read-only
 command toggle-relative-line-numbers
+command toggle-spell-check
 command toml-mode
 command transpose-chars
 command transpose-words
@@ -828,6 +835,9 @@ command vc-checks-mode
 command vc-checks-next
 command vc-checks-open
 command vc-checks-previous
+command vc-checks-rerun
+command vc-checks-rerun-confirm
+command vc-checks-rerun-done
 command vc-checks-whole-log
 command vc-commit-cancel
 command vc-commit-earlier
@@ -1113,6 +1123,7 @@ command vc-review-viewed
 command vc-run-built
 command vc-run-ended
 command vc-run-summarized
+command vc-signin-again
 command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
@@ -1240,6 +1251,7 @@ face menu-selected
 face merge-base
 face merge-ours
 face merge-theirs
+face misspelling
 face muted
 face number
 face prompt
@@ -1484,6 +1496,7 @@ function (forge-ago created)
 function (forge-anchor first-old first-new last-old last-new)
 function (forge-changes root hosts base kind from to)
 function (forge-check-log root hosts base id)
+function (forge-check-rerun root hosts base ids pages)
 function (forge-of root hosts)
 function (forge-pending root owner repo number op fields)
 function (forge-pull-for-branch root hosts base)
@@ -1691,6 +1704,7 @@ function (set-history-order! cx on)
 function (set-key-row! cx keys)
 function (set-language-server-settings! name settings)
 function (set-language-server-trace! name level)
+function (set-linked-text! cx name parts)
 function (set-linter-diagnostics! cx id version source findings)
 function (set-major-mode! cx name)
 function (set-mark! cx positions)
@@ -1764,6 +1778,7 @@ function (ui-model-view! cx surface model cursor open)
 function (ui-open! cx component name)
 function (ui-open-hidden! cx component name)
 function (ui-popup! cx component name)
+function (ui-popup-beside! cx component name above back)
 function (ui-popup-close! cx)
 function (ui-progress done . options)
 function (ui-schema-version)
@@ -2083,6 +2098,9 @@ setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean
 setting spacing integer
+setting spell-check boolean
+setting spell-language string
+setting spell-scopes string
 setting start-screen boolean
 setting status-line boolean
 setting status-line-height integer

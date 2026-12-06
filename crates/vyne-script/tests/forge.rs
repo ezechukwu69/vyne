@@ -186,8 +186,11 @@ fn answer(
             "mergeable": true, "mergeable_state": "blocked"}),
         ("GET", "/repos/acme/widgets/commits/c3/check-runs") => json!({"check_runs": [
             {"id": 101, "name": "build", "status": "completed", "conclusion": "success", "html_url": "https://github.com/acme/widgets/runs/101"},
-            {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/widgets/runs/102"},
+            {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/widgets/actions/runs/55/job/102"},
             {"id": 103, "name": "deploy", "status": "in_progress", "conclusion": null}]}),
+        ("POST", "/repos/acme/widgets/actions/runs/55/rerun-failed-jobs") => {
+            return (201, Vec::new(), String::new());
+        }
         ("GET", "/repos/acme/widgets/actions/jobs/102/logs") => {
             return (200, Vec::new(), CI_LOG.to_owned());
         }
@@ -1517,9 +1520,7 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     assert_eq!(lines[2], "▸ details", "{text}");
     let details = with_details(&mut s, LAB_NAME);
     assert!(
-        details.contains("    ✓ build\n")
-            && details.contains("    ✗ lint  (failure)\n")
-            && details.contains("    … deploy  (running)\n"),
+        squeezed(&details).contains("Checks ✓ 1 ✗ 1 lint ● 1 running"),
         "{details}"
     );
     // Commits are oldest first, though GitLab lists the newest first; the version that was
@@ -1915,9 +1916,7 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     let text = with_details(&mut s, FG_NAME);
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        text.contains("    ✓ build\n")
-            && text.contains("    ✗ lint  (failure)\n")
-            && text.contains("    … deploy  (pending)\n"),
+        squeezed(&text).contains("Checks ✓ 1 ✗ 1 lint ● 1 running"),
         "{text}"
     );
     // Newest first in the API, oldest first on the screen; your review was of the second.
@@ -2795,12 +2794,12 @@ fn the_details_name_reviewers_labels_and_whether_it_can_be_merged() {
     );
     let text = with_details(&mut s, NAME);
     for wanted in [
-        "  Reviewers\n    ✓ bob  approved\n    ● carol  requested\n",
-        "  Labels  m9 · package\n",
-        "  Merge  Cannot be merged yet: checks or reviews the branch requires are missing\n",
-        "  Checks  (K opens them with their logs)\n",
+        "Reviewers B bob ✓ approved C carol ● requested",
+        "Labels m9 package",
+        "Checks ✓ 1 ✗ 1 lint ● 1 running",
+        "Merge Cannot be merged yet: checks or reviews the branch requires are missing",
     ] {
-        assert!(text.contains(wanted), "{wanted}\n{text}");
+        assert!(squeezed(&text).contains(wanted), "{wanted}\n{text}");
     }
 }
 
@@ -2812,12 +2811,12 @@ fn gitlab_and_forgejo_say_who_reviews_and_whether_it_merges_too() {
     lab_reviewing(&mut s);
     let text = with_details(&mut s, LAB_NAME);
     assert!(
-        text.contains("  Reviewers\n    ✓ bob  approved\n    ● carol  requested\n"),
+        squeezed(&text).contains("Reviewers B bob ✓ approved C carol ● requested"),
         "{text}"
     );
-    assert!(text.contains("  Labels  m9\n"), "{text}");
+    assert!(squeezed(&text).contains("Labels m9 "), "{text}");
     assert!(
-        text.contains("  Merge  Cannot be merged yet: the pipeline must pass\n"),
+        squeezed(&text).contains("Merge Cannot be merged yet: the pipeline must pass"),
         "{text}"
     );
 
@@ -2830,11 +2829,11 @@ fn gitlab_and_forgejo_say_who_reviews_and_whether_it_merges_too() {
     review(&mut s, FG_NAME);
     let text = with_details(&mut s, FG_NAME);
     assert!(
-        text.contains("  Reviewers\n    ✓ erin  approved\n    ● carol  requested\n"),
+        squeezed(&text).contains("Reviewers E erin ✓ approved C carol ● requested"),
         "{text}"
     );
     assert!(
-        text.contains("  Merge  Cannot be merged yet: it has conflicts"),
+        squeezed(&text).contains("Merge Cannot be merged yet: it has conflicts"),
         "{text}"
     );
 }
@@ -2876,6 +2875,21 @@ fn checks_are_listed_and_a_log_is_read_for_its_errors_and_shown_in_the_diff() {
         "{seen}"
     );
     no_token_anywhere(&s);
+    // R asks, and yes has the forge run the failed jobs of the run again.
+    focus(&mut s, checks);
+    s.run("R");
+    s.run("y e s RET");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !asked
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|line| line.contains("POST /repos/acme/widgets/actions/runs/55/rerun-failed-jobs"))
+    {
+        assert!(std::time::Instant::now() < end, "nothing was re-run");
+        s.take_reports();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     // RET on the place moves the review to that line of the diff.
     focus(&mut s, pane);
     goto(&mut s, "  src/lib.rs:2:5  RET shows it in the diff");
@@ -3157,6 +3171,22 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
     no_token_anywhere(&s);
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
+    // A read that fails draws the second card, from which l goes back to signing in.
+    s.command(
+        "probe-failed",
+        "C-c f",
+        "(vc-review-failed! cx (buffer-name cx) \"github.com timed out\")",
+    );
+    s.run("C-c f");
+    let text = buffer_text(&s, NAME).unwrap();
+    assert!(
+        text.contains("Cannot read the pull request from github.com")
+            && text.contains("github.com timed out")
+            && text.contains("l  Sign in again"),
+        "{text}"
+    );
+    s.run("l");
+    until_text(&mut s, NAME, "Sign in to a forge");
 }
 
 fn rows_of(s: &Server, surface: &str, model: &str) -> Vec<String> {

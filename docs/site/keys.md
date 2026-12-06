@@ -475,6 +475,9 @@ list that `C-x r l` shows.
 | `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
 | `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
 | `vc-checks-previous` | `p` | Go to the previous error of the log, going round at the start. |
+| `vc-checks-rerun` | `R` | Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. no or C-g leaves them. |
+| `vc-checks-rerun-confirm` |  | Run the failed checks again, once the answer is yes. |
+| `vc-checks-rerun-done` |  | Say what the forge answered to running checks again. |
 | `vc-checks-whole-log` | `l` | Show the whole of the log that is shown, or only its end. |
 | `vc-commit-cancel` | `C-c C-k` | Leave writing a commit, keeping the text for the next commit. |
 | `vc-commit-earlier` | `M-p` | Put the message of an earlier commit in place of the one written, going one commit further back each time. |
@@ -756,6 +759,7 @@ list that `C-x r l` shows.
 | `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
 | `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
 | `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
+| `vc-signin-again` | `l` | From a pull request that could not be read, show how to sign in to its forge again. |
 | `vc-signin-close` | `C-g`, `n`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
@@ -1049,6 +1053,7 @@ evaluates it.
 | `describe-at-cursor` | `C-c c k`, `C-h p`, `K` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
 | `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. In a buffer a language server serves, show what the server says of what is at the cursor. |
 | `help-mode` |  | Read what help says. |
+| `follow-text-link` |  | Run the command of the link at the cursor, in a text written with set-linked-text!. |
 | `help-follow` | `RET` | In help, describe the command or function whose name is at the cursor. |
 | `help-source` | `s` | In help, show the source of the command or function whose name is at the cursor. |
 | `help-back` | `l` | Go back to the page help showed before this one. |
@@ -1105,6 +1110,19 @@ any other key ends the search and does what it always does.
 | `isearch-toggle-case-fold` | `M-c` | Switch between letters matching their other case and only their own. |
 | `isearch-ring-retreat` | `M-p` | Search for the string searched for before this one. |
 | `isearch-ring-advance` | `M-n` | Search for the string searched for after this one. |
+
+## Spelling
+
+[Spelling](spelling.md) underlines the words in sight that a dictionary lacks.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `next-misspelling` | `M-g w`, `] s` | Go to the next word the dictionary lacks in this buffer, going round at the end, and say it. |
+| `previous-misspelling` | `M-g W`, `[ s` | Go to the misspelled word before the cursor, going round at the start, and say it. |
+| `spell-add-word` | `z g` | Keep the misspelled word at the cursor, or the next on its line, in your dictionary, which is a file in Vyne's state directory, so that it is right from now on in every buffer and run. |
+| `spell-correct` | `M-$`, `z =` | Choose what to put in place of the misspelled word at the cursor, or the next on its line, or add it to the dictionary, or ignore it. |
+| `spell-ignore-word` | `z G` | Accept the misspelled word at the cursor, or the next on its line, until Vyne stops, without keeping it. |
+| `toggle-spell-check` |  | Check the spelling of this buffer as you pause, or stop. What is checked and in which language are the settings spell-scopes and spell-language. |
 
 ## Git
 

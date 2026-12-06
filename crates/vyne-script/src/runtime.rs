@@ -30,7 +30,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 31] = [
+const SOURCES: [(&str, &str); 32] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -38,6 +38,7 @@ const SOURCES: [(&str, &str); 31] = [
     ("commands.scm", include_str!("commands.scm")),
     ("interactive.scm", include_str!("interactive.scm")),
     ("menus.scm", include_str!("menus.scm")),
+    ("ui.scm", include_str!("ui.scm")),
     ("help.scm", include_str!("help.scm")),
     ("dired.scm", include_str!("dired.scm")),
     ("zed.scm", include_str!("zed.scm")),
@@ -45,7 +46,6 @@ const SOURCES: [(&str, &str); 31] = [
     ("projects.scm", include_str!("projects.scm")),
     ("bookmarks.scm", include_str!("bookmarks.scm")),
     ("status.scm", include_str!("status.scm")),
-    ("ui.scm", include_str!("ui.scm")),
     ("packages.scm", include_str!("packages.scm")),
     ("explorer.scm", include_str!("explorer.scm")),
     ("start.scm", include_str!("start.scm")),
@@ -58,6 +58,7 @@ const SOURCES: [(&str, &str); 31] = [
     ("language.scm", include_str!("language.scm")),
     ("compile.scm", include_str!("compile.scm")),
     ("formatting.scm", include_str!("formatting.scm")),
+    ("spelling.scm", include_str!("spelling.scm")),
     ("outside.scm", include_str!("outside.scm")),
     ("git.scm", include_str!("git.scm")),
     ("debug.scm", include_str!("debug.scm")),
@@ -772,6 +773,7 @@ fn engine(
     crate::suggest::register(&mut engine);
     crate::projects::register(&mut engine);
     crate::tags::register(&mut engine);
+    crate::spell::register(&mut engine);
     crate::outside::register(&mut engine);
     crate::tools::register(&mut engine);
     crate::syntax::register(&mut engine);

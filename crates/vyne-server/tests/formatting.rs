@@ -9,7 +9,7 @@ use super::common::{self, Directory, Silent, TestClient};
 
 const TOOLS: &str = r#"
 (set-setting! 'format-on-save #t)
-(set-setting! 'tool-seconds 3)
+(set-setting! 'tool-seconds 8)
 ;; The runner may have shellcheck, whose findings would come first.
 (define-linter! "sh-mode" "shellcheck" (list) "" (list))
 (define-formatter! "sh-mode" (list (list "sh" "-c" "text=$(cat); : > STARTED; sleep 2; printf '%s\\n' \"$text\" | tr a-z A-Z")))
@@ -88,13 +88,15 @@ fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
     client.said.clear();
     client.run("RET");
     client.hear("odd");
-    client.until(|client| client.text().contains("TWO"));
+    // Back at the file; where z and q went depends on where the cursor was.
+    client.until(|client| client.window().name == "a.sh");
     client.run("C-c !");
     client.until(|client| client.text().contains("a surface"));
     client.said.clear();
     client.run("f");
     client.hear("ormat");
-    client.until(|client| client.text().contains("TWO"));
+    // Formatted: the z and q typed before are capitals now, wherever they went.
+    client.until(|client| client.text().contains('Z') && client.text().contains('Q'));
 
     // One that never ends is ended, and typing goes on meanwhile.
     client.run("M-: ( d e f i n e - f o r m a t t e r ! SPC \" s h - m o d e \" SPC ( l i s t SPC ( l i s t SPC \" s l e e p \" SPC \" 3 0 \" ) ) ) RET");

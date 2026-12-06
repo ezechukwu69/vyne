@@ -27,6 +27,7 @@ mod prompts;
 mod query_replace;
 mod reference;
 mod reload;
+mod spelling;
 mod stability;
 mod start;
 mod style;

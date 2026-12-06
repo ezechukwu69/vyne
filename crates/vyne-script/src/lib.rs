@@ -27,6 +27,7 @@ pub mod repository;
 mod review_agent;
 mod runtime;
 mod sources;
+mod spell;
 mod style;
 mod suggest;
 mod syntax;

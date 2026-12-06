@@ -131,6 +131,9 @@ The lists of `C-h f` and `C-h x` offer only what has one.
 `(show-documentation! cx text)` shows a text as a help page. `(message! cx text)` shows a
 line in the message area.
 
+`set-linked-text!` writes such a buffer with [links](plugin-ui.md#links-within-text) in
+it, which is how help's own pages are drawn.
+
 Markdown can be shown formatted: `(set-markdown-text! cx name markdown)` writes a buffer
 as `set-buffer-text!` does, without the marks and with [faces](themes.md#markdown), and
 `(markdown-line cx markdown)` gives the one line that says what it is about.

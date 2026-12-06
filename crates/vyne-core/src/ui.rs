@@ -189,6 +189,10 @@ pub enum UiAction {
     /// Show a surface at the cursor, or with an empty name none.
     Popup {
         name: String,
+        /// Above the cursor's line where there is room, and not below.
+        above: bool,
+        /// How many characters before the cursor it begins.
+        back: u32,
     },
     /// Put a model's cursor on a key ("" leaves it) and replace which of its nodes are
     /// open with these keys.
@@ -281,7 +285,7 @@ pub struct Surfaces {
     next: u64,
     list: BTreeMap<u64, Surface>,
     /// The surface shown at the cursor of the window with the keyboard, by name.
-    popup: Option<String>,
+    popup: Option<(String, bool, u32)>,
 }
 
 impl Surfaces {
@@ -430,14 +434,21 @@ impl Surfaces {
     }
 
     /// Shows the surface of a name at the cursor, or with an empty name takes it away.
-    pub fn set_popup(&mut self, name: &str) {
-        self.popup = (!name.is_empty()).then(|| name.to_owned());
+    pub fn set_popup(&mut self, name: &str, above: bool, back: u32) {
+        self.popup = (!name.is_empty()).then(|| (name.to_owned(), above, back));
     }
 
     /// The number of the surface shown at the cursor, if it is still open.
     pub fn popup(&self) -> Option<u64> {
-        self.by_name(self.popup.as_deref()?)
+        self.by_name(&self.popup.as_ref()?.0)
             .map(|surface| surface.id)
+    }
+
+    /// Whether the surface at the cursor goes above it, and how far back it begins.
+    pub fn popup_place(&self) -> (bool, u32) {
+        self.popup
+            .as_ref()
+            .map_or((false, 0), |(_, above, back)| (*above, *back))
     }
 
     pub fn get(&self, id: u64) -> Option<&Surface> {
@@ -854,6 +865,11 @@ impl Surface {
         out
     }
 
+    /// The text a model is narrowed to, or empty.
+    pub fn filtered(&self, model: &str) -> &str {
+        self.filters.get(model).map_or("", String::as_str)
+    }
+
     /// The place of the cursor among the rows shown, if it is on one.
     pub fn cursor_at(&self, shown: &[Shown<'_>], model: &str) -> Option<usize> {
         let key = self.cursors.get(model)?;
@@ -940,6 +956,32 @@ impl Surface {
         let Some((id, kind, model)) = self.focused() else {
             return Pressed::default();
         };
+        // A field that names a list passes the keys that move and choose on to it.
+        if kind == "field"
+            && matches!(
+                movement,
+                Move::Next | Move::Previous | Move::PageDown | Move::PageUp | Move::Activate
+            )
+            && let Some(UiData::Text(model)) = self.attr(id, "list")
+            && let Some((list, ..)) = order
+                .iter()
+                .find(|(_, kind, of)| !CONTROLS.contains(&kind.as_str()) && of == model)
+            && let (list, model) = (*list, model.clone())
+            && let Some(first) = self.shown("list", &model).first()
+        {
+            // With no row chosen yet, the first one is: RET takes it, and C-n goes on.
+            let first = first.row.key.clone();
+            if self
+                .cursor_at(&self.shown("list", &model), &model)
+                .is_none()
+            {
+                self.cursors.insert(model, first);
+            }
+            self.focus = Some(list);
+            let pressed = self.press(movement);
+            self.focus = Some(id);
+            return pressed;
+        }
         if CONTROLS.contains(&kind.as_str()) {
             return self.control(id, &kind, movement);
         }
