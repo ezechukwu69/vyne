@@ -285,6 +285,8 @@ fn piece(
             label,
             value,
             hint,
+            cap,
+            face,
             flat,
             left,
             right,
@@ -331,7 +333,14 @@ fn piece(
                     .justify_center()
                     .rounded(px(metrics.spacing))
                     .border(px(metrics.border))
-                    .border_color(if focused { accent } else { border })
+                    // A button told a face keeps its colour; the keyboard shows by the fill.
+                    .border_color(if !face.is_empty() {
+                        rgb(palette.foreground(&face))
+                    } else if focused {
+                        accent
+                    } else {
+                        border
+                    })
                     .bg(if focused {
                         rgb(palette.either_background("ui-selected", "selection"))
                     } else {
@@ -339,6 +348,16 @@ fn piece(
                     })
                     .text_color(rgb(palette.look(Some("ui-button")).foreground))
                     .when(focused, |chip| chip.font_weight(FontWeight::MEDIUM))
+                    .gap(px(2. * metrics.spacing))
+                    .when(!cap.is_empty(), |chip| {
+                        chip.child(words(
+                            drawing,
+                            Span {
+                                text: cap,
+                                face: "vc-keycap".to_owned(),
+                            },
+                        ))
+                    })
                     .child(SharedString::from(label))
                     .into_any_element(),
                 "link" => base

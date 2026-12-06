@@ -533,8 +533,12 @@ mod tests {
         let marked: Vec<_> = hunk_lines(&lines, None)
             .into_iter()
             .flat_map(|(text, faces)| {
-                let words = faces.into_iter().filter(|(_, face)| face.ends_with("-word"));
-                words.map(move |(range, _)| text[range].to_owned()).collect::<Vec<_>>()
+                let words = faces
+                    .into_iter()
+                    .filter(|(_, face)| face.ends_with("-word"));
+                words
+                    .map(move |(range, _)| text[range].to_owned())
+                    .collect::<Vec<_>>()
             })
             .collect();
         assert_eq!(marked, ["status", "porcelain"]);

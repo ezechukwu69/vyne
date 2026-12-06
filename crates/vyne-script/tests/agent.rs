@@ -586,3 +586,36 @@ fn the_folder_prompt_lists_the_folders_of_what_is_typed_and_a_choice_fills_the_f
         .unwrap();
     let _ = std::fs::remove_dir_all(&top);
 }
+
+#[test]
+fn a_command_asked_for_is_drawn_in_a_box_with_the_keys_that_answer_it() {
+    let Some(program) = fake() else { return };
+    let dir = std::env::temp_dir().join(format!("vyne-agent-ask-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Server::new();
+    s.eval(&format!(
+        r#"(acp-define-agent! "fake" "{}" (list "1") #t)
+           (define sid (acp-start! "fake" "{}"))
+           (acp-prompt! sid "ask" (list))"#,
+        program.display(),
+        dir.display()
+    ))
+    .unwrap();
+    eventually(
+        &mut s,
+        r#"(unless (pair? (filter (lambda (r) (equal? (car r) "ask")) (acp-snapshot sid)))
+             (error "not asked yet"))"#,
+    );
+    // The command and its folder come as cells of their own.
+    s.eval(&format!(
+        r#"(define ask (car (filter (lambda (r) (equal? (car r) "ask")) (acp-snapshot sid))))
+           (unless (and (equal? (list-ref ask 7) "cargo test") (equal? (list-ref ask 8) "{}"))
+             (error "command and folder" ask))
+           "#,
+        dir.display()
+    ))
+    .unwrap();
+    s.eval("(%agent-ask-view ask (acp-snapshot sid))").unwrap();
+    s.eval("(acp-stop! sid)").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

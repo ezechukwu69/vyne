@@ -790,7 +790,7 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       picker's `m` choices for ACP agents (their mode is set in the panel), the
       review header's details block as the design's labelled card, the sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
-      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)

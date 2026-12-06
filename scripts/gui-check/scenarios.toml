@@ -379,6 +379,7 @@ design = "AgentApproval.dc.html"
 about = "An agent waits for permission to run a command"
 fixture = "agent-ask"
 keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
+appearances = ["dark", "light"]
 
 [[scenario]]
 name = "agent-hunks"

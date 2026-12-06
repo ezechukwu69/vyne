@@ -933,8 +933,17 @@ impl Painter<'_> {
                         side(self, &right, from, after);
                     }
                 }
-                Paint::Control { element, text, .. } => {
-                    let mut style = self.style(&["ui-button"]);
+                Paint::Control {
+                    element,
+                    text,
+                    face,
+                    ..
+                } => {
+                    let mut style = if face.is_empty() {
+                        self.style(&["ui-button"])
+                    } else {
+                        self.style(&["ui-button", &face])
+                    };
                     if surface.focus == Some(element) {
                         style.reverse = true;
                         style.bold = true;
