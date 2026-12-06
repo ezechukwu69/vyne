@@ -2365,7 +2365,11 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
       of which [help](docs/site/help.md) promises. It needs a text element with inline links
       that can be searched and copied, which is the owner's call to build)
-- [ ] Transient menus, which-key, prompts and the command menu (M2)
+- [ ] Transient menus, which-key, prompts and the command menu (M2) (looked at 2026-12-06
+      and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
+      `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
+      and there is no element for a list at the bottom of the window with its input, matched
+      text and side preview. Moving them means building that first, with no gain to the user)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
 - [ ] Status line, tab line and workspace bar (M18)
