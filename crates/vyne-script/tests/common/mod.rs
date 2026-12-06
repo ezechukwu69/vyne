@@ -453,5 +453,6 @@ pub fn loaded_file(s: &mut Server, path: &str) {
 /// `notes-directory` take turns, or each would take the folder from the others.
 pub fn one_notes_folder() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
