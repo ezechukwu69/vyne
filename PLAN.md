@@ -2377,7 +2377,10 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       matched text or icon column; moving only hover would add a second way to draw it and
       remove none of the row drawing)
 - [ ] Status line, tab line and workspace bar (M18)
-      (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients)
+      (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
+      and left: they are window chrome laid out each frame by each client from the segments,
+      `status.rs` shared between them, while a surface is a tree held by a buffer and laid out
+      in cells, so the window's lines would look different and cost more)
 - [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
       results stay editable (decided 2026-12-02: they stay text with decorations, see the inventory)
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)
