@@ -276,7 +276,7 @@ the server (`Request::AgentTerminal`), which queues it with `queue_agent_termina
 `agent-terminal-start-queued` in a session. The engine still starts no agent: Vyne does. `board_ui::Dock` is the same screens
 as an entity the `vyne-gui` `Editor` hosts below its text (`board-dock!` sends
 `Action::OpenBoard("dock:<panel>")`, which the server maps to `WindowKind::BoardDock`);
-digits 1-3 switch tab, `Esc` with nothing to dismiss hands the focus back. The needs-you
+digits 1-5 switch tab (Board, Needs You, Knowledge, Deliverables, Settings), `Esc` with nothing to dismiss hands the focus back. The needs-you
 panel is `State::show(screen, needs_only)`. Never seen in a real window.
 
 **New engine commands.** `board.cancel` (the lifecycle's `Cancel`: any unfinished card goes

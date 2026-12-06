@@ -93,8 +93,10 @@ command bitbake-mode
 command blade-mode
 command blueprint-mode
 command board-dock-board
+command board-dock-deliverables
 command board-dock-knowledge
 command board-dock-needs-you
+command board-dock-settings
 command board-open
 command bookmark-delete
 command bookmark-jump
