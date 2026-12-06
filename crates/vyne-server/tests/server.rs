@@ -1998,6 +1998,24 @@ fn the_context_menus_open_link_asks_where_to_open_the_link_under_the_cursor() {
 }
 
 #[test]
+fn a_status_item_chosen_from_the_list_runs_its_command() {
+    let d = Directory::new();
+    let init = "(define-command \"greet\" \"user\" \"Say hello.\" \"C-t\"
+                  (lambda (cx) (message! cx \"hello\")))
+                (define-command \"arm\" \"user\" \"Make an item clickable.\" \"C-o\"
+                  (lambda (cx) (segment-action! cx \"buffer\" \"Buffer name\" \"greet\")))
+                (bind-key \"C-o\" \"arm\")";
+    let (_server, mut a) = started_with(&d, init);
+    a.run("C-o");
+    a.send(Request::Command {
+        name: "status-items".into(),
+    });
+    prompted(&mut a);
+    a.run("RET");
+    a.hear("hello");
+}
+
+#[test]
 fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
     let server = server();
     let mut a = TestClient::new(&server);
@@ -2025,4 +2043,13 @@ fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
         format!("{prompt:?}").contains("Open https://example.com/a in: "),
         "{prompt:?}"
     );
+    // The menu a right click asks for next is not left waiting behind the question.
+    a.send(Request::Command {
+        name: "context-menu".into(),
+    });
+    a.settle();
+    a.run("C-g");
+    a.settle();
+    let left = &a.view.as_ref().unwrap().prompt;
+    assert!(left.is_none(), "{left:?}");
 }
