@@ -956,9 +956,16 @@ impl Board {
                         .border_b_1()
                         .border_color(rgb(p.border))
                         .text_size(p.t(13.))
-                        .child(div().text_color(rgb(p.warning)).child(menu.title.clone()))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(rgb(p.warning))
+                                .child(menu.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
                                 .text_color(rgb(p.text))
                                 .child(format!("{}▌", menu.filter)),
                         ),

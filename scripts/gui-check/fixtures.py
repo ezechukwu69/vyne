@@ -460,6 +460,18 @@ def agent_picker_remote(base):
     return fx
 
 
+def board_hosts(base):
+    """A project the Board knows, and ssh hosts whose names are long, for the Board's Run on
+    menu (never connected to)."""
+    fx = project(base)
+    hosts = "".join(f"Host {name}\n" for name in (
+        "devbox", "a-very-long-machine-name-of-the-build-farm.tail8f85b2.ts.net",
+        "another-rather-long-laptop-name-on-the-tailnet.tail8f85b2.ts.net"))
+    write(base / "home" / ".ssh" / "config", hosts)
+    write(base / "state" / "projects", f"{Path(fx['cwd']).resolve()}\n")
+    return fx
+
+
 def agent_picker_browse(base):
     """The picker docked, and the project's folder asked in the minibuffer, as its p row
     asks it, on a home of a few folders."""
@@ -560,7 +572,7 @@ def nofile(base):
 
 
 FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
-            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
+            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,

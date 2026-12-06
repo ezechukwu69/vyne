@@ -578,6 +578,13 @@ about = "The start screen when Vyne opens on no file"
 fixture = "nofile"
 keys = "wait:2000"
 
+[[scenario]]
+name = "board-run-on"
+about = "The docked Board's Run on menu for a draft with a long title: the title and the hosts with long names end in an ellipsis inside the menu"
+fixture = "board-hosts"
+size = "900x700"
+keys = "wait:2500 ctrl-c b b wait:1500 ctrl-x p p wait:500 type(vyne) enter wait:800 n type(List the environment variables needed for the project to run and where each is read) enter wait:1200 enter wait:800 o wait:1500"
+
 # The terminal UI: `vyne tui` in a pseudo-terminal, read through an emulator. Keys are in Emacs
 # notation here. Compared as text.
 [[scenario]]
