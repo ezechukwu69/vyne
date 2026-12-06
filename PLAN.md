@@ -2371,7 +2371,11 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       and there is no element for a list at the bottom of the window with its input, matched
       text and side preview. Moving them means building that first, with no gain to the user)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
-      (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
+      (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
+      they are rebuilt on every keystroke, and a surface popup would send an element tree each
+      time and has no placing above the cursor or back at the word's start, chosen row,
+      matched text or icon column; moving only hover would add a second way to draw it and
+      remove none of the row drawing)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients)
 - [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
