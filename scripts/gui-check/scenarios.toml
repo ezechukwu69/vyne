@@ -41,6 +41,13 @@ fixture = "mixed-sizes"
 keys = "wait:2500 alt-x type(markdown-preview) enter wait:1200"
 
 [[scenario]]
+name = "decoration-hover"
+about = "decorate-hover!: the cursor within a range with hover content, shown in a box beside it"
+fixture = "project"
+keys = "wait:1500 alt-x type(eval-expression) enter type((decorate-hover!) space type(cx) space type((buffer-name) space type(cx)) space type('h) space type(0) space type(60) space type(\"**Plugin) space type(says**) space type(this) space type(line) space type(is) space type(`todo`.\")) enter ctrl-n ctrl-n wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "find-file"
 about = "C-x C-f: the file prompt with its candidates"
 fixture = "project"

@@ -27,6 +27,8 @@ pub enum Kind {
     Below,
     /// A face over bytes `start..end` of the buffer.
     Range { start: usize, end: usize },
+    /// Text (Markdown) shown beside a cursor that is within bytes `start..end`.
+    Hover { start: usize, end: usize },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +103,7 @@ impl Decorations {
             if one.owner == skip || fresh.contains(&placed) {
                 return true;
             }
-            if let Kind::Range { start, end } = &mut one.kind {
+            if let Kind::Range { start, end } | Kind::Hover { start, end } = &mut one.kind {
                 let (from, to) = (
                     changes.map_offset(*start, Assoc::After),
                     changes.map_offset(*end, Assoc::Before),
@@ -121,7 +123,7 @@ impl Decorations {
                 one.line,
                 format!("{:?}", one.kind),
             );
-            matches!(one.kind, Kind::Range { .. }) || seen.insert(place)
+            matches!(one.kind, Kind::Range { .. } | Kind::Hover { .. }) || seen.insert(place)
         });
     }
 
@@ -135,7 +137,7 @@ impl Decorations {
     pub fn fit(&mut self, buffer: BufferId, len: usize) {
         if let Some(all) = self.by_buffer.get_mut(&buffer) {
             all.retain_mut(|one| match &mut one.kind {
-                Kind::Range { start, end } => {
+                Kind::Range { start, end } | Kind::Hover { start, end } => {
                     *end = (*end).min(len);
                     *start < *end
                 }
@@ -264,6 +266,19 @@ mod tests {
         all.follow(buffer, &delete, &Text::from("x\na\nc\n"), "debug");
         assert_eq!(lines(&all), [2, 2]);
         assert_eq!(all.of(buffer).len(), 2);
+        // Hover content grows and shrinks with its text, as a face does.
+        let hover = Decoration {
+            kind: Kind::Hover { start: 2, end: 3 },
+            ..gutter("user", "h", 0)
+        };
+        all.add(buffer, hover).unwrap();
+        all.settled();
+        all.follow(buffer, &insert, &Text::from("x\nx\na\nc\n"), "debug");
+        assert_eq!(
+            all.of(buffer).last().map(|one| one.kind.clone()),
+            Some(Kind::Hover { start: 4, end: 5 })
+        );
+        all.remove(buffer, "user", Some("h"));
         // Another owner's own are left to it.
         let mut mine = at(2, 4);
         mine.owner = "debug".into();

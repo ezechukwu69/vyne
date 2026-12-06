@@ -130,6 +130,20 @@ Example:
 (column (list 'gap 1) (text "one") (text "two"))
 ```
 
+## `decorate-hover!`
+
+```scheme
+(decorate-hover! cx buffer key start end text)
+```
+
+Show text (Markdown, at most 4,096 bytes) beside the cursor while it is within bytes start up to end of the buffer of a name; the same key replaces it. It grows and shrinks with the text as a range does. Owner and limits as decorate-line!.
+
+Example:
+
+```scheme
+(decorate-hover! cx "main.rs" "todo" 10 14 "Left for later")
+```
+
 ## `decorate-line!`
 
 ```scheme
@@ -181,7 +195,7 @@ Example:
 (define-context-entry! where title command)
 ```
 
-Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, or a buffer's name. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you.
+Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, a buffer's name, or the kind of a surface's element ('list, 'tree, 'table, 'button, 'toggle, 'field or 'choice), for while that element has the keyboard. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you.
 
 Example:
 

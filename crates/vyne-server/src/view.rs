@@ -316,34 +316,35 @@ fn text_window(
     // Lines that follow one another are asked about together, so that what is folded
     // away between them is not.
     let runs = whole.chunk_by(|(above, _), (below, _)| above + 1 == *below);
-    let parsed = open.tree().into_iter().flat_map(|tree| {
-        runs.clone().flat_map(move |run| {
-            // From the first byte sent to the last, as a long line is sent in part.
-            let sent = |(number, line): &(usize, Line)| {
-                let start = text.line_range(*number).start + line.start as usize;
-                start..start + line.text.len()
+    let parsed = runs.clone().flat_map(move |run| {
+        // From the first byte sent to the last, as a long line is sent in part.
+        let sent = |(number, line): &(usize, Line)| {
+            let start = text.line_range(*number).start + line.start as usize;
+            start..start + line.text.len()
+        };
+        let from = run.first().map_or(0, |line| sent(line).start);
+        let to = run.last().map_or(0, |line| sent(line).end);
+        // A tree not yet parsed again may part a character.
+        let floor = |at: usize| text.floor_char_boundary(at);
+        // What was asked about for the lines' sizes answers this too, so what is not
+        // within what is sent is left out here.
+        let found = open.highlights(from..to);
+        let within: Vec<_> = found
+            .iter()
+            .filter(|found| found.range.start < to && found.range.end > from)
+            .cloned()
+            .collect();
+        within.into_iter().flat_map(move |found| {
+            let start = floor(found.range.start.max(from));
+            let end = floor(found.range.end.min(to));
+            let faces = match start < end {
+                true => syntax_faces(editor.style(), found.capture, found.face),
+                false => Vec::new(),
             };
-            let from = run.first().map_or(0, |line| sent(line).start);
-            let to = run.last().map_or(0, |line| sent(line).end);
-            // A tree not yet parsed again may part a character.
-            let floor = |at: usize| text.floor_char_boundary(at);
-            let read = |range: Range<usize>| {
-                let read = text.slice(floor(range.start)..floor(range.end));
-                read.unwrap_or_default()
-            };
-            let found = tree.highlights(from..to, read);
-            found.into_iter().flat_map(move |found| {
-                let start = floor(found.range.start.max(from));
-                let end = floor(found.range.end.min(to));
-                let faces = match start < end {
-                    true => syntax_faces(editor.style(), found.capture, found.face),
-                    false => Vec::new(),
-                };
-                faces.into_iter().map(move |face| Highlight {
-                    start: at(start),
-                    end: at(end),
-                    face,
-                })
+            faces.into_iter().map(move |face| Highlight {
+                start: at(start),
+                end: at(end),
+                face,
             })
         })
     });
@@ -1090,7 +1091,11 @@ type Size = (usize, usize);
 
 /// What a command shows beside the cursor, in as many rows as fit in half the window.
 fn shown_popup(editor: &Editor, session: SessionId, (high, wide): Size) -> Option<Popup> {
-    let said = editor.shown_at_cursor(session)?;
+    said_popup(editor.shown_at_cursor(session)?, (high, wide))
+}
+
+/// Text beside the cursor, in as many rows as fit in half the window.
+fn said_popup(said: &vyne_core::markdown::Rendered, (high, wide): Size) -> Option<Popup> {
     // A client that has not said how wide its window is has no columns.
     let columns = match wide {
         0 => BESIDE,
@@ -1124,7 +1129,10 @@ fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
     if over.is_some() {
         return over;
     }
-    let help = editor.signature(session)?;
+    let Some(help) = editor.signature(session) else {
+        // What a plugin says of the cursor's place, when nothing else is there.
+        return said_popup(&editor.decoration_hover(session)?, size);
+    };
     let mut rows = vec![PopupRow {
         text: help.label.clone(),
         mark: help

@@ -212,6 +212,7 @@ impl Editor {
                 comparison: self.git_comparison(buffer, hook == STATUS_HOOK),
                 debug: self.debug_view(),
                 cursors: std::sync::Arc::new(self.surfaces.cursor_keys()),
+                focused: None,
                 spans: crate::Spans::new(),
             };
             if let Some(entry) = self.beside.get_mut(&(hook, session)) {

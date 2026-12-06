@@ -1127,14 +1127,20 @@ terminal client, and a bad configuration can leave the editor unusable.
       wrapped heading with inline code, prose in a proportional family, dark and light),
       and `latency -- scaled` was run in a debug build at a load average of 5 to 6, twice:
       with scaled faces the median was 4.9 to 5.0 ms a letter and 3.4 to 3.6 ms a `C-n`,
-      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
-      as much. Much of that was every face of every theme being looked at, each time a run
+      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` cost a little over twice
+      as much then. Much of that was every face of every theme being looked at, each time a run
       of lines was measured, for whether any had a family; that is now found when faces
       change (2026-12-06, measured the same way at a load average of 4 to 5): the median
       `C-n` went from 3.5 to 3.7 ms to 2.8 to 2.9 ms and a letter from 5.0 to 5.5 ms to
-      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest is mostly the
-      syntax query for the lines' sizes, asked again by the command, the scrolling and the
-      view; that is still more than the 1.5 times of decision 0009's release figures. A
+      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest was
+      the syntax of the lines, asked and named again by the command, the scrolling and the
+      view. The answer of the highlight query is now kept for the text's version and tree,
+      with 32 lines around, and the faces are named once for each capture (2026-12-06, the
+      builds before and after run in turn, twice, 20 s each, debug, at a load average of 4 to
+      7): the median `C-n` with sizes went from 2.8 to 3.3 ms to 1.9 to 2.2 ms, against 1.5 to
+      1.9 ms without, and a letter, parsed anew each time, from 5.1 to 5.3 ms to 4.5 to
+      5.0 ms. Keeping the query's answer alone left the median `C-n` about where it was (2.8
+      to 3.0 ms); most of the gain is from naming the faces once. A
       release build has not been timed, nor typing in a proportional family, which the
       latency example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
       shown formatted, the section lines of `*help*`, the start screen's title, the vc
@@ -2228,15 +2234,23 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 
 - [x] Scheme API to declare elements, update them and handle their events, with a
       versioned schema and a documented compatibility policy
-- [ ] Places: side and bottom panels, buffers made of elements, status and tab line
-      items, popups anchored to text, context menu entries (built, including popups that hold
-      a surface, 1cce0fc; status items take clicks in both clients, and since 2026-12-03 a right
-      click opens the context menu, in the window and the terminal client)
+- [x] Places: side and bottom panels, buffers made of elements, status and tab line
+      items, popups anchored to text, context menu entries (done: popups that hold
+      a surface, 1cce0fc; status, tab line and workspace items take clicks in both clients, and
+      since 2026-12-03 a right click opens the context menu, in the window and the terminal
+      client; ticked 2026-12-06 after reading the code, not seen anew in a window. Context
+      entries are for everywhere, a mode, a buffer or, since 2026-12-06, the kind of a
+      surface's element that has the keyboard)
 - [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
-- [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
-      lines above code, hover content (built except hover content; clicks on rows above
+- [x] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
+      lines above code, hover content (done 2026-12-06 with `decorate-hover!`: stored
+      Markdown over a range, not a procedure as the plan sketched, so views run no script;
+      shown beside the cursor, as Vyne's clients have no mouse hover; with no pause, where the
+      plan said after the hover delay; `C-g` does not put it away while the cursor stays in the
+      range; off where `documentation-at-cursor` is; seen in the window's drawing, not in the
+      terminal client; clicks on rows above
       code with a command and moving with edits done 2026-12-04, see
       [plugin-ui](docs/site/plugin-ui.md#marks-on-text-status-items-and-the-context-menu))
 - [x] Images through the support from M12; no free drawing (done 2026-12-01: the `image` element, `(image options)`, drawn by both clients)
@@ -2245,7 +2259,12 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       Vyne comes with among them as examples (asked for by the owner on 2026-11-29)
 - [ ] Used for the interface of Vyne's own packages that need layout, and of the feature
       packages (M26), rather than each drawing its own (asked for by the owner on
-      2026-11-29)
+      2026-11-29). Checked 2026-12-06: the layouts there are (explorer, process monitor, debug,
+      agent, package and diagnostics lists, start screen, vc's branches, worktrees and key bar)
+      are `define-component`s, and no built-in `.scm` draws boxes by hand. vc's log graph is box characters in its text rows
+      (`vclog.rs`, decided with M9's G6: no canvas beside buffer rows). Stays open for the
+      parts of M26 not yet written (Helix, M9's rest, M21, M16, Org); Vyne's help, menus and
+      popups are M28's
 - [x] State: each view keeps its own, a component says how it looks for a state, events
       change the state and what changed is drawn again; it lasts while clients come and
       go, and is dropped with the view (asked for by the owner on 2026-11-29)

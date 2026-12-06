@@ -1965,6 +1965,10 @@ impl Context {
         self.act(Action::Ui(UiAction::Popup { name }))
     }
 
+    pub(crate) fn ui_focused_kind(self) -> Result<String, String> {
+        self.with(|run| Ok(run.call.focused.clone().unwrap_or_default()))
+    }
+
     pub(crate) fn ui_view(
         self,
         name: String,
@@ -2047,6 +2051,8 @@ impl Context {
         command: String,
     ) -> Result<(), String> {
         use vyne_core::decorate::{Decoration, Kind};
+        // It is laid out again for every view while a cursor is on it.
+        const MAX_HOVER: usize = 4096;
         let kind = match kind.as_str() {
             "gutter" => Kind::Gutter,
             "end" => Kind::End,
@@ -2054,7 +2060,11 @@ impl Context {
             "margin" => Kind::Margin,
             "below" => Kind::Below,
             "range" if start <= end => Kind::Range { start, end },
-            "range" => return Err("a range ends after it starts".to_owned()),
+            "hover" if text.len() > MAX_HOVER => {
+                return Err(format!("hover content is at most {MAX_HOVER} bytes"));
+            }
+            "hover" if start <= end => Kind::Hover { start, end },
+            "range" | "hover" => return Err("a range ends after it starts".to_owned()),
             other => return Err(format!("there is no kind of decoration {other}")),
         };
         let decoration = Decoration {

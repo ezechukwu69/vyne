@@ -122,6 +122,9 @@ pub struct ScriptCall {
     pub debug: Arc<crate::editor::DebugView>,
     /// Each surface's model and the key of the row its cursor is on.
     pub cursors: Arc<Vec<(String, String, String)>>,
+    /// The kind of the element that has the keyboard in the buffer's surface, if it
+    /// holds one and one does.
+    pub focused: Option<String>,
     /// What is drawn larger of the lines about the cursor, for a client that draws
     /// scaled faces and a buffer that wraps.
     pub spans: crate::Spans,

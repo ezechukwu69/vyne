@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use vyne_syntax::{Edit, Language, Line, Place, Tree};
+use vyne_syntax::{Edit, Highlight, Language, Line, Place, Tree};
 
 use crate::buffer::{Buffer, Version};
 use crate::change;
@@ -60,6 +60,22 @@ impl Drop for Pending {
     }
 }
 
+/// How many lines beyond those asked for the highlight query is run over, so that
+/// the next questions of a key press, and of line moves after it, are answered by it.
+const AROUND: usize = 32;
+
+/// No wider stretch than this is asked about for lines that were not asked for, as
+/// long lines would make it cost more than it saves.
+const WIDENED_BYTES: usize = 64 << 10;
+
+/// What the highlight query said of a stretch of the text of a version. The tree it
+/// asked is the one there is: this goes whenever the tree changes.
+struct Highlighted {
+    version: Version,
+    span: Range<usize>,
+    found: Arc<[Highlight]>,
+}
+
 /// What is known of the syntax of one buffer.
 #[derive(Default)]
 pub(crate) struct Parsing {
@@ -71,9 +87,69 @@ pub(crate) struct Parsing {
     /// One at a time, and not stopped for being behind: while someone types, a
     /// large text would otherwise never be parsed.
     pending: Option<Pending>,
+    /// The last answer kept of the highlight query.
+    highlighted: Mutex<Option<Highlighted>>,
 }
 
 impl Parsing {
+    /// What the tree says of the faces of a stretch of the buffer's text, and maybe of
+    /// more about it: the caller leaves out what it did not ask for. `keep` runs the
+    /// query over lines around the stretch too and holds on to the answer.
+    pub(crate) fn highlights(
+        &self,
+        buffer: &Buffer,
+        span: Range<usize>,
+        keep: bool,
+    ) -> Arc<[Highlight]> {
+        let Some(tree) = self.tree() else {
+            return Arc::default();
+        };
+        let (text, version) = (buffer.text(), buffer.version());
+        let mut kept = self
+            .highlighted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = kept.as_ref()
+            && kept.version == version
+            && kept.span.start <= span.start
+            && span.end <= kept.span.end
+        {
+            return Arc::clone(&kept.found);
+        }
+        let mut asked = span.clone();
+        if keep {
+            let first = text.line_of(span.start).saturating_sub(AROUND);
+            let last = (text.line_of(span.end) + AROUND).min(text.line_count() - 1);
+            let wide = text.line_range(first).start..text.line_range(last).end.max(span.end);
+            if wide.len() <= WIDENED_BYTES {
+                asked = wide;
+            }
+        }
+        // A tree not yet parsed again may part a character.
+        let floor = |at: usize| text.floor_char_boundary(at);
+        let read = |range: Range<usize>| {
+            let read = text.slice(floor(range.start)..floor(range.end));
+            read.unwrap_or_default()
+        };
+        let found: Arc<[Highlight]> = tree.highlights(asked.clone(), read).into();
+        if keep {
+            *kept = Some(Highlighted {
+                version,
+                span: asked,
+                found: Arc::clone(&found),
+            });
+        }
+        found
+    }
+
+    /// Drops what was kept of a tree that is no longer the one there is.
+    fn forget_highlighted(&mut self) {
+        *self
+            .highlighted
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// The tree, which says of the text as it is now.
     pub(crate) fn tree(&self) -> Option<&Tree> {
         self.tree.as_ref().map(|(tree, _)| tree)
@@ -132,6 +208,7 @@ impl Parsing {
         };
         if let Some(tree) = tree {
             self.tree = Some((tree, pending.version));
+            self.forget_highlighted();
             self.catch_up(buffer);
         }
     }
@@ -145,8 +222,12 @@ impl Parsing {
         let Some(past) = buffer.since(version) else {
             // Ask again, even if this version has been asked about.
             self.asked = None;
+            self.forget_highlighted();
             return;
         };
+        if version != buffer.version() {
+            self.forget_highlighted();
+        }
         for (before, changes) in past {
             // From the last, so that the places of those before it still hold.
             for edit in changes.edits().iter().rev() {
@@ -315,6 +396,44 @@ mod tests {
         strings
             .map(|found| text.slice(found.range).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn highlights_kept_are_not_served_of_an_edited_or_parsed_again_text() {
+        let text = Text::from("let a = 1;\n".repeat(200).as_str());
+        let mut buffer = Buffer::new(text, FileFormat::default());
+        let mut parsing = Parsing::default();
+        let rust = vyne_syntax::language("rust");
+        let (id, one, two) = (BufferId(1), RequestId(1), RequestId(2));
+        let job = parsing.settle(&buffer, rust, one, id).unwrap();
+        parsing.arrived(&buffer, one, job.run());
+        let strings = |parsing: &Parsing, buffer: &Buffer| {
+            let found = parsing.highlights(buffer, 0..22, true);
+            let strings = found.iter().filter(|found| found.face == Some("string"));
+            strings.filter(|found| found.range.start < 22).count()
+        };
+        assert_eq!(strings(&parsing, &buffer), 0);
+        // The same question again, and a narrower one, are answered from what was kept.
+        let kept = parsing.highlights(&buffer, 0..22, true);
+        assert!(Arc::ptr_eq(
+            &kept,
+            &parsing.highlights(&buffer, 11..22, false)
+        ));
+        // An edit, before the tree is told of it and after, and the parse of it.
+        change(&mut buffer, vec![change::Edit::new(8..9, "\"s\"")]);
+        assert!(!Arc::ptr_eq(
+            &kept,
+            &parsing.highlights(&buffer, 0..22, true)
+        ));
+        parsing.catch_up(&buffer);
+        let job = parsing.settle(&buffer, rust, two, id).unwrap();
+        let behind = parsing.highlights(&buffer, 0..22, true);
+        parsing.arrived(&buffer, two, job.run());
+        assert!(!Arc::ptr_eq(
+            &behind,
+            &parsing.highlights(&buffer, 0..22, true)
+        ));
+        assert_eq!(strings(&parsing, &buffer), 1);
     }
 
     #[test]

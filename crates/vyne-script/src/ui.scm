@@ -636,6 +636,15 @@
 (define (undecorate! cx buffer . key)
   (%ui-undecorate! cx buffer (%ui-owner) (if (null? key) "" (%name (car key)))))
 
+(%document! "decorate-hover!"
+            "ui"
+            "cx buffer key start end text"
+            "Show text (Markdown, at most 4,096 bytes) beside the cursor while it is within bytes start up to end of the buffer of a name; the same key replaces it. It grows and shrinks with the text as a range does. Owner and limits as decorate-line!."
+            "(decorate-hover! cx \"main.rs\" \"todo\" 10 14 \"Left for later\")")
+
+(define (decorate-hover! cx buffer key start end text)
+  (%ui-decorate! cx buffer (%ui-owner) (%name key) "hover" 0 start end text "" ""))
+
 ;;; Items of the status line that can be clicked, and the context menu.
 
 ;; The command of each clickable status item: name -> (owner command).
@@ -698,7 +707,7 @@
 (%document! "define-context-entry!"
             "ui"
             "where title command"
-            "Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, or a buffer's name. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you."
+            "Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, a buffer's name, or the kind of a surface's element ('list, 'tree, 'table, 'button, 'toggle, 'field or 'choice), for while that element has the keyboard. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you."
             "(define-context-entry! 'text \"Format buffer\" \"format-buffer\")")
 
 (define (define-context-entry! where title command)
@@ -715,10 +724,12 @@
   (lambda (cx)
     (define here (buffer-name cx))
     (define mode (%name (major-mode cx)))
+    (define element (%ui-focused-kind cx))
     (define applies
       (filter (lambda (entry)
                 (define place (list-ref entry 1))
-                (or (equal? place "text") (equal? place mode) (equal? place here)))
+                (or (equal? place "text") (equal? place mode) (equal? place here)
+                    (equal? place element)))
               %ui-context-entries))
     (if (null? applies)
         (message! cx "no context menu entries here")
