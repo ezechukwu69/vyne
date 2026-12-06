@@ -87,11 +87,23 @@ pub struct Style {
     settings: BTreeMap<String, Setting>,
     /// The theme being tried out, drawn with in place of those the settings name.
     previewed: Option<String>,
+    /// [`Style::has_families`], found at each change: asked of every run of lines.
+    families: bool,
 }
 
 impl Style {
     /// Applies a change, and says whether anything is different.
     pub(crate) fn apply(&mut self, change: StyleChange) -> bool {
+        let changed = self.change(change);
+        let themed = self.themes.values().flat_map(|theme| theme.faces.values());
+        let mut all = themed
+            .chain(self.faces.values())
+            .chain(self.defaults.values());
+        self.families = all.any(|face| face.family.is_some());
+        changed
+    }
+
+    fn change(&mut self, change: StyleChange) -> bool {
         match change {
             StyleChange::Theme(theme) => {
                 let name = theme.name.clone();
@@ -189,11 +201,7 @@ impl Style {
 
     /// Whether any face is given a family of its own.
     pub fn has_families(&self) -> bool {
-        let themed = self.themes.values().flat_map(|theme| theme.faces.values());
-        let mut all = themed
-            .chain(self.faces.values())
-            .chain(self.defaults.values());
-        all.any(|face| face.family.is_some())
+        self.families
     }
 
     /// Whether any theme gives a face of this name a look.
@@ -215,7 +223,23 @@ impl Style {
 
 #[cfg(test)]
 mod tests {
-    use super::line_weight;
+    use super::{Face, Style, StyleChange, line_weight};
+
+    #[test]
+    fn families_are_known_as_faces_change() {
+        let mut style = Style::default();
+        let face = |family: Option<&str>| StyleChange::Face {
+            name: "prose".to_owned(),
+            face: Some(Face {
+                family: family.map(str::to_owned),
+                ..Face::default()
+            }),
+        };
+        style.apply(face(Some("Georgia")));
+        assert!(style.has_families());
+        style.apply(face(None));
+        assert!(!style.has_families());
+    }
 
     #[test]
     fn a_line_is_as_tall_as_its_largest_face_and_never_under_one() {

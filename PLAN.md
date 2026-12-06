@@ -1128,9 +1128,15 @@ terminal client, and a bad configuration can leave the editor unusable.
       and `latency -- scaled` was run in a debug build at a load average of 5 to 6, twice:
       with scaled faces the median was 4.9 to 5.0 ms a letter and 3.4 to 3.6 ms a `C-n`,
       against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
-      as much, more than the 1.5 times of decision 0009's release figures; a release
-      build has not been timed, nor typing in a proportional family, which the latency
-      example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
+      as much. Much of that was every face of every theme being looked at, each time a run
+      of lines was measured, for whether any had a family; that is now found when faces
+      change (2026-12-06, measured the same way at a load average of 4 to 5): the median
+      `C-n` went from 3.5 to 3.7 ms to 2.8 to 2.9 ms and a letter from 5.0 to 5.5 ms to
+      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest is mostly the
+      syntax query for the lines' sizes, asked again by the command, the scrolling and the
+      view; that is still more than the 1.5 times of decision 0009's release figures. A
+      release build has not been timed, nor typing in a proportional family, which the
+      latency example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
       shown formatted, the section lines of `*help*`, the start screen's title, the vc
       status screen, and any plugin surface that gives a `text` a scaled face. There is no
       Org support to hang headings on: that is [M11](#m11--org-features), and its headings
