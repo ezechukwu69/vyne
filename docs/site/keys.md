@@ -475,7 +475,7 @@ list that `C-x r l` shows.
 | `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
 | `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
 | `vc-checks-previous` | `p` | Go to the previous error of the log, going round at the start. |
-| `vc-checks-rerun` | `R` | Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. C-c C-k leaves them. |
+| `vc-checks-rerun` | `R` | Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. no or C-g leaves them. |
 | `vc-checks-rerun-confirm` |  | Run the failed checks again, once the answer is yes. |
 | `vc-checks-rerun-done` |  | Say what the forge answered to running checks again. |
 | `vc-checks-whole-log` | `l` | Show the whole of the log that is shown, or only its end. |

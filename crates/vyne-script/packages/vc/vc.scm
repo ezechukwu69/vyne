@@ -7393,7 +7393,8 @@
        (vc-checks-put! name "whole" #f)
        (vc-checks-draw! cx name)
        (display-buffer cx vc-checks-pane-name)
-(message! cx "n and p go between errors, l shows the whole log")])))
+       ;; "Reading the log..." is done with: it would stay over the key bar.
+       (message! cx "")])))
 
 (define (vc-checks-jump! cx forward)
   (define state (hash-try-get vc-checks (buffer-name cx)))
@@ -7449,7 +7450,7 @@
       (list #f (list))))
 
 (define-command "vc-checks-rerun" "vc"
-  "Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. C-c C-k leaves them."
+  "Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. no or C-g leaves them."
   "R"
   (lambda (cx)
     (define found (vc-checks-failed-of cx))

@@ -670,6 +670,8 @@ fn answer(response: Response) -> Result<Value, String> {
             .map(|(_, value)| value.as_str())
     };
     match response.status {
+        // Some calls that start work (a re-run) answer 201 with nothing in the body.
+        200..=299 if response.body.is_empty() => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| "GitHub's answer could not be read".to_owned()),
         401 => Err("GitHub did not accept the token: sign in again (gh auth login)".to_owned()),

@@ -156,7 +156,9 @@ fn answer(
             {"id": 101, "name": "build", "status": "completed", "conclusion": "success", "html_url": "https://github.com/acme/widgets/runs/101"},
             {"id": 102, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/widgets/actions/runs/55/job/102"},
             {"id": 103, "name": "deploy", "status": "in_progress", "conclusion": null}]}),
-        ("POST", "/repos/acme/widgets/actions/runs/55/rerun-failed-jobs") => json!({}),
+        ("POST", "/repos/acme/widgets/actions/runs/55/rerun-failed-jobs") => {
+            return (201, Vec::new(), String::new());
+        }
         ("GET", "/repos/acme/widgets/actions/jobs/102/logs") => {
             return (200, Vec::new(), CI_LOG.to_owned());
         }
