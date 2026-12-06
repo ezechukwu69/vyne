@@ -465,6 +465,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-details"
 design = "PrHeader.dc.html"
 about = "The pull request's details opened: reviewers, labels, why it cannot merge"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(details) enter ctrl-a enter wait:1500"
 

@@ -787,8 +787,7 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
 - [ ] The rest of the design: the which-key list's caps beside each other in four columns,
       flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
-      picker's `m` choices for ACP agents (their mode is set in the panel), the
-      review header's details block as the design's labelled card, and the scenarios
+      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
       agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)

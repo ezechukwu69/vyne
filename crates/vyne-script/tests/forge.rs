@@ -2756,12 +2756,12 @@ fn the_details_name_reviewers_labels_and_whether_it_can_be_merged() {
     );
     let text = with_details(&mut s, NAME);
     for wanted in [
-        "  Reviewers\n    ✓ bob  approved\n    ● carol  requested\n",
-        "  Labels  m9 · package\n",
-        "  Merge  Cannot be merged yet: checks or reviews the branch requires are missing\n",
-        "  Checks  (K opens them with their logs)\n",
+        "Reviewers B bob ✓ approved C carol ● requested",
+        "Labels m9 package",
+        "Checks ✓ 1 ✗ 1 lint ● 1 running",
+        "Merge Cannot be merged yet: checks or reviews the branch requires are missing",
     ] {
-        assert!(text.contains(wanted), "{wanted}\n{text}");
+        assert!(squeezed(&text).contains(wanted), "{wanted}\n{text}");
     }
 }
 
@@ -2773,12 +2773,12 @@ fn gitlab_and_forgejo_say_who_reviews_and_whether_it_merges_too() {
     lab_reviewing(&mut s);
     let text = with_details(&mut s, LAB_NAME);
     assert!(
-        text.contains("  Reviewers\n    ✓ bob  approved\n    ● carol  requested\n"),
+        squeezed(&text).contains("Reviewers B bob ✓ approved C carol ● requested"),
         "{text}"
     );
-    assert!(text.contains("  Labels  m9\n"), "{text}");
+    assert!(squeezed(&text).contains("Labels m9 "), "{text}");
     assert!(
-        text.contains("  Merge  Cannot be merged yet: the pipeline must pass\n"),
+        squeezed(&text).contains("Merge Cannot be merged yet: the pipeline must pass"),
         "{text}"
     );
 
@@ -2791,11 +2791,11 @@ fn gitlab_and_forgejo_say_who_reviews_and_whether_it_merges_too() {
     review(&mut s, FG_NAME);
     let text = with_details(&mut s, FG_NAME);
     assert!(
-        text.contains("  Reviewers\n    ✓ erin  approved\n    ● carol  requested\n"),
+        squeezed(&text).contains("Reviewers E erin ✓ approved C carol ● requested"),
         "{text}"
     );
     assert!(
-        text.contains("  Merge  Cannot be merged yet: it has conflicts"),
+        squeezed(&text).contains("Merge Cannot be merged yet: it has conflicts"),
         "{text}"
     );
 }
