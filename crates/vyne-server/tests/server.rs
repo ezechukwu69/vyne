@@ -1979,6 +1979,25 @@ fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
 }
 
 #[test]
+fn the_context_menus_open_link_asks_where_to_open_the_link_under_the_cursor() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.send(Request::Text {
+        text: "see https://example.com/a".into(),
+    });
+    a.send(Request::Command {
+        name: "context-menu".into(),
+    });
+    prompted(&mut a);
+    a.run("RET");
+    let prompt = prompted(&mut a);
+    assert!(
+        format!("{prompt:?}").contains("Open https://example.com/a in: "),
+        "{prompt:?}"
+    );
+}
+
+#[test]
 fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
     let server = server();
     let mut a = TestClient::new(&server);

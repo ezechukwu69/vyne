@@ -692,9 +692,8 @@
   "Run the status item that status-items had chosen."
   "M-x s t a t u s - i t e m - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (when (pair? data)
-      (define label (car data))
+    (define label (prompt-answer cx))
+    (when label
       (for-each
        (lambda (name)
          (when (equal? (list-ref (hash-ref %ui-segment-commands name) 2) label)
@@ -742,9 +741,9 @@
   "Run the context menu entry context-menu had chosen."
   "M-x c o n t e x t - m e n u - r u n RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (when (pair? data)
-      (define found (filter (lambda (entry) (equal? (list-ref entry 2) (car data))) %ui-context-entries))
+    (define answer (prompt-answer cx))
+    (when answer
+      (define found (filter (lambda (entry) (equal? (list-ref entry 2) answer)) %ui-context-entries))
       (unless (null? found) (run-command! cx (list-ref (car found) 3))))))
 
 ;; An event: (surface-name key event-name value).
