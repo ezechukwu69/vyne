@@ -5973,10 +5973,7 @@
       [(not (hash-try-get vc-reviews name)) #f]
       [(and (equal? (cadr data) "failed") (vc-review-signed-out? (caddr data)))
        (vc-review-signin! cx name (caddr data))]
-      [(equal? (cadr data) "failed")
-       (vc-review-put! name "rows" (list))
-       (undecorate! cx name)
-       (set-buffer-text! cx name (string-append "Cannot read the pull request: " (caddr data) "\n"))]
+      [(equal? (cadr data) "failed") (vc-review-failed! cx name (caddr data))]
       [else
        (vc-review-put! name "records" (vc-review-records (cddr data)))
        (when (hash-try-get (hash-ref vc-reviews name) "follow")
@@ -7618,32 +7615,84 @@
         (row n #t name host (string-append tool-name ": " (state-of)))
         (row n #f name default-host tool-name)))
   (append
-   (list (string-append "Sign in to a forge  origin: " host "/" (hash-ref view "repo"))
-         ""
-         "Forge"
-         (forge-row "1" #f "GitHub" "github" "github.com" "gh")
-         (forge-row "2" #f "GitLab" "gitlab" "gitlab.com" "glab")
-         (if (and (member kind (list "forgejo" "gitea")) (equal? host "codeberg.org"))
-             (row "3" #t "Codeberg" host (string-append "tea: " (state-of)))
-             (row "3" #f "Codeberg" "codeberg.org" "tea"))
-         (if (and (member kind (list "forgejo" "gitea")) (not (equal? host "codeberg.org")))
-             (row "4" #t "Forgejo/Gitea" host (string-append "tea: " (state-of)))
-             (row "4" #f "Forgejo/Gitea" "host…" "tea or a token"))
-         ""
-         (string-append "Sign in to " host " with")
-         (string-append "  g  " (vc-rf tool 0))
-         (string-append "     runs " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) " in a terminal")
-         "  t  A token"
-         "     kept in the system keychain, never in settings or logs"
-         (string-append "     variable " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
+   (vc-card-lines
+    (list (string-append "Sign in to a forge  origin: " host "/" (hash-ref view "repo"))
+          ""
+          "Forge"
+          (forge-row "1" #f "GitHub" "github" "github.com" "gh")
+          (forge-row "2" #f "GitLab" "gitlab" "gitlab.com" "glab")
+          (if (and (member kind (list "forgejo" "gitea")) (equal? host "codeberg.org"))
+              (row "3" #t "Codeberg" host (string-append "tea: " (state-of)))
+              (row "3" #f "Codeberg" "codeberg.org" "tea"))
+          (if (and (member kind (list "forgejo" "gitea")) (not (equal? host "codeberg.org")))
+              (row "4" #t "Forgejo/Gitea" host (string-append "tea: " (state-of)))
+              (row "4" #f "Forgejo/Gitea" "host…" "tea or a token"))
+          ""
+          (string-append "Sign in to " host " with")
+          (string-append "  g  " (vc-rf tool 0))
+          (string-append "     runs " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) " in a terminal")
+          "  t  A token"
+          "     kept in the system keychain, never in settings or logs"
+          "  n  Not now"
+          ""
+          "Reads pull requests and writes reviews. Nothing is sent until you submit one."))
+   (list ""
+         (string-append "The token's variable: " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
                         (vc-rf keychain 0) " / " (vc-rf keychain 1))
-         (if (equal? (vc-rf keychain 3) "") "" (string-append "     " (vc-rf keychain 3)))
-         "  n  Not now"
-         ""
-         "Reads pull requests and writes reviews. Nothing is sent until you submit one."
+         (vc-rf keychain 3)
          "Vyne takes no token typed or pasted into it: a token stays in Rust, and never reaches settings, buffers, Scheme values or logs."
          ""
          "r  read the pull request again        q  not now")))
+
+;; Lines drawn as one card: led by a space and padded to the widest, in the card's face.
+(define (vc-card-lines lines)
+  (define wide (apply max (map string-length lines)))
+  (map (lambda (line) (string-append " " line (vc-fh-spaces (- (+ wide 1) (string-length line))))) lines))
+
+;; The words of a text in lines of at most so many characters (a longer word has its own).
+(define (vc-wrap-words text wide)
+  (let loop ([words (split-many text " ")] [line ""] [out (list)])
+    (cond
+      [(null? words) (reverse (cons line out))]
+      [(equal? line "") (loop (cdr words) (car words) out)]
+      [(> (+ (string-length line) 1 (string-length (car words))) wide) (loop words "" (cons line out))]
+      [else (loop (cdr words) (string-append line " " (car words)) out)])))
+
+;; A pull request that could not be read, as the design's second card: what happened and
+;; what to do about it.
+(define (vc-review-failed! cx name why)
+  (define view (hash-ref vc-reviews name))
+  (vc-review-put! name "rows" (list))
+  (vc-review-put! name "unread" #t)
+  (set! vc-signins (hash-insert vc-signins name name))
+  (undecorate! cx name)
+  (%declare-mode-files! name "vc-signin-mode")
+  (set-buffer-text!
+   cx name
+   (string-append
+    (string-join
+     (vc-card-lines
+      (append (list (string-append "✗ Cannot read the pull request from " (hash-ref view "host")) "")
+              (vc-wrap-words (vc-review-plain why) 72)
+              (list "Your pending review is kept."
+                    ""
+                    "  r  Retry"
+                    "  l  Sign in again"
+                    "  q  Leave")))
+     "\n")
+    "\n")))
+
+(define-command "vc-signin-again" "vc"
+  "From a pull request that could not be read, show how to sign in to its forge again."
+  "l"
+  (lambda (cx)
+    (define review (hash-try-get vc-signins (buffer-name cx)))
+    (define view (and review (hash-try-get vc-reviews review)))
+    (cond
+      [(and view (hash-try-get view "unread"))
+       (vc-review-put! review "unread" #f)
+       (vc-review-signin! cx review "")]
+      [else (message! cx "Not a failed read")])))
 
 (define-command "vc-review-signin-done" "vc"
   "Show how to sign in, in a buffer of its own, after a task has asked what holds a token."
@@ -7673,6 +7722,7 @@
     (cond
       [(not view) (message! cx "Not a sign-in screen")]
       [else
+       (vc-review-put! review "unread" #f)
        (set! vc-signins (hash-insert vc-signins buffer #f))
        (%declare-mode-files! review "vc-review-mode")
        (set-buffer-text! cx review "Reading the pull request...\n")
@@ -7681,7 +7731,7 @@
 (define (vc-signin-say cx say)
   (define review (hash-try-get vc-signins (buffer-name cx)))
   (define view (and review (hash-try-get vc-reviews review)))
-  (if view
+  (if (and view (not (hash-try-get view "unread")) (hash-try-get view "signin"))
       (message! cx (say (car (filter (lambda (record) (equal? (car record) "forge")) (hash-ref view "signin")))))
       (message! cx "Not a sign-in screen")))
 
@@ -7713,12 +7763,18 @@
 (for-each
  (lambda (binding) (bind-key-in "vc-signin-mode" (car binding) (cadr binding)))
  (list (list "r" "vc-signin-retry") (list "q" "vc-signin-close") (list "n" "vc-signin-close") (list "C-g" "vc-signin-close")
-       (list "g" "vc-signin-tool") (list "t" "vc-signin-token")))
+       (list "g" "vc-signin-tool") (list "t" "vc-signin-token") (list "l" "vc-signin-again")))
 (set-setting-for! (list 'mode 'vc-signin-mode) 'line-numbers 'off)
 (define (vc-signin-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-signin-mode") pattern face group))
-(vc-signin-colour "vcn-title" "^Sign in to .*$" 'info)
-(vc-signin-colour "vcn-section" "^(Forge|Sign in to .* with)$" 'muted)
+(vc-signin-colour "vcn-card" "^ .*$" 'vc-card)
+(vc-signin-colour "vcn-title" "^ (Sign in to a forge)  " 'warning 1)
+(vc-signin-colour "vcn-origin" "^ Sign in to a forge  (origin: \\S+)" 'muted 1)
+(vc-signin-colour "vcn-failed" "^ (✗ .*?) +$" 'error 1)
+(vc-signin-colour "vcn-section" "^ (Forge|Sign in to \\S+ with|Reads pull .*?) +$" 'muted 1)
+(vc-signin-colour "vcn-number" "^ [▸ ] ([1-4])  " 'success 1)
+(vc-signin-colour "vcn-key" "^   ([gtnrlq])  " 'success 1)
+(vc-signin-colour "vcn-detail" "^      ((?:runs|kept) .*?) +$" 'muted 1)
 (vc-signin-colour "vcn-has" "(has a token)" 'success 1)
 (vc-signin-colour "vcn-hasnt" "(has no token|not set)" 'warning 1)
 
@@ -9317,7 +9373,12 @@
      (list (list (list "RET" "go to the line") (list "n p" "next error") (list "l" "whole log") (list "R" "re-run failed…") (list "o" (string-append "open on " (let ([view (hash-try-get vc-reviews (vc-checks-owner-review cx))]) (if view (vc-review-forge-name view) "the forge")))) (list "q" "leave"))
            (list))]
     [(equal? mode "vc-signin-mode")
-     (list (list (list "g" "use its tool") (list "t" "token") (list "r" "retry") (list "n C-g" "not now")) (list))]
+     (define review (hash-try-get vc-signins (buffer-name cx)))
+     (define view (and review (hash-try-get vc-reviews review)))
+     (list (if (and view (hash-try-get view "unread"))
+               (list (list "r" "retry") (list "l" "sign in again") (list "q" "leave"))
+               (list (list "g" "use its tool") (list "t" "token") (list "r" "retry") (list "n C-g" "not now")))
+           (list))]
     [(equal? mode "vc-review-submit-mode")
      (define view (let ([name (hash-try-get vc-review-submits (buffer-name cx))]) (and name (hash-try-get vc-reviews name))))
      (list (list (list "c" "submit comment") (list "a" "approve")

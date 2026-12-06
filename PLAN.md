@@ -788,7 +788,7 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
 - [ ] The rest of the design: the which-key list's caps beside each other in four columns,
       flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
       picker's `m` choices for ACP agents (their mode is set in the panel), the
-      review header's details block as the design's labelled card, the sign-in chooser as the design's two cards, and the scenarios
+      review header's details block as the design's labelled card, and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
       agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)

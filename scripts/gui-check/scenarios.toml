@@ -443,6 +443,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-signin"
 design = "ReviewSignIn.dc.html"
 about = "Reviewing with no token: how to sign in"
+appearances = ["dark", "light"]
 fixture = "forge-signed-out"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Sign+in+to+a+forge wait-for:use+its+tool wait:400"
 

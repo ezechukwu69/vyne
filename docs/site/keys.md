@@ -734,6 +734,7 @@ list that `C-x r l` shows.
 | `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
 | `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
 | `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
+| `vc-signin-again` | `l` | From a pull request that could not be read, show how to sign in to its forge again. |
 | `vc-signin-close` | `C-g`, `n`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |

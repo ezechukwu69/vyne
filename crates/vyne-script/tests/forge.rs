@@ -3126,4 +3126,20 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
     no_token_anywhere(&s);
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
+    // A read that fails draws the second card, from which l goes back to signing in.
+    s.command(
+        "probe-failed",
+        "C-c f",
+        "(vc-review-failed! cx (buffer-name cx) \"github.com timed out\")",
+    );
+    s.run("C-c f");
+    let text = buffer_text(&s, NAME).unwrap();
+    assert!(
+        text.contains("Cannot read the pull request from github.com")
+            && text.contains("github.com timed out")
+            && text.contains("l  Sign in again"),
+        "{text}"
+    );
+    s.run("l");
+    until_text(&mut s, NAME, "Sign in to a forge");
 }
