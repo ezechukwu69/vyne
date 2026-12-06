@@ -4,6 +4,13 @@
 # Building needs the system libraries GPUI uses on Linux: see docs/packaging.md.
 set -eu
 cd "$(dirname "$0")/.."
+case "${1:-}" in
+-h | --help)
+	echo "usage: scripts/install-linux.sh [PREFIX]   (default ~/.local; VYNE_BIN=path skips the build)"
+	echo "scripts/install.sh --help has install, update and uninstall"
+	exit 0
+	;;
+esac
 prefix="${1:-$HOME/.local}"
 
 if [ -z "${VYNE_BIN:-}" ]; then

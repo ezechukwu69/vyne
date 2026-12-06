@@ -5,10 +5,25 @@ Vyne is one binary, `vyne`. Nothing is packaged beside it: no helper, no sidecar
 ## Install in one step
 
 ```sh
-scripts/install.sh
+scripts/install.sh              # or: scripts/install.sh install
+scripts/install.sh update       # pull this checkout's branch, then install
+scripts/install.sh uninstall    # remove what install wrote
+scripts/install.sh --help       # the commands and options
 ```
 
-On macOS it builds `dist/Vyne.app` (below), copies it to `/Applications`, or to
+| Option | Does |
+|---|---|
+| `--prefix DIR` | Where `bin/vyne` goes, and on Linux the menu entries (default `~/.local`; also `VYNE_PREFIX`) |
+| `--apps DIR` | macOS: where `Vyne.app` goes (also `VYNE_APPS`) |
+| `--bin PATH` | Install a `vyne` already built instead of building one (also `VYNE_BIN`) |
+
+`update` refuses while the checkout has changes of its own, and only fast-forwards.
+`uninstall` removes `Vyne.app` (and the Vyne Board link Vyne made in `/Applications`) on
+macOS, the three `.desktop` entries and the icon on Linux, and `bin/vyne` on both; it keeps
+Vyne's settings (`~/.config/vyne`), state (`~/.local/state/vyne`) and your notes. After
+installing, `vyne --help` lists Vyne's own commands.
+
+On macOS `install` builds `dist/Vyne.app` (below), copies it to `/Applications`, or to
 `~/Applications` when `/Applications` is not writable, and links `~/.local/bin/vyne` to the
 binary inside it, so `vyne tui`, `vyne mcp` and the rest run from a shell. On Linux it runs
 `scripts/install-linux.sh ~/.local` (below). `VYNE_APPS` and `VYNE_PREFIX` move the two
