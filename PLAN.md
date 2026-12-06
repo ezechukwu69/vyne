@@ -2376,8 +2376,9 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       same for menus; the command menu and the built-in prompts and menus are made of these,
       and each client draws each once. Drawing them as surface elements instead would lose the
       window's icons, rounded chosen row and preview measured in pixels, as a surface is laid
-      out in cells. Nothing was moved. Open for the owner: whether this is "through the
-      framework", or whether the clients are to be rewritten to draw them as elements)
+      out in cells (not tried). Not done: no bottom-list surface element was built and nothing
+      was moved to one. A surface can hold a field and a list, but the field takes `C-n`, so
+      the list cannot be chosen from while typing; that element and the move remain)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
@@ -2389,7 +2390,7 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       `show-markdown-at-cursor!` completion, signature and hover, language servers' among them,
       are drawn by a popup a plugin can use, once in each client. Not done: surface popups
       (`ui-popup!`) still take no placement, and the window draws them at its foot, not at the
-      cursor. Open for the owner: whether sharing that popup closes this item)
+      cursor. That placement, and drawing these popups as surface elements, remain)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,
