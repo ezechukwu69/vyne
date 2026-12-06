@@ -1067,6 +1067,7 @@ command vc-rebase-up
 command vc-refresh
 command vc-review
 command vc-review-acted
+command vc-review-agent
 command vc-review-apply
 command vc-review-apply-all
 command vc-review-apply-batch
@@ -1116,6 +1117,8 @@ command vc-signin-close
 command vc-signin-mode
 command vc-signin-retry
 command vc-signin-token
+command vc-signin-token-given
+command vc-signin-token-tried
 command vc-signin-tool
 command vc-split-mode
 command vc-stage

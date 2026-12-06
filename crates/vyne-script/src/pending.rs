@@ -74,7 +74,8 @@ impl Pending {
             .iter()
             .map(|c| {
                 json!({"id": c.id, "path": c.path, "line": c.line, "side": c.side,
-                       "start_line": c.start_line, "start_side": c.start_side, "body": c.body})
+                       "start_line": c.start_line, "start_side": c.start_side, "body": c.body,
+                       "by": c.by})
             })
             .collect();
         let replies: Vec<Value> = self
@@ -101,6 +102,7 @@ impl Pending {
                     start_line: c["start_line"].as_u64(),
                     start_side: text(&c["start_side"]),
                     body: text(&c["body"])?,
+                    by: text(&c["by"]).unwrap_or_default(),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -269,6 +271,7 @@ mod tests {
             start_line: Some(line - 1),
             start_side: Some("RIGHT".to_owned()),
             body: "a\n\"quoted\" \u{1f600}".to_owned(),
+            by: String::new(),
         }
     }
 

@@ -3364,3 +3364,47 @@ fn a_pull_request_is_begun_from_the_branch_and_an_issue_is_closed_only_after_ask
         r#"{"state":"closed"}"#
     );
 }
+
+#[test]
+fn an_agent_drafts_comments_on_the_lines_of_the_diff_into_the_pending_review_and_sends_nothing() {
+    let Some(program) = std::fs::canonicalize(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/debug/fake-acp-agent"),
+    )
+    .ok() else {
+        eprintln!("fake-acp-agent is not built: cargo build -p vyne-acp --bin fake-acp-agent");
+        return;
+    };
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-agent");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    s.eval(&format!(
+        "(acp-define-agent! \"fake\" \"{}\" (list \"1\") #t) (set! vc-review-agent-name \"fake\")",
+        program.display()
+    ))
+    .unwrap();
+    s.run("i");
+    s.run("n o RET");
+    assert!(!pending_file(&r).exists());
+    s.run("i");
+    s.run("y e s RET");
+    heard_until(&mut s, "drafted 1 comment, 1 left out");
+    // The comment is in the pending file, marked as the agent's; the other was not on a line.
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"].as_array().unwrap().len(), 1, "{kept}");
+    let comment = &kept["comments"][0];
+    assert_eq!(
+        (
+            comment["path"].as_str(),
+            comment["line"].as_u64(),
+            comment["side"].as_str()
+        ),
+        (Some("src/lib.rs"), Some(2), Some("RIGHT"))
+    );
+    assert!(comment["by"].as_str().unwrap().contains("fake"), "{kept}");
+    // It shows as the agent's, and nothing was sent to the forge.
+    let text = until_text(&mut s, "*vc-diff: #7*", "drafted, on");
+    assert!(text.contains("is that meant"), "{text}");
+    assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
+}

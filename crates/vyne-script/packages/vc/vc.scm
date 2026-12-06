@@ -5613,8 +5613,10 @@
 ;; What a pending comment shows: your own words, marked as not yet sent.
 (define (vc-review-pending-block comment unplaced)
   (define row (list "pending" (vc-rf comment 0) ""))
-  (cons (list (string-append "  ┃ Y you  on " (vc-review-lines-word (vc-rf comment 4) (vc-rf comment 2))
-                             (if unplaced " · not on a line shown" "") " · pending")
+  (cons (list (string-append (if (equal? (vc-rf comment 7) "") "  ┃ Y you  on " (string-append "  ┃ A " (vc-rf comment 7) " drafted, on "))
+                             (vc-review-lines-word (vc-rf comment 4) (vc-rf comment 2))
+                             (if unplaced " · not on a line shown" "") " · pending"
+                             (if (equal? (vc-rf comment 7) "") "" ": yours to send or drop"))
               row)
         (map (lambda (line) (list line row))
              (vc-review-body-lines (vc-rf comment 6) "  ┃   "))))
@@ -6936,6 +6938,42 @@
   (vc-review-act! cx name "vc review submit"
                   (lambda () (car (forge-submit root hosts base number event head)))))
 
+;; An agent drafts comments into the pending review. It is given the changes as text and
+;; nothing else, can only answer, and nothing reaches the forge until the review is submitted.
+;; The agent that drafts comments, by the name it was defined with (acp-define-agent!): ""
+;; is the first of the known agents that is installed. An init file may set it.
+(define vc-review-agent-name "")
+
+(define-command "vc-review-agent" "vc"
+  "Ask an ACP agent to review this pull request: its changes are sent to the agent, which drafts comments into your pending review. The agent can only answer, and nothing is sent to the forge until you submit."
+  "i"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not answer)
+       (define view (vc-review-ready cx))
+       (when view
+         (vc-review-ask! cx "vc-review-agent"
+                         "Send this pull request's changes to your agent, to draft comments? It can only answer; nothing goes to the forge. "
+                         (list (buffer-name cx))))]
+      [(or (not (equal? answer "yes")) (null? data)) (message! cx "Left as it is")]
+      [else
+       (define name (car data))
+       (define view (hash-try-get vc-reviews name))
+       (when view
+         (define root (hash-ref view "root"))
+         (define number (hash-ref view "number"))
+         (define hosts (setting 'forge-hosts))
+         (define base vc-forge-base)
+         (message! cx "The agent is reading the changes...")
+         (vc-review-act! cx name "vc review agent"
+                         (lambda ()
+                           (define got (forge-agent-review root hosts base number vc-review-agent-name))
+                           (string-append (car got) " drafted " (cadr got) " comment" (if (equal? (cadr got) "1") "" "s")
+                                          (if (equal? (caddr got) "0") "" (string-append ", " (caddr got) " left out (not on a line shown)"))
+                                          ": they wait in your pending review"))))])))
+
 (define (vc-review-compose-done! cx)
   (define state vc-review-compose-state)
   (define name (hash-try-get state "review"))
@@ -7735,6 +7773,7 @@
          (vc-review-run "w" "what changed since your last review, or the whole pull request" "vc-review-since")
          (vc-review-run "K" "the checks and their logs" "vc-review-checks"))
    (list "Send"
+         (vc-review-run "i" "ask an agent to draft comments" "vc-review-agent")
          (vc-review-run "s" "submit the review..." "vc-review-submit"))))
 
 (bind-key-in "vc-review-compose-mode" "C-c C-c" "vc-review-compose-finish")
@@ -7768,6 +7807,7 @@
        (list "C" "vc-review-checks")
        (list "C-c C-s" "vc-review-submit")
        (list "d" "vc-review-discard")
+       (list "i" "vc-review-agent")
        (list "q" "quit-window")
        (list "?" "vc-review-menu")))
 (for-each

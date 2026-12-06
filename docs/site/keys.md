@@ -710,6 +710,7 @@ list that `C-x r l` shows.
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
 | `vc-review` | `R` | Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number. |
 | `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
+| `vc-review-agent` | `i` | Ask an ACP agent to review this pull request: its changes are sent to the agent, which drafts comments into your pending review. The agent can only answer, and nothing is sent to the forge until you submit. |
 | `vc-review-apply` | `a` | Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge. |
 | `vc-review-apply-all` | `A` | Apply every suggestion of the threads that are open and not outdated, or of those on the lines of the region, as vc-review-apply does, in one commit message. |
 | `vc-review-apply-batch` | `C-c C-a` | Apply the suggestions of the batch together, as vc-review-apply-all does: in one commit message, and refused before any file is touched unless every one fits. The batch is emptied when they are applied. |
@@ -758,7 +759,9 @@ list that `C-x r l` shows.
 | `vc-signin-close` | `C-g`, `n`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
-| `vc-signin-token` | `t` | Say how to keep a token in the system keychain, which Vyne reads and never asks for. |
+| `vc-signin-token` | `t` | Ask for a token, try it on the forge and keep it in the system keychain: it is read as it is typed and shown nowhere. |
+| `vc-signin-token-given` |  | Try the token that was typed and keep it in the keychain. |
+| `vc-signin-token-tried` |  | Say whether the token was kept. |
 | `vc-signin-tool` | `g` | Say the command that signs in with the forge's own tool: run it in a terminal, then r reads the pull request again. |
 | `vc-split-mode` |  | Choose what goes into the first change of a jj split, or what a jj squash moves into the parent, by line, hunk, Tree-sitter item or file. SPC chooses the line, item, hunk or file at point, o the item at point, O widens the choice to the item around it, h the hunk, f the file, a all or none, TAB switches between lines and syntax items, RET folds, n and p move, C-c C-c does it and C-c C-k cancels. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |

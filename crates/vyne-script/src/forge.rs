@@ -178,6 +178,8 @@ pub(crate) struct NewComment {
     pub start_line: Option<u64>,
     pub start_side: Option<String>,
     pub body: String,
+    /// The agent that drafted it, or empty for the user's own.
+    pub by: String,
 }
 
 /// A reply to a thread, named by the thread and the number of its first comment.
@@ -2055,6 +2057,7 @@ pub(crate) fn register(engine: &mut Engine) {
                                 start,
                                 c.start_side.unwrap_or_default(),
                                 clean(&c.body),
+                                clean(&c.by),
                             ],
                         );
                     }
@@ -2113,6 +2116,7 @@ pub(crate) fn register(engine: &mut Engine) {
                             Some(field(5)?)
                         },
                         body: field(6)?,
+                        by: String::new(),
                     })
                 }
                 "reply" => now.add_reply(Reply {

@@ -975,6 +975,7 @@ mod tests {
             start_line: start.map(|(line, _)| line),
             start_side: start.map(|(_, side)| side.to_owned()),
             body: "b".to_owned(),
+            by: String::new(),
         }
     }
 
