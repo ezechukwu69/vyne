@@ -78,3 +78,4 @@ Build with `spikes/gpui/run.sh` first.
   copy, on macOS and Linux. It does not build or run the spikes.
 - The Steel patches have been through short soaks and tests on one machine, and the
   host tests and ten second soak that CI runs. Nothing longer.
+| [0031](0031-spelling.md) | Spelling is checked by the `spellbook` crate over a bundled Hunspell dictionary | Accepted |
