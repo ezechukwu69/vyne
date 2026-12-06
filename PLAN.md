@@ -2360,14 +2360,30 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       dired-style listing stays text, since its names are edited in place, see the inventory)
 - [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
       links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
-      the framework's `ui-link` element)
-- [ ] Transient menus, which-key, prompts and the command menu (M2)
+      the framework's `ui-link` element. Looked at 2026-12-06 and left as text: `ui-link` is
+      a control on a line of its own, not a link within prose, and a surface holds no text,
+      so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
+      of which [help](docs/site/help.md) promises. It needs a text element with inline links
+      that can be searched and copied, which is the owner's call to build)
+- [ ] Transient menus, which-key, prompts and the command menu (M2) (looked at 2026-12-06
+      and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
+      `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
+      and there is no element for a list at the bottom of the window with its input, matched
+      text and side preview. Moving them means building that first, with no gain to the user)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
-      (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
+      (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
+      they are rebuilt on every keystroke, and a surface popup would send an element tree each
+      time and has no placing above the cursor or back at the word's start, chosen row,
+      matched text or icon column; moving only hover would add a second way to draw it and
+      remove none of the row drawing)
 - [ ] Status line, tab line and workspace bar (M18)
-      (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients)
+      (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
+      and left: they are window chrome laid out each frame by each client from the segments,
+      `status.rs` shared between them, while a surface is a tree held by a buffer and laid out
+      in cells, so the window's lines would look different and cost more)
 - [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
-      results stay editable (decided 2026-12-02: they stay text with decorations, see the inventory)
+      results stay editable (decided 2026-12-02: they stay text with decorations, see the
+      inventory; the list of all diagnostics has since become a `ui-table` surface)
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)
       (plugin marks already go through `decorate.rs`; language server signs and Git's changes stay
       in `view.rs` for speed, see the inventory)
@@ -2382,8 +2398,14 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       buffers and runs their hooks; a core helper to run a command in a buffer without
       showing it would end that; the summary is written before the files' own "Reverted"
       lines; the browser, process monitor, debug panel and help have no reload; Git's
-      views register theirs with D1)
+      views register theirs with D1. Looked at 2026-12-06 and left: the process monitor
+      already reads on its timer and the debug panel on the debugger's events, so a reload
+      command, mode and key row would gain at most one interval; help pages are kept as text, so
+      there is nothing to read again; reloading the
+      browser's page needs a new request to the window client (M12). The core helper and the
+      summary's order change how every command and revert runs, for little gain)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
+      (brought up to date 2026-12-06 in the inventory; stays open while milestones are built)
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
       `explorer-next` and `explorer-previous`, and `RET`, `SPC`, `C-f` and `C-b` are the tree's own)
