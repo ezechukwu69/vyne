@@ -8,7 +8,7 @@
 (board-dock! cx panel)
 ```
 
-Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is "board", "needs-you" or "knowledge". With no window process connected there is a message saying so.
+Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is "board", "needs-you", "knowledge", "deliverables" or "settings". With no window process connected there is a message saying so.
 
 Example:
 

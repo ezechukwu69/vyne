@@ -180,9 +180,21 @@
   "C-c b k"
   (lambda (cx) (board-dock! cx "knowledge")))
 
+(define-command "board-dock-deliverables" "start"
+  "Dock the deliverables and their cards, with the host each runs on, below the text of the window, or take them away again."
+  "C-c b d"
+  (lambda (cx) (board-dock! cx "deliverables")))
+
+(define-command "board-dock-settings" "start"
+  "Dock the Board's settings (where agents run, API keys, the web port) below the text of the window, or take them away again."
+  "C-c b s"
+  (lambda (cx) (board-dock! cx "settings")))
+
 (bind-key "C-c b b" "board-dock-board")
 (bind-key "C-c b n" "board-dock-needs-you")
 (bind-key "C-c b k" "board-dock-knowledge")
+(bind-key "C-c b d" "board-dock-deliverables")
+(bind-key "C-c b s" "board-dock-settings")
 (bind-key "C-c v" "board-open")
 (bind-key "C-c s" "start-screen")
 (bind-key-in "start-mode" "q" "start-screen-close")

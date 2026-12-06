@@ -85,6 +85,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `board-dock-board` | `C-c b b` | Dock the Board's lanes below the text of the window, or take them away again. |
 | `board-dock-knowledge` | `C-c b k` | Dock what the agents have learned, searchable, below the text of the window, or take it away again. |
 | `board-dock-needs-you` | `C-c b n` | Dock the cards that need you, with the answer box, below the text of the window, or take them away again. |
+| `board-dock-deliverables` | `C-c b d` | Dock the deliverables, with the host each one runs on, below the text of the window, or take them away again. |
+| `board-dock-settings` | `C-c b s` | Dock the Board's settings, such as where agents run, below the text of the window, or take them away again. |
 | `newline` |  | Break the line at every cursor. |
 | `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |

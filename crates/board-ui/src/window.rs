@@ -69,22 +69,32 @@ pub fn open(cx: &mut App, options: Options) -> Result<(), String> {
 }
 
 /// The panels of the Board that can be docked in Vyne's main window (M39): the lanes, the
-/// cards that need the user, and knowledge.
+/// cards that need the user, knowledge, the deliverables and the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockKind {
     Board,
     NeedsYou,
     Knowledge,
+    Deliverables,
+    Settings,
 }
 
 impl DockKind {
-    pub const ALL: [DockKind; 3] = [DockKind::Board, DockKind::NeedsYou, DockKind::Knowledge];
+    pub const ALL: [DockKind; 5] = [
+        DockKind::Board,
+        DockKind::NeedsYou,
+        DockKind::Knowledge,
+        DockKind::Deliverables,
+        DockKind::Settings,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             DockKind::Board => "Board",
             DockKind::NeedsYou => "Needs You",
             DockKind::Knowledge => "Knowledge",
+            DockKind::Deliverables => "Deliverables",
+            DockKind::Settings => "Settings",
         }
     }
 
@@ -94,6 +104,8 @@ impl DockKind {
             "board" => Some(DockKind::Board),
             "needs-you" => Some(DockKind::NeedsYou),
             "knowledge" => Some(DockKind::Knowledge),
+            "deliverables" => Some(DockKind::Deliverables),
+            "settings" => Some(DockKind::Settings),
             _ => None,
         }
     }
@@ -182,6 +194,8 @@ impl Board {
             DockKind::Board => self.state.show(Section::Workflow, false),
             DockKind::NeedsYou => self.state.show(Section::Workflow, true),
             DockKind::Knowledge => self.state.show(Section::Knowledge, false),
+            DockKind::Deliverables => self.state.show(Section::Deliverables, false),
+            DockKind::Settings => self.state.show(Section::Settings, false),
         }
     }
 
@@ -990,7 +1004,7 @@ fn prompt(target: Target) -> &'static str {
 }
 
 impl Board {
-    /// The strip of a docked panel: its three tabs, how to leave it, and a close button.
+    /// The strip of a docked panel: its tabs, how to leave it, and a close button.
     fn dock_tabs(&self, p: Palette, current: DockKind, cx: &mut Context<Self>) -> Div {
         let needs = self.state.snapshot.needs_you(self.state.project.as_ref());
         let tabs = DockKind::ALL.iter().enumerate().map(|(i, kind)| {
