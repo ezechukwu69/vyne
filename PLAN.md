@@ -3289,6 +3289,25 @@ editing of outlines needs M4 and M7, as before.
       with wrapping on and with folds; the setting `markdown-live`, the command
       `markdown-live-toggle` and the faces `markdown-live-*` are Scheme's;
       [Markdown as it reads](docs/site/syntax.md#markdown-as-it-reads))
+- [ ] Notes: a knowledge base of Markdown files linked to one another, as Org-roam and
+      Obsidian do: links written `[[Note]]`, `[[Note|alias]]` and `[[Note#Heading]]`, so
+      that the folder is also an Obsidian vault; completion of note names while a link
+      is typed; following a link, and making the note it names if there is none; a
+      note's backlinks, the notes that link to it, in a panel beside it; finding a note
+      by title, alias or text; links drawn as their names by live Markdown (asked for
+      by the owner on 2026-12-06)
+- [ ] The notes are kept in one folder that a setting, `notes-directory`, points at,
+      plain files that can be committed to Git or any VCS and carried to another
+      machine; the index of titles, links and backlinks is kept outside the folder, in
+      Vyne's own cache, never committed, built again from the files when there is none
+      (on a new machine) and kept current as files change, by Vyne or outside it such
+      as by a `git pull` (asked for by the owner on 2026-12-06)
+- [ ] Deadlines on headings, as Org's agenda has them: a heading of a note may carry a
+      `TODO` or `DONE` keyword and a `DEADLINE: <2026-12-10 Thu>` or
+      `SCHEDULED: <…>` line under it, which Obsidian shows as plain text; the agenda
+      of [M11](#m11--org-features)'s second phase lists the dated headings of the notes
+      as well as of Org files, from the same index, laid out as the Agenda design
+      canvas shows (asked for by the owner on 2026-12-06)
 
 #### M6 — Evil and Helix keybindings
 
