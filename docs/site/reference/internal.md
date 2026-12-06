@@ -1561,6 +1561,20 @@ Example:
 (%follow-bookmarks! "" (list (list "/tmp/a" "/tmp/b")))
 ```
 
+## `%follow-link!`
+
+```scheme
+(%follow-link! cx)
+```
+
+Run the command of the link at the cursor after the command ends, if it is on one that set-linked-text! wrote.
+
+Example:
+
+```scheme
+(%follow-link! cx)
+```
+
 ## `%fore`
 
 ```scheme
@@ -2277,6 +2291,20 @@ Example:
 
 ```scheme
 (%link "undo")
+```
+
+## `%linked-parts`
+
+```scheme
+(%linked-parts page)
+```
+
+Return the text and links of a page of help, as parts for set-linked-text!.
+
+Example:
+
+```scheme
+(%linked-parts (%link "undo"))
 ```
 
 ## `%lint-lines`
@@ -4032,15 +4060,15 @@ Example:
 ## `%set-linked-text!`
 
 ```scheme
-(%set-linked-text! cx name text links)
+(%set-linked-text! cx name text links follows)
 ```
 
-As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart.
+As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart. follows has, for each link, a list of its target and the command that follows it.
 
 Example:
 
 ```scheme
-(%set-linked-text! cx "*help*" "See undo." (list (list 4 8)))
+(%set-linked-text! cx "*help*" "See undo." (list (list 4 8)) (list (list "undo" "help-follow")))
 ```
 
 ## `%set-local-setting!`
@@ -5237,15 +5265,15 @@ Example:
 ## `%unmarked`
 
 ```scheme
-(%unmarked cx page)
+(%unmarked page)
 ```
 
-Return a page of help without its marks, and where its links are.
+Return a page of help without its marks.
 
 Example:
 
 ```scheme
-(%unmarked cx (%link "undo"))
+(%unmarked (%link "undo"))
 ```
 
 ## `%unsaved`

@@ -465,6 +465,7 @@ command flutter-hot-restart
 command fold-all
 command follow-document-link
 command follow-link
+command follow-text-link
 command forget-history
 command format-buffer
 command forward-char
@@ -1647,6 +1648,7 @@ function (set-history-order! cx on)
 function (set-key-row! cx keys)
 function (set-language-server-settings! name settings)
 function (set-language-server-trace! name level)
+function (set-linked-text! cx name parts)
 function (set-linter-diagnostics! cx id version source findings)
 function (set-major-mode! cx name)
 function (set-mark! cx positions)
@@ -1669,6 +1671,7 @@ function (show-cursor-at! cx line)
 function (show-documentation! cx text)
 function (show-markdown-at-cursor! cx markdown)
 function (show-previous-buffer! cx)
+function (show-rows-at-cursor! cx rows selected above back)
 function (show-signature! cx)
 function (signal-process! cx buffer signal)
 function (spacer size)

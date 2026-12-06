@@ -2358,24 +2358,39 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       were already moved by their milestones)
 - [x] Directory editor (M3): the tree explorer is a `ui-tree` surface in the side panel (done 2026-12-02; the
       dired-style listing stays text, since its names are edited in place, see the inventory)
-- [ ] Help and documentation at the cursor, with links that can be clicked (clicks on help
-      links done 2026-12-04, see [help](docs/site/help.md); what remains is drawing help with
-      the framework's `ui-link` element. Looked at 2026-12-06 and left as text: `ui-link` is
-      a control on a line of its own, not a link within prose, and a surface holds no text,
-      so help would lose search, copy, the cursor, and `RET`, `s` and `o` on any name, all
-      of which [help](docs/site/help.md) promises. It needs a text element with inline links
-      that can be searched and copied, which is the owner's call to build)
+- [x] Help and documentation at the cursor, with links that can be clicked (clicks on help
+      links done 2026-12-04, see [help](docs/site/help.md); done 2026-12-06: M20 has a text
+      element with inline links, `set-linked-text!` with `ui-link`s among strings, and help's
+      pages are drawn with it. The element is the text of a read-only buffer, not a node of a
+      surface, so search, copy, the cursor and `RET`, `s` and `o` on any name are as before;
+      the editor's special case for `help-follow` on a click is gone. Documentation at the
+      cursor holds no links and is the popup of `show-markdown-at-cursor!`, see the popups
+      item. Checked by tests, not seen in a window)
 - [ ] Transient menus, which-key, prompts and the command menu (M2) (looked at 2026-12-06
       and left: both clients already arrange them with `vyne-client`'s `menu.rs` and
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
-      text and side preview. Moving them means building that first, with no gain to the user)
+      text and side preview. Moving them means building that first, with no gain to the user.
+      Looked at again 2026-12-06: that list is `prompt!`, which a plugin has with input,
+      matched text, headings, icons, keys and a coloured preview, and `define-menu` is the
+      same for menus; the command menu and the built-in prompts and menus are made of these,
+      and each client draws each once. Drawing them as surface elements instead would lose the
+      window's icons, rounded chosen row and preview measured in pixels, as a surface is laid
+      out in cells (not tried). Not done: no bottom-list surface element was built and nothing
+      was moved to one. A surface can hold a field and a list, but the field takes `C-n`, so
+      the list cannot be chosen from while typing; that element and the move remain)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing)
+      remove none of the row drawing. 2026-12-06: the framework now has popup placement and
+      selection: `show-rows-at-cursor!` gives a plugin the rows completion is drawn with (icon
+      column, detail, matched text, chosen row, above or below, back), and with
+      `show-markdown-at-cursor!` completion, signature and hover, language servers' among them,
+      are drawn by a popup a plugin can use, once in each client. Not done: surface popups
+      (`ui-popup!`) still take no placement, and the window draws them at its foot, not at the
+      cursor. That placement, and drawing these popups as surface elements, remain)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,

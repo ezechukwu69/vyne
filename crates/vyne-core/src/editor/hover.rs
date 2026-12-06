@@ -5,6 +5,7 @@
 use super::*;
 use crate::language::{Answer, Query};
 use crate::markdown::{self, Rendered};
+use crate::script::CursorRows;
 
 /// The buffer `describe-symbol-at-point` writes in full what a server says.
 const DOCUMENTATION: &str = "*documentation*";
@@ -14,6 +15,13 @@ pub(super) const HIGHLIGHT_SETTING: &str = "symbol-highlights";
 
 /// A place in a buffer's text of a version.
 type Place = (BufferId, Version, usize);
+
+/// What a command shows beside the cursor.
+#[derive(Debug)]
+pub(super) enum Beside {
+    Said(Rendered),
+    Rows(CursorRows),
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Hovered {
@@ -31,7 +39,7 @@ pub(super) struct Hovered {
     /// The place last answered of, and the uses of what is there.
     marked: Option<(Place, Vec<Range<usize>>)>,
     /// What a command shows beside the cursor, and where the cursor was.
-    pub(super) beside: Option<(Place, Rendered)>,
+    pub(super) beside: Option<(Place, Beside)>,
 }
 
 impl Editor {
@@ -49,20 +57,45 @@ impl Editor {
 
     /// Shows Markdown beside a session's cursor, until its next key.
     pub(super) fn show_at_cursor(&mut self, session: SessionId, source: &str) {
+        let said = markdown::render(source);
+        let said = (!said.text.is_empty()).then_some(Beside::Said(said));
+        self.set_beside(session, said);
+    }
+
+    /// Shows rows beside a session's cursor, until its next key.
+    pub(super) fn show_rows_at_cursor(&mut self, session: SessionId, rows: CursorRows) {
+        let rows = (!rows.rows.is_empty()).then_some(Beside::Rows(rows));
+        self.set_beside(session, rows);
+    }
+
+    fn set_beside(&mut self, session: SessionId, what: Option<Beside>) {
         let place = self.cursor_place(session);
         if let Some(state) = self.sessions.get_mut(&session) {
-            let said = markdown::render(source);
-            state.hover.beside = place
-                .map(|place| (place, said))
-                .filter(|(_, said)| !said.text.is_empty());
+            state.hover.beside = place.zip(what);
         }
     }
 
     /// What a command shows beside a session's cursor, while it is where it was.
-    pub fn shown_at_cursor(&self, session: SessionId) -> Option<&Rendered> {
+    fn beside(&self, session: SessionId) -> Option<&Beside> {
         let place = self.cursor_place(session)?;
-        let (at, said) = self.sessions.get(&session)?.hover.beside.as_ref()?;
-        (*at == place).then_some(said)
+        let (at, what) = self.sessions.get(&session)?.hover.beside.as_ref()?;
+        (*at == place).then_some(what)
+    }
+
+    /// The Markdown a command shows beside a session's cursor.
+    pub fn shown_at_cursor(&self, session: SessionId) -> Option<&Rendered> {
+        match self.beside(session)? {
+            Beside::Said(said) => Some(said),
+            Beside::Rows(_) => None,
+        }
+    }
+
+    /// The rows a command shows beside a session's cursor.
+    pub fn rows_at_cursor(&self, session: SessionId) -> Option<&CursorRows> {
+        match self.beside(session)? {
+            Beside::Rows(rows) => Some(rows),
+            Beside::Said(_) => None,
+        }
     }
 
     /// Where a session's cursor is, if what is said of it is wanted.
@@ -232,7 +265,7 @@ impl Editor {
             .set_text(
                 DOCUMENTATION,
                 &text,
-                (Vec::new(), faces),
+                (Vec::new(), Vec::new(), faces),
                 false,
                 Some(0),
                 effects,

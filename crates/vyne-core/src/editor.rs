@@ -177,10 +177,11 @@ const HOOK_CHAIN: u8 = 16;
 const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
 /// The command a click on a code lens runs, told the line.
 const RUN_LENS: &str = "run-code-lens";
+/// The links of a text the editor writes, the target and command of each, and its faces.
+type TextMarks = (Vec<Range<usize>>, Vec<(String, String)>, markdown::Faces);
+
 /// The command run after a click in a read-only buffer, which opens a link it is on.
 const CLICK_LINK: &str = "open-link-clicked";
-/// The command a click runs on a link the editor wrote into a buffer, as Return would.
-const FOLLOW_LINK: &str = "help-follow";
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -919,6 +920,8 @@ pub struct OpenBuffer {
     seen: Option<Version>,
     /// The stretches of a text the editor wrote that lead somewhere, in order.
     links: Vec<Range<usize>>,
+    /// For each of `links`, its target and the command that follows it.
+    follows: Vec<(String, String)>,
     /// The faces of a text the editor wrote, and the version of it they are of.
     faces: Option<(Version, markdown::Faces)>,
     /// The directories whose changes the buffer's hook is told of.
@@ -1858,7 +1861,9 @@ fn takes_over(action: &Action) -> bool {
             | Action::Format { .. }
             | Action::RunAction { .. }
             | Action::ShowSignature
+            | Action::FollowLink
             | Action::ShowAtCursor(_)
+            | Action::ShowRowsAtCursor(_)
             | Action::Run(_)
             | Action::Evaluate(_)
             | Action::Menu(_)
@@ -2425,7 +2430,8 @@ impl Editor {
             Event::Key { session, key } => {
                 // What is shown beside the cursor goes with the next key, and C-g
                 // does no more than that.
-                let beside = self.shown_at_cursor(session).is_some();
+                let beside = self.shown_at_cursor(session).is_some()
+                    || self.rows_at_cursor(session).is_some();
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.hover.beside = None;
                 }
@@ -3313,15 +3319,10 @@ impl Editor {
                     .get(&session)
                     .filter(|state| state.window.id == window);
                 let open = shown.and_then(|state| self.buffers.get(&state.window.buffer));
-                // A link the editor wrote is followed as Return does.
-                let on_link = open.zip(shown).is_some_and(|(open, state)| {
-                    let head = open.buffer().selection(state.window.view);
-                    let head = head.map(|selection| selection.primary().head);
-                    head.is_some_and(|head| open.links().iter().any(|link| link.contains(&head)))
-                });
-                if on_link && self.registry.get(FOLLOW_LINK).is_some() {
-                    self.run(session, FOLLOW_LINK, Asked::Nothing, effects);
-                } else if open.is_some_and(|open| open.read_only)
+                // A link the editor wrote runs the command it was given.
+                let read_only = open.is_some_and(|open| open.read_only);
+                if !self.follow_link(session, effects)
+                    && read_only
                     && self.registry.get(CLICK_LINK).is_some()
                 {
                     self.run(session, CLICK_LINK, Asked::Nothing, effects);
@@ -3734,6 +3735,8 @@ impl Editor {
         let mut question = None;
         let mut signature = false;
         let mut at_cursor = None;
+        let mut follow = false;
+        let mut rows_at_cursor = None;
         let mut rewriting = None;
         let mut preview = false;
         let mut evaluate = None;
@@ -3796,11 +3799,12 @@ impl Editor {
                     name,
                     text,
                     links,
+                    follows,
                     faces,
                     keep_lines,
                     line,
                 } => {
-                    texts.push((name, text, (links, faces), keep_lines, line));
+                    texts.push((name, text, (links, follows, faces), keep_lines, line));
                     continue;
                 }
                 Action::Watch { name, paths } => {
@@ -3862,8 +3866,16 @@ impl Editor {
                     spaces.push(action);
                     continue;
                 }
+                Action::FollowLink => {
+                    follow = true;
+                    continue;
+                }
                 Action::ShowSignature => {
                     signature = true;
+                    continue;
+                }
+                Action::ShowRowsAtCursor(rows) => {
+                    rows_at_cursor = Some(rows);
                     continue;
                 }
                 Action::ShowAtCursor(source) => {
@@ -4217,7 +4229,9 @@ impl Editor {
                 | Action::Format { .. }
                 | Action::RunAction { .. }
                 | Action::ShowSignature
+                | Action::FollowLink
                 | Action::ShowAtCursor(_)
+                | Action::ShowRowsAtCursor(_)
                 | Action::Preview
                 | Action::Matched(_)
                 | Action::ReadKey(..)
@@ -4474,11 +4488,17 @@ impl Editor {
         if let Some((query, then)) = question {
             self.ask_server(session, buffer_id, query, then, argument, effects);
         }
+        if follow {
+            self.follow_link(session, effects);
+        }
         if signature {
             self.ask_signature_now(session, effects);
         }
         if let Some(source) = at_cursor {
             self.show_at_cursor(session, &source);
+        }
+        if let Some(rows) = rows_at_cursor {
+            self.show_rows_at_cursor(session, rows);
         }
         if let Some(action) = rewriting {
             let command = command.clone();
@@ -4849,6 +4869,7 @@ impl Editor {
                 due: Vec::new(),
                 seen: None,
                 links: Vec::new(),
+                follows: Vec::new(),
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
@@ -6714,6 +6735,7 @@ impl Editor {
                 due: Vec::new(),
                 seen: None,
                 links: Vec::new(),
+                follows: Vec::new(),
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
@@ -6728,12 +6750,32 @@ impl Editor {
         id
     }
 
+    /// Runs the command of the link at the session's cursor, if it is on one, with what
+    /// a surface's link would say: the buffer, the target, `activate` and the target.
+    fn follow_link(&mut self, session: SessionId, effects: &mut Vec<Effect>) -> bool {
+        let found = || {
+            let window = &self.sessions.get(&session)?.window;
+            let open = self.buffers.get(&window.buffer)?;
+            let head = open.buffer.selection(window.view)?.primary().head;
+            let at = open.links.iter().position(|link| link.contains(&head))?;
+            let (target, command) = open.follows.get(at)?;
+            self.registry.get(command)?;
+            let data = [&open.name, target, "activate", target].map(str::to_owned);
+            Some((command.clone(), data))
+        };
+        let Some((command, data)) = found() else {
+            return false;
+        };
+        self.run(session, &command, Asked::About(&data), effects);
+        true
+    }
+
     /// Makes the buffer of a name, which only the editor changes, hold this text.
     fn set_text(
         &mut self,
         name: &str,
         text: &str,
-        (links, faces): (Vec<Range<usize>>, markdown::Faces),
+        (links, follows, faces): TextMarks,
         keep_lines: bool,
         to: Option<usize>,
         effects: &mut Vec<Effect>,
@@ -6785,6 +6827,7 @@ impl Editor {
         report(id, applied, effects);
         buffer.mark_saved(&buffer.snapshot());
         open.links = links;
+        open.follows = follows;
         open.faces = Some((buffer.version(), faces));
         let buffer = &mut open.buffer;
         // Whoever looks at it starts at the top, or on the line they were on.

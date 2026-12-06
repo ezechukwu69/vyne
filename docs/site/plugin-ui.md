@@ -160,6 +160,41 @@ search or selection: for more, use a buffer). `ui-grid`, `ui-stack`, `ui-scroll`
 A handler that runs longer than two seconds is stopped, and three renders in a row that are
 refused stop the surface, which shows why. A panel from a package goes with the package.
 
+## Links within text
+
+For prose that leads somewhere, as help does, keep it text: `set-linked-text!` writes a
+read-only buffer from strings and `ui-link`s. You can move, search and copy in it as in any
+buffer. Each link's label is underlined, and a click on it runs the command its
+`'on-activate` names, which gets the target as the fourth item of `command-data`. For the
+keyboard, bind `follow-text-link` in the buffer's mode.
+
+```scheme
+(define-command 'open-page 'user "Say which page was chosen." "C-c 7"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (message! cx (list-ref data 3)) (message! cx "Choose a link"))))
+(define-command 'open-notes 'user "Show notes with a link." "C-c 8"
+  (lambda (cx)
+    (set-linked-text! cx "*notes*"
+      (list "Read " (ui-link "the guide" "guide.md" 'on-activate "open-page") " first.\n"))
+    (display-buffer cx "*notes*")))
+```
+
+## Rows beside the cursor
+
+`show-rows-at-cursor!` draws what completion's list is drawn with: rows with an icon in a
+column of their own, a detail at the right, a part of the text that stands out and a chosen
+row, below the cursor or above it, starting some characters back. They go with the next key,
+so a command that moves the choice shows them again.
+
+```scheme
+(define-command 'offer-words 'user "Show words beside the cursor." "C-c 9"
+  (lambda (cx)
+    (show-rows-at-cursor! cx
+      (list (list "print" "fn" "ƒ" "function" "pr") (list "private" "keyword"))
+      0 #f 0)))
+```
+
 ## Marks on text, status items and the context menu
 
 Text stays text. A plugin draws on it with decorations, which have an owner (the package
