@@ -121,7 +121,8 @@ fn a_wrapped_line_is_parted_by_what_is_drawn_of_it() {
         columns: 8,
         margin: 0,
     });
-    client.until(|client| client.window().lines.len() > 3);
+    // The window is first drawn at its old width: wait for the line to be parted.
+    client.until(|client| client.window().lines.len() > 4);
     client.until(|client| !client.window().conceals.is_empty());
     let texts: Vec<&str> = client
         .window()
@@ -135,6 +136,7 @@ fn a_wrapped_line_is_parted_by_what_is_drawn_of_it() {
     client.run("C-n");
     client.until(|client| client.window().cursor.line == 2);
     client.until(|client| client.window().conceals.is_empty());
+    client.until(|client| client.window().lines.len() > 5);
     let texts: Vec<&str> = client
         .window()
         .lines
