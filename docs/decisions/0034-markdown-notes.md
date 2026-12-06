@@ -34,7 +34,8 @@ spans. The index is brought up to date by **reconciling**: walk the folder, comp
 file's time and size with the index, read again only those that changed, drop the
 missing. A missing or unreadable index file is a full rebuild. Reconciling runs, in a
 task, before every notes command answers, and when a note is saved. That covers a new
-machine, a `git pull` and edits from other programs, with no watcher; walking stats only.
+machine, a `git pull` and edits from other programs; walking stats only. A watcher (see the
+consequences) follows changes while Vyne runs.
 
 **Names.** A link names a note as Obsidian does: by file name without `.md`, matched
 without regard to case, or by a path within the folder (`folder/Note`); then by alias.
@@ -75,7 +76,10 @@ inline text, as the grammar has no node for them.
 
 ## Consequences
 
-- No watcher: a change made outside Vyne shows at the next notes command, not at once.
+- Changes made outside Vyne are followed: a `notify` watcher on the notes folder, started when
+  notes are first used and restarted when `notes-directory` changes, debounced on its own
+  thread, ignoring dot-folders, reconciles the index; a one-second hidden timer then redraws
+  link faces and the backlinks panel. Commands still reconcile before answering.
 - Reconciling walks the whole folder each time; fine for thousands of notes, to be
   revisited for far more.
 - The index is per machine and per folder path; moving the folder rebuilds it.
@@ -117,3 +121,12 @@ The decision held. Where the building differed or settled what it left open:
   `serde_json`, both already in the lock file).
 - **Symbolic links.** A notes folder reached through a link is the same folder by its real
   path, so the note shown is found in it.
+- **Watching.** The watcher is a `RecommendedWatcher` (recursive on macOS, per directory
+  elsewhere) with a debounce thread; it sets a flag the Scheme side polls, since the script
+  runtime has no way to be woken from a thread.
+- **Backlinks.** Each row shows the linking line trimmed around the link, with `…`, in a table
+  whose link is drawn in the link face; wrapping was not chosen, as one row per link reads
+  better in a narrow panel.
+- **Box-drawing.** The GUI paints box-drawing characters (light, heavy and double, with
+  rounded corners as light) as lines over the whole cell and row, leaving the glyph clear, so
+  that tables have no gaps and their border rows sit flush against them.

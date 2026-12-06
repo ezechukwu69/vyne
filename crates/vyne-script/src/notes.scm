@@ -57,9 +57,9 @@
             "(%notes-link-at \"see [[Plan]]\" 6)")
 (%document! "%notes-backlinks"
             "internal"
-            "root path"
-            "Return the notes that link to a note, each as the path, the title, the line counted from one and the line that links."
-            "(%notes-backlinks \"/home/ada/notes\" \"Plan.md\")")
+            "root path width"
+            "Return the notes that link to a note, each as the path, the title, the line counted from one, and the words about the link in the line that links, at most width characters: what is before it, the words it shows and what is after, with … where the line is cut."
+            "(%notes-backlinks \"/home/ada/notes\" \"Plan.md\" 30)")
 (%document! "%notes-heading-line"
             "internal"
             "root path heading"
@@ -86,15 +86,60 @@
             "Return the whole path of the file a link names from a directory, with . and .. worked out, or an empty string if there is no such file."
             "(%notes-join \"/home/ada/notes\" \"../other.md\")")
 
+(%document! "%notes-watch!"
+            "internal"
+            "root"
+            "Follow the notes folder, so that notes changed by other programs are read into the index at once, and stop following another; return whether the folder is followed. A folder that is followed already is left alone."
+            "(%notes-watch! \"/home/ada/notes\")")
+(%document! "%notes-take-changed!"
+            "internal"
+            ""
+            "Return whether the following of the notes folder has brought the index up to date since this was last called."
+            "(%notes-take-changed!)")
+
 (define %notes-no-folder "notes-directory must be a full path or begin with ~/")
 
 ;;; Asking for a note.
+
+;;; Following the folder. A hidden surface's timer sees each second whether the files of the
+;;; folder changed, which Rust follows, and shows what depends on the index again.
+
+(define %notes-watch-name "*notes-watch*")
+(define %notes-watching #f)
+
+(define-component "notes-watch"
+  (lambda (state) (text ""))
+  (lambda (state event)
+    (when (equal? (ui-event-name event) "tick")
+      (%notes-tick! (ui-event-context)))
+    state)
+  (hash))
+
+;; Follows the folder the setting names, or stops following another, and, if files
+;; changed, shows the backlinks as the index now has them.
+(define (%notes-tick! cx)
+  (define root (%notes-root))
+  (when (and (not (equal? root "")) (%notes-watch! root) (%notes-take-changed!))
+    (%notes-redraw! cx)))
+
+(define (%notes-redraw! cx)
+  (when (and %notes-backlinks-of (buffer-id cx %notes-backlinks-name))
+    (%notes-backlinks-fill! cx (%notes-root) %notes-backlinks-of)))
+
+;; Starts following the folder, once, when notes are first used.
+(define (%notes-follow-folder! cx)
+  (%notes-watch! (%notes-root))
+  (unless %notes-watching
+    (set! %notes-watching #t)
+    (ui-open-hidden! cx "notes-watch" %notes-watch-name)
+    (ui-every-hidden! cx %notes-watch-name 1 "tick")))
 
 ;; Asks which note, a prompt whose candidates are every note by its title and aliases,
 ;; found by a task, which brings the index up to date first.
 ;; A name that is none of the notes' is offered last, to make the note of it.
 (define (%notes-ask cx label command)
   (define root (%notes-root))
+  (unless (equal? root "") (%notes-follow-folder! cx))
   (if (equal? root "")
       (message! cx %notes-no-folder)
       (prompt! cx label command
@@ -263,6 +308,7 @@
 
 (define (%notes-follow! cx)
   (define root (%notes-root))
+  (unless (equal? root "") (%notes-follow-folder! cx))
   (define found (%notes-link-here cx))
   (cond
     [(null? found) (message! cx "No note link here")]
@@ -314,10 +360,11 @@
      (text (hash-ref state 'title) 'face 'ui-heading)
      (text (string-append (number->string count) (if (= count 1) " note links here" " notes link here"))
            'face 'ui-muted)
-     (ui-list %notes-backlinks-model 'label "Backlinks"
-              'rows (max 1 (min 24 count))
-              'on-activate "notes-backlink-open"
-              'focus #t)
+     (ui-table %notes-backlinks-model (list "Note" "Link")
+               'label "Backlinks"
+               'rows (max 1 (min 24 count))
+               'on-activate "notes-backlink-open"
+               'focus #t)
      (row (list 'gap 1)
           (text (%ui-keycaps "RET")) (text "open" 'face 'ui-muted)
           (text (%ui-keycaps "q")) (text "close" 'face 'ui-muted))))
@@ -326,7 +373,7 @@
 
 ;; Shows the notes that link to a note, by its path in the folder.
 (define (%notes-backlinks-fill! cx root path)
-  (define rows (%notes-backlinks root path))
+  (define rows (%notes-backlinks root path 36))
   (set! %notes-backlinks-rows rows)
   (set! %notes-backlinks-of path)
   (ui-set-state! cx %notes-backlinks-name
@@ -339,7 +386,11 @@
      (if (null? left)
          (list)
          (let ([one (car left)])
-           (cons (list (number->string number) "" (string-append (cadr one) ":" (caddr one) "  " (list-ref one 3)) "" #f "ui-text")
+           (cons (ui-table-row (number->string number)
+                               (string-append (cadr one) ":" (caddr one))
+                               (list (list (list-ref one 3) "ui-muted")
+                                     (list (list-ref one 4) "link")
+                                     (list (list-ref one 5) "ui-muted")))
                  (loop (cdr left) (+ number 1))))))))
 
 ;; The panel follows the note in the window, once it is open.
@@ -362,6 +413,7 @@
       [(equal? root "") (message! cx %notes-no-folder)]
       [(equal? within "") (message! cx "This buffer is not a note in the notes folder")]
       [else
+       (%notes-follow-folder! cx)
        (add-hook! "buffer-switched-hook" "notes-backlinks-follow" %notes-backlinks-follow!)
        (%notes-refresh! root 5)
        (ui-open! cx "backlinks" %notes-backlinks-name)
@@ -411,6 +463,7 @@
     (define file (buffer-path cx))
     (when (and file (not (equal? root ""))
                (not (equal? (%notes-relative root file) "")))
+      (%notes-follow-folder! cx)
       (start-task! cx "notes" "%notes-reindexed"
                    (lambda () (%notes-refresh! root 5) "")))))
 

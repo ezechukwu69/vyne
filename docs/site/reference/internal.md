@@ -2758,15 +2758,15 @@ Example:
 ## `%notes-backlinks`
 
 ```scheme
-(%notes-backlinks root path)
+(%notes-backlinks root path width)
 ```
 
-Return the notes that link to a note, each as the path, the title, the line counted from one and the line that links.
+Return the notes that link to a note, each as the path, the title, the line counted from one, and the words about the link in the line that links, at most width characters: what is before it, the words it shows and what is after, with … where the line is cut.
 
 Example:
 
 ```scheme
-(%notes-backlinks "/home/ada/notes" "Plan.md")
+(%notes-backlinks "/home/ada/notes" "Plan.md" 30)
 ```
 
 ## `%notes-bytes`
@@ -2951,6 +2951,20 @@ Example:
 (%notes-relative "/home/ada/notes" "/home/ada/notes/Plan.md")
 ```
 
+## `%notes-take-changed!`
+
+```scheme
+(%notes-take-changed!)
+```
+
+Return whether the following of the notes folder has brought the index up to date since this was last called.
+
+Example:
+
+```scheme
+(%notes-take-changed!)
+```
+
 ## `%notes-title`
 
 ```scheme
@@ -2963,6 +2977,20 @@ Example:
 
 ```scheme
 (%notes-title "/home/ada/notes" "Plan.md")
+```
+
+## `%notes-watch!`
+
+```scheme
+(%notes-watch! root)
+```
+
+Follow the notes folder, so that notes changed by other programs are read into the index at once, and stop following another; return whether the folder is followed. A folder that is followed already is left alone.
+
+Example:
+
+```scheme
+(%notes-watch! "/home/ada/notes")
 ```
 
 ## `%offer-candidate`

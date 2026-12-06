@@ -7891,6 +7891,7 @@ dependencies = [
  "board-core",
  "keyring",
  "log",
+ "notify",
  "rustix",
  "serde_json",
  "spellbook",

@@ -26,8 +26,10 @@ Clone the folder, set `notes-directory` to where it is, and use the notes. The f
 command finds that Vyne has no index of the folder and builds it by reading every note once;
 after that Vyne only walks the folder, compares each file's time and size with what it
 knows, and reads again those that changed. A `git pull`, or an edit made with another
-program, is found the next time you ask for a note, search or follow a link; nothing is
-watched in the background. `M-x notes-rebuild-index` throws the index away and builds it
+program, is found the next time you ask for a note, search or follow a link, and also within
+a moment of the change while you work: once notes are in use, the folder is watched, and the
+index, the faces of links to notes that are missing and the backlinks panel follow it. The
+watcher stops, and starts again on the new folder, when `notes-directory` changes. `M-x notes-rebuild-index` throws the index away and builds it
 again, which is also the cure for any doubt about it. Moving the folder, or giving it
 another path, builds a new index for it.
 
@@ -110,8 +112,9 @@ block references are followed to the note only, and Obsidian's plugins are not r
 
 ## Limits
 
-- A change made outside Vyne shows at the next notes command, not at once.
-- The folder is walked, not watched, on each command; thousands of notes are quick, far more
-  would want a watcher.
+- A change made outside Vyne is followed after a short quiet (a fraction of a second, and at
+  most a second of steady changes) and shown on the next one-second tick; folders with a dot
+  in their name are not watched.
+- The folder is also walked on each command; thousands of notes are quick.
 - Notes over 8 MiB are not read.
 - The index is for one folder at a time, the one `notes-directory` names.

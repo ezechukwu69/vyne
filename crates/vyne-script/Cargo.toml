@@ -19,6 +19,8 @@ ureq = { workspace = true }
 # Hunspell-compatible spelling (MPL-2.0): docs/decisions/0031-spelling.md.
 spellbook = "=0.4.2"
 serde_json = "1.0.150"
+# Follows the notes folder, as the language servers' files are followed.
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 board-core = { path = "../board-core" }
 vyne-acp = { path = "../vyne-acp" }
 vyne-core = { path = "../vyne-core" }

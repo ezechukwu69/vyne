@@ -118,7 +118,7 @@ fn the_backlinks_panel_lists_the_notes_that_link_to_the_note_shown() {
     s.run("C-c n b");
     let rows = |s: &Server| -> Vec<String> {
         let surface = s.editor.surfaces().by_name("*backlinks*");
-        let shown = surface.map(|surface| surface.shown("list", "backlinks"));
+        let shown = surface.map(|surface| surface.shown("table", "backlinks"));
         shown
             .unwrap_or_default()
             .iter()
@@ -129,14 +129,7 @@ fn the_backlinks_panel_lists_the_notes_that_link_to_the_note_shown() {
     // Each link counts: Alpha's two, and Gamma's by an alias and by name.
     let mut found = rows(&s);
     found.sort();
-    assert!(
-        found[0].starts_with("Alpha:3  See [[Beta]] and "),
-        "{found:?}"
-    );
-    assert!(
-        found[3].starts_with("Gamma:3  [[Second]] and "),
-        "{found:?}"
-    );
+    assert_eq!(found, ["Alpha:3", "Alpha:3", "Gamma:3", "Gamma:3"]);
     // Out of the folder, it says so.
     s.open(A, "/elsewhere/x.md", "# x\n");
     s.run("C-c n b");
@@ -191,4 +184,43 @@ fn rebuilding_the_index_says_how_many_notes_it_has() {
             .iter()
             .any(|(_, line)| line.contains("Notes indexed: 3"))
     });
+}
+
+/// Lets the timers come due, as a server does, until a condition holds, for a while at most.
+fn ticking(s: &mut Server, done: impl Fn(&Server) -> bool) {
+    for _ in 0..150 {
+        if done(s) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        s.send(Event::SurfaceTick);
+        s.settle();
+        s.take_reports();
+    }
+    assert!(done(s), "the folder is not followed");
+}
+
+#[test]
+fn a_note_written_from_outside_is_followed_without_a_notes_command() {
+    let (d, mut s) = folder("watch");
+    let beta = d.0.join("Beta.md");
+    s.open(
+        A,
+        &beta.display().to_string(),
+        &fs::read_to_string(&beta).unwrap(),
+    );
+    s.run("C-c n b");
+    let rows = |s: &Server| -> usize {
+        let surface = s.editor.surfaces().by_name("*backlinks*");
+        surface.map_or(0, |surface| surface.shown("table", "backlinks").len())
+    };
+    until(&mut s, |s| rows(s) == 4);
+    // Another program writes a note that links here, and one into a folder of a dot.
+    fs::create_dir_all(d.0.join(".hidden")).unwrap();
+    fs::write(d.0.join(".hidden").join("Ghost.md"), "[[Beta]]\n").unwrap();
+    fs::write(d.0.join("Delta.md"), "# Delta\n\nSee [[Beta]].\n").unwrap();
+    ticking(&mut s, |s| rows(s) == 5);
+    // Gone, it goes from the list.
+    fs::remove_file(d.0.join("Delta.md")).unwrap();
+    ticking(&mut s, |s| rows(s) == 4);
 }

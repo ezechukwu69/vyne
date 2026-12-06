@@ -3315,7 +3315,7 @@ editing of outlines needs M4 and M7, as before.
       as by a `git pull` (asked for by the owner on 2026-12-06; built the same day: the
       index is JSON in the state directory by a hash of the folder's path, brought up to
       date by comparing each file's time and size and reading again only what changed,
-      before notes commands answer and when a note is saved, with no watcher, and built
+      before notes commands answer and when a note is saved, and while Vyne runs by a watcher, and built
       from nothing when it is missing or spoiled, as on a new machine;
       [Notes](docs/site/notes.md#on-a-new-machine))
 - [ ] Deadlines on headings, as Org's agenda has them: a heading of a note may carry a

@@ -99,6 +99,42 @@ struct Drawn {
 #[derive(Clone)]
 struct Shaped {
     pieces: Vec<Piece>,
+    /// Box-drawing characters, drawn as lines: their byte, their arms and their colour.
+    lines: Vec<(usize, Arms, u32)>,
+}
+
+/// How far a box-drawing character reaches left, right, up and down: 0 not at all,
+/// 1 as a light line, 2 as a heavy one.
+type Arms = [u8; 4];
+
+/// The arms of a box-drawing character this draws itself, so that its lines meet the
+/// next cell's and the row's above and below, whatever the font does.
+fn arms(c: char) -> Option<Arms> {
+    Some(match c {
+        '─' | '╌' | '┄' | '┈' => [1, 1, 0, 0],
+        '━' | '╍' | '┅' | '┉' | '═' => [2, 2, 0, 0],
+        '│' | '╎' | '┆' | '┊' => [0, 0, 1, 1],
+        '┃' | '╏' | '┇' | '┋' | '║' => [0, 0, 2, 2],
+        '┌' | '╭' => [0, 1, 0, 1],
+        '┐' | '╮' => [1, 0, 0, 1],
+        '└' | '╰' => [0, 1, 1, 0],
+        '┘' | '╯' => [1, 0, 1, 0],
+        '┏' | '╔' => [0, 2, 0, 2],
+        '┓' | '╗' => [2, 0, 0, 2],
+        '┗' | '╚' => [0, 2, 2, 0],
+        '┛' | '╝' => [2, 0, 2, 0],
+        '├' => [0, 1, 1, 1],
+        '┤' => [1, 0, 1, 1],
+        '┬' => [1, 1, 0, 1],
+        '┴' => [1, 1, 1, 0],
+        '┼' => [1, 1, 1, 1],
+        '┣' | '╠' => [0, 2, 2, 2],
+        '┫' | '╣' => [2, 0, 2, 2],
+        '┳' | '╦' => [2, 2, 0, 2],
+        '┻' | '╩' => [2, 2, 2, 0],
+        '╋' | '╬' => [2, 2, 2, 2],
+        _ => return None,
+    })
 }
 
 #[derive(Clone)]
@@ -236,19 +272,36 @@ impl TextArea {
                 runs.clear();
             };
             let (mut pieces, mut runs, mut at, mut current) = (Vec::new(), Vec::new(), 0, None);
+            let mut lines = Vec::new();
             for (len, look) in stretches {
                 let own = scale(&look);
                 if let Some(before) = current.filter(|&before| before != own) {
                     flush(window, &mut pieces, &mut runs, at, before);
                 }
                 current = Some(own);
-                runs.push(text_run(len, &font_of(&look), look));
+                // A box-drawing character is drawn as lines, so its glyph is left clear.
+                let family = font_of(&look);
+                let mut plain = 0;
+                for (offset, c) in text[at..at + len].char_indices() {
+                    let Some(drawn) = arms(c) else { continue };
+                    if offset > plain {
+                        runs.push(text_run(offset - plain, &family, look));
+                    }
+                    let mut clear = text_run(c.len_utf8(), &family, look);
+                    clear.color.a = 0.;
+                    runs.push(clear);
+                    lines.push((at + offset, drawn, look.foreground));
+                    plain = offset + c.len_utf8();
+                }
+                if len > plain {
+                    runs.push(text_run(len - plain, &family, look));
+                }
                 at += len;
             }
             if pieces.is_empty() || !runs.is_empty() {
                 flush(window, &mut pieces, &mut runs, at, current.unwrap_or(1.));
             }
-            Shaped { pieces }
+            Shaped { pieces, lines }
         };
         let plain = palette.look([]);
         let cell = shape(window, "0".into(), &[text_run(1, &font, plain)]).width;
@@ -677,6 +730,50 @@ impl Element for TextArea {
                     let tall = base * piece.scale;
                     let at = point(origin.x + piece.x, top + height - tall);
                     paint_line(&piece.line, at, tall, window, cx);
+                }
+                for &(at, arms, colour) in &drawn.text.lines {
+                    // From the row's top to its bottom and across its whole cell, so
+                    // that rows and cells next to it carry the line on.
+                    let (left, right) = (x(at), x(at + '─'.len_utf8()));
+                    let (cx_, cy) = (
+                        px(f32::from((left + right) / 2.).floor()),
+                        px(f32::from(top + height / 2.).floor()),
+                    );
+                    let thick = |weight: u8| px(f32::from(weight));
+                    let [l, r, u, d] = arms;
+                    let hold = thick(l.max(r).max(u).max(d)) / 2.;
+                    let hold = px(f32::from(hold).floor());
+                    let bar = |from: Point<Pixels>, to: Point<Pixels>| {
+                        fill(Bounds::from_corners(from, to), rgb(colour))
+                    };
+                    let bottom = top + height;
+                    let reach = [
+                        (
+                            l,
+                            point(left, cy - thick(l) / 2.),
+                            point(cx_ + hold + px(1.), cy + thick(l) / 2.),
+                        ),
+                        (
+                            r,
+                            point(cx_ - hold, cy - thick(r) / 2.),
+                            point(right, cy + thick(r) / 2.),
+                        ),
+                        (
+                            u,
+                            point(cx_ - thick(u) / 2., top),
+                            point(cx_ + thick(u) / 2., cy + hold + px(1.)),
+                        ),
+                        (
+                            d,
+                            point(cx_ - thick(d) / 2., cy - hold),
+                            point(cx_ + thick(d) / 2., bottom),
+                        ),
+                    ];
+                    for (weight, from, to) in reach {
+                        if weight > 0 {
+                            window.paint_quad(bar(from, to));
+                        }
+                    }
                 }
                 // A click in the row puts the cursor at the character under it. It is
                 // listened for before what is offered on the row, which goes first.

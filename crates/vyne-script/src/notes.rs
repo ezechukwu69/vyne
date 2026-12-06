@@ -4,12 +4,16 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
+
+use notify::event::EventKind;
+use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::notes::{self, Index, scan_links};
+use vyne_core::notes::{self, Found, Index, scan_links};
 
 struct Cached {
     root: PathBuf,
@@ -18,6 +22,20 @@ struct Cached {
 }
 
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+
+/// How long changes of files are waited for to stop, and the longest that goes on for.
+const QUIET: Duration = Duration::from_millis(150);
+const LONGEST: Duration = Duration::from_secs(1);
+
+/// The following of the notes folder, which ends as it is dropped.
+struct Watching {
+    root: PathBuf,
+    _watcher: RecommendedWatcher,
+}
+
+static WATCH: Mutex<Option<Watching>> = Mutex::new(None);
+/// Set when the index was brought up to date by a change of files, until it is taken.
+static CHANGED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%notes-folder", folder);
@@ -33,6 +51,10 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%notes-heading-line", heading_line);
     engine.register_fn("%notes-link-name", link_name);
     engine.register_fn("%notes-title", title);
+    engine.register_fn("%notes-watch!", watch);
+    engine.register_fn("%notes-take-changed!", || {
+        CHANGED.swap(false, Ordering::SeqCst)
+    });
     engine.register_fn("%notes-bytes", |text: String| text.len() as i64);
     engine.register_fn("%notes-join", join);
 }
@@ -76,6 +98,106 @@ fn index_of(root: &Path) -> Arc<Index> {
         at: Instant::now(),
     });
     index
+}
+
+/// Whether a change of a path concerns a note: not one in a folder whose name begins with
+/// a dot, within the folder.
+fn concerns(path: &Path, roots: &[&Path]) -> bool {
+    let within = roots.iter().find_map(|root| path.strip_prefix(root).ok());
+    let within = within.unwrap_or(path);
+    !within
+        .components()
+        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+}
+
+/// The directories under one, itself first, without those whose names begin with a dot.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn directories(top: &Path) -> Vec<PathBuf> {
+    let mut found = vec![top.to_owned()];
+    let mut at = 0;
+    while let Some(one) = found.get(at).cloned() {
+        at += 1;
+        for entry in fs::read_dir(one).into_iter().flatten().flatten() {
+            let hidden = entry.file_name().to_string_lossy().starts_with('.');
+            if !hidden && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                found.push(entry.path());
+            }
+        }
+    }
+    found
+}
+
+/// Follows the folder, so that notes changed by other programs are brought into the index
+/// at once; ends the following of any other folder. It is the same folder if it is.
+/// Returns whether the folder is followed.
+fn watch(root: String) -> bool {
+    let root = PathBuf::from(root);
+    let mut held = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    if held.as_ref().is_some_and(|now| now.root == root) {
+        return true;
+    }
+    *held = None;
+    let Ok(real) = root.canonicalize() else {
+        return false;
+    };
+    let (send, events) = mpsc::channel();
+    let Ok(mut watcher) = notify::recommended_watcher(move |event| {
+        let _ = send.send(event);
+    }) else {
+        return false;
+    };
+    let followed = if cfg!(target_os = "macos") {
+        watcher.watch(&real, RecursiveMode::Recursive).is_ok()
+    } else {
+        let found = directories(&real);
+        let each = found
+            .iter()
+            .map(|one| watcher.watch(one, RecursiveMode::NonRecursive));
+        each.collect::<Vec<_>>().first().is_some_and(Result::is_ok)
+    };
+    if !followed {
+        return false;
+    }
+    let own = root.clone();
+    let spawned = std::thread::Builder::new()
+        .name("vyne-notes-watch".to_owned())
+        .spawn(move || {
+            let roots = [real.as_path(), own.as_path()];
+            let relevant = |event: &notify::Result<notify::Event>| {
+                let Ok(event) = event else { return true };
+                let touched = event.paths.iter().any(|path| concerns(path, &roots));
+                touched && !matches!(event.kind, EventKind::Access(_))
+            };
+            // It ends as the watcher, which holds the sender, is dropped.
+            while let Ok(first) = events.recv() {
+                let mut any = relevant(&first);
+                let began = Instant::now();
+                loop {
+                    match events.recv_timeout(QUIET) {
+                        Ok(more) => any |= relevant(&more),
+                        Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                    if began.elapsed() > LONGEST {
+                        break;
+                    }
+                }
+                let still = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+                if any && still.as_ref().is_some_and(|now| now.root == own) {
+                    drop(still);
+                    refresh(own.to_string_lossy().into_owned(), 0);
+                    CHANGED.store(true, Ordering::SeqCst);
+                }
+            }
+        });
+    if spawned.is_err() {
+        return false;
+    }
+    *held = Some(Watching {
+        root,
+        _watcher: watcher,
+    });
+    true
 }
 
 /// Walks the folder again unless that was done within `age` seconds, and returns how
@@ -278,12 +400,69 @@ fn link_at(line: String, column: i64) -> Vec<String> {
     Vec::new()
 }
 
-/// The notes that link to a note, each as its path, title, line from 1 and the line.
-fn backlinks(root: String, path: String) -> Vec<Vec<String>> {
+/// The line a link is in, as words of at most `width` characters about the link: what is
+/// before it, the words it shows and what is after, other links drawn as the words they
+/// show, and `…` where the line is cut.
+fn excerpt(index: &Index, path: &str, context: &str, width: usize) -> [String; 3] {
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    let mut at = 0;
+    let found = scan_links(context);
+    // The first that is to the note; failing that, the first.
+    let own = |found: &Found| found.target.is_empty() || index.resolve(&found.target) == Some(path);
+    let chosen = found.iter().position(own).unwrap_or(0);
+    for (number, found) in found.into_iter().enumerate() {
+        parts.push((context[at..found.range.start].to_owned(), false));
+        parts.push((found.drawn(), number == chosen));
+        at = found.range.end;
+    }
+    parts.push((context[at..].to_owned(), false));
+    let mut shown = [String::new(), String::new(), String::new()];
+    let mut side = 0;
+    for (text, mine) in parts {
+        if mine {
+            side = 1;
+        }
+        shown[side].push_str(&text);
+        if mine {
+            side = 2;
+        }
+    }
+    let [before, link, after] = shown;
+    let link = link.chars().take(width).collect::<String>();
+    let room = width.saturating_sub(link.chars().count());
+    let (before_count, after_count) = (before.chars().count(), after.chars().count());
+    let right = after_count.min(room - room.min(before_count).min(room / 2));
+    let left = before_count.min(room - right);
+    let skip = before_count - left;
+    let mut before: String = before.chars().skip(skip).collect();
+    if skip > 0 {
+        before = format!("…{}", before.chars().skip(1).collect::<String>());
+    }
+    let mut after: String = after.chars().take(right).collect();
+    if right < after_count && !after.is_empty() {
+        after.pop();
+        after.push('…');
+    }
+    [before, link, after]
+}
+
+/// The notes that link to a note, each as its path, the title, the line counted from one,
+/// and the words about the link: what is before, what it shows and what is after.
+fn backlinks(root: String, path: String, width: i64) -> Vec<Vec<String>> {
     let index = index_of(Path::new(&root));
     let found = index.backlinks(&path).into_iter();
     found
-        .map(|one| vec![one.path, one.title, (one.line + 1).to_string(), one.context])
+        .map(|one| {
+            let [before, link, after] = excerpt(&index, &path, &one.context, width.max(8) as usize);
+            vec![
+                one.path,
+                one.title,
+                (one.line + 1).to_string(),
+                before,
+                link,
+                after,
+            ]
+        })
         .collect()
 }
 
@@ -343,12 +522,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_note_written_by_another_program_is_read_into_the_index() {
+        let root = std::env::temp_dir().join(format!("vyne-notes-watch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let name = root.to_string_lossy().into_owned();
+        assert_eq!(refresh(name.clone(), 0), 0);
+        assert!(watch(name.clone()));
+        CHANGED.store(false, Ordering::SeqCst);
+        fs::write(root.join("New.md"), "# New\n").unwrap();
+        let began = Instant::now();
+        while !CHANGED.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(CHANGED.load(Ordering::SeqCst), "no change was seen");
+        assert_eq!(refresh(name, 60), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_link_is_found_at_a_column_in_either_syntax() {
         let line = "see [[Note#Part|x]] and [t](other/a%20b.md#H) and [w](http://x.y)";
         assert_eq!(link_at(line.into(), 6), ["wiki", "Note", "Part"]);
         assert_eq!(link_at(line.into(), 30), ["file", "other/a b.md", "H"]);
         assert!(link_at(line.into(), 2).is_empty());
         assert!(link_at(line.into(), 60).is_empty());
+    }
+
+    #[test]
+    fn a_line_is_cut_about_its_link_and_other_links_are_drawn_as_their_words() {
+        let index = Index::new(Path::new("/x"));
+        let line = "The start of it all. It leads to [[Beta]] and then on to [[Gamma|the end]] of the story.";
+        let [before, link, after] = excerpt(&index, "Beta.md", line, 30);
+        assert_eq!(link, "Beta");
+        assert!(
+            before.starts_with('…') && after.ends_with('…'),
+            "{before:?} {after:?}"
+        );
+        assert!(before.chars().count() + 4 + after.chars().count() <= 30);
+        assert!(after.contains("the end") || after.starts_with(" and then"));
+        let [before, link, after] = excerpt(&index, "Beta.md", "see [[Beta#H|x]]", 30);
+        assert_eq!(
+            (before.as_str(), link.as_str(), after.as_str()),
+            ("see ", "x", "")
+        );
     }
 
     #[test]
