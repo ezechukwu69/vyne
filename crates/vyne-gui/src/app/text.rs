@@ -693,16 +693,25 @@ impl Element for TextArea {
                             && hit.contains(&event.position)
                         {
                             let byte = text.closest_index_for_x(event.position.x - origin.x);
+                            // A right click in a selection leaves it, for the menu to
+                            // act on.
+                            let mut marks = row.marks.iter();
+                            let selected = menu
+                                && marks.any(|mark| {
+                                    mark.face == layout::SELECTION && mark.range.contains(&byte)
+                                });
                             if let Some(column) = row.column_at(byte) {
                                 editor.update(cx, |editor, cx| {
-                                    editor.happened(
-                                        Event::Click {
-                                            window: id,
-                                            line: row.number,
-                                            column,
-                                        },
-                                        cx,
-                                    );
+                                    if !selected {
+                                        editor.happened(
+                                            Event::Click {
+                                                window: id,
+                                                line: row.number,
+                                                column,
+                                            },
+                                            cx,
+                                        );
+                                    }
                                     if menu {
                                         editor.happened(Event::ContextMenu, cx);
                                     }
