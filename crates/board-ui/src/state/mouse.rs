@@ -9,7 +9,7 @@ use super::{Input, Key, Menu, Mode, State, Target, Then, WorkTab};
 use crate::model::{Column, LANES, Move, focused_column, moved};
 
 /// The keys of the detail panel, which act on the card it shows.
-const PANEL_KEYS: [&str; 8] = ["r", "a", "A", "c", "t", "u", "y", "i"];
+const PANEL_KEYS: [&str; 9] = ["r", "a", "A", "c", "t", "u", "y", "i", "p"];
 
 impl State {
     /// Moves a card by a key: up or down its column and on across lanes, or into or out of
@@ -27,7 +27,13 @@ impl State {
     }
 
     /// The one way a card moves, by key or by drop: `board.move_card`.
-    fn move_card(&mut self, card: CardId, lane: usize, draft: bool, before: Option<CardId>) {
+    pub(super) fn move_card(
+        &mut self,
+        card: CardId,
+        lane: usize,
+        draft: bool,
+        before: Option<CardId>,
+    ) {
         let Some(stage) = LANES.get(lane).copied() else {
             return;
         };
@@ -112,6 +118,7 @@ impl State {
                 _ => {}
             }
             all.extend([
+                ("Put in plan, build or test", "p"),
                 ("Attach a picture, file, text or link", "A"),
                 ("Move up", "K"),
                 ("Move down", "J"),
@@ -123,9 +130,7 @@ impl State {
             if card.status == Status::Failed {
                 all.push(("Retry", "r"));
             }
-            if card.status != Status::Draft {
-                all.push(("Give to an agent", "a"));
-            }
+            all.push(("Give to an agent", "a"));
             if card.claim.is_some() {
                 all.push(("Agent's terminal", "t"));
             }

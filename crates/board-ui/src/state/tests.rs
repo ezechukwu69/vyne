@@ -219,6 +219,26 @@ fn reassigning_chooses_an_agent_in_the_menu() {
 }
 
 #[test]
+fn p_puts_a_card_in_a_stage_from_a_menu() {
+    let mut s = state();
+    press(&mut s, "enter p");
+    s.take_jobs();
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("{:?}", s.mode)
+    };
+    assert_eq!(menu.items, ["plan", "build", "test"]);
+    let now = s.snapshot.card(CardId(1)).unwrap().stage.as_str();
+    type_text(&mut s, if now == "test" { "plan" } else { "test" });
+    press(&mut s, "enter");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Call { tool: "board.move_card", args, .. }]
+            if args["stage"] != now && args["draft"] == false),
+        "{jobs:?}"
+    );
+}
+
+#[test]
 fn the_filter_narrows_the_board_as_it_is_typed_and_escape_clears_it() {
     let mut s = state();
     press(&mut s, "/");
@@ -722,7 +742,8 @@ fn the_right_click_menu_presses_the_keys_of_its_items() {
         panic!("no menu");
     };
     assert!(menu.items.iter().any(|i| i == "Promote to the queue"));
-    assert!(!menu.items.iter().any(|i| i == "Give to an agent"));
+    // A draft can be given an agent ahead, which it goes to once promoted.
+    assert!(menu.items.iter().any(|i| i == "Give to an agent"));
     let row = menu
         .visible()
         .iter()

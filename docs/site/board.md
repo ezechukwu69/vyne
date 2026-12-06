@@ -13,8 +13,10 @@ focus (Drafts: until they hold any card).
 
 A **draft** is a card that is not ready. No routing rule, no orchestrator and no agent sees
 it: it is never assigned, offered or claimed. When it is ready, promote it: it joins the
-queue, and the rules give it an agent as they do any new card. A queued card that is not
-held can go back among the drafts; it loses its agent.
+queue, and the rules give it an agent as they do any new card. A draft can be given an agent
+ahead (its menu's give to an agent): it stays a draft, and once promoted it goes straight to
+that agent and model, not the rules'; if no session of it is running, the Board starts one (Claude Code or Codex). A
+queued card that is not held can go back among the drafts; it loses its agent.
 
 A queued card no rule gives an agent waits for the orchestrator, when it is on. When it is
 off (as it is at first), any agent of the card's project may take it: `next_work` offers it,
@@ -45,7 +47,8 @@ if the card can land there and red if it cannot. A card can be dropped:
 - in its own column, to reorder it, or in the same column of another lane.
 
 A card in another column, such as Ongoing, keeps its column: its state is the agent's.
-A card an agent holds keeps its stage. Moving a card to another stage queues it again with
+`p` in a card's panel puts it in plan, build or test from a menu, without carrying it across
+the lanes. A card an agent holds keeps its stage. Moving a card to another stage queues it again with
 no agent, because the rules that chose its agent go by its stage. A drag and the keys save
 the same move.
 
@@ -53,7 +56,7 @@ the same move.
 
 | Where | Click | Double click | Right click |
 |---|---|---|---|
-| A card | Focus it | Open its panel | Its menu: open, promote or draft, attach, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
+| A card | Focus it | Open its panel | Its menu: open, promote or draft, put in a stage, attach, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
 | A row of a list | Choose it | Press `RET` on it | The screen's menu |
 | A lane's title | Fold or unfold it | | |
 | A screen or project in the sidebar | Go to it (a click on the project shown shows all) | | |

@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 use crate::AcpAgent;
 use crate::engine::{AgentRow, Polled, Work};
-use crate::model::{self, Detail, Layout, Move, Snapshot, find_project, focused_column, step};
+use crate::model::{
+    self, Detail, LANES, Layout, Move, Snapshot, find_project, focused_column, step,
+};
 use crate::views::{Coverage, RuleView};
 
 mod attach;
@@ -159,6 +161,8 @@ pub enum Then {
     Attach(CardId),
     /// The machine to run this card's agent on.
     Host(CardId),
+    /// The stage to put this card in.
+    Stage(CardId),
 }
 
 impl Menu {
@@ -1120,6 +1124,22 @@ impl State {
         });
     }
 
+    /// Puts a card in a stage, as carrying it there would: a draft stays a draft.
+    fn stage_chosen(&mut self, card: CardId, item: &str) {
+        let Some(found) = self.snapshot.card(card) else {
+            return;
+        };
+        let Some(lane) = LANES.iter().position(|s| s.as_str() == item) else {
+            return;
+        };
+        if LANES[lane] == found.stage {
+            self.message = format!("already in {item}");
+            return;
+        }
+        let draft = found.status == Status::Draft;
+        self.move_card(card, lane, draft, None);
+    }
+
     fn host_chosen(&mut self, card: CardId, item: &str) {
         let host = item.split("  ").next().unwrap_or_default();
         match host {
@@ -1165,6 +1185,7 @@ impl State {
             }
             Then::Attach(card) => self.attach_chosen(*card, item),
             Then::Host(card) => self.host_chosen(*card, item),
+            Then::Stage(card) => self.stage_chosen(*card, item),
             Then::Press(card, keys) => {
                 if let Some((_, key)) = keys.iter().find(|(label, _)| label == item) {
                     let key = key.clone();
@@ -1424,6 +1445,15 @@ impl State {
                 .unwrap_or_default();
             let now: Vec<String> = now.iter().map(|id| id.0.to_string()).collect();
             self.mode = Mode::Typing(Target::Needs(card), Input(now.join(" ")));
+        } else if key.is("p") {
+            let now = self.snapshot.card(card).map(|c| c.stage);
+            self.mode = Mode::Menu(Menu {
+                title: "Put the card in".to_owned(),
+                items: LANES.iter().map(|s| s.as_str().to_owned()).collect(),
+                filter: String::new(),
+                selected: LANES.iter().position(|s| Some(*s) == now).unwrap_or(0),
+                then: Then::Stage(card),
+            });
         } else if key.is("o") {
             self.message = "listing the machines…".to_owned();
             self.jobs.push(Job::Machines(card));

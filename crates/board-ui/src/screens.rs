@@ -467,6 +467,7 @@ impl Board {
             .gap(px(12.))
             .child(self.key_hint(p, "r", "retry"))
             .child(self.key_hint(p, "a", "reassign"))
+            .child(self.key_hint(p, "p", "stage"))
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
             .child(self.key_hint(p, "N", "needs"))
