@@ -2371,14 +2371,18 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
       text and side preview. Moving them means building that first, with no gain to the user.
-      Looked at again 2026-12-06: that list is `prompt!`, which a plugin has with input,
-      matched text, headings, icons, keys and a coloured preview, and `define-menu` is the
-      same for menus; the command menu and the built-in prompts and menus are made of these,
-      and each client draws each once. Drawing them as surface elements instead would lose the
-      window's icons, rounded chosen row and preview measured in pixels, as a surface is laid
-      out in cells (not tried). Not done: no bottom-list surface element was built and nothing
-      was moved to one. A surface can hold a field and a list, but the field takes `C-n`, so
-      the list cannot be chosen from while typing; that element and the move remain)
+      2026-12-06: the framework part is built: `ui-field`'s `'list` option lets the field drive
+      a list's cursor while it is typed in, and a narrowed list marks what matched, see
+      [panels and charts](docs/site/plugin-ui.md#a-list-with-an-input-line). It was then built
+      with a file prompt's candidates and captured beside `find-file` in the window. Moving the
+      built-in menus, which-key, prompts and command menu onto it would lose, as seen: the
+      panel under the windows (it takes a window of its own with a status line, and the
+      keyboard leaves the text's window), a height that follows the matches, the rounded inset
+      panel, the icons of file kinds (a surface draws a character), the count, and a chosen
+      row before the first move. From the code: the prompt's input is a buffer, with the
+      minibuffer's keys, history and yanking, where a field only appends and deletes at its
+      end. So they stay as `prompt!` and `define-menu` draw them, which plugins also have.
+      The item stays unchecked, as they are not drawn from surface elements)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each

@@ -455,6 +455,9 @@ fn piece(
                     .get(1)
                     .map(|cell| cell.text.clone())
                     .filter(|text| !text.is_empty());
+                // A narrowed list's text in parts, so that what matched stands out.
+                let parts = (!table && !cell.spans.is_empty()).then(|| cell.spans.clone());
+                let in_parts = parts.is_some();
                 let line = if table {
                     let cells: Vec<&str> =
                         row.cells.iter().map(|cell| cell.text.as_str()).collect();
@@ -516,11 +519,24 @@ fn piece(
                             .font_weight(FontWeight::BOLD)
                             .when(!focused, |row| row.opacity(0.7))
                     })
-                    .when(!by_cell && !coloured, |row| {
+                    .when(!by_cell && !coloured && !in_parts, |row| {
                         row.child(SharedString::from(line.clone()))
+                    })
+                    .when(!coloured && in_parts, |row| {
+                        let before = line[..line.len() - cell.text.len()].to_owned();
+                        row.flex()
+                            .flex_row()
+                            .child(SharedString::from(before))
+                            .child(stood_out(
+                                drawing,
+                                parts.clone(),
+                                &cell.text,
+                                look.foreground,
+                            ))
                     })
                     // A tree's icon has the colour of its kind, as the design has it.
                     .when(coloured, |row| {
+                        let row_colour = drawing.palette.look(Some(face)).foreground;
                         let look = drawing
                             .palette
                             .look(Some(surface::icon_face(&row_icon, &cell.text)));
@@ -542,7 +558,13 @@ fn piece(
                                             .text_color(rgb(look.foreground))
                                             .child(SharedString::from(row_icon.clone())),
                                     )
-                                    .child(SharedString::from(format!(" {}", cell.text))),
+                                    .child(SharedString::from(" "))
+                                    .child(stood_out(
+                                        drawing,
+                                        parts.clone(),
+                                        &cell.text,
+                                        row_colour,
+                                    )),
                             )
                             // What a row says at its right end, such as a file's size.
                             .children(note_text.clone().map(|note_text| {
@@ -569,6 +591,31 @@ fn piece(
             .child(SharedString::from(format!("[graph: {why}]")))
             .into_any_element(),
     }
+}
+
+/// A row's text, with the part its list is narrowed to in the accent and bold.
+fn stood_out(
+    drawing: &Drawing<'_>,
+    parts: Option<Vec<(String, String)>>,
+    text: &str,
+    colour: u32,
+) -> gpui::Div {
+    let parts = parts.unwrap_or_else(|| vec![(text.to_owned(), String::new())]);
+    div()
+        .flex()
+        .flex_row()
+        .children(parts.into_iter().map(|(part, face)| {
+            let stands = face == "accent";
+            div()
+                .flex_none()
+                .text_color(rgb(if stands {
+                    drawing.palette.foreground("accent")
+                } else {
+                    colour
+                }))
+                .when(stands, |part| part.font_weight(FontWeight::BOLD))
+                .child(SharedString::from(part))
+        }))
 }
 
 fn line_height(drawing: &Drawing<'_>) -> Pixels {

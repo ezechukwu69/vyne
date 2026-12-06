@@ -59,6 +59,36 @@ fn a_component_opens_as_a_surface_in_a_buffer_of_no_text_and_follows_its_state()
 }
 
 #[test]
+fn a_field_drives_the_list_it_names_while_it_is_typed_in() {
+    let page = include_str!("../../../docs/site/plugin-ui.md");
+    let block = page
+        .split("```scheme\n")
+        .map(|rest| rest.split("```").next().unwrap())
+        .find(|block| block.contains("\"picker\""))
+        .unwrap();
+    let mut s = Server::new();
+    s.eval(block).unwrap();
+    s.run("C-c 0");
+    // Typing narrows and C-n chooses, both from the field.
+    s.run("a n");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name("*pick*")
+        .unwrap_or_else(|| panic!("{:?}", s.said));
+    assert_eq!(surface.filtered("found"), "an");
+    assert_eq!(surface.shown("list", "found").len(), 2);
+    s.run("C-n RET");
+    assert!(
+        s.said
+            .iter()
+            .any(|m| format!("{m:?}").contains("picked mango")),
+        "{:?}",
+        s.said
+    );
+}
+
+#[test]
 fn what_a_component_makes_wrongly_is_refused_with_its_reason() {
     let mut s = Server::new();
     s.eval(r#"(define-component "bad" (lambda (state) "not a tree") #f (hash))"#)
@@ -76,7 +106,7 @@ fn the_code_of_the_guide_to_panels_and_charts_runs() {
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
-    assert_eq!(blocks.len(), 9);
+    assert_eq!(blocks.len(), 10);
     let mut s = Server::new();
     for block in blocks {
         s.eval(block)

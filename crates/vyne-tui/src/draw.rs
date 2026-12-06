@@ -1089,6 +1089,19 @@ impl Painter<'_> {
             }
             self.grid
                 .put(x, y + n, &shortened(&line, w), style, 0, x + w);
+            // What a narrowed list matched stands out.
+            if !table && let Some(cell) = cell {
+                let mut at = x + width(&line) - width(&cell.text);
+                for (part, face) in &cell.spans {
+                    if face == "accent" {
+                        let mut stands = style;
+                        stands.foreground = Some(self.palette.foreground("accent"));
+                        stands.bold = true;
+                        self.grid.put(at, y + n, part, stands, 0, x + w);
+                    }
+                    at += width(part);
+                }
+            }
         }
         if rows.is_empty() {
             let style = self.muted();

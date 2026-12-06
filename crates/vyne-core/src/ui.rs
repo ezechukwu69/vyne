@@ -854,6 +854,11 @@ impl Surface {
         out
     }
 
+    /// The text a model is narrowed to, or empty.
+    pub fn filtered(&self, model: &str) -> &str {
+        self.filters.get(model).map_or("", String::as_str)
+    }
+
     /// The place of the cursor among the rows shown, if it is on one.
     pub fn cursor_at(&self, shown: &[Shown<'_>], model: &str) -> Option<usize> {
         let key = self.cursors.get(model)?;
@@ -940,6 +945,32 @@ impl Surface {
         let Some((id, kind, model)) = self.focused() else {
             return Pressed::default();
         };
+        // A field that names a list passes the keys that move and choose on to it.
+        if kind == "field"
+            && matches!(
+                movement,
+                Move::Next | Move::Previous | Move::PageDown | Move::PageUp | Move::Activate
+            )
+            && let Some(UiData::Text(model)) = self.attr(id, "list")
+            && let Some((list, ..)) = order
+                .iter()
+                .find(|(_, kind, of)| !CONTROLS.contains(&kind.as_str()) && of == model)
+            && let (list, model) = (*list, model.clone())
+            && let Some(first) = self.shown("list", &model).first()
+        {
+            // With no row chosen yet, the first one is: RET takes it, and C-n goes on.
+            let first = first.row.key.clone();
+            if self
+                .cursor_at(&self.shown("list", &model), &model)
+                .is_none()
+            {
+                self.cursors.insert(model, first);
+            }
+            self.focus = Some(list);
+            let pressed = self.press(movement);
+            self.focus = Some(id);
+            return pressed;
+        }
         if CONTROLS.contains(&kind.as_str()) {
             return self.control(id, &kind, movement);
         }
