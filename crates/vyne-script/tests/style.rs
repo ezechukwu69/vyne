@@ -132,7 +132,10 @@ fn the_themes_are_the_colours_of_the_design() {
             // background colour of their own and which every theme is given.
             let sized =
                 name.starts_with("syntax.") || name.starts_with("vc-") || name.starts_with("chip-");
-            !(name.starts_with("markdown-") || sized || name == "terminal-bold")
+            !(name.starts_with("markdown-")
+                || name == "help-heading"
+                || sized
+                || name == "terminal-bold")
                 && name != "deprecated"
         });
         let ours: BTreeMap<&str, u32> = theme
@@ -340,7 +343,17 @@ fn a_script_can_define_themes_and_change_settings() {
             ("text".to_owned(), text),
             ("bg".to_owned(), bg),
             ("markdown-emphasis".to_owned(), emphasis),
-            ("markdown-heading".to_owned(), strong),
+            ("markdown-h1".to_owned(), sized(140)),
+            ("markdown-h2".to_owned(), sized(120)),
+            (
+                "help-heading".to_owned(),
+                Face {
+                    bold: true,
+                    scale: Some(120),
+                    ..Face::default()
+                },
+            ),
+            ("markdown-heading".to_owned(), strong.clone()),
             ("markdown-strong".to_owned(), strong),
             ("syntax.title.markup.h1".to_owned(), sized(140)),
             ("syntax.title.markup.h2".to_owned(), sized(120)),
@@ -374,7 +387,10 @@ fn a_script_can_define_themes_and_change_settings() {
                 let sized = name.starts_with("syntax.")
                     || name.starts_with("vc-")
                     || name.starts_with("chip-");
-                name.starts_with("markdown-") || name == "deprecated" || sized
+                name.starts_with("markdown-")
+                    || name == "help-heading"
+                    || name == "deprecated"
+                    || sized
             })
     );
 }
@@ -504,7 +520,7 @@ fn there_are_only_so_many_themes_and_settings() {
 #[test]
 fn a_face_can_look_the_same_in_every_theme() {
     let mut s = Server::new();
-    let line = |s: &Server, theme| chosen(s, theme).faces.get("current-line").copied();
+    let line = |s: &Server, theme| chosen(s, theme).faces.get("current-line").cloned();
     let (night, day) = (line(&s, DARK_THEME), line(&s, LIGHT_THEME));
     s.eval(r##"(set-face! "current-line" "background" "#202830")"##)
         .unwrap();
@@ -512,12 +528,12 @@ fn a_face_can_look_the_same_in_every_theme() {
         background: Some(0x20_2830),
         ..Face::default()
     };
-    assert_eq!(line(&s, DARK_THEME), Some(mine));
-    assert_eq!(line(&s, LIGHT_THEME), Some(mine));
+    assert_eq!(line(&s, DARK_THEME), Some(mine.clone()));
+    assert_eq!(line(&s, LIGHT_THEME), Some(mine.clone()));
     // A theme declared afterwards has it too.
     s.eval(r#"(define-theme "mine" "dark" (list)) (set-setting! "theme-dark" "mine")"#)
         .unwrap();
-    assert_eq!(line(&s, DARK_THEME), Some(mine));
+    assert_eq!(line(&s, DARK_THEME), Some(mine.clone()));
     // With no attributes, each theme says again.
     s.eval(r#"(set-face! "current-line") (set-setting! "theme-dark" "vyne-night")"#)
         .unwrap();
@@ -560,7 +576,7 @@ fn a_script_says_which_text_is_shown_in_which_face() {
     .unwrap();
     assert_eq!(locked(&s), [pair("TODO", "todo"), pair("ann", "key")]);
     // The themes have the new face, and can give it another look.
-    let face = |s: &Server| chosen(s, DARK_THEME).faces.get("todo").copied();
+    let face = |s: &Server| chosen(s, DARK_THEME).faces.get("todo").cloned();
     assert_eq!(face(&s).and_then(|face| face.foreground), Some(0xe5_c07b));
     s.eval(
         r##"(define-theme "mine" "dark" (list (list "todo" "foreground" "#ff0000")))
@@ -609,7 +625,7 @@ fn a_face_can_have_a_weight() {
     let mut s = Server::new();
     s.eval(r#"(define-face "thin" "weight" "300" "italic")"#)
         .unwrap();
-    let face = chosen(&s, DARK_THEME).faces["thin"];
+    let face = chosen(&s, DARK_THEME).faces["thin"].clone();
     assert_eq!((face.weight, face.italic), (Some(300), true));
     for written in ["99", "901", "light", ""] {
         let code = format!(r#"(define-face "thin" "weight" "{written}")"#);
@@ -887,4 +903,15 @@ fn the_built_in_popular_themes_load_and_apply() {
         assert_eq!(drawn.name, name);
         assert!(drawn.faces["bg"].background.is_some(), "{name}");
     }
+}
+
+#[test]
+fn a_face_can_have_a_family() {
+    let mut s = Server::new();
+    s.eval(r#"(define-face "prose" "family" "Times New Roman")"#)
+        .unwrap();
+    let face = chosen(&s, DARK_THEME).faces["prose"].clone();
+    assert_eq!(face.family.as_deref(), Some("Times New Roman"));
+    let error = s.eval(r#"(define-face "prose" "family" "")"#).unwrap_err();
+    assert!(error.contains("needs a font family"), "{error}");
 }

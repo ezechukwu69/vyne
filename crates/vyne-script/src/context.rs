@@ -19,7 +19,7 @@ use vyne_core::{
     Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
     Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
     SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
-    WorkspaceAction, as_stored, breaks, enclosing_pair, enclosing_tag, find_in, fold_lines,
+    WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in, fold_lines,
     line_found, reindented, text_around, word_motion,
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
@@ -840,7 +840,8 @@ impl Context {
             // As in a window, a very long line is not wrapped.
             if range.len() <= WRAPPED_BYTES {
                 let held = text.slice(range.clone()).unwrap_or_default();
-                let after = breaks(&held, columns, tab.clamp(1, 16));
+                let spans = run.call.spans.get(&line).map_or(&[][..], Vec::as_slice);
+                let after = breaks_spanned(&held, columns, tab.clamp(1, 16), spans);
                 rows.extend(after.into_iter().map(|byte| range.start + byte));
             }
             Ok(rows)

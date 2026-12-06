@@ -17,14 +17,15 @@ use vyne_core::terminal::{KeyEvent, KeyPress};
 use serde_json::json;
 use vyne_core::outside::Scope;
 use vyne_core::{
-    Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
-    Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId, SearchJob,
-    SearchReport, Session, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE, WindowId,
-    WorkspaceId, WriteError, decode, encode,
+    Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FaceFont, FileFormat,
+    FileOperation, Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId,
+    SearchJob, SearchReport, Session, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE,
+    WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
-    Attach, Call, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Outside, Request,
-    SPLIT, ServerMessage, TAB_LINE, UiTarget, VERSION, Value, View, read_frame, write_frame,
+    Attach, Call, Capabilities, ClientFrame, CloseReason, FLOAT, FontAdvances, FrameError, Outside,
+    Request, SPLIT, ServerMessage, TAB_LINE, UiTarget, VERSION, Value, View, read_frame,
+    write_frame,
 };
 use vyne_script::repository::{self, Stamp};
 use vyne_script::{JobId, Packages, Runtime};
@@ -1034,6 +1035,13 @@ impl Core {
                 session: SessionId(session),
                 rows: rows as usize,
             }),
+            Request::Advances { fonts } => match advances(fonts) {
+                Ok(fonts) => self.handle(Event::Advances {
+                    session: SessionId(session),
+                    fonts,
+                }),
+                Err(text) => self.refuse(id, Some(seq), text),
+            },
             Request::Scroll {
                 lines,
                 offset,
@@ -1477,7 +1485,9 @@ impl Core {
         connection.outbox.push(ServerMessage::Welcome {
             version: VERSION,
             session,
-            accepts: vec!["ui".into(), "open-window".into()],
+            // shortcut: no client reads this for `advances`; one sends it only on a
+            // style that names a family, which an older server never sends.
+            accepts: vec!["ui".into(), "open-window".into(), "advances".into()],
         });
         // A control connection draws nothing.
         if session != 0 && connection.capabilities.style {
@@ -2737,6 +2747,38 @@ fn load(
         recovery,
     })
 }
+
+/// A client's tables of widths, if there are no more of them and they are no longer
+/// than such tables can be.
+fn advances(fonts: Vec<FontAdvances>) -> Result<Vec<(FaceFont, Vec<u16>)>, String> {
+    let whole = |font: &FontAdvances| {
+        font.family.len() <= FAMILY_BYTES
+            && font.advances.len() == 95
+            && font.advances.iter().all(|&width| width <= WIDEST)
+    };
+    if fonts.len() > FONTS || !fonts.iter().all(whole) {
+        return Err(format!(
+            "at most {FONTS} fonts are measured, each by 95 widths of at most {WIDEST}"
+        ));
+    }
+    let fonts = fonts.into_iter().map(|font| {
+        let of = FaceFont {
+            family: font.family,
+            bold: font.bold,
+            weight: font.weight,
+            italic: font.italic,
+        };
+        (of, font.advances)
+    });
+    Ok(fonts.collect())
+}
+
+/// The most fonts a session's client says the widths of.
+const FONTS: usize = 64;
+/// The longest family name among them.
+const FAMILY_BYTES: usize = 200;
+/// The widest a character is said to be, in hundredths of a cell.
+const WIDEST: u16 = 1000;
 
 #[cfg(test)]
 mod tests {

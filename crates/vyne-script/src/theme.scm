@@ -4,7 +4,7 @@
 (%document! "define-theme"
             "style"
             "name appearance faces"
-            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and \"weight\" followed by a number from \"100\" to \"900\", and \"scale\" followed by a size relative to the editor's from \"1.0\" to \"3.0\" (a client that draws lines of different heights uses it), and any of \"bold\", \"italic\", \"underline\" and \"strikethrough\". The settings theme-light and theme-dark choose the themes used."
+            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and \"weight\" followed by a number from \"100\" to \"900\", and \"scale\" followed by a size relative to the editor's from \"1.0\" to \"3.0\" (a client that draws lines of different heights uses it), and \"family\" followed by the name of a font family (such a client draws buffers' text in it), and any of \"bold\", \"italic\", \"underline\" and \"strikethrough\". The settings theme-light and theme-dark choose the themes used."
             "(define-theme 'plain 'dark\n  (list (list 'text 'foreground \"#ffffff\")\n        (list 'bg 'background \"#000000\")))")
 
 ;; By name, the appearance and the faces of each theme as it was declared.
@@ -555,6 +555,10 @@
 ;; The levels of `#` headings in a Markdown file, larger in the app's window.
 (define-face 'syntax.title.markup.h1 'scale "1.4")
 (define-face 'syntax.title.markup.h2 'scale "1.2")
+;; The same two levels where Markdown is shown formatted, and the sections of *help*.
+(define-face 'markdown-h1 'scale "1.4")
+(define-face 'markdown-h2 'scale "1.2")
+(define-face 'help-heading 'bold 'scale "1.2")
 ;; What a language server says is not to be used any more.
 (define-face 'deprecated 'strikethrough)
 

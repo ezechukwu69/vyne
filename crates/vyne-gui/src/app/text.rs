@@ -1,9 +1,10 @@
 //! The lines of the text window, drawn a glyph run at a time.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
+    App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity, Font,
     GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, Point,
     ShapedLine, SharedString, TextAlign, TextRun, Window, fill, outline, point, px, quad, relative,
     rgb, size,
@@ -12,8 +13,9 @@ use gpui::{
 use vyne_client::Event;
 use vyne_client::layout::{self, Row};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
+use vyne_protocol::FontAdvances;
 
-use super::{Editor, editor_font, text_run};
+use super::{Editor, editor_font, installed, text_run};
 
 mod popup;
 
@@ -36,6 +38,46 @@ enum Bar {
     Along,
     Above,
     Below,
+}
+
+/// A face's family, and how its text is bold and slanted.
+type FaceFont = (String, bool, Option<u16>, bool);
+
+/// The font and size of a cell, and the families measured against it.
+type Measured = ((Font, Pixels), Vec<(FaceFont, Vec<u16>)>);
+
+/// How wide the families of faces are, measured against the editor's cell: the
+/// server cannot know, and wraps and moves by what it is told.
+#[derive(Default)]
+pub(super) struct Advances {
+    /// The font and size of the cell they are measured against.
+    base: Option<(Font, Pixels)>,
+    /// For space to `~`, in hundredths of that cell.
+    measured: BTreeMap<FaceFont, Vec<u16>>,
+}
+
+impl Advances {
+    fn has(&self, base: &(Font, Pixels), font: &FaceFont) -> bool {
+        self.base.as_ref() == Some(base) && self.measured.contains_key(font)
+    }
+
+    /// Takes in what was measured, and gives all there is to tell the server.
+    fn add(&mut self, base: (Font, Pixels), found: Vec<(FaceFont, Vec<u16>)>) -> Vec<FontAdvances> {
+        if self.base.as_ref() != Some(&base) {
+            self.measured.clear();
+            self.base = Some(base);
+        }
+        self.measured.extend(found);
+        let all = self.measured.iter();
+        all.map(|((family, bold, weight, italic), advances)| FontAdvances {
+            family: family.clone(),
+            bold: *bold,
+            weight: *weight,
+            italic: *italic,
+            advances: advances.clone(),
+        })
+        .collect()
+    }
 }
 
 /// A row ready to draw.
@@ -138,6 +180,9 @@ pub(super) struct Prepared {
     /// The background of each face that marks something, in the rows' order.
     marks: Vec<Vec<Option<u32>>>,
     popup: Option<popup::Drawn>,
+    /// The font and size of the cell, and the families measured against it that
+    /// had not been before.
+    measured: Option<Measured>,
 }
 
 impl TextArea {
@@ -157,6 +202,14 @@ impl TextArea {
         let shape = |window: &Window, text: SharedString, runs: &[TextRun]| {
             window.text_system().shape_line(text, font_size, runs, None)
         };
+        // The font a look's family is drawn in: one not installed is the editor's.
+        let family_of = |look: &Look| look.family.and_then(|index| palette.family(index));
+        let font_of = |look: &Look| match family_of(look) {
+            Some(family) if installed(&editor.fonts, family) => editor_font(&metrics, family),
+            _ => font.clone(),
+        };
+        // The families drawn here, with a look of each way they are bold or slanted.
+        let mut families: BTreeMap<FaceFont, Look> = BTreeMap::new();
         // Each stretch of a row of one scale, shaped at the size it is drawn at.
         let shape_row = |window: &Window, text: &str, stretches: Vec<(usize, Look)>| {
             let scale = |look: &Look| look.scale.map_or(1., |scale| f32::from(scale) / 100.);
@@ -187,7 +240,7 @@ impl TextArea {
                     flush(window, &mut pieces, &mut runs, at, before);
                 }
                 current = Some(own);
-                runs.push(text_run(len, &font, look));
+                runs.push(text_run(len, &font_of(&look), look));
                 at += len;
             }
             if pieces.is_empty() || !runs.is_empty() {
@@ -234,6 +287,10 @@ impl TextArea {
                         // A note is not underlined as the text it is about is.
                         look.underline &= row.note.is_none_or(|from| at < from);
                         at += segment.len;
+                        if let Some(family) = family_of(&look) {
+                            let of = (family.to_owned(), look.bold, look.weight, look.italic);
+                            families.entry(of).or_insert(look);
+                        }
                         (segment.len, look)
                     })
                     .collect();
@@ -277,6 +334,22 @@ impl TextArea {
                 }
             })
             .collect();
+        let base = (font.clone(), font_size);
+        let unmeasured = families
+            .into_iter()
+            .filter(|(of, _)| !editor.advances.has(&base, of));
+        let found: Vec<(FaceFont, Vec<u16>)> = unmeasured
+            .map(|(of, look)| {
+                let font = font_of(&look);
+                let widths = (' '..='~').map(|character| {
+                    let run = text_run(1, &font, look);
+                    let width = shape(window, character.to_string().into(), &[run]).width;
+                    (width / cell * 100.).round().clamp(0., 1000.) as u16
+                });
+                (of, widths.collect())
+            })
+            .collect();
+        let measured = (!found.is_empty()).then_some((base, found));
         // Far enough that the primary cursor ends within the width.
         let reach = rows.iter().find_map(|drawn| {
             let cursor = drawn.row.cursors.iter().find(|cursor| cursor.primary)?;
@@ -312,6 +385,7 @@ impl TextArea {
             .as_ref()
             .map(|popup| popup::prepare(popup, palette, &metrics, &font, cell, window));
         Some(Prepared {
+            measured,
             popup,
             rows,
             cell,
@@ -372,7 +446,8 @@ impl Element for TextArea {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Prepared> {
-        let prepared = self.prepare(bounds, window, cx)?;
+        let mut prepared = self.prepare(bounds, window, cx)?;
+        let measured = prepared.measured.take();
         // One column is left for a cursor after the last character of a row.
         let across = (bounds.size.width - prepared.gutter) / prepared.cell;
         let columns = (across.floor() as u32).saturating_sub(1).max(1);
@@ -386,6 +461,10 @@ impl Element for TextArea {
             editor.frontend.handle(Event::Width(room), now);
             let event = Event::Columns(id, columns, margin);
             editor.frontend.handle(event, now);
+            if let Some((base, found)) = measured {
+                let all = editor.advances.add(base, found);
+                editor.frontend.handle(Event::Advances(all), now);
+            }
         });
         Some(prepared)
     }

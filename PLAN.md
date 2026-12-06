@@ -1081,19 +1081,17 @@ changes applying live.
 **Risk:** a large settings surface is hard to keep consistent between the GUI and the
 terminal client, and a bad configuration can leave the editor unusable.
 
-- [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
+- [x] Fonts: family, size, weight, style, line height, ligatures and OpenType
       features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
-      scaling at runtime, listing installed fonts (all done in the window but a font
-      family and size for each face, which waits for the owner: a size other than the
-      editor's breaks the grid of cells that columns, cursors and wrapping count in, and
-      a family needs the wire's `Face` to carry it, which every client reads; a face can have [a weight](docs/site/themes.md#weights),
+      scaling at runtime, listing installed fonts (done in the window; a size for each face came with the item
+      below and [a family for each face](docs/site/themes.md#families) with its step 4, in
+      buffers' text only; a face can have [a weight](docs/site/themes.md#weights),
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
-      saying which settings. A family and size for each face are left out on purpose: text
-      of mixed sizes would break the grid of lines and columns the window is laid out in)
-- [ ] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
+      saying which settings)
+- [x] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
       a face may have a size relative to the editor's, such as 1.4 for a heading, and
       Markdown, Org and help headings, the start screen and plugin surfaces use it.
       Proposed, in build order: (1) the wire's `Face` carries a scale and every client
@@ -1105,7 +1103,7 @@ terminal client, and a bad configuration can leave the editor unusable.
       text in prose and headings; (5) checked by capture and with typing timed in a long
       file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
       visual line moves, Evil's columns) must read positions from the layout instead
-      **Half done:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
+      **Built:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
       `scale` from 1.0 to 3.0, which the window of the app draws, each line as tall as its
       largest face, with the cursor, selections, line numbers and mouse hits following
       the real heights, and lines wrapped by their larger cells; the server fits lines to
@@ -1115,11 +1113,34 @@ terminal client, and a bad configuration can leave the editor unusable.
       by the size of the text at them), made the cursor-following count the faces of
       syntax, language servers and decorations as the window's fitting does, and gave
       `#` and `##` headings in Markdown files the scales 1.4 and 1.2 in the default
-      theme. Not yet: steps 3 to 5; visual line moves (`gj`, `gk`) and paging in a
-      wrapped scaled line, which count by the editor's size; a family per face (F1c), set
-      aside on 2026-12-03: proportional text's widths are not a scale of the cell, so the
-      server could no longer wrap or count columns by itself, and the app's window would
-      have to send each line's widths back; that belongs with step 3.
+      theme. Step 3 (2026-12-05): wrapping, `next-line` and
+      `previous-line` and their goal, paging, scrolling, cursor-following and Evil's `gj`
+      and `gk` go by the width of each stretch of a line and by lines' heights, in a client
+      that draws scaled faces; rectangles, tab stops, Evil's `|`, block selection and the
+      columns Evil keeps count characters, and what is more than a few windows off is
+      reckoned at the editor's size. Step 4 (2026-12-05): a face has a `family`,
+      drawn by the window in buffers' text; the window measures each family's ASCII
+      characters and the server wraps and moves by them. Popups, the status line and
+      plugin panels keep their fonts, kerning is not counted and characters outside ASCII
+      count as the widest. Step 5 (2026-12-05): the window is checked by
+      the `mixed-sizes` scenario of [the GUI check](docs/checks/gui.md) (scaled headings, a
+      wrapped heading with inline code, prose in a proportional family, dark and light),
+      and `latency -- scaled` was run in a debug build at a load average of 5 to 6, twice:
+      with scaled faces the median was 4.9 to 5.0 ms a letter and 3.4 to 3.6 ms a `C-n`,
+      against 3.3 to 3.6 ms and 1.5 to 1.6 ms without. So `C-n` costs a little over twice
+      as much. Much of that was every face of every theme being looked at, each time a run
+      of lines was measured, for whether any had a family; that is now found when faces
+      change (2026-12-06, measured the same way at a load average of 4 to 5): the median
+      `C-n` went from 3.5 to 3.7 ms to 2.8 to 2.9 ms and a letter from 5.0 to 5.5 ms to
+      4.5 to 4.6 ms, against 1.5 to 1.6 ms a `C-n` without sizes. The rest is mostly the
+      syntax query for the lines' sizes, asked again by the command, the scrolling and the
+      view; that is still more than the 1.5 times of decision 0009's release figures. A
+      release build has not been timed, nor typing in a proportional family, which the
+      latency example does not do. The places that use sizes (2026-12-05): Markdown headings in files and where
+      shown formatted, the section lines of `*help*`, the start screen's title, the vc
+      status screen, and any plugin surface that gives a `text` a scaled face. There is no
+      Org support to hang headings on: that is [M11](#m11--org-features), and its headings
+      are to use sizes when it is built.
       F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
       lines, scrolling through them (`latency -- scaled`, recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
@@ -3367,9 +3388,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       counting every face the window's fitting does, and Markdown's `#` and `##` headings
       at 1.4 and 1.2 (diff and help headings stay unscaled). F1d timed typing: 99th
       percentile 1.3 ms with scaled faces, 1.2 ms without, 20,000 lines, once the lines
-      were weighed with one syntax query for the window (painting not included). Left: `gj`/`gk` and paging in
-      a wrapped scaled line, which read no line weights (scripts and commands have none to
-      read); F1c, a family per face
+      were weighed with one syntax query for the window (painting not included). Steps 3 to 5, with
+      `gj`/`gk`, paging and a family per face (F1c), were built on 2026-12-05: see M14.
 - [x] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,

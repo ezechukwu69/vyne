@@ -1177,6 +1177,7 @@ face function
 face git-added
 face git-changed
 face git-removed
+face help-heading
 face info
 face inlay-hint
 face isearch
@@ -1185,6 +1186,8 @@ face keyword
 face lazy-highlight
 face link
 face markdown-emphasis
+face markdown-h1
+face markdown-h2
 face markdown-heading
 face markdown-strong
 face mention

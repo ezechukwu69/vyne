@@ -92,12 +92,13 @@ pub fn render(source: &str) -> Rendered {
             out.rendered.faces.push((quoted, "comment"));
         } else if let Some(heading) = heading(said) {
             out.line();
-            faced(
-                &["keyword", "markdown-heading"],
-                heading,
-                &mut out.rendered,
-                0,
-            );
+            // The first two levels have faces of their own, which are larger.
+            let faces: &[&str] = match said.len() - said.trim_start_matches('#').len() {
+                1 => &["keyword", "markdown-heading", "markdown-h1"],
+                2 => &["keyword", "markdown-heading", "markdown-h2"],
+                _ => &["keyword", "markdown-heading"],
+            };
+            faced(faces, heading, &mut out.rendered, 0);
         } else {
             out.line();
             // Two spaces or a backslash at the end only part one line from the next.
@@ -574,6 +575,7 @@ mod tests {
                 "markdown-strong:wrapping",
                 "keyword:Arguments",
                 "markdown-heading:Arguments",
+                "markdown-h1:Arguments",
                 "string:left",
                 "markdown-emphasis:first",
                 "link:i32",

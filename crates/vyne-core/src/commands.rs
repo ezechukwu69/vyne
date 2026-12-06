@@ -18,7 +18,7 @@ use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::syntax;
 use crate::text::Text;
-use crate::wrap::{self, Hidden, Rows};
+use crate::wrap::{self, Hidden, Rows, Span, Spans, along, at_along, weight_of};
 
 /// This file's text, which help shows to those who ask where a command is defined.
 pub const SOURCE: &str = include_str!("commands.rs");
@@ -987,24 +987,35 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     let selection = context.selection();
     let rows = context.window.rows.max(1);
     // An argument says how many lines, the other way if it is negative.
-    let (down, step) = match context.argument.map(Argument::value) {
+    let (down, asked) = match context.argument.map(Argument::value) {
         Some(0) => return Ok(()),
         Some(lines) => {
             let step = usize::try_from(lines.unsigned_abs()).expect("an argument is small");
-            (down == (lines > 0), step)
+            (down == (lines > 0), Some(step))
         }
-        None => (down, rows.saturating_sub(2).max(1)),
+        None => (down, None),
     };
+    let spans = context.spans.take();
     if let Some(columns) = context.wrap {
-        return page_rows(context, columns, down, step);
+        return page_rows(context, columns, down, asked, spans.as_ref());
     }
     let first = context.first_line();
     let text = context.buffer().text();
     let last = text.line_count() - 1;
+    let weight = |line| spans.as_ref().map_or(100, |spans| weight_of(spans, line));
+    // How many lines the window holds from one down, by their heights.
+    let shown = |line: usize| held(rows, (line..=last).map(weight));
+    let step = asked.unwrap_or_else(|| {
+        let held = match down {
+            true => shown(first),
+            false => held(rows, (0..=(first + 1).min(last)).rev().map(weight)),
+        };
+        held.saturating_sub(2).max(1)
+    });
     // With the end of the text in view there is nothing further down to show.
     let to = if !down {
         first.saturating_sub(step)
-    } else if context.argument.is_none() && first + rows > last {
+    } else if context.argument.is_none() && first + shown(first) > last {
         first
     } else {
         (first + step).min(last)
@@ -1021,6 +1032,7 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     // Where the primary cursor has to go to be in view, clear of the margin, so that
     // the window is not pulled back to it. The ends of the text need none.
     let line = text.line_of(selection.primary().head);
+    let rows = shown(to);
     let margin = context.margin.min(rows.saturating_sub(1) / 2);
     let lowest = if to == 0 { 0 } else { to + margin };
     let end = to + rows - 1;
@@ -1035,9 +1047,35 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     move_each(context, |text, head, _| {
         let line = (text.line_of(head) + down_by).saturating_sub(up_by);
         let line = line.min(text.line_count() - 1);
-        at_column(text, line, column(text, head))
+        match &spans {
+            Some(spans) => at_along(text, of(spans, line), line, x_of(text, spans, head)),
+            None => at_column(text, line, column(text, head)),
+        }
     })?;
     Ok(())
+}
+
+/// The spans of one line.
+fn of(spans: &Spans, line: usize) -> &[Span] {
+    spans.get(&line).map_or(&[], Vec::as_slice)
+}
+
+/// How far along its line an offset is, by what is drawn.
+fn x_of(text: &Text, spans: &Spans, at: usize) -> usize {
+    along(text, of(spans, text.line_of(at)), at)
+}
+
+/// How many of the rows of these weights a window of `rows` lines holds, at least
+/// one: all of `rows` where they run out before it is full.
+fn held(rows: usize, weights: impl Iterator<Item = u16>) -> usize {
+    let mut used = 0;
+    for (count, weight) in weights.enumerate() {
+        used += usize::from(weight);
+        if used > rows * 100 {
+            return count.max(1);
+        }
+    }
+    rows
 }
 
 /// [`page`] in a window that wraps lines, where it is rows that are counted.
@@ -1045,10 +1083,10 @@ fn page_rows(
     context: &mut Context<'_>,
     columns: usize,
     down: bool,
-    step: usize,
+    asked: Option<usize>,
+    spans: Option<&Spans>,
 ) -> Result<(), CommandError> {
     let rows = context.window.rows.max(1);
-    let margin = context.margin.min(rows.saturating_sub(1) / 2);
     let whole = context.argument.is_none();
     let head = context.selection().primary().head;
     let top = context.top();
@@ -1060,12 +1098,35 @@ fn page_rows(
         columns,
         hidden: &hidden,
         tab,
-        weight: None,
+        spans,
     };
     let top = wrapped.start(top);
+    let weight = |row| spans.map_or(100, |spans| weight_of(spans, text.line_of(row)));
+    // How many rows the window holds from one down, by their heights.
+    let shown = |from: usize| {
+        let next = |&row: &usize| Some(wrapped.forward(row, 1).0).filter(|&next| next > row);
+        let down = std::iter::successors(Some(from), next).take(rows + 1);
+        held(rows, down.map(weight))
+    };
+    let step = asked.unwrap_or_else(|| {
+        let held = match down {
+            true => shown(top),
+            false => {
+                let before = |&row: &usize| Some(wrapped.back(row, 1)).filter(|&back| back < row);
+                let last = wrapped.forward(top, 1).0;
+                held(
+                    rows,
+                    std::iter::successors(Some(last), before)
+                        .take(rows + 1)
+                        .map(weight),
+                )
+            }
+        };
+        held.saturating_sub(2).max(1)
+    });
     let to = if !down {
         wrapped.back(top, step)
-    } else if whole && wrapped.forward(top, rows).1 < rows {
+    } else if whole && wrapped.forward(top, shown(top)).1 < shown(top) {
         top
     } else {
         wrapped.forward(top, step).0
@@ -1078,6 +1139,8 @@ fn page_rows(
         };
         return Err(CommandError(edge.to_owned()));
     }
+    let rows = shown(to);
+    let margin = context.margin.min(rows.saturating_sub(1) / 2);
     // The rows the cursor may be on, clear of the margin except at the ends.
     let lowest = if to == 0 {
         0
@@ -1106,11 +1169,13 @@ fn page_rows(
             columns,
             hidden: &hidden,
             tab,
-            weight: None,
+            spans,
         };
         let row = wrapped.start(head);
         let across = text.boundaries_after(row).take_while(|&next| next <= head);
         let across = across.count();
+        // As far along, by what is drawn.
+        let x = spans.map(|spans| x_of(text, spans, head) - x_of(text, spans, row));
         let row = if target > line {
             wrapped.forward(row, apart).0
         } else {
@@ -1120,6 +1185,16 @@ fn page_rows(
         let next = wrapped.forward(row, 1);
         let last = text.line_range(text.line_of(row)).end;
         let most = |at: usize| at <= last && (next.1 == 0 || at < next.0);
+        let across = match (spans, x) {
+            (Some(spans), Some(x)) => {
+                let line = text.line_of(row);
+                let to = at_along(text, of(spans, line), line, x_of(text, spans, row) + x);
+                text.boundaries_after(row)
+                    .take_while(|&next| next <= to)
+                    .count()
+            }
+            _ => across,
+        };
         text.boundaries_after(row)
             .take(across)
             .take_while(|&at| most(at))
@@ -1160,13 +1235,19 @@ fn at_column(text: &Text, line: usize, column: usize) -> usize {
 fn vertical(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     let selection = context.selection();
     let previous = context.previous_goal.take();
+    // Where scaled faces are drawn the goal is a place across, in hundredths of a
+    // cell, and otherwise a number of characters.
+    let spans = context.spans.take();
     let text = context.buffer().text();
     let columns = match previous {
         Some(goal) if goal.len() == selection.ranges().len() => goal,
         _ => selection
             .ranges()
             .iter()
-            .map(|range| column(text, range.head))
+            .map(|range| match &spans {
+                Some(spans) => x_of(text, spans, range.head),
+                None => column(text, range.head),
+            })
             .collect(),
     };
     let count = times(context);
@@ -1178,6 +1259,8 @@ fn vertical(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
         // On the first or last line there is nowhere to go.
         if target == line {
             head
+        } else if let Some(spans) = &spans {
+            at_along(text, of(spans, target), target, columns[index])
         } else {
             at_column(text, target, columns[index])
         }

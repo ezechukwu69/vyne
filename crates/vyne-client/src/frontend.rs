@@ -109,6 +109,8 @@ pub enum Event {
     Columns(u64, u32, u32),
     /// The room the windows share is this many columns wide.
     Width(u32),
+    /// How wide the fonts of faces that name a family are drawn.
+    Advances(Vec<vyne_protocol::FontAdvances>),
     /// The division before this window, the first after it, was dragged to leave what
     /// is after it this many ten-thousandths.
     Divide(u64, u16),
@@ -143,6 +145,7 @@ pub struct Frontend {
     columns: BTreeMap<u64, (u32, u32)>,
     /// The columns it was last told the windows share.
     width: u32,
+    advances: Vec<vyne_protocol::FontAdvances>,
     /// Scrolling not yet amounting to a line, and the window it is over.
     wheel: f32,
     scrolled: Option<u64>,
@@ -174,6 +177,7 @@ impl Frontend {
             rows: 0,
             columns: BTreeMap::new(),
             width: 0,
+            advances: Vec::new(),
             wheel: 0.,
             scrolled: None,
             moused: None,
@@ -364,6 +368,12 @@ impl Frontend {
                         columns,
                         margin,
                     });
+                }
+            }
+            Event::Advances(fonts) => {
+                if fonts != self.advances {
+                    self.advances.clone_from(&fonts);
+                    self.connection.send(Request::Advances { fonts });
                 }
             }
             Event::Width(columns) => {

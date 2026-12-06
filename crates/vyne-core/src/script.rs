@@ -122,6 +122,9 @@ pub struct ScriptCall {
     pub debug: Arc<crate::editor::DebugView>,
     /// Each surface's model and the key of the row its cursor is on.
     pub cursors: Arc<Vec<(String, String, String)>>,
+    /// What is drawn larger of the lines about the cursor, for a client that draws
+    /// scaled faces and a buffer that wraps.
+    pub spans: crate::Spans,
 }
 
 /// What a script is told of a command.

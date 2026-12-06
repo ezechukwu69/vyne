@@ -14,6 +14,7 @@ use super::{BufferId, Editor, Effect, OpenBuffer, SessionId};
 use crate::fontlock::Lock;
 use crate::selection::Selection;
 use crate::style::Setting;
+use crate::wrap::{Span, Spans, weight_of};
 
 /// The setting that turns what language servers say of the parts off.
 pub const SEMANTIC_SETTING: &str = "semantic-highlighting";
@@ -34,6 +35,58 @@ pub fn syntax_faces(style: &crate::Style, capture: &str, own: Option<&str>) -> V
 pub fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
     let first = kind.split('.').next()?;
     (first != "comment" && themed(first)).then_some(first)
+}
+
+/// The spans of a line in order and apart, each as large as the largest over it. A
+/// line only touched, such as an empty one within a face, keeps one of no length.
+fn apart(spans: &[Span]) -> Vec<Span> {
+    // Where a size begins (true) or ends.
+    let mut edges: Vec<(usize, bool, u16)> = spans
+        .iter()
+        .filter(|span| !span.bytes.is_empty())
+        .flat_map(|span| {
+            let begins = (span.bytes.start, true, span.scale);
+            [begins, (span.bytes.end, false, span.scale)]
+        })
+        .collect();
+    if edges.is_empty() {
+        let scale = spans.iter().map(|span| span.scale).max();
+        return scale
+            .map(|scale| Span {
+                bytes: 0..0,
+                scale,
+                widths: None,
+            })
+            .into_iter()
+            .collect();
+    }
+    edges.sort_unstable();
+    let mut over: BTreeMap<u16, usize> = BTreeMap::new();
+    let mut found: Vec<Span> = Vec::new();
+    let mut from = 0;
+    for (at, begins, scale) in edges {
+        if let Some((&largest, _)) = over.last_key_value()
+            && at > from
+        {
+            match found.last_mut() {
+                Some(last) if last.bytes.end == from && last.scale == largest => {
+                    last.bytes.end = at
+                }
+                _ => found.push(Span {
+                    bytes: from..at,
+                    scale: largest,
+                    widths: None,
+                }),
+            }
+        }
+        from = at;
+        let count = over.entry(scale).or_default();
+        *count = if begins { *count + 1 } else { *count - 1 };
+        if *count == 0 {
+            over.remove(&scale);
+        }
+    }
+    found
 }
 
 /// The most windows, panels and popups aside, that showing a buffer comes to.
@@ -282,50 +335,90 @@ impl Editor {
     }
 
     /// The weights of a run of lines, as [`line_weight`](Self::line_weight) gives
-    /// each, with one question of syntax and of language servers for the whole run:
-    /// asking line by line made typing four to twenty times slower (F1d). A line past
-    /// the end of the buffer weighs 100.
+    /// each. A line past the end of the buffer weighs 100.
     pub fn line_weights(&self, id: BufferId, lines: Range<usize>) -> Vec<u16> {
-        let mut weights = vec![100; lines.len()];
+        let spans = self.line_spans(None, id, lines.clone());
+        lines.map(|line| weight_of(&spans, line)).collect()
+    }
+
+    /// What of a run of lines is drawn larger or in another family, with one
+    /// question of syntax and of language servers for the whole run: asking line by
+    /// line made typing four to twenty times slower (F1d). Where faces overlap, the
+    /// largest counts. A family counts for a session whose client has said how wide
+    /// its characters are, or is about to.
+    pub fn line_spans(
+        &self,
+        session: Option<SessionId>,
+        id: BufferId,
+        lines: Range<usize>,
+    ) -> Spans {
+        // Weight and slant matter only where another family has other widths.
+        let fonts = session.and_then(|session| self.sessions.get(&session));
+        let fonts = fonts.filter(|_| self.style.has_families());
+        let mut over: BTreeMap<usize, Vec<(Range<usize>, &crate::Face)>> = BTreeMap::new();
+        self.faced(id, lines, fonts.is_some(), |line, bytes, name| {
+            let face = self.style.face_of(name);
+            let counts = |face: &&crate::Face| {
+                face.scale.is_some()
+                    || fonts.is_some()
+                        && (face.family.is_some()
+                            || face.bold
+                            || face.italic
+                            || face.weight.is_some())
+            };
+            if let Some(face) = face.filter(counts) {
+                over.entry(line).or_default().push((bytes, face));
+            }
+        });
+        let mut found = Spans::new();
+        for (line, faces) in over {
+            let spans = match fonts {
+                Some(state) if faces.iter().any(|(_, face)| face.family.is_some()) => {
+                    state.composed(&faces)
+                }
+                _ => {
+                    let sized = faces.iter().filter_map(|(bytes, face)| {
+                        Some(Span {
+                            bytes: bytes.clone(),
+                            scale: face.scale?,
+                            widths: None,
+                        })
+                    });
+                    apart(&sized.collect::<Vec<_>>())
+                }
+            };
+            if !spans.is_empty() {
+                found.insert(line, spans);
+            }
+        }
+        found
+    }
+
+    /// Calls `found` with each stretch of a line of a run that a face is on, in
+    /// bytes of the line, the faces drawn over after those beneath.
+    fn faced(
+        &self,
+        id: BufferId,
+        lines: Range<usize>,
+        families: bool,
+        mut found: impl FnMut(usize, Range<usize>, &str),
+    ) {
         let Some(open) = self.buffers.get(&id) else {
-            return weights;
+            return;
         };
         let text = open.buffer.text();
         let end = lines.end.min(text.line_count());
         if lines.start >= end {
-            return weights;
+            return;
         }
         let first = lines.start;
         let span = text.line_range(first).start..text.line_range(end - 1).end;
-        let mut raise = |line: usize, scale: Option<u16>| {
-            if let (Some(weight), Some(scale)) = (weights.get_mut(line - first), scale) {
-                *weight = (*weight).max(scale);
-            }
-        };
-        let locks: Vec<_> = self
-            .locks_of(open)
-            .filter_map(|lock| Some((lock, self.style.scale_of(&lock.face)?)))
-            .collect();
-        if !locks.is_empty() {
-            for line in first..end {
-                let said = text.slice(text.line_range(line)).unwrap_or_default();
-                for (lock, scale) in &locks {
-                    let asked = lock.asks()
-                        && self
-                            .font_lock_said(&lock.name, &said)
-                            .is_some_and(|said| !said.is_empty());
-                    if asked || lock.found(&said).next().is_some() {
-                        raise(line, Some(*scale));
-                    }
-                }
-            }
-        }
         // The lines a stretch of the text reaches, among those asked for, as a line's
-        // own range reaches it.
-        let reached = |covered: &Range<usize>| {
+        // own range reaches it, and how much of each.
+        let mut reached = |covered: &Range<usize>, face: &str| {
             let before = covered.end <= span.start && covered.start < covered.end;
             if before || covered.start > span.end {
-                return 0..0;
+                return;
             }
             let from = text.line_of(covered.start.max(span.start)).max(first);
             let to = text.line_of(
@@ -335,13 +428,15 @@ impl Editor {
                     .max(covered.start)
                     .min(span.end),
             );
-            from..(to + 1).min(end)
+            for line in from..(to + 1).min(end) {
+                let own = text.line_range(line);
+                let start = covered.start.clamp(own.start, own.end) - own.start;
+                let stop = covered.end.clamp(own.start, own.end) - own.start;
+                found(line, start..stop, face);
+            }
         };
         for (covered, face) in open.faces() {
-            let scale = self.style.scale_of(face);
-            if scale.is_some() {
-                reached(covered).for_each(|line| raise(line, scale));
-            }
+            reached(covered, face);
         }
         if let Some(tree) = open.tree() {
             let floor = |at: usize| text.floor_char_boundary(at);
@@ -352,10 +447,7 @@ impl Editor {
             for found in tree.highlights(span.clone(), read) {
                 if found.range.start < found.range.end {
                     for face in syntax_faces(&self.style, found.capture, found.face) {
-                        let scale = self.style.scale_of(&face);
-                        if scale.is_some() {
-                            reached(&found.range).for_each(|line| raise(line, scale));
-                        }
+                        reached(&found.range, &face);
                     }
                 }
             }
@@ -365,21 +457,33 @@ impl Editor {
         for token in tokens.into_iter().flatten() {
             let own = token_face(token.kind, |name| self.style.has_face(name));
             for face in syntax_faces(&self.style, token.kind, own) {
-                let scale = self.style.scale_of(&face);
-                if scale.is_some() {
-                    reached(&token.range).for_each(|line| raise(line, scale));
+                reached(&token.range, &face);
+            }
+        }
+        let locks: Vec<_> = self.locks_of(open).collect();
+        if !locks.is_empty() {
+            for line in first..end {
+                let own = text.line_range(line);
+                let said = text.slice(own.clone()).unwrap_or_default().to_string();
+                for lock in &locks {
+                    // Asking what it matches is work: not for one that changes no width.
+                    if !families && self.style.scale_of(&lock.face).is_none() {
+                        continue;
+                    }
+                    let asked = lock.asks().then(|| self.font_lock_said(&lock.name, &said));
+                    let asked = asked.flatten().into_iter().flatten().cloned();
+                    for matched in lock.found(&said).chain(asked) {
+                        let at = |byte: usize| own.start + byte.min(own.len());
+                        reached(&(at(matched.start)..at(matched.end)), &lock.face);
+                    }
                 }
             }
         }
         for one in self.decorations(id) {
             if let crate::decorate::Kind::Range { start, end } = one.kind {
-                let scale = self.style.scale_of(&one.face);
-                if scale.is_some() {
-                    reached(&(start..end)).for_each(|line| raise(line, scale));
-                }
+                reached(&(start..end), &one.face);
             }
         }
-        weights
     }
 
     /// What the procedure of a rule of font lock has said of a line, in bytes of it,
@@ -656,5 +760,31 @@ impl Editor {
         let made = self.split_window(session, divide, share, Some(id)).ok()?;
         self.size_made(session, made, &[divide], size);
         Some(made)
+    }
+}
+
+#[cfg(test)]
+mod apart_tests {
+    use super::{Span, apart};
+
+    #[test]
+    fn spans_are_parted_with_the_largest_on_top() {
+        let span = |bytes, scale| Span {
+            bytes,
+            scale,
+            widths: None,
+        };
+        assert_eq!(
+            apart(&[span(0..10, 140), span(3..5, 200)]),
+            [span(0..3, 140), span(3..5, 200), span(5..10, 140)]
+        );
+        assert_eq!(
+            apart(&[span(0..2, 140), span(2..4, 140)]),
+            [span(0..4, 140)]
+        );
+        assert_eq!(
+            apart(&[span(0..0, 140), span(0..0, 120)]),
+            [span(0..0, 140)]
+        );
     }
 }

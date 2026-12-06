@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 /// How text in one face looks. What is absent is that of the text beneath.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Face {
     /// `0xRRGGBB`.
     pub foreground: Option<u32>,
@@ -21,6 +21,8 @@ pub struct Face {
     pub weight: Option<u16>,
     /// Size relative to the editor's, in hundredths from 100 to 300: 130 is 1.3 times.
     pub scale: Option<u16>,
+    /// A font family instead of the editor's.
+    pub family: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,11 +87,23 @@ pub struct Style {
     settings: BTreeMap<String, Setting>,
     /// The theme being tried out, drawn with in place of those the settings name.
     previewed: Option<String>,
+    /// [`Style::has_families`], found at each change: asked of every run of lines.
+    families: bool,
 }
 
 impl Style {
     /// Applies a change, and says whether anything is different.
     pub(crate) fn apply(&mut self, change: StyleChange) -> bool {
+        let changed = self.change(change);
+        let themed = self.themes.values().flat_map(|theme| theme.faces.values());
+        let mut all = themed
+            .chain(self.faces.values())
+            .chain(self.defaults.values());
+        self.families = all.any(|face| face.family.is_some());
+        changed
+    }
+
+    fn change(&mut self, change: StyleChange) -> bool {
         match change {
             StyleChange::Theme(theme) => {
                 let name = theme.name.clone();
@@ -131,7 +145,11 @@ impl Style {
         };
         let mut faces = self.defaults.clone();
         faces.append(&mut theme.faces);
-        faces.extend(self.faces.iter().map(|(name, face)| (name.clone(), *face)));
+        faces.extend(
+            self.faces
+                .iter()
+                .map(|(name, face)| (name.clone(), face.clone())),
+        );
         theme.faces = faces;
         let before = self.themes.insert(name.to_owned(), theme);
         before.as_ref() != self.themes.get(name)
@@ -168,11 +186,22 @@ impl Style {
         named.into_iter().cloned().collect()
     }
 
+    /// The look the user, the defaults or else some theme give a face.
+    // shortcut: the client's appearance is not known here, so of themes that differ
+    // in a face's size or family the first is taken.
+    pub fn face_of(&self, name: &str) -> Option<&Face> {
+        let own = self.faces.get(name).or_else(|| self.defaults.get(name));
+        own.or_else(|| self.themes.values().find_map(|theme| theme.faces.get(name)))
+    }
+
     /// The scale some theme, or all, give a face, in hundredths.
     pub fn scale_of(&self, name: &str) -> Option<u16> {
-        let own = self.faces.get(name).or_else(|| self.defaults.get(name));
-        let themed = || self.themes.values().find_map(|theme| theme.faces.get(name));
-        own.or_else(themed).and_then(|face| face.scale)
+        self.face_of(name).and_then(|face| face.scale)
+    }
+
+    /// Whether any face is given a family of its own.
+    pub fn has_families(&self) -> bool {
+        self.families
     }
 
     /// Whether any theme gives a face of this name a look.
@@ -194,7 +223,23 @@ impl Style {
 
 #[cfg(test)]
 mod tests {
-    use super::line_weight;
+    use super::{Face, Style, StyleChange, line_weight};
+
+    #[test]
+    fn families_are_known_as_faces_change() {
+        let mut style = Style::default();
+        let face = |family: Option<&str>| StyleChange::Face {
+            name: "prose".to_owned(),
+            face: Some(Face {
+                family: family.map(str::to_owned),
+                ..Face::default()
+            }),
+        };
+        style.apply(face(Some("Georgia")));
+        assert!(style.has_families());
+        style.apply(face(None));
+        assert!(!style.has_families());
+    }
 
     #[test]
     fn a_line_is_as_tall_as_its_largest_face_and_never_under_one() {

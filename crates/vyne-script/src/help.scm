@@ -52,6 +52,8 @@
                 (+ end (text-size cx rest))
                 (cons (list at end) links))))))
 
+(font-lock! "help-headings" (list "name" %help-buffer) "^[A-Z][A-Za-z ]*:$" 'help-heading)
+
 (define (%help-show cx page)
   (define plain (%unmarked cx page))
   (%set-linked-text! cx %help-buffer (car plain) (car (cdr plain)))

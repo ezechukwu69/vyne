@@ -21,6 +21,26 @@ fixture = "project"
 keys = "wait:1500 alt-x type(eval-expression) enter type((begin) space type((set-setting!) space type('message-area-height) space type(0)) space type((message!) space type(cx) space type(\"said\"))) enter wait:800"
 
 [[scenario]]
+name = "mixed-sizes"
+about = "Scaled headings, a wrapped heading with inline code and prose in a proportional family, with the cursor moved down into it"
+fixture = "mixed-sizes"
+size = "720x520"
+keys = "wait:2500 ctrl-e wait:300 ctrl-n ctrl-n ctrl-e wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "help-headings"
+about = "C-h a: the sections of what apropos lists in *help* are headings"
+fixture = "project"
+keys = "wait:2500 ctrl-h a type(scroll) enter wait:800"
+
+[[scenario]]
+name = "markdown-preview"
+about = "M-x markdown-preview: the formatted headings are larger"
+fixture = "mixed-sizes"
+keys = "wait:2500 alt-x type(markdown-preview) enter wait:1200"
+
+[[scenario]]
 name = "find-file"
 about = "C-x C-f: the file prompt with its candidates"
 fixture = "project"
