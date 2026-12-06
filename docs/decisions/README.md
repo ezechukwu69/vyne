@@ -37,6 +37,7 @@ the code and output behind them.
 | [0030](0030-embedded-terminal.md) | The embedded terminal: Vyne owns the process, an emulator behind one trait owns the screen | Proposed; the library awaits the owner |
 | [0031](0031-spelling.md) | Spelling is checked by the `spellbook` crate over a bundled Hunspell dictionary | Accepted |
 | [0032](0032-helix-languages.md) | Helix's languages are a catalogue of grammars built on first use, with Helix's queries | Accepted |
+| [0033](0033-markdown-live.md) | Markdown is drawn as it reads while it is edited, by concealed ranges the server computes | Accepted |
 
 ## Reproducing the evidence
 
