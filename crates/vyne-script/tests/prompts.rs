@@ -181,7 +181,7 @@ fn what_cannot_be_done_is_an_error_and_the_command_does_nothing() {
     );
     s.command(
         "negative",
-        "C-c n",
+        "C-c y",
         "(accept-input! cx) (select-candidate! cx -1)",
     );
     s.command("first", "C-c 0", "(select-candidate! cx 0)");
@@ -189,7 +189,7 @@ fn what_cannot_be_done_is_an_error_and_the_command_does_nothing() {
     let open = prompt(&s, A);
     for (keys, error) in [
         ("C-c 3", "there is no candidate 3 among 3"),
-        ("C-c n", "-1 is negative"),
+        ("C-c y", "-1 is negative"),
     ] {
         s.run(keys);
         let heard = s.heard();

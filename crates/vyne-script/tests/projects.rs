@@ -31,7 +31,7 @@ fn server(state: &Directory) -> Server {
     );
     s.command(
         "numbers",
-        "C-c n",
+        "C-c y",
         r#"(message! cx (to-string (buffer-setting cx 'line-numbers)))"#,
     );
     s.command(
@@ -230,7 +230,7 @@ fn a_project_s_settings_change_nothing_until_agreed_to() {
     assert!(label(&s).is_some_and(|label| label.starts_with("Apply the settings of ")));
     assert_eq!(offered(&mut s), ["no", "show", "yes"]);
     s.run("RET");
-    assert_eq!(told(&mut s, "C-c n"), "absolute");
+    assert_eq!(told(&mut s, "C-c y"), "absolute");
     // Asked about once.
     open_in(&mut s, &d, "b.rs");
     assert_eq!(label(&s), None);
@@ -238,20 +238,20 @@ fn a_project_s_settings_change_nothing_until_agreed_to() {
     s.run("M-x p r o j e c t - r e l o a d - s e t t i n g s RET");
     s.enter(A, "yes");
     s.run("RET");
-    assert_eq!(told(&mut s, "C-c n"), "off");
+    assert_eq!(told(&mut s, "C-c y"), "off");
 
     // The next run knows it was agreed to.
     let mut s = server(&state);
     open_in(&mut s, &d, "a.rs");
     assert_eq!(label(&s), None);
-    assert_eq!(told(&mut s, "C-c n"), "off");
+    assert_eq!(told(&mut s, "C-c y"), "off");
 
     // What has changed is asked about again, and until then nothing holds.
     fs::write(&settings, "line-numbers relative\n").unwrap();
     open_in(&mut s, &d, "c.rs");
     assert_eq!(offered(&mut s), ["no", "show", "yes"]);
     s.run("C-g");
-    assert_eq!(told(&mut s, "C-c n"), "absolute");
+    assert_eq!(told(&mut s, "C-c y"), "absolute");
 
     // A setting that cannot differ by directory is said so, and the rest hold.
     fs::write(&settings, "font-size 40\nline-numbers relative\n").unwrap();
@@ -262,7 +262,7 @@ fn a_project_s_settings_change_nothing_until_agreed_to() {
         heard.contains("font-size is the same in every buffer"),
         "{heard}"
     );
-    assert_eq!(told(&mut s, "C-c n"), "relative");
+    assert_eq!(told(&mut s, "C-c y"), "relative");
 }
 
 #[test]

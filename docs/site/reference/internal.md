@@ -2892,7 +2892,7 @@ Make the note of a name in the folder, with # and the name as its first line, un
 Example:
 
 ```scheme
-(%notes-make! "/home/ada/notes" "Plan")
+(%notes-make! "/tmp/vyne-notes-example" "Plan")
 ```
 
 ## `%notes-pick`

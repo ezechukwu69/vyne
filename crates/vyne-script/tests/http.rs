@@ -82,8 +82,8 @@ fn server() -> Server {
 
 /// Runs code as a command's, which has a context.
 fn now(s: &mut Server, code: &str) {
-    s.command("now", "C-c n", code);
-    s.run("C-c n");
+    s.command("now", "C-c y", code);
+    s.run("C-c y");
 }
 
 /// Asks in a task, and returns what the command `got` said of what came to it.

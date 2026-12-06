@@ -44,7 +44,7 @@
             "internal"
             "root name"
             "Make the note of a name in the folder, with # and the name as its first line, unless there is one, and return its whole path. A name that is not one a note can have, such as one with .. in it, is an error."
-            "(%notes-make! \"/home/ada/notes\" \"Plan\")")
+            "(%notes-make! \"/tmp/vyne-notes-example\" \"Plan\")")
 (%document! "%notes-relative"
             "internal"
             "root path"

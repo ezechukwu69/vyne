@@ -28,8 +28,8 @@ fn start(s: &mut Server, name: &str, body: &str) {
 
 /// Runs code as a command's, which has a context.
 fn now(s: &mut Server, code: &str) {
-    s.command("now", "C-c n", code);
-    s.run("C-c n");
+    s.command("now", "C-c y", code);
+    s.run("C-c y");
 }
 
 /// Takes reports until something has been said that holds the text, and returns all

@@ -523,6 +523,8 @@ fn run_example(command: &Command) {
             "notes-backlinks" => Some("This buffer is not a note in the notes folder"),
             "notes-backlink-open" => Some("No note is chosen"),
             "notes-follow" => Some("No note link here"),
+            // The example's notes folder is empty.
+            "notes-rebuild-index" => Some("Notes indexed: 0"),
             // Nothing was trusted where the example runs.
             "project-revoke-trust" => Some("/ was not trusted"),
             _ => None,

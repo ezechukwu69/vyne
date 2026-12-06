@@ -670,6 +670,8 @@ fn evil_switches_on_and_off_while_the_editor_runs() {
     // A directory listing keeps its own keys beside Vim's motions.
     client.run("C-x d RET");
     client.until(|client| in_state(client, "Motion"));
+    // The listing is read in a task: wait for more than its heading.
+    client.until(|client| client.window().lines.len() > 2);
     client.settle();
     let line = client.window().cursor.line;
     client.run("j");

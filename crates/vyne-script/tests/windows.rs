@@ -61,7 +61,7 @@ fn windows_stay_sound_whatever_is_done_to_them() {
         "C-x 1",
         "C-x +",
         "C-c m",
-        "C-c n",
+        "C-c y",
         "C-x w u",
         "C-x w d",
         "C-x w p",
@@ -89,7 +89,7 @@ fn windows_stay_sound_whatever_is_done_to_them() {
     let wrapping = || {
         let mut server = Server::new();
         server.eval("(set-setting! 'wrap #t)").unwrap();
-        let keys = "(bind-key \"C-c m\" maximize-window) (bind-key \"C-c n\" minimize-window)";
+        let keys = "(bind-key \"C-c m\" maximize-window) (bind-key \"C-c y\" minimize-window)";
         server.eval(keys).unwrap();
         server
     };
