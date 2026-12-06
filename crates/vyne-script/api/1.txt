@@ -1554,6 +1554,7 @@ face agenda-done
 face agenda-late
 face agenda-muted
 face agenda-next
+face agenda-panel
 face agenda-sub
 face agenda-tag
 face agenda-time

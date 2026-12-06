@@ -67,6 +67,7 @@ fn follows(test: &str, note: &str, at: &str) -> (Directory, Vec<String>) {
 
 #[test]
 fn following_a_link_opens_its_note_by_name_case_or_alias() {
+    let _one = common::one_notes_folder();
     for (test, note, at) in [
         ("by-name", "Alpha.md", "[[Beta]]"),
         ("by-case", "Beta.md", "[[alpha]]"),
@@ -85,6 +86,7 @@ fn following_a_link_opens_its_note_by_name_case_or_alias() {
 
 #[test]
 fn following_a_link_to_no_note_makes_the_note() {
+    let _one = common::one_notes_folder();
     let (d, mut s) = folder("make");
     let gamma = d.0.join("Gamma.md");
     s.open(
@@ -108,6 +110,7 @@ fn following_a_link_to_no_note_makes_the_note() {
 
 #[test]
 fn the_backlinks_panel_lists_the_notes_that_link_to_the_note_shown() {
+    let _one = common::one_notes_folder();
     let (d, mut s) = folder("backlinks");
     let beta = d.0.join("Beta.md");
     s.open(
@@ -138,6 +141,7 @@ fn the_backlinks_panel_lists_the_notes_that_link_to_the_note_shown() {
 
 #[test]
 fn typing_two_brackets_completes_a_link_to_the_note_chosen() {
+    let _one = common::one_notes_folder();
     let (d, mut s) = folder("brackets");
     let path = d.0.join("Scratch.md");
     s.open(A, &path.display().to_string(), "");
@@ -161,6 +165,7 @@ fn typing_two_brackets_completes_a_link_to_the_note_chosen() {
 
 #[test]
 fn finding_a_note_by_a_new_name_makes_it_with_its_name_as_the_first_line() {
+    let _one = common::one_notes_folder();
     let (d, mut s) = folder("find");
     s.open(A, "/elsewhere/x.md", "");
     s.run("C-c n f");
@@ -176,6 +181,7 @@ fn finding_a_note_by_a_new_name_makes_it_with_its_name_as_the_first_line() {
 
 #[test]
 fn rebuilding_the_index_says_how_many_notes_it_has() {
+    let _one = common::one_notes_folder();
     let (_d, mut s) = folder("rebuild");
     s.open(A, "/elsewhere/x.md", "");
     s.run("M-x n o t e s - r e b u i l d - i n d e x RET");
@@ -202,6 +208,7 @@ fn ticking(s: &mut Server, done: impl Fn(&Server) -> bool) {
 
 #[test]
 fn a_note_written_from_outside_is_followed_without_a_notes_command() {
+    let _one = common::one_notes_folder();
     let (d, mut s) = folder("watch");
     let beta = d.0.join("Beta.md");
     s.open(

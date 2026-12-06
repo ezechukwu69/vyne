@@ -74,6 +74,7 @@ fn titles(s: &Server) -> Vec<String> {
 
 #[test]
 fn the_agenda_lists_the_items_of_notes_and_org_files_by_day() {
+    let _one = common::one_notes_folder();
     let (_notes, _org, mut s) = folder("lists");
     s.open(A, "/elsewhere/x.txt", "");
     s.run("C-c n a");
@@ -141,6 +142,7 @@ fn written(s: &Server) -> String {
 
 #[test]
 fn t_s_and_d_change_the_heading_of_the_item_in_its_file() {
+    let _one = common::one_notes_folder();
     let (notes, _org, mut s) = folder("edits");
     s.open(A, "/elsewhere/x.txt", "");
     s.run("C-c n a");
@@ -159,6 +161,7 @@ fn t_s_and_d_change_the_heading_of_the_item_in_its_file() {
 
 #[test]
 fn d_writes_the_deadline_the_answer_reads_as() {
+    let _one = common::one_notes_folder();
     let (notes, _org, mut s) = folder("deadline");
     s.open(A, "/elsewhere/x.txt", "");
     s.run("C-c n a");
@@ -180,6 +183,7 @@ fn d_writes_the_deadline_the_answer_reads_as() {
 
 #[test]
 fn a_note_changes_its_own_heading_with_the_keys_of_the_agenda() {
+    let _one = common::one_notes_folder();
     let (notes, _org, mut s) = folder("keys");
     let plan = notes.0.join("Plan.md");
     let text = fs::read_to_string(&plan).unwrap();
@@ -211,6 +215,7 @@ fn a_note_changes_its_own_heading_with_the_keys_of_the_agenda() {
 
 #[test]
 fn the_agenda_follows_a_file_written_from_outside() {
+    let _one = common::one_notes_folder();
     let (notes, _org, mut s) = folder("follows");
     s.open(A, "/elsewhere/x.txt", "");
     s.run("C-c n a");
