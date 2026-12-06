@@ -31,5 +31,7 @@ Option chord (`C-x`, `M-x`, `C-g`) and Esc (unless you are typing in one of its 
 the page, the keyboard goes back to the window, and the rest of a chord (`C-x b`) is typed there.
 Plain typing and Command's keys (copy, paste, select all, undo) stay the page's. Option's keys
 are read as a US keyboard has them.
+Where the element names `'on-link`, a click, a right click or Enter on a web link is not
+followed: the command is told the address, and the page in *browser* asks where to open it.
 What a page sends reaches only the command that `'on-message` (or `'on-navigated`,
 `'on-title`, `'on-link`) names, never `ui-event`, and over 64 KiB is dropped.

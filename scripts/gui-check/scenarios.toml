@@ -354,6 +354,12 @@ fixture = "project"
 keys = "ctrl-h b wait:800 click:260,526 wait:800"
 
 [[scenario]]
+name = "link-right-click"
+about = "A right click on a link two lines below the cursor, then Open link: the question is about that link"
+fixture = "links"
+keys = "wait:800 right-click:200,136 wait:800 enter wait:800"
+
+[[scenario]]
 name = "agent-sessions"
 design = "AgentSessions.dc.html"
 about = "All agent sessions: what each is doing and which wait for you"

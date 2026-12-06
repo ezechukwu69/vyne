@@ -12,6 +12,8 @@ use super::*;
 /// What a step that clicks begins with, before the place: `click:200,640`, in pixels
 /// from the window's top left.
 const CLICK: &str = "click:";
+/// The same with the right button.
+const RIGHT_CLICK: &str = "right-click:";
 /// What a step that drags begins with, before where from and where to:
 /// `drag:200,300:200,400`.
 const DRAG: &str = "drag:";
@@ -206,11 +208,18 @@ async fn take(
             cx.background_executor()
                 .timer(Duration::from_millis(millis))
                 .await;
-        } else if let Some(place) = key.strip_prefix(CLICK) {
+        } else if let Some((place, button)) = key
+            .strip_prefix(CLICK)
+            .map(|place| (place, MouseButton::Left))
+            .or_else(|| {
+                key.strip_prefix(RIGHT_CLICK)
+                    .map(|place| (place, MouseButton::Right))
+            })
+        {
             let position = place_of(place)?;
             cx.update_window(window.into(), |_, window, cx| {
                 let press = MouseDownEvent {
-                    button: MouseButton::Left,
+                    button,
                     position,
                     click_count: 1,
                     ..Default::default()

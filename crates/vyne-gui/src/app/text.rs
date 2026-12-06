@@ -685,9 +685,11 @@ impl Element for TextArea {
                         drawn.row.clone(),
                     );
                     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                        let left_button = event.button == MouseButton::Left;
+                        // A right click puts the cursor there too, then opens the menu
+                        // of what is there, as a terminal client does.
+                        let menu = event.button == MouseButton::Right;
                         if phase == DispatchPhase::Bubble
-                            && left_button
+                            && (menu || event.button == MouseButton::Left)
                             && hit.contains(&event.position)
                         {
                             let byte = text.closest_index_for_x(event.position.x - origin.x);
@@ -701,7 +703,13 @@ impl Element for TextArea {
                                         },
                                         cx,
                                     );
+                                    if menu {
+                                        editor.happened(Event::ContextMenu, cx);
+                                    }
                                 });
+                                if menu {
+                                    cx.stop_propagation();
+                                }
                             }
                         }
                     });

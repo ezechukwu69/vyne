@@ -2051,22 +2051,19 @@ must also keep the keys it needs while the web view has focus.
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares
-- [ ] Opening links (started 2026-12-02: `C-c RET` and the context menu entry, which a
-      right click runs, ask which browser for the address under the cursor, else the line's
-      first; Enter in a read-only buffer and Evil's `gx` do the same; `browse!` and
-      `open-external!` do it; seen in a live window; 2026-12-03: a left click on a link in
-      a read-only buffer asks too (`open-link-clicked`), in both clients, as the window now
-      puts the cursor where text is clicked, and the question names the address; also built,
-      not yet seen in a window: a click or Enter on a web link inside a page is stopped by
-      the page's script and asks the same question, through the browser surface's
-      `on-link`, `browser-link`): a right click, a left click or Enter on any link, in a buffer or a
-      web page, asks whether to open it in the embedded or the external browser, and
-      opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
-      which a Mac hands to the window as a right click). Proposed: left click and Enter
-      ask in read-only buffers and web pages, and right click asks everywhere; where text
-      is typed, left click still places the cursor and Enter still breaks the line, so
-      `C-c RET` (`gx` with Evil) asks there. Links to places in files, such as compiler
-      messages, keep going to them
+- [x] Opening links (done 2026-12-06; asked for by the owner on 2026-12-01, who first said
+      Ctrl-click, which a Mac hands to the window as a right click). `C-c RET` and the
+      context menu's Open link ask whether to open the address under the cursor, else the
+      line's first, in the embedded or the external browser; Enter or a left click on a link
+      in a read-only buffer, and Evil's `gx`, ask too. Where text is typed, a left click
+      only places the cursor. A right click puts the cursor where it lands, in the window as
+      in a terminal, then opens the menu; in a read-only buffer it asks at once. Choosing
+      from the menu had done nothing until 2026-12-06. A click, right click or Enter on a
+      web link inside a page is stopped by the page's script and asks through `on-link`
+      (`browser-link`). Links to places in files, such as compiler messages, keep going to
+      them. Checked: the window offscreen (gui-check `link-right-click`), a server test,
+      and the page's script in a bare `WKWebView`; a right click on a link inside a page is
+      not yet seen in a live window. `browse!` and `open-external!` open one without asking
 - [x] Opening any address (done 2026-12-02, asked for by the owner): the bundled package
       `browse-url`, `C-c B`, asks for an address with what was typed first, then those
       visited, latest first (kept between runs with `save-history`), and asks which browser.

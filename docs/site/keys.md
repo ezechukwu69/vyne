@@ -1417,7 +1417,7 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 |---|---|---|
 | `browse-url` | `C-c B` | Ask for a web address, offering those visited, the latest first, and open it in Vyne's browser or the system's, as you choose. |
 | `browse-url-open` |  | Open the address chosen in the browse-url prompt. |
-| `browser-link` |  | Ask where to open a link chosen in the page in *browser*, by a click or Enter, as open-link does. |
+| `browser-link` |  | Ask where to open a link chosen in the page in *browser*, by a click, a right click or Enter, as open-link does. |
 | `browser-navigated` |  | Note the address the page in *browser* has gone to, so that the surface is not sent back to the one it had. |
 | `follow-link` | `g x` | Ask where to open the web address under the cursor; with none on the line, follow the language server's document link. |
 | `newline-or-open-link` | `RET` | In a read-only buffer with a web address under the cursor, ask where to open it (open-link); otherwise break the line as newline-and-indent does. |

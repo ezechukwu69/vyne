@@ -97,7 +97,7 @@
       (%browser-visited! cx (list-ref data 3)))))
 
 (define-command "browser-link" "browser"
-  "Ask where to open a link chosen in the page in *browser*, by a click or Enter, as open-link does."
+  "Ask where to open a link chosen in the page in *browser*, by a click, a right click or Enter, as open-link does."
   "M-x b r o w s e r - l i n k RET"
   (lambda (cx)
     (define data (command-data cx))
