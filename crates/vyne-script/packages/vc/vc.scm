@@ -7582,7 +7582,7 @@
          (string-append "Sign in to " host " with")
          (string-append "  g  " (vc-rf tool 0))
          (string-append "     runs " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) " in a terminal")
-         "  t  A token"
+         "  t  A token, typed here"
          "     kept in the system keychain, never in settings or logs"
          (string-append "     variable " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
                         (vc-rf keychain 0) " / " (vc-rf keychain 1))
@@ -7590,7 +7590,7 @@
          "  n  Not now"
          ""
          "Reads pull requests and writes reviews. Nothing is sent until you submit one."
-         "Vyne takes no token typed or pasted into it: a token stays in Rust, and never reaches settings, buffers, Scheme values or logs."
+         "A token typed with t is hidden as it is typed, tried on the forge and kept in the keychain: it is written to no buffer, setting or log."
          ""
          "r  read the pull request again        q  not now")))
 
@@ -7643,10 +7643,44 @@
                         (string-append "In a terminal: " (if (starts-with? login "run ") (substring login 4 (string-length login)) login) ", then r")))))
 
 (define-command "vc-signin-token" "vc"
-  "Say how to keep a token in the system keychain, which Vyne reads and never asks for."
+  "Ask for a token, try it on the forge and keep it in the system keychain: it is read as it is typed and shown nowhere."
   "t"
   (lambda (cx)
-    (vc-signin-say cx (lambda (forge) "A token is kept with your system's keychain tool, or in the variable the screen names; Vyne takes none typed into it"))))
+    (define review (hash-try-get vc-signins (buffer-name cx)))
+    (define view (and review (hash-try-get vc-reviews review)))
+    (if view
+        (begin
+          (set! vc-signin-asking review)
+          (prompt-secret! cx "Token: " "vc-signin-token-given"))
+        (message! cx "Not a sign-in screen"))))
+
+;; The review whose sign-in asked for a token.
+(define vc-signin-asking #f)
+
+(define-command "vc-signin-token-given" "vc"
+  "Try the token that was typed and keep it in the keychain."
+  "M-x v c - s i g n i n - t o k e n - g i v e n RET"
+  (lambda (cx)
+    (define token (prompt-answer cx))
+    (define view (and vc-signin-asking (hash-try-get vc-reviews vc-signin-asking)))
+    (when (and view token (not (equal? token "")))
+      (define root (hash-ref view "root"))
+      (define hosts (vc-forge-hosts))
+      (define base vc-forge-base)
+      (message! cx "Trying the token...")
+      ;; Only in this closure: not in a buffer, a message or a file.
+      (start-task! cx "vc token" "vc-signin-token-tried"
+                   (lambda ()
+                     (with-handler (lambda (failure) (list "failed" (vc-g7-plain failure)))
+                                   (list "ok" (forge-keep-token root hosts base token))))))))
+
+(define-command "vc-signin-token-tried" "vc" "Say whether the token was kept."
+  "M-x v c - s i g n i n - t o k e n - t r i e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (equal? (car data) "ok")
+        (message! cx (string-append "Kept in your keychain for " (cadr data) ": r reads the pull request"))
+        (message! cx (string-append "Not kept: " (cadr data))))))
 
 (define-command "vc-signin-close" "vc"
   "Leave the sign-in screen: the review stays unread, and g reads it again."

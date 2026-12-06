@@ -562,6 +562,47 @@ fn not_signed_in(host: &str, kind: &str) -> String {
     )
 }
 
+/// Tries a token that was typed and, if the forge knows whose it is, keeps it in the
+/// system keychain (under a test base, in memory instead). Says who it is for. The token
+/// is in no message: an error from the forge is cleaned of it first.
+pub(crate) fn keep_token(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+    typed: &str,
+) -> Result<String, String> {
+    let token = typed.trim();
+    if token.is_empty() || token.len() > 512 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(
+            "that is not a token: it has no spaces and no other letters than ASCII".to_owned(),
+        );
+    }
+    let (located, forge) = connect_as(root, hosts, base, Some(token.to_owned()))?;
+    let login = forge
+        .login()
+        .map_err(|error| error.replace(token, "(the token)"))?;
+    if base.is_empty() {
+        keep_in_keychain(&located.repo.host, token)?;
+    } else {
+        *TEST_TOKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.to_owned());
+    }
+    Ok(login)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn keep_in_keychain(host: &str, token: &str) -> Result<(), String> {
+    keyring::Entry::new(SERVICE, host)
+        .and_then(|entry| entry.set_password(token))
+        .map_err(|error| format!("the keychain would not keep it: {error}"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn keep_in_keychain(_: &str, _: &str) -> Result<(), String> {
+    Err("this system has no keychain to keep it in: set the variable instead".to_owned())
+}
+
 /// What a forge's own tool is run as to sign in.
 fn login_command(host: &str, kind: &str) -> String {
     match kind {
@@ -577,6 +618,16 @@ pub(crate) fn connect(
     hosts: &str,
     base: &str,
 ) -> Result<(Located, Box<dyn Forge>), String> {
+    connect_as(root, hosts, base, None)
+}
+
+/// As `connect`, with a token typed to be tried before it is kept.
+fn connect_as(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+    typed: Option<String>,
+) -> Result<(Located, Box<dyn Forge>), String> {
     let located = locate(root, hosts)?;
     let testing = !base.is_empty();
     if testing && !loopback(base) {
@@ -585,7 +636,10 @@ pub(crate) fn connect(
                 .to_owned(),
         );
     }
-    let token = token_for(&located.repo.host, located.kind, testing)?;
+    let token = match typed {
+        Some(token) => token,
+        None => token_for(&located.repo.host, located.kind, testing)?,
+    };
     if matches!(located.kind, "forgejo" | "gitea") {
         if located.repo.owner.contains('/') {
             return Err(format!(
@@ -1843,6 +1897,14 @@ pub(crate) fn register(engine: &mut Engine) {
                 ..Check::default()
             })?;
             Ok::<_, String>(digest(&clean(&log)))
+        },
+    );
+    // Tries a token that was typed, and keeps it in the keychain; says whose it is.
+    engine.register_fn(
+        "forge-keep-token",
+        |root: String, hosts: String, base: String, token: String| {
+            in_task("forge-keep-token")?;
+            keep_token(root_of(&root)?, &hosts, &base, &token)
         },
     );
     // Where a token for the repository's forge may come from, and which of those hold one

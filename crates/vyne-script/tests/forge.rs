@@ -3143,10 +3143,17 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
         "VYNE_FORGE_TOKEN_GITHUB_COM",
         "vyne-forge / github.com",
         "Nothing is sent until you submit one.",
-        "Vyne takes no token typed or pasted into it",
+        "A token typed with t is hidden as it is typed",
     ] {
         assert!(text.contains(wanted), "{wanted}\n{text}");
     }
+    no_token_anywhere(&s);
+    // A typed token is tried on the forge and kept (here in memory: no test touches the
+    // keychain); it is in no buffer.
+    s.run("t");
+    s.enter(A, TOKEN);
+    s.run("RET");
+    heard_until(&mut s, "Kept in your keychain for me");
     no_token_anywhere(&s);
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
