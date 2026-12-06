@@ -2386,7 +2386,11 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       buffers and runs their hooks; a core helper to run a command in a buffer without
       showing it would end that; the summary is written before the files' own "Reverted"
       lines; the browser, process monitor, debug panel and help have no reload; Git's
-      views register theirs with D1)
+      views register theirs with D1. Looked at 2026-12-06 and left: the process monitor
+      already reads on its timer and the debug panel on the debugger's events, so a reload
+      command, mode and key row would gain at most one interval; help pages are kept as text, so there is nothing to read again; reloading the
+      browser's page needs a new request to the window client (M12). The core helper and the
+      summary's order change how every command and revert runs, for little gain)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
