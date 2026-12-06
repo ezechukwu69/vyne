@@ -905,10 +905,13 @@ impl Board {
     }
 
     /// The command menu, over the board's lower left, in the editor's style.
-    fn menu(&self, p: Palette) -> Option<Stateful<Div>> {
+    /// It is as wide as its longest row, between 420 and the room right of it; a row
+    /// longer than that ends in an ellipsis.
+    fn menu(&self, p: Palette, window: &Window) -> Option<Stateful<Div>> {
         let Mode::Menu(menu) = &self.state.mode else {
             return None;
         };
+        let room = (f32::from(window.viewport_size().width) - SIDEBAR - 32.).max(120.);
         let visible = menu.visible();
         let rows = visible.iter().enumerate().take(10).map(|(row, item)| {
             let chosen = row == menu.selected;
@@ -924,7 +927,7 @@ impl Board {
                 .text_size(p.t(13.))
                 .text_color(rgb(if chosen { p.text } else { p.muted }))
                 .when(chosen, |d| d.bg(rgb(p.menu_selected)))
-                .child(menu.items[*item].clone())
+                .child(div().min_w_0().truncate().child(menu.items[*item].clone()))
         });
         Some(
             div()
@@ -935,7 +938,8 @@ impl Board {
                 .absolute()
                 .left(px(SIDEBAR + 16.))
                 .bottom(px(38.))
-                .w(px(420.))
+                .min_w(px(room.min(420.)))
+                .max_w(px(room))
                 .flex()
                 .flex_col()
                 .rounded(px(6.))
@@ -1087,7 +1091,7 @@ impl Render for Board {
                 .child(self.dock_tabs(p, kind, cx))
                 .child(div().flex_1().min_h(px(0.)).flex().child(screen))
                 .child(self.footer(p))
-                .children(self.menu(p))
+                .children(self.menu(p, window))
                 .into_any_element();
         }
         self.root_mouse(div().id("board"))
@@ -1113,7 +1117,7 @@ impl Render for Board {
                     .child(div().flex_1().min_h(px(0.)).flex().child(screen))
                     .child(self.footer(p)),
             )
-            .children(self.menu(p))
+            .children(self.menu(p, window))
             .into_any_element()
     }
 }
