@@ -39,6 +39,7 @@ the code and output behind them.
 | [0032](0032-helix-languages.md) | Helix's languages are a catalogue of grammars built on first use, with Helix's queries | Accepted |
 | [0033](0033-markdown-live.md) | Markdown is drawn as it reads while it is edited, by concealed ranges the server computes | Accepted |
 | [0034](0034-markdown-notes.md) | Notes are a folder of Markdown files with Obsidian's links, indexed in Vyne's state; tables stay drawn while edited | Accepted |
+| [0035](0035-agenda.md) | Headings carry Org's states and dates in notes and Org files, and an agenda lists them by day | Accepted |
 
 ## Reproducing the evidence
 
