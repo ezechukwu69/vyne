@@ -933,8 +933,17 @@ impl Painter<'_> {
                         side(self, &right, from, after);
                     }
                 }
-                Paint::Control { element, text, .. } => {
-                    let mut style = self.style(&["ui-button"]);
+                Paint::Control {
+                    element,
+                    text,
+                    face,
+                    ..
+                } => {
+                    let mut style = if face.is_empty() {
+                        self.style(&["ui-button"])
+                    } else {
+                        self.style(&["ui-button", &face])
+                    };
                     if surface.focus == Some(element) {
                         style.reverse = true;
                         style.bold = true;
@@ -1582,14 +1591,7 @@ impl Painter<'_> {
         }
         let back = self.raised();
         let plain = self.colours(self.palette.text(), back);
-        let names = hints
-            .columns
-            .iter()
-            .flat_map(|column| column.iter())
-            .map(|hint| width(&vyne_client::menu::label(hint)))
-            .max()
-            .unwrap_or(0);
-        let wide = hints.keys + 3 + names + 3;
+        let wide = hints.wide;
         let cap = Style {
             foreground: Some(self.palette.either_foreground("key", "number")),
             background: Some(self.palette.either_background("key", "selection")),
@@ -1610,8 +1612,9 @@ impl Painter<'_> {
                     ..plain
                 };
                 let label = one_line(&vyne_client::menu::label(hint));
-                self.grid
-                    .put(x + hints.keys + 3, y, &label, style, 0, self.width);
+                // A label stops where its column does.
+                let room = (x + wide).saturating_sub(3).min(self.width);
+                self.grid.put(x + hints.keys + 3, y, &label, style, 0, room);
             }
         }
     }

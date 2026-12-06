@@ -99,7 +99,15 @@ pub struct Grid<'a> {
     pub keys: usize,
     /// How many are left out for want of room.
     pub hidden: usize,
+    /// How wide each column is, in columns of text; a label longer than what is left of
+    /// it is cut.
+    pub wide: usize,
 }
+
+/// The columns the design sets which-key in, when there is room for them.
+const FOUR: usize = 4;
+/// The least a label is given in a column of the design's four.
+const LEAST_LABEL: usize = 12;
 
 /// What a hint says its key does: the command's name read as words, or that more keys follow.
 pub fn label(hint: &KeyHint) -> String {
@@ -115,13 +123,20 @@ pub fn grid(hints: &[KeyHint], width: usize, rows: usize) -> Grid<'_> {
     let keys = longest(&|hint| hint.key.chars().count());
     let names = longest(&|hint| label(hint).chars().count());
     // A key in its cap, a space, a label, and space before the next column.
-    let across = (width / (keys + 3 + names + 3)).max(1);
+    let natural = keys + 3 + names + 3;
+    let (across, wide) = if width >= FOUR * (keys + 3 + LEAST_LABEL + 3) {
+        // Four columns of an equal share of the width, as the design draws them.
+        (FOUR, width / FOUR)
+    } else {
+        ((width / natural).max(1), natural)
+    };
     let down = hints.len().div_ceil(across).min(rows.max(1)).max(1);
     let shown = hints.len().min(across * down);
     Grid {
         columns: hints[..shown].chunks(down).collect(),
         keys,
         hidden: hints.len() - shown,
+        wide,
     }
 }
 
@@ -168,6 +183,10 @@ mod tests {
         assert_eq!(lengths(grid(&hints, 35, 2)), (vec![2, 2, 2], 1));
         assert_eq!(lengths(grid(&hints, 1, 3)), (vec![3], 4));
         assert_eq!(lengths(grid(&[], 80, 8)), (vec![], 0));
+        // With room for them, they are four columns of a quarter of the width each.
+        let many: Vec<KeyHint> = hints.iter().cloned().cycle().take(20).collect();
+        let four = grid(&many, 100, 8);
+        assert_eq!((four.columns.len(), four.wide, four.hidden), (4, 25, 0));
         assert_eq!(label(&hints[0]), "undo");
         let prefix = KeyHint {
             key: "p".to_owned(),

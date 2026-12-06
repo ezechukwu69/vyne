@@ -785,13 +785,10 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       `K` does), author avatars on the author line and on thread cards; review-checks as a list with
       durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
       (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
-- [ ] The rest of the design: the which-key list's caps beside each other in four columns,
-      flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
-      picker's `m` choices for ACP agents (their mode is set in the panel), intra-line word highlights
-      on changed lines, the review header's details block as the design's labelled card, the
-      sign-in chooser as the design's two cards, "R re-run failed" in the checks, and the scenarios
+- [ ] The rest of the design: flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+      picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
-      agent-panel, agent-approval, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
+      agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
       git-merge-editor, git-push-rejected and the tui-* captures (they now carry the key bar's grid)
 - [ ] A physical keyboard, an input method, pasting with Command-V and the wheel, tried
       by hand (written, not tried)

@@ -322,6 +322,23 @@ pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
                 AskKind::Write => false,
             };
             let id = ask.id.to_string();
+            // The command and folder of a question about running one, for the panel's box.
+            let (command, folder) = match &ask.kind {
+                AskKind::Command { command, cwd } => (command.as_str(), cwd.as_str()),
+                AskKind::Permission { tool_kind, .. } if tool_kind == "execute" => {
+                    // Version 2 says the folder after the command.
+                    ask.detail.rsplit_once("\nin ").unwrap_or((&ask.detail, ""))
+                }
+                _ => ("", ""),
+            };
+            let folder = if folder.is_empty() { &cwd } else { folder };
+            let folder = match std::env::var("HOME") {
+                Ok(home) if !home.is_empty() => match folder.strip_prefix(&home) {
+                    Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+                    _ => folder.to_owned(),
+                },
+                _ => folder.to_owned(),
+            };
             rows.push(row([
                 "ask",
                 &id,
@@ -330,6 +347,8 @@ pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
                 kind,
                 if ask.whole_only { "yes" } else { "" },
                 if can_always { "yes" } else { "" },
+                command,
+                &folder,
             ]));
             for (f, file) in ask.files.iter().enumerate() {
                 let f = f.to_string();

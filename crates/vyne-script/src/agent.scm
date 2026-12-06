@@ -228,6 +228,35 @@
             (ui-button "n  reject hunk" 'key (string-append "reject:" key)))
        (spacer 0))))
 
+;; What a button's key cap and word are, with the colour of its border.
+(define (%agent-button cap word key . options)
+  (apply ui-button word 'cap cap 'key key options))
+
+;; A command asked for: the box with it, where it would run, and that it may change files
+;; (every command may: nothing sandboxes it).
+(define (%agent-command-view ask id)
+  (define command (%agent-cell ask 7))
+  (define first (car (split-many command " ")))
+  (framed (list 'border 'rounded 'face 'warning)
+          (row (list 'gap 1)
+               (text (list (list "run " "info") (list "shell command" "ui-heading")))
+               (%ui-grow)
+               (text " ▲ changes files " 'face 'chip-warning))
+          (framed (list 'border 'line)
+                  (text (list (list "$ " "success") (list command "ui-text")) 'wrap #t))
+          (text (list (list "in " "ui-muted") (list (%agent-cell ask 8) "ui-text")) 'wrap #t)
+          (spacer 1)
+          (row (list 'gap 1)
+               (%agent-button "y" "Allow once" (string-append "once:" id) 'focus #t 'face 'success)
+               (if (equal? (%agent-cell ask 6) "yes")
+                   (%agent-button "a" "Always allow" (string-append "always:" id))
+                   (spacer 0))
+               (%agent-button "n" "Deny" (string-append "deny:" id) 'face 'error))
+          (if (equal? (%agent-cell ask 6) "yes")
+              (text (string-append "“Always allow” covers " first " commands for this session.")
+                    'face 'ui-muted 'wrap #t)
+              (spacer 0))))
+
 (define (%agent-ask-view ask rows)
   (define id (%agent-cell ask 1))
   (define hunks (filter (lambda (h) (and (equal? (car h) "hunk") (equal? (%agent-cell h 1) id))) rows))
@@ -235,8 +264,15 @@
   (define undecided (filter (lambda (h) (equal? (%agent-cell h 5) "undecided")) splittable))
   ;; The first undecided hunk has the keyboard, so y and n act on it.
   (define first (if (null? undecided) #f (car undecided)))
+  (define command? (and (null? splittable) (null? hunks) (not (equal? (%agent-cell ask 7) ""))))
   (column
-   (text (string-append (string-upcase (%agent-name rows)) " is waiting for you") 'face 'ui-muted)
+   (text (string-append (string-upcase (%agent-name rows))
+                        (if command? " wants to run a command" " is waiting for you"))
+         'face 'ui-muted)
+   (if command? (%agent-command-view ask id) (%agent-ask-frame ask id hunks splittable undecided first))))
+
+;; A question that is not about a command: its title, what it says and the hunks of an edit.
+(define (%agent-ask-frame ask id hunks splittable undecided first)
    ;; The title is a wrapped line inside: a frame's own title is one line and a long path ran over its border.
    (framed (list 'border 'rounded)
            (text (%agent-cell ask 2) 'face 'ui-heading 'wrap #t)
@@ -252,18 +288,18 @@
                        splittable (%agent-count-to (length splittable))))
            (if (null? splittable)
                (row (list 'gap 1)
-                    (ui-button "y  Allow once" 'key (string-append "once:" id) 'focus #t)
+                    (%agent-button "y" "Allow once" (string-append "once:" id) 'focus #t 'face 'success)
                     (if (equal? (%agent-cell ask 6) "yes")
-                        (ui-button "a  Always allow" 'key (string-append "always:" id))
+                        (%agent-button "a" "Always allow" (string-append "always:" id))
                         (spacer 0))
-                    (ui-button "n  Deny" 'key (string-append "deny:" id)))
+                    (%agent-button "n" "Deny" (string-append "deny:" id) 'face 'error))
                (row (list 'gap 1)
                     (ui-button "A  Accept all" 'key (string-append "acceptall:" id) 'focus (not first))
                     (ui-button "R  Reject all" 'key (string-append "rejectall:" id))
                     (ui-button "d  Full diff" 'key "full")))
            (if (null? hunks)
                (spacer 0)
-               (text "Nothing is written to disk until you accept." 'face 'ui-muted 'wrap #t)))))
+               (text "Nothing is written to disk until you accept." 'face 'ui-muted 'wrap #t))))
 
 (define (%agent-config-view option rows)
   (define id (%agent-cell option 1))

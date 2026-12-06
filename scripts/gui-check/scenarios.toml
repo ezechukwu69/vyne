@@ -379,6 +379,7 @@ design = "AgentApproval.dc.html"
 about = "An agent waits for permission to run a command"
 fixture = "agent-ask"
 keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:800"
+appearances = ["dark", "light"]
 
 [[scenario]]
 name = "agent-hunks"
@@ -427,8 +428,9 @@ appearances = ["dark", "light"]
 name = "review-checks"
 design = "PrChecks.dc.html"
 about = "Checks of the pull request in place: a failing one's log"
+appearances = ["dark", "light"]
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down enter wait-for:errors+first wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 K wait-for:Checks+on wait:400 down down down down down enter wait-for:errors+first wait:400"
 
 [[scenario]]
 name = "review-commits"
@@ -441,6 +443,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-signin"
 design = "ReviewSignIn.dc.html"
 about = "Reviewing with no token: how to sign in"
+appearances = ["dark", "light"]
 fixture = "forge-signed-out"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Sign+in+to+a+forge wait-for:use+its+tool wait:400"
 
@@ -462,6 +465,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "review-details"
 design = "PrHeader.dc.html"
 about = "The pull request's details opened: reviewers, labels, why it cannot merge"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 ctrl-s type(details) enter ctrl-a enter wait:1500"
 

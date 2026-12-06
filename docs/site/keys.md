@@ -475,6 +475,9 @@ list that `C-x r l` shows.
 | `vc-checks-next` | `n` | Go to the next error of the log, going round at the end. |
 | `vc-checks-open` | `RET` | Read the log of the check at point, or show the error at point in the diff. |
 | `vc-checks-previous` | `p` | Go to the previous error of the log, going round at the start. |
+| `vc-checks-rerun` | `R` | Ask the forge to run the failed checks again, once the answer is yes: GitHub re-runs the failed jobs of their Actions runs and GitLab retries each job; Forgejo and Gitea have no way to. no or C-g leaves them. |
+| `vc-checks-rerun-confirm` |  | Run the failed checks again, once the answer is yes. |
+| `vc-checks-rerun-done` |  | Say what the forge answered to running checks again. |
 | `vc-checks-whole-log` | `l` | Show the whole of the log that is shown, or only its end. |
 | `vc-commit-cancel` | `C-c C-k` | Leave writing a commit, keeping the text for the next commit. |
 | `vc-commit-earlier` | `M-p` | Put the message of an earlier commit in place of the one written, going one commit further back each time. |
@@ -731,6 +734,7 @@ list that `C-x r l` shows.
 | `vc-run-built` |  | Start the Git command that was built, in a buffer of its own, or say why it was refused. |
 | `vc-run-ended` |  | Show the progress of a Git command as it comes, and settle what it came to when it ends. |
 | `vc-run-summarized` |  | Say what a Git command came to, read the status again, and go on with what was to follow. |
+| `vc-signin-again` | `l` | From a pull request that could not be read, show how to sign in to its forge again. |
 | `vc-signin-close` | `C-g`, `n`, `q` | Leave the sign-in screen: the review stays unread, and g reads it again. |
 | `vc-signin-mode` |  | Choose how Vyne signs in to a forge. r reads the pull request again, q leaves. |
 | `vc-signin-retry` | `r` | Read the pull request again, after signing in. |
