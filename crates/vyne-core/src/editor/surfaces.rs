@@ -305,13 +305,18 @@ impl Editor {
             };
             // A command that is running has its outcome taken as the one running: a
             // tick starting another would leave that outcome unclaimed and lost. In a
-            // prompt, menu or search it would run on the prompt's buffer. It waits as a
-            // task's result does, and the timer fires again after its period.
+            // prompt, menu or search it would run on the prompt's buffer. It is tried again
+            // shortly: waiting a whole period, a timer due with a shorter one would wait
+            // behind it for ever.
             if self
                 .sessions
                 .get(&session)
                 .is_some_and(|state| !state.free())
             {
+                if let Some(every) = self.surfaces.get_mut(id).and_then(|s| s.every.as_mut()) {
+                    let again = std::time::Instant::now() + std::time::Duration::from_millis(100);
+                    every.last = again.checked_sub(every.period).unwrap_or(every.last);
+                }
                 continue;
             }
             let happened = Happened {

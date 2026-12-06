@@ -783,3 +783,33 @@ fn what_a_page_does_reaches_only_the_handlers_its_element_names() {
     }
     assert_eq!(s.heard(), vec!["message: hello", "title: A title"]);
 }
+
+/// Two timers due on one tick: the second waited a whole period behind the first's
+/// command, and behind a shorter timer's on every tick, never fired. The agenda did not
+/// follow its files while the notes' one-second timer ran.
+#[test]
+fn a_timer_due_with_another_fires_on_the_next_tick() {
+    let mut s = Server::new();
+    s.eval(TICKER).unwrap();
+    s.command(
+        "tickers-open",
+        "C-c 3",
+        r#"(ui-open-hidden! cx "ticker" "*one*") (ui-every-hidden! cx "*one*" 1 "tick")
+           (ui-open-hidden! cx "ticker" "*two*") (ui-every-hidden! cx "*two*" 1 "tick")"#,
+    );
+    s.run("C-c 3");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    for _ in 0..2 {
+        s.send(vyne_core::Event::SurfaceTick);
+        s.settle();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    s.command(
+        "tickers-count",
+        "C-c 4",
+        r#"(message! cx (to-string (list (hash-ref (ui-state "*one*") 'n) (hash-ref (ui-state "*two*") 'n))))"#,
+    );
+    s.heard();
+    s.run("C-c 4");
+    assert_eq!(s.heard(), ["(1 1)"]);
+}
