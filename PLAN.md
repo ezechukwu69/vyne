@@ -2977,6 +2977,12 @@ needs its interface. Depends on M7 and M22.
       installed (`vyne-<program>-<folder>`, `new-session -A`: started again, it attaches),
       else, or when tmux cannot start, in a plain session (asked for on 2026-12-05; checked on
       the owner's vps: the session outlived a cut connection and a second start attached). **Not as planned:** work is carried only to a new clone or worktree
+- [x] **A host per card** (S): a card names the machine its agent runs on (`o` in its
+      panel, `board.set_host`, or `host` when it is made), and a deliverable names one for its
+      cards (a Host field in its editor): the card's, else the deliverable's, else Settings'
+      Agents run on; `local` is this machine. The starts the Board makes by itself for cards
+      that arrive go to that host, with the Board's tools over the tunnel; the panel shows
+      **Runs on**. Asked for on 2026-12-06. Not run against a real host.
 - [x] **The Board's MCP for a remote agent** (M): a card's agent started on a host is given
       the Board's tools. The server opens `board-exec`'s `Session` per host (this `vyne`
       build installed there, the engine's socket tunnelled with `ssh -R`), adds the MCP

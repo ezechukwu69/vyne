@@ -209,6 +209,10 @@ pub struct Card {
     /// The cards it needs completed before an agent may take it.
     #[serde(default)]
     pub needs: Vec<CardId>,
+    /// The machine its agent runs on, as the Board's Agents run on setting takes one; empty
+    /// or none follows its deliverable, then that setting. `local` means this machine.
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 impl Card {
@@ -235,6 +239,7 @@ impl Card {
             created_ms: now,
             updated_ms: now,
             needs: Vec::new(),
+            host: None,
         }
     }
 

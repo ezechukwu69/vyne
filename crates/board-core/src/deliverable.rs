@@ -16,6 +16,9 @@ pub struct Deliverable {
     /// The agent (and model) every card of it is given, over any rule.
     pub agent: Option<String>,
     pub model: Option<String>,
+    /// The machine the agents of its cards run on, over the Agents run on setting; `local`
+    /// is this machine.
+    pub host: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -24,6 +27,8 @@ pub enum DeliverableError {
     Slug(String),
     #[error("a deliverable needs a title of 1 to 200 characters")]
     Title,
+    #[error("the host may not start with -, hold a space or a control character")]
+    Host,
     #[error("the description is at most 16 KiB, and there are at most 50 criteria and 20 tags")]
     Size,
 }
@@ -43,8 +48,19 @@ impl Deliverable {
         {
             return Err(DeliverableError::Size);
         }
+        if let Some(host) = &self.host
+            && !valid_host(host)
+        {
+            return Err(DeliverableError::Host);
+        }
         Ok(())
     }
+}
+
+/// Whether `host` is fit to hand to `ssh` as a host: it starts with no `-`, and holds no
+/// space or control character. Empty is fit: it means the setting's host.
+pub fn valid_host(host: &str) -> bool {
+    !host.starts_with('-') && !host.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 /// The slug a title makes: lowercase letters and digits, joined by single dashes.

@@ -119,6 +119,8 @@ pub enum Target {
     AttachLink(CardId),
     /// The cards this card waits for, as numbers.
     Needs(CardId),
+    /// The machine this card's agent runs on.
+    Host(CardId),
     /// The model an agent runs with by default, by agent.
     Model(&'static str),
     /// A text setting, by key (`agent_host` or `agent_root`).
@@ -524,7 +526,22 @@ impl State {
             .filter(|a| a.agent == agent)
             .and_then(|a| a.model.clone());
         let model = picked.or_else(|| self.default_model(&agent));
-        let remote = self.agent_host().map(|host| (host, self.agent_root()));
+        // The engine says where the card's agent runs once its panel is open: its own host,
+        // else its deliverable's, else the setting. Otherwise its own host, else the setting.
+        let detail = self
+            .panel
+            .as_ref()
+            .filter(|p| p.card == card.id)
+            .and_then(|p| p.detail.as_ref())
+            .and_then(|d| d.runs_on.clone());
+        let host = detail.or_else(|| match card.host.as_deref() {
+            Some("local") => Some(String::new()),
+            Some(host) if !host.is_empty() => Some(host.to_owned()),
+            _ => self.agent_host(),
+        });
+        let remote = host
+            .filter(|host| !host.is_empty())
+            .map(|host| (host, self.agent_root()));
         self.jobs.push(Job::Start {
             agent,
             model,
@@ -1003,6 +1020,24 @@ impl State {
                     }
                 }
             }
+            Target::Host(card) => {
+                let host = text.trim();
+                if !board_core::valid_host(host) {
+                    self.message = "a host has no space and does not start with -".to_owned();
+                    self.mode = Mode::Typing(Target::Host(card), Input(text.to_owned()));
+                    return;
+                }
+                let done = match host {
+                    "" => "its agent starts where its deliverable and Settings say",
+                    "local" => "its agent starts on this machine",
+                    _ => "its agent starts on that host",
+                };
+                self.call(
+                    "board.set_host",
+                    json!({ "card_id": card, "host": host }),
+                    done,
+                );
+            }
             Target::AddProject => self.call(
                 "board.add_project",
                 json!({ "path": text }),
@@ -1324,6 +1359,9 @@ impl State {
                 .unwrap_or_default();
             let now: Vec<String> = now.iter().map(|id| id.0.to_string()).collect();
             self.mode = Mode::Typing(Target::Needs(card), Input(now.join(" ")));
+        } else if key.is("o") {
+            let now = self.snapshot.card(card).and_then(|c| c.host.clone());
+            self.mode = Mode::Typing(Target::Host(card), Input(now.unwrap_or_default()));
         } else if key.is("s") {
             self.start_agent(card);
         } else if key.is("u") {

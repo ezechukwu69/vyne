@@ -976,6 +976,7 @@ fn prompt(target: Target) -> &'static str {
         Target::AttachText(_) => "text to attach (the agent reads it with the card):",
         Target::AttachLink(_) => "link to attach (http or https):",
         Target::Needs(_) => "needs cards (numbers, blank for none):",
+        Target::Host(_) => "run its agent on (a host; local; blank for the default):",
         Target::Model(_) => "model (blank for the agent's own default):",
         Target::Text("agent_host") => {
             "host (ssh:name, tailscale:name or user@name; blank for this machine):"

@@ -173,9 +173,14 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   the server's socket; clone into
   `root/<project folder name>` when missing, no carry), then `Request::AgentTerminal` with
   `host`, which the server queues with `queue_agent_terminal_on` (`ssh -t host 'cd … && exec
-  …'`). The wake starts stay local: the Board's MCP does not reach a remote agent (no tunnel
-  yet), so it would never claim, and `starts` would offer the card again every
-  `OFFER_MS`.
+  …'`); the Board's tools reach it through the tunnel (M41). The host is per card:
+  `Card.host` (column `host`, `board.set_host {card_id, host}`, logged `card.host_set`, or
+  `host` in `board.add_card`), else `Deliverable.host`, else `agent_host`; `local` is this
+  machine over the setting, empty follows the next. `engine.host_of` resolves it for the wake
+  `starts` (`start.host`, `start.root`) and for the card's detail (`runs_on`), which `s` uses
+  once the panel is open. `o` in the card panel edits it; the deliverable editor has a Host
+  field. `Remote::parse` is not run by the engine: the server refuses a host that starts with
+  `-` or holds a space or control character, and `ssh` does the rest.
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
   sessions may hold cards across the board. `claim` by a session beyond it is refused, and
   `s` starts no agent.

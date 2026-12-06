@@ -16,7 +16,7 @@ pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, Vy
 pub use card::{
     Action, Card, CardError, Claim, Stage, Status, next, overlapping, takeable, waiting_on,
 };
-pub use deliverable::{Deliverable, DeliverableError, slug_of};
+pub use deliverable::{Deliverable, DeliverableError, slug_of, valid_host};
 pub use model::{
     Attachment, AttachmentId, AttachmentKind, CardId, Knowledge, KnowledgeId, KnowledgeKind,
     KnowledgeStatus, Origin, ProjectInfo, ProjectRegistry, Question, QuestionId, Session,

@@ -84,6 +84,7 @@ pub(super) fn type_text(state: &mut State, text: &str) {
 pub(super) fn question(card: i64) -> Detail {
     Detail {
         worktree: None,
+        runs_on: None,
         assignment: None,
         attachments: vec![],
         steps: vec![],
@@ -559,6 +560,37 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
     let jobs = s.take_jobs();
     assert!(
         matches!(jobs.as_slice(), [Job::Start { remote: Some((h, r)), .. }] if h == "ssh:root@devbox" && r == "~"),
+        "{jobs:?}"
+    );
+    // A card's own host beats the setting, and `local` puts it back on this machine.
+    s.snapshot.cards[0].host = Some("tailscale:box".into());
+    press(&mut s, "s");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Start { remote: Some((h, _)), .. }] if h == "tailscale:box"),
+        "{jobs:?}"
+    );
+    s.snapshot.cards[0].host = Some("local".into());
+    press(&mut s, "s");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Start { remote: None, .. }]),
+        "{jobs:?}"
+    );
+    // o asks for a card's host, sends it, and refuses one ssh would read as an option.
+    press(&mut s, "o");
+    assert!(matches!(s.mode, Mode::Typing(Target::Host(_), _)));
+    press(&mut s, "ctrl-u");
+    type_text(&mut s, "-oProxyCommand=x");
+    press(&mut s, "enter");
+    assert!(matches!(s.mode, Mode::Typing(Target::Host(_), _)));
+    assert!(s.take_jobs().is_empty());
+    press(&mut s, "ctrl-u");
+    type_text(&mut s, "user@vps");
+    press(&mut s, "enter");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Call { tool: "board.set_host", args, .. }] if args["host"] == "user@vps"),
         "{jobs:?}"
     );
 }
