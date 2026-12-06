@@ -2043,8 +2043,7 @@ must also keep the keys it needs while the web view has focus.
       `on-link`, so a page without it follows its links: the `browser` element,
       `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
       handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); reserving editor keys while a page has the keyboard done 2026-12-04, see
-      [web
-      pages](docs/site/images.md#web-pages), unseen in a window. Open: Linux, where a page
+      [web pages](docs/site/images.md#web-pages), unseen in a window. Open: Linux, where a page
       is shown as its address, needs another web view (a new dependency, and GPUI's
       `NativeView` is macOS only: the owner's decision); Windows waits for M49)
 - [x] Two-way communication between the browser and Scheme (built 2026-12-02; seen
