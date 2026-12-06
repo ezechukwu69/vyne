@@ -487,6 +487,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-list"
 design = "PrList.dc.html"
 about = "The pull requests and issues of the repository, from the local store"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:600"
 
@@ -494,6 +495,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-issue"
 design = "Issue.dc.html"
 about = "An issue: its text, labels, assignee and comments"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:400 t wait:200 enter wait-for:typing+isn wait:600"
 
@@ -501,6 +503,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-notifications"
 design = "Notifications.dc.html"
 about = "Notifications: what needs you above the updates"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:400 N wait-for:review+requested wait:600"
 
@@ -508,6 +511,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-create"
 design = "PrCreate.dc.html"
 about = "Writing a pull request from the current branch"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:400 c wait-for:New+pull+request wait:600"
 
@@ -515,6 +519,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-checkout"
 design = "PrCheckout.dc.html"
 about = "The status buffer of a branch the forge has a pull request for"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:400 q wait:300 g wait-for:Pull: wait:600"
 
@@ -522,6 +527,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-merge"
 design = "PrMerge.dc.html"
 about = "Merging a pull request: the commit message to edit, then the question"
+appearances = ["dark", "light"]
 fixture = "forge"
 keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 N wait-for:Fix+the+bug wait:400 M m wait-for:the+commit+message wait:400 ctrl-c ctrl-c wait:800"
 
@@ -529,6 +535,7 @@ keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:
 name = "forge-agent-review"
 design = "AgentReview.dc.html"
 about = "An agent drafts review comments into the pending review: nothing is sent"
+appearances = ["dark", "light"]
 fixture = "forge-agent"
 keys = "alt-x type(gui-check-agent) enter alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 i wait:600 type(yes) enter wait-for:drafted,+on wait:800"
 
