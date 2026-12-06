@@ -2228,10 +2228,13 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 
 - [x] Scheme API to declare elements, update them and handle their events, with a
       versioned schema and a documented compatibility policy
-- [ ] Places: side and bottom panels, buffers made of elements, status and tab line
-      items, popups anchored to text, context menu entries (built, including popups that hold
-      a surface, 1cce0fc; status items take clicks in both clients, and since 2026-12-03 a right
-      click opens the context menu, in the window and the terminal client)
+- [x] Places: side and bottom panels, buffers made of elements, status and tab line
+      items, popups anchored to text, context menu entries (done: popups that hold
+      a surface, 1cce0fc; status, tab line and workspace items take clicks in both clients, and
+      since 2026-12-03 a right click opens the context menu, in the window and the terminal
+      client; ticked 2026-12-06 after reading the code, not seen anew in a window. Context
+      entries are for everywhere, a mode or a buffer, which covers a surface's buffer; not for
+      one element kind inside a surface, as the plan's section 4.4 also proposed)
 - [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
@@ -2247,7 +2250,11 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       Vyne comes with among them as examples (asked for by the owner on 2026-11-29)
 - [ ] Used for the interface of Vyne's own packages that need layout, and of the feature
       packages (M26), rather than each drawing its own (asked for by the owner on
-      2026-11-29)
+      2026-11-29). Checked 2026-12-06: the layouts there are (explorer, process monitor, debug,
+      agent, package and diagnostics lists, start screen, vc's branches, worktrees and key bar)
+      are `define-component`s, and no built-in package draws boxes as text. Stays open for the
+      parts of M26 not yet written (Helix, M9's rest, M21, M16, Org); Vyne's help, menus and
+      popups are M28's
 - [x] State: each view keeps its own, a component says how it looks for a state, events
       change the state and what changed is drawn again; it lasts while clients come and
       go, and is dropped with the view (asked for by the owner on 2026-11-29)
