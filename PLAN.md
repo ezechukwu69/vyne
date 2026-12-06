@@ -3891,6 +3891,11 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       default language server, with a command that installs a grammar the first time
       its file is opened (asked for by the owner on 2026-12-03; the queries' licences
       and how their capture names map onto Vyne's faces are to be checked first)
+- [ ] Several language servers declared for a language, of which the one installed is
+      started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
+      change, with a setting to name one outright and to run more than one at once;
+      `language-server-status` says which was picked and why (asked for by the owner on
+      2026-12-06)
 
 **Done when:** each item above is built, or the owner has dropped it.
 
