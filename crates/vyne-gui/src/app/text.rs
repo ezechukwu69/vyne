@@ -180,6 +180,8 @@ pub(super) struct Prepared {
     /// The background of each face that marks something, in the rows' order.
     marks: Vec<Vec<Option<u32>>>,
     popup: Option<popup::Drawn>,
+    /// Whether a surface stands at the cursor, which is placed by where it was drawn.
+    surface_beside: bool,
     /// The font and size of the cell, and the families measured against it that
     /// had not been before.
     measured: Option<Measured>,
@@ -380,13 +382,19 @@ impl TextArea {
                 .shape_line(text, font_size * composing_scale, &runs, None)
         });
         let raised = px(metrics.line_height) * (f32::from(shown.offset) / 65_536.);
+        let surface_beside = shown
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.surface.is_some());
         let popup = shown
             .popup
             .as_ref()
+            .filter(|popup| popup.surface.is_none())
             .map(|popup| popup::prepare(popup, palette, &metrics, &font, cell, window));
         Some(Prepared {
             measured,
             popup,
+            surface_beside,
             rows,
             cell,
             gutter,
@@ -761,6 +769,12 @@ impl Element for TextArea {
             popup.paint(at, cell, &prepared.metrics, bounds, window, cx);
         }
         if prepared.focused {
+            // A surface beside the cursor was placed before this was drawn: once more,
+            // if the cursor has moved since.
+            if prepared.surface_beside && self.0.read(cx).cursor != cursor_at {
+                let editor = self.0.clone();
+                window.on_next_frame(move |_, cx| editor.update(cx, |_, cx| cx.notify()));
+            }
             self.0.update(cx, |editor, _| {
                 editor.cursor = cursor_at;
                 editor.painted();

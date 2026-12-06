@@ -125,8 +125,8 @@ pub use scan::{
     Syntax, Tally, count, scan,
 };
 pub use script::{
-    Action, Binding, BufferState, CursorRow, CursorRows, Definition, KeyLog, Menu, MenuEntry,
-    Offered, Previous, Runs, ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, BufferState, Definition, KeyLog, Menu, MenuEntry, Offered, Previous, Runs,
+    ScriptCall, ScriptOutcome, Ticket,
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,

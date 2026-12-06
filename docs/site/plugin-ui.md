@@ -131,6 +131,39 @@ A table names its columns, and a progress bar says its percentage in text as wel
 `ui-every!` gives the handler an event every so many seconds (at least one) while a window
 shows the surface; `ui-task!` starts a task that is cancelled when the surface closes.
 
+## A list with an input line
+
+A field that names a list with `'list` drives it while you type: `C-n`, `C-p`, the arrows,
+`C-v` and `M-v` move in the list and `RET` takes the chosen row (the first if you have not
+moved). Narrow the model as the field changes, and what matched stands out. A
+[display rule](display-rules.md) puts it at the bottom of the window.
+
+```scheme
+(define-component "picker"
+  (lambda (state)
+    (column
+      (ui-field "Find" "" 'list "found" 'focus #t 'grow #t 'on-input "narrow-picker")
+      (ui-list "found" 'label "Found" 'rows 6 'on-activate "picked")))
+  #f
+  (hash))
+(display-rule! "picker" (list "name" "*pick*") (list "popup-bottom") 40 #t)
+(define-command 'narrow-picker 'user "Narrow the picker." "M-x n a r r o w - p i c k e r RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (ui-model-filter! cx (list-ref data 0) "found" (list-ref data 3)) #f)))
+(define-command 'picked 'user "Say what was picked." "M-x p i c k e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (message! cx (string-append "picked " (list-ref data 1))) #f)))
+(define-command 'pick 'user "Pick a fruit." "C-c 0"
+  (lambda (cx)
+    (ui-open! cx "picker" "*pick*")
+    (display-buffer cx "*pick*")
+    (ui-model-set! cx "*pick*" "found"
+      (list (list "apple" "" "Apple") (list "banana" "" "Banana") (list "mango" "" "Mango")))))
+(bind-key "C-c 0" "pick")
+```
+
 ## Controls
 
 `ui-button`, `ui-toggle`, `ui-field`, `ui-choice` and `ui-selection` take the keyboard and
@@ -180,19 +213,25 @@ keyboard, bind `follow-text-link` in the buffer's mode.
     (display-buffer cx "*notes*")))
 ```
 
-## Rows beside the cursor
+## A box beside the cursor
 
-`show-rows-at-cursor!` draws what completion's list is drawn with: rows with an icon in a
-column of their own, a detail at the right, a part of the text that stands out and a chosen
-row, below the cursor or above it, starting some characters back. They go with the next key,
-so a command that moves the choice shows them again.
+`ui-popup!` shows a component below the cursor, in no window, and it takes no keys.
+`ui-popup-beside!` says where: over the cursor's line or not, and how many characters before
+the cursor it begins. A list in it draws each row's icon, shows the row of its cursor as chosen
+(`ui-model-view!` puts it there) and marks what `ui-model-filter!` matched.
+`ui-popup-close!` takes it away.
 
 ```scheme
-(define-command 'offer-words 'user "Show words beside the cursor." "C-c 9"
+(define-component "words"
+  (lambda (state) (column (ui-list "w" 'label "Words" 'rows 4)))
+  #f
+  (hash))
+(define-command 'show-words 'user "Show words beside the cursor." "M-x s h o w - w o r d s RET"
   (lambda (cx)
-    (show-rows-at-cursor! cx
-      (list (list "print" "fn" "ƒ" "function" "pr") (list "private" "keyword"))
-      0 #f 0)))
+    (ui-popup-beside! cx "words" "*words*" #f 2)
+    (ui-model-set! cx "*words*" "w"
+      (list (list "print" "" "print" "ƒ") (list "private" "" "private" "§")))
+    (ui-model-view! cx "*words*" "w" "print" (list))))
 ```
 
 ## Marks on text, status items and the context menu

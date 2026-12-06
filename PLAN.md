@@ -2371,26 +2371,33 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       `status.rs`; a surface is a box in a window or at the cursor and takes its own keys,
       and there is no element for a list at the bottom of the window with its input, matched
       text and side preview. Moving them means building that first, with no gain to the user.
-      Looked at again 2026-12-06: that list is `prompt!`, which a plugin has with input,
-      matched text, headings, icons, keys and a coloured preview, and `define-menu` is the
-      same for menus; the command menu and the built-in prompts and menus are made of these,
-      and each client draws each once. Drawing them as surface elements instead would lose the
-      window's icons, rounded chosen row and preview measured in pixels, as a surface is laid
-      out in cells (not tried). Not done: no bottom-list surface element was built and nothing
-      was moved to one. A surface can hold a field and a list, but the field takes `C-n`, so
-      the list cannot be chosen from while typing; that element and the move remain)
+      2026-12-06: the framework part is built: `ui-field`'s `'list` option lets the field drive
+      a list's cursor while it is typed in, and a narrowed list marks what matched, see
+      [panels and charts](docs/site/plugin-ui.md#a-list-with-an-input-line). It was then built
+      with a file prompt's candidates and captured beside `find-file` in the window. Moving the
+      built-in menus, which-key, prompts and command menu onto it would lose, as seen: the
+      panel under the windows (it takes a window of its own with a status line, and the
+      keyboard leaves the text's window), a height that follows the matches, the rounded inset
+      panel, the icons of file kinds (a surface draws a character), the count, and a chosen
+      row before the first move. From the code: the prompt's input is a buffer, with the
+      minibuffer's keys, history and yanking, where a field only appends and deletes at its
+      end. So they stay as `prompt!` and `define-menu` draw them, which plugins also have.
+      The item stays unchecked, as they are not drawn from surface elements)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
       (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows. Looked at 2026-12-06 and left:
       they are rebuilt on every keystroke, and a surface popup would send an element tree each
       time and has no placing above the cursor or back at the word's start, chosen row,
       matched text or icon column; moving only hover would add a second way to draw it and
-      remove none of the row drawing. 2026-12-06: the framework now has popup placement and
-      selection: `show-rows-at-cursor!` gives a plugin the rows completion is drawn with (icon
-      column, detail, matched text, chosen row, above or below, back), and with
-      `show-markdown-at-cursor!` completion, signature and hover, language servers' among them,
-      are drawn by a popup a plugin can use, once in each client. Not done: surface popups
-      (`ui-popup!`) still take no placement, and the window draws them at its foot, not at the
-      cursor. That placement, and drawing these popups as surface elements, remain)
+      remove none of the row drawing. 2026-12-06: the framework part is built: `ui-popup-beside!`
+      places `ui-popup!`'s surface above or below and back (a new name, as the
+      signature of `ui-popup!` is promised), both clients put it at the cursor, and a list in it has the
+      chosen row, the icons and the filter's match. It was captured in the window beside
+      completion. Moving completion, signature and hover onto it would lose, as seen: a box
+      as wide and as high as its rows (a surface popup is 60 columns wide and as high as the
+      list's `'rows`, even with fewer rows) and its text standing under the word (`'back` does
+      not allow for the icon column). From the code: completion's detail column, and a
+      surface built and sent whole on each key. So they stay in the popup of rows, and the
+      item stays unchecked)
 - [ ] Status line, tab line and workspace bar (M18)
       (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients. Looked at 2026-12-06
       and left: they are window chrome laid out each frame by each client from the segments,

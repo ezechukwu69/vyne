@@ -108,6 +108,12 @@ def status_hidden(base):
     return fx
 
 
+def popup_words(base):
+    fx = project(base)
+    fx["init"] = '(define-component "words"\n  (lambda (state) (column (ui-list "w" \'label "Words" \'rows 6)))\n  #f (hash))\n(define-command \'pop \'user "Show words." "C-c 0"\n  (lambda (cx)\n    (ui-popup-beside! cx "words" "*words*" #f 2)\n    (ui-model-set! cx "*words*" "w"\n      (list (list "a" "" "editor" "▫") (list "b" "" "edits" "▫") (list "c" "" "editing" "ƒ")))\n    (ui-model-view! cx "*words*" "w" "b" (list))))\n(bind-key "C-c 0" "pop")\n'
+    return fx
+
+
 def mixed_sizes(base):
     """A Markdown file of scaled headings, prose in a proportional family and monospace code."""
     d = base / "notes"
@@ -482,7 +488,7 @@ def nofile(base):
     return fx
 
 
-FIXTURES = {"nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
+FIXTURES = {"popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"),
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,

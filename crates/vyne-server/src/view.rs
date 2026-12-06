@@ -1111,55 +1111,22 @@ fn said_popup(said: &vyne_core::markdown::Rendered, (high, wide): Size) -> Optio
     })
 }
 
-/// The rows a command shows beside the cursor, a page of them with the chosen one.
-fn rows_popup(editor: &Editor, session: SessionId, high: usize) -> Option<Popup> {
-    let shown = editor.rows_at_cursor(session)?;
-    let room = (high / 2).clamp(1, 10);
-    let selected = shown.selected.filter(|&at| at < shown.rows.len());
-    let first = selected.map_or(0, |at| at.saturating_sub(room - 1));
-    let rows = shown
-        .rows
-        .iter()
-        .skip(first)
-        .take(room)
-        .map(|row| PopupRow {
-            text: row.text.clone(),
-            mark: row
-                .text
-                .find(&row.matched)
-                .filter(|_| !row.matched.is_empty())
-                .map(|at| (at as u64, (at + row.matched.len()) as u64)),
-            detail: row.detail.clone(),
-            quiet: false,
-            faces: Vec::new(),
-            icon: row.icon.clone(),
-            icon_face: row.icon_face.clone(),
-        });
-    Some(Popup {
-        rows: rows.collect(),
-        above: shown.above,
-        back: shown.back as u64,
-        selected: selected.map(|at| (at - first) as u64),
-        surface: None,
-    })
-}
-
 /// What is drawn at the cursor of the window a session's keys go to: the candidates
 /// of completion, or else what a command shows there, or else a signature.
 fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
     // A surface a script put there goes over everything else.
     if let Some(surface) = editor.surfaces().popup() {
+        let (above, back) = editor.surfaces().popup_place();
         return Some(Popup {
             rows: Vec::new(),
-            above: false,
-            back: 0,
+            above,
+            back: u64::from(back),
             selected: None,
             surface: Some(surface),
         });
     }
-    let over = completion_popup(editor, session, size.0)
-        .or_else(|| rows_popup(editor, session, size.0))
-        .or_else(|| shown_popup(editor, session, size));
+    let over =
+        completion_popup(editor, session, size.0).or_else(|| shown_popup(editor, session, size));
     if over.is_some() {
         return over;
     }

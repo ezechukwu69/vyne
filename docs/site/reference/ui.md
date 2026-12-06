@@ -273,20 +273,6 @@ Example:
 (set-linked-text! cx "*notes*" (list "See " (ui-link "undo" "undo" 'on-activate "help-follow") "."))
 ```
 
-## `show-rows-at-cursor!`
-
-```scheme
-(show-rows-at-cursor! cx rows selected above back)
-```
-
-After the command ends, show rows beside the cursor as completion shows its candidates, until the next key or until the cursor or the text changes; C-g only puts them away. A row is a list of a text, then perhaps a detail written quietly at the right, an icon drawn in a column the rows share, the face of the icon, and a part of the text to stand out where it is first found. selected is the number, counting from zero, of the row marked as chosen, or -1 for none. With above #t they go above the cursor's line where there is room. back is how many characters before the cursor their text begins. At most ten rows are shown, or half the window's lines, with the chosen one among them.
-
-Example:
-
-```scheme
-(show-rows-at-cursor! cx (list (list "print" "fn" "ƒ" "function" "pr") (list "private")) 0 #f 2)
-```
-
 ## `spacer`
 
 ```scheme
@@ -461,7 +447,7 @@ Example:
 (ui-field label value . options)
 ```
 
-Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
+Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. With 'list "model", the field drives the list or tree of that model while it has the keyboard: C-n, C-p, the arrows, C-v and M-v move its cursor and RET activates its row (the first one if none is chosen), so that typing narrows and the choice is made without leaving the field. A list narrowed with ui-model-filter! shows what matched in the accent colour. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
 
 Example:
 
@@ -649,6 +635,20 @@ Example:
 
 ```scheme
 (ui-popup! cx "start-screen" "*start*")
+```
+
+## `ui-popup-beside!`
+
+```scheme
+(ui-popup-beside! cx component name above back)
+```
+
+As ui-popup!, put where asked: with above #t over the cursor's line where there is room, and not below; back is how many characters before the cursor it begins. A list in it shows the row its cursor is on as chosen (ui-model-view! puts it there), draws each row's icon before its text, and marks what ui-model-filter! matched.
+
+Example:
+
+```scheme
+(ui-popup-beside! cx "start-screen" "*start*" #t 2)
 ```
 
 ## `ui-popup-close!`

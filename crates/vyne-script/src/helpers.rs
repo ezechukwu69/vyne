@@ -403,9 +403,6 @@ helpers! {
     Context::show_markdown_at_cursor => "show-markdown-at-cursor!", "help", "cx markdown",
         "After the command ends, show Markdown formatted in a box beside the cursor, in up to half the window's lines, until the next key or until the cursor or the text changes. C-g only puts it away. Where there is more than fits, the last line ends in an ellipsis.",
         "(show-markdown-at-cursor! cx \"Press **RET** to go on.\")";
-    Context::show_rows_at_cursor => "show-rows-at-cursor!", "ui", "cx rows selected above back",
-        "After the command ends, show rows beside the cursor as completion shows its candidates, until the next key or until the cursor or the text changes; C-g only puts them away. A row is a list of a text, then perhaps a detail written quietly at the right, an icon drawn in a column the rows share, the face of the icon, and a part of the text to stand out where it is first found. selected is the number, counting from zero, of the row marked as chosen, or -1 for none. With above #t they go above the cursor's line where there is room. back is how many characters before the cursor their text begins. At most ten rows are shown, or half the window's lines, with the chosen one among them.",
-        "(show-rows-at-cursor! cx (list (list \"print\" \"fn\" \"ƒ\" \"function\" \"pr\") (list \"private\")) 0 #f 2)";
     Context::markdown_line => "markdown-line", "help", "cx markdown",
         "Return the one line of Markdown that says what it is about, formatted: the first declaration it quotes as code, or else the first line that says something. Return #f if there is none.",
         "(markdown-line cx \"## A **bold** title\")";
@@ -835,9 +832,9 @@ helpers! {
     Context::set_key_row => "set-key-row!", "status", "cx keys",
         "Give the command's buffer a row of keys, each a list of a key as it is typed and what it does, once the command ends. The row is drawn at the foot of the frame while a window on the buffer has the focus and the message area has nothing else to say. An empty list takes it away. A hook of status-hook may set it, as it sets segments.",
         "(set-key-row! cx (list (list \"RET\" \"open\") (list \"q\" \"leave\")))";
-    Context::ui_popup => "%ui-popup!", "internal", "cx name",
+    Context::ui_popup => "%ui-popup!", "internal", "cx name above back",
         "Show the surface of a name at the cursor, once the command ends; an empty name takes it away.",
-        "(%ui-popup! cx \"hover\")";
+        "(%ui-popup! cx \"hover\" #f 0)";
     Context::ui_focused_kind => "%ui-focused-kind", "internal", "cx",
         "The kind of the element that had the keyboard in the command's buffer when it began, such as tree or button, or an empty string.",
         "(%ui-focused-kind cx)";

@@ -272,19 +272,44 @@ fn scaled(server: &Server, scaled_faces: bool, seconds: u64) -> Result<(), Box<d
     std::process::exit(0);
 }
 
+/// Types the letters of a word with the completion list open and takes them back, and
+/// types into the `M-x` prompt, timing each key: the candidates are drawn at every one.
+fn popups(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
+    let (mut completing, mut prompting) = (Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        for key in ["d", "e", "f", "i", "n", "e"] {
+            completing.push(typist.press(key)?);
+            thread::sleep(PACE);
+        }
+        for _ in 0..6 {
+            typist.press("DEL")?;
+        }
+        typist.press("M-x")?;
+        for key in ["d", "e", "s", "c", "r", "i", "b", "e"] {
+            prompting.push(typist.press(key)?);
+            thread::sleep(PACE);
+        }
+        typist.press("C-g")?;
+    }
+    report("popup", "completion", completing);
+    report("popup", "M-x", prompting);
+    std::process::exit(0);
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let scenario = args.next().ok_or("name a scenario")?;
     let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
     let background = match scenario.as_str() {
-        "quiet" | "stalled" | "commands" | "scaled" | "scaled-off" => "",
+        "quiet" | "stalled" | "commands" | "popup" | "scaled" | "scaled-off" => "",
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
         "tasks" => TASKS,
         "hooks" => HOOKS,
         _ => {
             return Err(
-                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, scaled, scaled-off".into(),
+                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, popup, scaled, scaled-off".into(),
             );
         }
     };
@@ -308,6 +333,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if scenario == "tasks" {
         typist.press("C-j")?;
+    }
+    if scenario == "popup" {
+        return popups(&mut typist, seconds);
     }
     if scenario == "commands" {
         return commands(&mut typist, seconds);

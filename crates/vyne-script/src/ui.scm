@@ -370,6 +370,15 @@
             "(ui-popup! cx \"start-screen\" \"*start*\")")
 
 (define (ui-popup! cx component name)
+  (ui-popup-beside! cx component name #f 0))
+
+(%document! "ui-popup-beside!"
+            "ui"
+            "cx component name above back"
+            "As ui-popup!, put where asked: with above #t over the cursor's line where there is room, and not below; back is how many characters before the cursor it begins. A list in it shows the row its cursor is on as chosen (ui-model-view! puts it there), draws each row's icon before its text, and marks what ui-model-filter! matched."
+            "(ui-popup-beside! cx \"start-screen\" \"*start*\" #t 2)")
+
+(define (ui-popup-beside! cx component name above back)
   (define made (%ui-component (%name component)))
   (define state (car (cdr (cdr made))))
   (define tree (%ui-render made state))
@@ -379,7 +388,7 @@
   (set! %ui-states (hash-insert %ui-states name state))
   (set-buffer-text! cx name (string-append name ": a surface, which this client cannot draw"))
   (%ui-open! cx name owner (%name component) state tree)
-  (%ui-popup! cx name))
+  (%ui-popup! cx name above back))
 
 (%document! "ui-popup-close!"
             "ui"
@@ -388,7 +397,7 @@
             "(ui-popup-close! cx)")
 
 (define (ui-popup-close! cx)
-  (%ui-popup! cx ""))
+  (%ui-popup! cx "" #f 0))
 
 ;; The model's cursor key, or "" when there is none. Read at the time of the command.
 (%document! "ui-model-cursor"
@@ -573,7 +582,7 @@
 (%document! "ui-field"
             "ui"
             "label value . options"
-            "Make a line of text to type in, drawn label: [value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes."
+            "Make a line of text to type in, drawn label: [value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. With 'list \"model\", the field drives the list or tree of that model while it has the keyboard: C-n, C-p, the arrows, C-v and M-v move its cursor and RET activates its row (the first one if none is chosen), so that typing narrows and the choice is made without leaving the field. A list narrowed with ui-model-filter! shows what matched in the accent colour. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes."
             "(ui-field \"Filter\" \"\" 'width 24)")
 
 (define (ui-field label value . options)

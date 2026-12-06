@@ -309,6 +309,13 @@ pub fn visible(page: &ModelPage, height: usize) -> (&[ModelRow], Option<usize>) 
     )
 }
 
+/// How many of `rows` a surface shown at the cursor needs, in a box `columns` wide.
+pub fn used_rows(root: &Node, columns: u32, rows: u32, measure: Measure) -> u32 {
+    let placed = layout(root, columns, rows, measure);
+    let used = placed.iter().map(|one| one.y + one.height).max();
+    used.unwrap_or(0).clamp(1, rows.max(1))
+}
+
 /// A box in cells, from the top left of the surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {

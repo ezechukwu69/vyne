@@ -70,6 +70,27 @@ fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
     }
 }
 
+/// A row's text with the part the model is narrowed to standing out, or nothing where
+/// it is not in it. Only a match that lower-casing leaves in place is marked.
+fn matched(text: &str, face: &str, filter: &str) -> Vec<(String, String)> {
+    let found = (!filter.is_empty())
+        .then(|| text.to_ascii_lowercase().find(&filter.to_ascii_lowercase()))
+        .flatten();
+    let Some(at) = found else {
+        return Vec::new();
+    };
+    let end = at + filter.len();
+    [
+        (&text[..at], face),
+        (&text[at..end], "accent"),
+        (&text[end..], face),
+    ]
+    .into_iter()
+    .filter(|(part, _)| !part.is_empty())
+    .map(|(part, face)| (part.to_owned(), face.to_owned()))
+    .collect()
+}
+
 /// The rows in sight of each list and tree of a surface: those around the cursor.
 fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
     fn walk<'a>(node: &'a UiNode, into: &mut Vec<&'a UiNode>) {
@@ -96,7 +117,8 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
         let last = (first + vyne_core::ui::PAGE).min(shown.len());
         let rows = shown[first.min(last)..last]
             .iter()
-            .map(|one| vyne_protocol::ModelRow {
+            .map(|one| (one, surface.filtered(model)))
+            .map(|(one, filter)| vyne_protocol::ModelRow {
                 key: one.row.key.clone(),
                 depth: one.depth,
                 children: one.row.children,
@@ -113,7 +135,7 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
                             one.row.cell_faces.get(n - 1).cloned().unwrap_or_default()
                         },
                         spans: if n == 0 {
-                            Vec::new()
+                            matched(text, &one.row.face, filter)
                         } else {
                             one.row.cell_spans.get(n - 1).cloned().unwrap_or_default()
                         },
