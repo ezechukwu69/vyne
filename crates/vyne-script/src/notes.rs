@@ -2,9 +2,9 @@
 //! in memory and in the state directory, and the notes made in the folder. What the
 //! commands ask and show is `notes.scm`'s. See `docs/decisions/0034-markdown-notes.md`.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
@@ -16,12 +16,13 @@ use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::notes::{self, Found, Index, scan_links};
 
 struct Cached {
-    root: PathBuf,
     index: Arc<Index>,
     at: Instant,
 }
 
-static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+/// The index of each folder asked for in this run, by its path: two folders, such as the
+/// notes and a folder of agenda-files, or two editors of one process, keep their own.
+static CACHE: Mutex<Option<HashMap<PathBuf, Cached>>> = Mutex::new(None);
 
 /// How long changes of files are waited for to stop, and the longest that goes on for.
 const QUIET: Duration = Duration::from_millis(150);
@@ -29,13 +30,24 @@ const LONGEST: Duration = Duration::from_secs(1);
 
 /// The following of the notes folder, which ends as it is dropped.
 struct Watching {
-    root: PathBuf,
     _watcher: RecommendedWatcher,
 }
 
-static WATCH: Mutex<Option<Watching>> = Mutex::new(None);
-/// Set when the index was brought up to date by a change of files, until it is taken.
-static CHANGED: AtomicBool = AtomicBool::new(false);
+/// The folders followed, by path.
+static WATCH: Mutex<Option<HashMap<PathBuf, Watching>>> = Mutex::new(None);
+/// shortcut: folders no longer asked for stay followed until there are this many; then
+/// all are dropped and the ones still wanted follow again at their next tick.
+const FOLLOWED_AT_MOST: usize = 8;
+/// The folders whose index a change of files brought up to date, until it is taken.
+static CHANGED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+fn changed() -> std::sync::MutexGuard<'static, Option<HashSet<PathBuf>>> {
+    CHANGED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn watching() -> std::sync::MutexGuard<'static, Option<HashMap<PathBuf, Watching>>> {
+    WATCH.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%notes-folder", folder);
@@ -52,14 +64,16 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%notes-link-name", link_name);
     engine.register_fn("%notes-title", title);
     engine.register_fn("%notes-watch!", watch);
-    engine.register_fn("%notes-take-changed!", || {
-        CHANGED.swap(false, Ordering::SeqCst)
+    engine.register_fn("%notes-take-changed!", |root: String| {
+        changed()
+            .get_or_insert_with(HashSet::new)
+            .remove(Path::new(&root))
     });
     engine.register_fn("%notes-bytes", |text: String| text.len() as i64);
     engine.register_fn("%notes-join", join);
 }
 
-fn lock() -> std::sync::MutexGuard<'static, Option<Cached>> {
+fn lock() -> std::sync::MutexGuard<'static, Option<HashMap<PathBuf, Cached>>> {
     CACHE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -85,18 +99,21 @@ pub(crate) fn folder(setting: String) -> String {
 /// this run.
 pub(crate) fn index_of(root: &Path) -> Arc<Index> {
     let mut cache = lock();
-    if let Some(held) = cache.as_ref().filter(|held| held.root == root) {
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some(held) = cache.get(root) {
         return held.index.clone();
     }
     let file = notes::index_file(root);
     let (index, _) = Index::refresh(root, file.as_deref());
     let index = Arc::new(index);
     notes::set_current(Some(index.clone()));
-    *cache = Some(Cached {
-        root: root.to_owned(),
-        index: index.clone(),
-        at: Instant::now(),
-    });
+    cache.insert(
+        root.to_owned(),
+        Cached {
+            index: index.clone(),
+            at: Instant::now(),
+        },
+    );
     index
 }
 
@@ -132,11 +149,14 @@ fn directories(top: &Path) -> Vec<PathBuf> {
 /// Returns whether the folder is followed.
 fn watch(root: String) -> bool {
     let root = PathBuf::from(root);
-    let mut held = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
-    if held.as_ref().is_some_and(|now| now.root == root) {
+    let mut held = watching();
+    let followed = held.get_or_insert_with(HashMap::new);
+    if followed.contains_key(&root) {
         return true;
     }
-    *held = None;
+    if followed.len() >= FOLLOWED_AT_MOST {
+        followed.clear();
+    }
     let Ok(real) = root.canonicalize() else {
         return false;
     };
@@ -182,21 +202,22 @@ fn watch(root: String) -> bool {
                         break;
                     }
                 }
-                let still = WATCH.lock().unwrap_or_else(PoisonError::into_inner);
-                if any && still.as_ref().is_some_and(|now| now.root == own) {
-                    drop(still);
+                let still = watching()
+                    .as_ref()
+                    .is_some_and(|all| all.contains_key(&own));
+                if any && still {
                     refresh(own.to_string_lossy().into_owned(), 0);
-                    CHANGED.store(true, Ordering::SeqCst);
+                    changed()
+                        .get_or_insert_with(HashSet::new)
+                        .insert(own.clone());
                 }
             }
         });
     if spawned.is_err() {
         return false;
     }
-    *held = Some(Watching {
-        root,
-        _watcher: watcher,
-    });
+    held.get_or_insert_with(HashMap::new)
+        .insert(root, Watching { _watcher: watcher });
     true
 }
 
@@ -206,7 +227,7 @@ pub(crate) fn refresh(root: String, age: i64) -> i64 {
     let root = PathBuf::from(root);
     let known = index_of(&root);
     let mut cache = lock();
-    let Some(held) = cache.as_mut().filter(|held| held.root == root) else {
+    let Some(held) = cache.as_mut().and_then(|all| all.get_mut(&root)) else {
         return known.len() as i64;
     };
     let wait = Duration::from_secs(age.max(0) as u64);
@@ -230,7 +251,9 @@ fn rebuild(root: String) -> i64 {
     if let Some(file) = notes::index_file(&root) {
         let _ = fs::remove_file(file);
     }
-    *lock() = None;
+    if let Some(all) = lock().as_mut() {
+        all.remove(&root);
+    }
     notes::set_current(None);
     index_of(&root).len() as i64
 }
@@ -529,13 +552,13 @@ mod tests {
         let name = root.to_string_lossy().into_owned();
         assert_eq!(refresh(name.clone(), 0), 0);
         assert!(watch(name.clone()));
-        CHANGED.store(false, Ordering::SeqCst);
+        let seen = || changed().as_ref().is_some_and(|all| all.contains(&root));
         fs::write(root.join("New.md"), "# New\n").unwrap();
         let began = Instant::now();
-        while !CHANGED.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
+        while !seen() && began.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(CHANGED.load(Ordering::SeqCst), "no change was seen");
+        assert!(seen(), "no change was seen");
         assert_eq!(refresh(name, 60), 1);
         let _ = fs::remove_dir_all(&root);
     }

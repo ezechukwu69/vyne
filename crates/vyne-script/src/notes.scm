@@ -93,9 +93,9 @@
             "(%notes-watch! \"/home/ada/notes\")")
 (%document! "%notes-take-changed!"
             "internal"
-            ""
-            "Return whether the following of the notes folder has brought the index up to date since this was last called."
-            "(%notes-take-changed!)")
+            "root"
+            "Return whether the following of the folder root has brought its index up to date since this was last called for it."
+            "(%notes-take-changed! \"/home/ada/notes\")")
 
 (define %notes-no-folder "notes-directory must be a full path or begin with ~/")
 
@@ -119,7 +119,7 @@
 ;; changed, shows the backlinks as the index now has them.
 (define (%notes-tick! cx)
   (define root (%notes-root))
-  (when (and (not (equal? root "")) (%notes-watch! root) (%notes-take-changed!))
+  (when (and (not (equal? root "")) (%notes-watch! root) (%notes-take-changed! root))
     (%notes-redraw! cx)))
 
 (define (%notes-redraw! cx)

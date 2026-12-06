@@ -3052,15 +3052,15 @@ Example:
 ## `%notes-take-changed!`
 
 ```scheme
-(%notes-take-changed!)
+(%notes-take-changed! root)
 ```
 
-Return whether the following of the notes folder has brought the index up to date since this was last called.
+Return whether the following of the folder root has brought its index up to date since this was last called for it.
 
 Example:
 
 ```scheme
-(%notes-take-changed!)
+(%notes-take-changed! "/home/ada/notes")
 ```
 
 ## `%notes-title`
