@@ -259,6 +259,20 @@ Example:
 (column (text "a") (separator) (text "b"))
 ```
 
+## `set-linked-text!`
+
+```scheme
+(set-linked-text! cx name parts)
+```
+
+As set-buffer-text!, from a list of parts, each a string or a ui-link, written one after another. The text is ordinary text: it can be moved in, searched and copied. A link's label is underlined in the colour of links; a click on it, or follow-text-link with the cursor on it, runs the command its 'on-activate names, which can read the target with command-data as the fourth of its four items. A link without 'on-activate is an error.
+
+Example:
+
+```scheme
+(set-linked-text! cx "*notes*" (list "See " (ui-link "undo" "undo" 'on-activate "help-follow") "."))
+```
+
 ## `spacer`
 
 ```scheme

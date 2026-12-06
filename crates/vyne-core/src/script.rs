@@ -280,6 +280,8 @@ pub enum Action {
         name: String,
         text: String,
         links: Vec<Range<usize>>,
+        /// For each of `links`, its target and the command that follows it.
+        follows: Vec<(String, String)>,
         /// The faces of stretches of the text, in bytes, a later one over an earlier.
         faces: crate::markdown::Faces,
         /// Whether each cursor in it stays on its line instead.
@@ -324,6 +326,8 @@ pub enum Action {
     Debug(crate::editor::DebugAction),
     /// Ask for the signature of what is being called at the cursor, and show it.
     ShowSignature,
+    /// Run the command of the link the editor wrote at the cursor, if it is on one.
+    FollowLink,
     /// Show this Markdown beside the cursor, until the session's next key.
     ShowAtCursor(String),
     /// Have a server carry out what the code lens of this key offers in the buffer.

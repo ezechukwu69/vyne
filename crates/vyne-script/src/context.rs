@@ -1300,6 +1300,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: false,
             line: None,
@@ -1311,6 +1312,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: true,
             line: None,
@@ -1327,6 +1329,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces: Vec::new(),
             keep_lines: true,
             line: Some(line),
@@ -1346,6 +1349,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: true,
             line: Some(line),
@@ -1462,6 +1466,10 @@ impl Context {
     pub(crate) fn run_code_action(self, key: usize) -> Result<(), String> {
         let key = key as u64;
         self.act(Action::RunAction { key })
+    }
+
+    pub(crate) fn follow_link(self) -> Result<(), String> {
+        self.act(Action::FollowLink)
     }
 
     pub(crate) fn show_signature(self) -> Result<(), String> {
@@ -2117,7 +2125,18 @@ impl Context {
         name: String,
         text: String,
         links: Vec<Vec<usize>>,
+        follows: Vec<Vec<String>>,
     ) -> Result<(), String> {
+        if links.len() != follows.len() {
+            return Err("each link needs a target and a command".to_owned());
+        }
+        let follows = follows
+            .into_iter()
+            .map(|follow| match <[String; 2]>::try_from(follow) {
+                Ok([target, command]) => Ok((target, command)),
+                Err(_) => Err("each link needs a target and a command".to_owned()),
+            })
+            .collect::<Result<_, _>>()?;
         let mut after = 0;
         let links = links
             .into_iter()
@@ -2138,6 +2157,7 @@ impl Context {
             name,
             text,
             links,
+            follows,
             faces: Vec::new(),
             keep_lines: false,
             line: None,
@@ -2162,6 +2182,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines,
             line: None,
@@ -2187,6 +2208,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: None,
@@ -2203,6 +2225,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: None,
@@ -2225,6 +2248,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            follows: Vec::new(),
             faces,
             keep_lines: false,
             line: Some(line),

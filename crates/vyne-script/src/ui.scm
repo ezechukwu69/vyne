@@ -523,6 +523,44 @@
 (define (ui-link label target . options)
   (%ui-node "link" (append (list (list "label" label) (list "target" target)) (%ui-options options)) (list)))
 
+(%document! "set-linked-text!"
+            "ui"
+            "cx name parts"
+            "As set-buffer-text!, from a list of parts, each a string or a ui-link, written one after another. The text is ordinary text: it can be moved in, searched and copied. A link's label is underlined in the colour of links; a click on it, or follow-text-link with the cursor on it, runs the command its 'on-activate names, which can read the target with command-data as the fourth of its four items. A link without 'on-activate is an error."
+            "(set-linked-text! cx \"*notes*\" (list \"See \" (ui-link \"undo\" \"undo\" 'on-activate \"help-follow\") \".\"))")
+
+;; An attribute of an element as ui-link makes it, or #f.
+(define (%ui-attribute node name)
+  (define found
+    (filter (lambda (pair) (equal? (car pair) name)) (list-ref node 2)))
+  (if (null? found) #f (car (cdr (car found)))))
+
+(define (set-linked-text! cx name parts)
+  (let loop ([parts parts] [pieces (list)] [at 0] [links (list)] [follows (list)])
+    (if (null? parts)
+        (%set-linked-text! cx name (apply string-append (reverse pieces))
+                           (reverse links) (reverse follows))
+        (let* ([part (car parts)]
+               [link (%ui-node? part)]
+               [text (if link (%ui-attribute part "label") part)]
+               [end (+ at (text-size cx text))])
+          (if (and link (not (%ui-attribute part "on-activate")))
+              (error "a link in a text needs 'on-activate, naming the command it runs" text)
+              (loop (cdr parts)
+                    (cons text pieces)
+                    end
+                    (if link (cons (list at end) links) links)
+                    (if link
+                        (cons (list (%ui-attribute part "target")
+                                    (%name (%ui-attribute part "on-activate")))
+                              follows)
+                        follows)))))))
+
+(define-command "follow-text-link" "ui"
+  "Run the command of the link at the cursor, in a text written with set-linked-text!."
+  "M-x f o l l o w - t e x t - l i n k RET"
+  (lambda (cx) (%follow-link! cx)))
+
 (%document! "ui-toggle"
             "ui"
             "label checked . options"

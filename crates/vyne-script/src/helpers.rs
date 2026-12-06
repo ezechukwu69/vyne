@@ -409,9 +409,12 @@ helpers! {
     Context::called_name => "called-name", "help", "cx",
         "Return the name of the function whose call is being typed at the cursor, if documentation-source! or its documentation gives a line for it in the buffer's major mode, and #f otherwise.",
         "(message! cx (or (called-name cx) \"No call here\"))";
-    Context::set_linked_text => "%set-linked-text!", "internal", "cx name text links",
-        "As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart.",
-        "(%set-linked-text! cx \"*help*\" \"See undo.\" (list (list 4 8)))";
+    Context::set_linked_text => "%set-linked-text!", "internal", "cx name text links follows",
+        "As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart. follows has, for each link, a list of its target and the command that follows it.",
+        "(%set-linked-text! cx \"*help*\" \"See undo.\" (list (list 4 8)) (list (list \"undo\" \"help-follow\")))";
+    Context::follow_link => "%follow-link!", "internal", "cx",
+        "Run the command of the link at the cursor after the command ends, if it is on one that set-linked-text! wrote.",
+        "(%follow-link! cx)";
     Context::show_previous => "show-previous-buffer!", "buffers", "cx",
         "Show what the window showed before the buffer it shows now, after the command ends. If there is nothing, nothing happens.",
         "(show-previous-buffer! cx)";

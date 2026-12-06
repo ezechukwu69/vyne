@@ -232,7 +232,7 @@ impl Editor {
             .set_text(
                 DOCUMENTATION,
                 &text,
-                (Vec::new(), faces),
+                (Vec::new(), Vec::new(), faces),
                 false,
                 Some(0),
                 effects,
