@@ -1478,9 +1478,7 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     assert_eq!(lines[2], "▸ details", "{text}");
     let details = with_details(&mut s, LAB_NAME);
     assert!(
-        details.contains("    ✓ build\n")
-            && details.contains("    ✗ lint  (failure)\n")
-            && details.contains("    … deploy  (running)\n"),
+        squeezed(&details).contains("Checks ✓ 1 ✗ 1 lint ● 1 running"),
         "{details}"
     );
     // Commits are oldest first, though GitLab lists the newest first; the version that was
@@ -1876,9 +1874,7 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     let text = with_details(&mut s, FG_NAME);
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        text.contains("    ✓ build\n")
-            && text.contains("    ✗ lint  (failure)\n")
-            && text.contains("    … deploy  (pending)\n"),
+        squeezed(&text).contains("Checks ✓ 1 ✗ 1 lint ● 1 running"),
         "{text}"
     );
     // Newest first in the API, oldest first on the screen; your review was of the second.
