@@ -196,9 +196,9 @@ pub fn render(
                 unchanged(&mut body, number, new_from + after);
                 (before, after) = (before + 1, after + 1);
             }
-            // Lines replaced one for one show which of their words differ.
+            // Each line replaced, paired in order with the one in its place, shows which
+            // of their words differ.
             let paired = one.old.iter().zip(&one.new);
-            let paired = paired.filter(|_| one.old.len() == one.new.len());
             let words: Vec<_> = paired.map(|(old, new)| changed(old, new)).collect();
             let parts = |number: usize| words.get(number).cloned().flatten();
             for (number, said) in one.old.iter().enumerate() {
@@ -261,7 +261,7 @@ pub fn between(
 
 /// The lines of one hunk of a unified diff, each as its own line of text, led by a gutter
 /// (`+`, `−` or a space), with the faces of a diff: the line's colour, its syntax and the
-/// words that differ in lines replaced one for one. Faces are counted from the line's
+/// words that differ between each replaced line and the one in its place. Faces are counted from the line's
 /// start. A line is its sign, as the diff has it, then its text; `\` is a note.
 pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<(String, Faces)> {
     let (mut old, mut new) = (String::new(), String::new());
@@ -292,7 +292,7 @@ pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<
         language.and_then(|language| Painted::new(language, Text::from(text)))
     };
     let (old_painted, new_painted) = (paint(language, &old), paint(language, &new));
-    // The words of runs of removed lines, each followed by as many added ones.
+    // The words of runs of removed lines and the added ones after them, paired in order.
     let sign = |at: usize| lines.get(at).and_then(|line| line.chars().next());
     let mut words: Vec<Option<Range<usize>>> = vec![None; lines.len()];
     let mut at = 0;
@@ -307,13 +307,11 @@ pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<
         let added = (at + removed..lines.len())
             .take_while(|&n| sign(n) == Some('+'))
             .count();
-        if removed == added {
-            for n in at..at + removed {
-                let (a, b) = (&lines[n][1..], &lines[n + removed][1..]);
-                if let Some((x, y)) = changed(a, b) {
-                    words[n] = Some(x);
-                    words[n + removed] = Some(y);
-                }
+        for n in at..at + removed.min(added) {
+            let (a, b) = (&lines[n][1..], &lines[n + removed][1..]);
+            if let Some((x, y)) = changed(a, b) {
+                words[n] = Some(x);
+                words[n + removed] = Some(y);
             }
         }
         at += removed + added;
@@ -527,6 +525,19 @@ mod tests {
     fn words(diff: &str) -> Vec<String> {
         let squeezed = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
         diff.lines().map(squeezed).collect()
+    }
+
+    #[test]
+    fn an_uneven_run_marks_the_words_of_the_lines_it_pairs() {
+        let lines = ["-call(status)", "+call(porcelain)", "+more()"].map(String::from);
+        let marked: Vec<_> = hunk_lines(&lines, None)
+            .into_iter()
+            .flat_map(|(text, faces)| {
+                let words = faces.into_iter().filter(|(_, face)| face.ends_with("-word"));
+                words.map(move |(range, _)| text[range].to_owned()).collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(marked, ["status", "porcelain"]);
     }
 
     #[test]

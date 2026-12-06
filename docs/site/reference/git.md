@@ -1072,7 +1072,7 @@ Example:
 (vc-hunk-draw path lines)
 ```
 
-Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Lines replaced one for one have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
+Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Each replaced line and the one in its place have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
 
 Example:
 
