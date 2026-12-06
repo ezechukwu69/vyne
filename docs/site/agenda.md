@@ -1,7 +1,7 @@
 # Agenda and deadlines
 
 Headings of [notes](notes.md) and of Org files may carry a state and dates, as Org's do. The
-agenda lists them by day. The decision is [0035](../decisions/0035-agenda.md).
+agenda lists them by day. The decision is [0035](https://github.com/ezechukwu69/vyne/blob/main/docs/decisions/0035-agenda.md).
 
 ## What a heading holds
 

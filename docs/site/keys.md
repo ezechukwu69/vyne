@@ -1470,7 +1470,7 @@ any other key ends the search and does what it always does.
 | `notes-bracket` | `[` | Type [ as usual; typing a second one, making [[, asks which note to link to and completes the link. |
 | `notes-enter` | `RET` | In a Markdown buffer drawn as it reads, follow the link at the cursor as notes-follow does, and else break the line. |
 | `notes-find` | `C-c n f` | Choose a note by its title or alias to open it; a name that is no note's makes the note, with its name as its first line. |
-| `notes-follow` | `C-c C-o` | Open the note the [[link]] at the cursor names, at its heading if it names one, and make the note if there is none; a [text](file.md) link opens that file. |
+| `notes-follow` | `C-c C-o` | Open the note the `[[link]]` at the cursor names, at its heading if it names one, and make the note if there is none; a `[text](file.md)` link opens that file. |
 | `%notes-found` |  | Open the note chosen, or make the one named. |
 | `notes-insert-link` | `C-c n l` | Choose a note, or name a new one, and write a [[link]] to it at the cursor. |
 | `%notes-linked` |  | Write the link to the note chosen. |

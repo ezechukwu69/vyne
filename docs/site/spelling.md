@@ -60,7 +60,7 @@ back; it is read when Vyne starts.
 
 ## Languages
 
-`en_US` (American English, from [SCOWL](../spelling-notices.md)) comes with Vyne, and no
+`en_US` (American English, from [SCOWL](https://github.com/ezechukwu69/vyne/blob/main/docs/spelling-notices.md)) comes with Vyne, and no
 other dictionary is fetched by it. Any other Hunspell dictionary works: give the path of
 its `.aff` or `.dic` file, with the other beside it, as `spell-language`, anywhere
 settings can be given:

@@ -321,7 +321,7 @@
           (%notes-follow-file! cx (cadr found) (caddr found))))]))
 
 (define-command "notes-follow" "notes"
-  "Open the note the [[link]] at the cursor names, at its heading if it names one, and make the note if there is none; a [text](file.md) link opens that file."
+  "Open the note the `[[link]]` at the cursor names, at its heading if it names one, and make the note if there is none; a `[text](file.md)` link opens that file."
   "M-x n o t e s - f o l l o w RET"
   (lambda (cx) (%notes-follow! cx)))
 (bind-key-in "markdown-mode" "C-c C-o" "notes-follow")
