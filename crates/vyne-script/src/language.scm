@@ -16,6 +16,15 @@
    (if (null? rest) "" (car rest))
    (if (or (null? rest) (null? (cdr rest))) "" (cadr rest))))
 
+(%document! "define-language-server-group!"
+            "languages"
+            "name servers"
+            "Declare language servers, by name, as alternatives for one language, in the order they are tried, in place of any group of the name. Declare the servers first. Only the first whose program is on the path runs; the setting NAME-language-server names one outright, and NAME-language-servers-together, if true, runs every one found. Define both settings with define-setting for a group of your own. The command list-language-servers says which ran and why."
+            "(define-language-server-group! \"python\" (list \"pyrefly\" \"ty\"))")
+
+(define (define-language-server-group! name servers)
+  (%declare-language-server-group! name servers))
+
 (%document! "forward-server-requests!"
             "languages"
             "name notification partner command reply"
@@ -71,9 +80,23 @@
         (list "javascript-mode" "javascript"))
   (list "tsconfig.json" "jsconfig.json" "package.json" ".git"))
 
-(define-language-server! "pyright" (list "pyright-langserver" "--stdio")
-  (list (list "python-mode" "python"))
-  (list "pyproject.toml" "pyrightconfig.json" "setup.py" "requirements.txt" ".git"))
+(define %python-modes (list (list "python-mode" "python")))
+(define %python-roots (list "pyproject.toml" "pyrightconfig.json" "setup.py" "requirements.txt" ".git"))
+(define-language-server! "ty" (list "ty" "server") %python-modes (append (list "ty.toml") %python-roots))
+(define-language-server! "pyrefly" (list "pyrefly" "lsp") %python-modes
+  (append (list "pyrefly.toml") %python-roots))
+(define-language-server! "basedpyright" (list "basedpyright-langserver" "--stdio") %python-modes
+  %python-roots)
+(define-language-server! "pyright" (list "pyright-langserver" "--stdio") %python-modes %python-roots)
+
+;; Of these, the first whose program is on the path runs.
+(define-language-server-group! "python" (list "ty" "pyrefly" "basedpyright" "pyright"))
+(define-setting 'python-language-server "")
+(define-setting 'python-language-servers-together #f)
+(document-setting! 'python-language-server
+                   "The Python language server to run: ty, pyrefly, basedpyright or pyright. Empty runs the first of them that is on the path, in the order they were declared with define-language-server-group!.")
+(document-setting! 'python-language-servers-together
+                   "Whether every Python language server that is on the path runs, not only the first. They then each report what they find.")
 
 (define-language-server! "gopls" (list "gopls")
   (list (list "go-mode" "go") (list "go-mod-mode" "go.mod") (list "go-work-mode" "go.work"))
@@ -537,6 +560,26 @@
     (if (buffer-id cx "*language-server-log*")
         (display-buffer cx "*language-server-log*")
         (message! cx "No language server has logged anything"))))
+
+(define-command "list-language-servers" "languages"
+  "List the language servers declared as alternatives for a language, which of them run, and why."
+  "M-x l i s t - l a n g u a g e - s e r v e r s RET"
+  (lambda (cx)
+    (define lines (language-server-choices cx))
+    (set-buffer-text! cx "*language-servers*"
+      (string-append
+        "Language servers with alternatives\n\n"
+        (if (null? lines)
+            "No language has several servers declared.\n"
+            (apply string-append (map (lambda (line) (string-append line "\n")) lines)))
+        "\nThis buffer: "
+        (if (null? (buffer-language-servers cx))
+            "no server\n"
+            (string-append (car (buffer-language-servers cx))
+              (apply string-append (map (lambda (name) (string-append ", " name))
+                                        (cdr (buffer-language-servers cx))))
+              "\n"))))
+    (display-buffer cx "*language-servers*")))
 
 (define-command "lsp-restart" "languages"
   "Stop the language servers of this buffer and start them again, as after one has been left stopped."

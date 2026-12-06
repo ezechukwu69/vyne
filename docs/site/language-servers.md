@@ -14,7 +14,7 @@ Install the server so that the command below is on your `PATH`.
 |---|---|---|
 | Rust | `rust-analyzer` | `rust-analyzer` |
 | TypeScript, TSX, JavaScript | `typescript-language-server --stdio` | `typescript` |
-| Python | `pyright-langserver --stdio` | `pyright` |
+| Python | `ty server`, `pyrefly lsp`, `basedpyright-langserver --stdio` or `pyright-langserver --stdio`: the first found, see [below](#several-servers-for-one-language) | `ty`, `pyrefly`, `basedpyright`, `pyright` |
 | Go | `gopls` | `gopls` |
 | C and C++ | `clangd` | `clangd` |
 | Dart | `dart language-server` | `dart` |
@@ -477,6 +477,38 @@ A command that is empty takes a server away:
 ```scheme
 (define-language-server! "bash" (list) (list) (list))
 ```
+
+## Several servers for one language
+
+Python has four servers, and you need only one of them. They are declared as a group,
+`python`, in the order `ty`, `pyrefly`, `basedpyright`, `pyright`, and the first whose
+program is on your `PATH` is the one that runs. `M-x list-language-servers` shows which
+ran and why, and what each of the others is doing:
+
+```text
+python: pyrefly, the first of ty, pyrefly, basedpyright, pyright that is on PATH
+  ty: not on PATH
+  pyrefly: run
+  basedpyright: not on PATH
+  pyright: on PATH, not run
+```
+
+Programs are looked for when a file is first opened, and again by `M-x lsp-restart`.
+To change what runs:
+
+```scheme
+;; Name one outright, installed or not.
+(set-setting! 'python-language-server "basedpyright")
+;; Or run every one found, each reporting what it finds.
+(set-setting! 'python-language-servers-together #t)
+;; Or change the order; the servers are declared already.
+(define-language-server-group! "python" (list "pyright" "ty" "pyrefly" "basedpyright"))
+```
+
+For other languages, `define-language-server-group!` takes the names of servers
+declared with `define-language-server!`. Define the settings `NAME-language-server`
+(a string) and `NAME-language-servers-together` (true or false) with `define-setting`
+for a group of your own.
 
 ## A server's settings
 

@@ -947,6 +947,7 @@ list that `C-x r l` shows.
 | `select-linked-names` | `C-c c n` | Select the name at the cursor together with those the language server says are edited with it, such as the two tags of an element, so that typing changes them all. |
 | `go-back` | `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
 | `view-language-server-log` | `C-c c g` | Show what language servers have logged, the latest at the end. |
+| `list-language-servers` | `M-x` | List the language servers declared as alternatives for a language, which of them run, and why. |
 | `lsp-restart` | `C-c c R` | Stop the language servers of this buffer and start them again, as after one has been left stopped. |
 
 ## Completion
