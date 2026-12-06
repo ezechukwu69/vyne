@@ -932,6 +932,8 @@ pub struct OpenBuffer {
     changed: BTreeSet<PathBuf>,
     /// The text that segments of the status line were last given, by name.
     segments: BTreeMap<String, String>,
+    /// The latest run of each hook beside typing whose segments and key row were kept.
+    said: BTreeMap<&'static str, Ticket>,
     /// The keys shown at the foot of the frame for the buffer, with what each does.
     key_row: Vec<(String, String)>,
     /// Places scripts keep by name, each a view of its own, which edits move.
@@ -4862,6 +4864,7 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                said: BTreeMap::new(),
                 key_row: Vec::new(),
                 markers: BTreeMap::new(),
                 git: git::Tracking::default(),
@@ -6728,6 +6731,7 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                said: BTreeMap::new(),
                 key_row: Vec::new(),
                 markers: BTreeMap::new(),
                 git: git::Tracking::default(),
