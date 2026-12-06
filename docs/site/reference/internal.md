@@ -2293,6 +2293,20 @@ Example:
 (%link "undo")
 ```
 
+## `%linked-parts`
+
+```scheme
+(%linked-parts page)
+```
+
+Return the text and links of a page of help, as parts for set-linked-text!.
+
+Example:
+
+```scheme
+(%linked-parts (%link "undo"))
+```
+
 ## `%lint-lines`
 
 ```scheme
@@ -5251,15 +5265,15 @@ Example:
 ## `%unmarked`
 
 ```scheme
-(%unmarked cx page)
+(%unmarked page)
 ```
 
-Return a page of help without its marks, and where its links are.
+Return a page of help without its marks.
 
 Example:
 
 ```scheme
-(%unmarked cx (%link "undo"))
+(%unmarked (%link "undo"))
 ```
 
 ## `%unsaved`
