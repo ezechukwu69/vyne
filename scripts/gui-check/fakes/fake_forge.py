@@ -89,6 +89,48 @@ ROUTES = {
 }
 
 
+def topic(number, title, login, days, pull=False, labels=(), assignees=(), body=""):
+    one = {"number": number, "title": title, "body": body, "state": "open", "user": {"login": login},
+           "labels": [{"name": n} for n in labels], "assignees": [{"login": n} for n in assignees],
+           "updated_at": ago(days), "created_at": ago(days + 1), "html_url": f"https://github.com/acme/widgets/issues/{number}"}
+    if pull:
+        one["pull_request"] = {}
+    return one
+
+
+# The lists of M26: issues and pull requests together, the checks and review state of the pull requests,
+# and what the forge tells the signed-in user of.
+ROUTES["/repos/acme/widgets/issues"] = [
+    topic(7, "Fix the bug", "alice", 0.01, pull=True, labels=("m9",)),
+    topic(88, "Status buffer is slow in a repository with 200k files", "ben", 0.02, labels=("bug", "m9"), assignees=("sam",),
+          body="Opening C-x g in the monorepo takes 4 s before I can type."),
+    topic(91, "Paste the kill ring into terminals", "ada", 1, pull=True),
+    topic(95, "Docs: the Linux window under Wayland", "ada", 2)]
+ROUTES["/repos/acme/widgets/issues/88"] = ROUTES["/repos/acme/widgets/issues"][1]
+ROUTES["/repos/acme/widgets/issues/88/comments"] = [
+    {"user": {"login": "sam"}, "body": "Status now runs on a task in #7; typing isn't held.", "created_at": ago(1)}]
+ROUTES["/repos/acme/widgets/issues/7/comments"] = []
+ROUTES["/notifications"] = [
+    {"id": "5", "reason": "review_requested", "unread": True, "updated_at": ago(0.05),
+     "repository": {"full_name": "acme/widgets"},
+     "subject": {"type": "PullRequest", "title": "Fix the bug", "url": "https://api.github.com/repos/acme/widgets/pulls/7"}},
+    {"id": "6", "reason": "comment", "unread": True, "updated_at": ago(0.5),
+     "repository": {"full_name": "acme/widgets"},
+     "subject": {"type": "Issue", "title": "Status buffer is slow in a repository with 200k files",
+                 "url": "https://api.github.com/repos/acme/widgets/issues/88"}},
+    {"id": "7", "reason": "state_change", "unread": False, "updated_at": ago(1),
+     "repository": {"full_name": "acme/widgets"},
+     "subject": {"type": "PullRequest", "title": "Paste the kill ring into terminals",
+                 "url": "https://api.github.com/repos/acme/widgets/pulls/91"}}]
+PULLS_GRAPH = {"data": {"repository": {"pullRequests": {"nodes": [
+    {"number": 7, "isDraft": False, "reviewDecision": "REVIEW_REQUIRED", "headRefName": "feature", "baseRefName": "main",
+     "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+     "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
+    {"number": 91, "isDraft": True, "reviewDecision": None, "headRefName": "paste", "baseRefName": "main",
+     "reviewRequests": {"nodes": []},
+     "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}}]}}}}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         import os
@@ -117,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         if self.path == "/graphql":
+            if "pullRequests(" in body:
+                return self.reply(PULLS_GRAPH)
             if "viewerViewedState" in body:
                 return self.reply({"data": {"repository": {"pullRequest": {"files": {
                     "pageInfo": {"hasNextPage": False, "endCursor": None},
@@ -125,7 +169,19 @@ class Handler(BaseHTTPRequestHandler):
             if "mutation" in body:
                 return self.reply({"data": {"ok": {}}})
             return self.reply(THREADS)
+        if self.path == "/repos/acme/widgets/pulls":
+            return self.reply({"number": 9})
         self.reply({"id": 1})
+
+    # What a key of the user's writes: the check records it and answers as GitHub does.
+    def do_PUT(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.reply({"merged": True})
+
+    do_PATCH = do_PUT
+
+    def do_DELETE(self):
+        self.reply({})
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

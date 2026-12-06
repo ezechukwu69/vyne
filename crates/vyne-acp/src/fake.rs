@@ -8,6 +8,8 @@
 //! - `wrote PATH`: (v2) changes `PATH` on disk itself and reports the diff.
 //! - `edit`: asks permission for an edit that changes two places of a file.
 //! - `json`: answers with a JSON value.
+//! - `Review ...` (a pull request's review): answers with two comments, one on a line the
+//!   test's diff shows and one on no line.
 //! - a prompt holding `orchestrator task: plan|assign|group` (the board's orchestrator): answers
 //!   with a valid plan, an assignment of the card named after `card_id: ` (90% sure, 30% if the
 //!   prompt says UNSURE) or an empty grouping, in a fenced block.
@@ -380,6 +382,11 @@ fn turn(
         // The process ends in the middle of the turn, as a crashed agent does.
         "die" => std::process::exit(1),
         "json" => say(peer, "Here it is: {\"answer\": 42}"),
+        // A review: comments on lines of the diff it was given (one of them not on any).
+        "Review" => say(
+            peer,
+            "```json\n[{\"path\": \"src/lib.rs\", \"line\": 2, \"side\": \"RIGHT\", \"body\": \"This returns 1 now: is that meant?\"}, {\"path\": \"src/lib.rs\", \"line\": 99, \"body\": \"nowhere\"}]\n```",
+        ),
         "loop" => {
             loop {
                 match peer.read() {

@@ -74,7 +74,8 @@ impl Pending {
             .iter()
             .map(|c| {
                 json!({"id": c.id, "path": c.path, "line": c.line, "side": c.side,
-                       "start_line": c.start_line, "start_side": c.start_side, "body": c.body})
+                       "start_line": c.start_line, "start_side": c.start_side, "body": c.body,
+                       "by": c.by})
             })
             .collect();
         let replies: Vec<Value> = self
@@ -101,6 +102,7 @@ impl Pending {
                     start_line: c["start_line"].as_u64(),
                     start_side: text(&c["start_side"]),
                     body: text(&c["body"])?,
+                    by: text(&c["by"]).unwrap_or_default(),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -173,6 +175,11 @@ pub(crate) fn load(path: &Path) -> Result<Option<Pending>, String> {
 /// Writes it whole, by a new temporary file that replaces the old, so that a crash leaves
 /// one or the other.
 pub(crate) fn save(path: &Path, pending: &Pending) -> Result<(), String> {
+    write_private(path, pending.to_json().to_string().as_bytes())
+}
+
+/// A file only the user may read, written whole in the same way, in a directory of theirs.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let directory = path.parent().ok_or("no directory")?;
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -193,7 +200,7 @@ pub(crate) fn save(path: &Path, pending: &Pending) -> Result<(), String> {
         .mode(0o600)
         .open(&temporary)
         .and_then(|mut file| {
-            file.write_all(pending.to_json().to_string().as_bytes())?;
+            file.write_all(bytes)?;
             file.sync_all()
         })
         .and_then(|()| std::fs::rename(&temporary, path));
@@ -264,6 +271,7 @@ mod tests {
             start_line: Some(line - 1),
             start_side: Some("RIGHT".to_owned()),
             body: "a\n\"quoted\" \u{1f600}".to_owned(),
+            by: String::new(),
         }
     }
 

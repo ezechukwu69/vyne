@@ -102,7 +102,7 @@ fn the_examples_of_the_syntax_guide_run() {
         .into_iter()
         .filter(|block| !block.contains("grammar-source!") && !block.contains("load-grammar!"));
     let blocks: Vec<&str> = blocks.collect();
-    assert_eq!(blocks.len(), 9, "{blocks:?}");
+    assert_eq!(blocks.len(), 10, "{blocks:?}");
     for block in blocks {
         s.eval(block).unwrap();
     }
@@ -131,7 +131,7 @@ fn the_examples_of_the_font_lock_guide_run() {
 fn the_examples_of_the_language_servers_guide_run() {
     let page = include_str!("../../../docs/site/language-servers.md");
     let blocks = blocks(page);
-    assert_eq!(blocks.len(), 15);
+    assert_eq!(blocks.len(), 16);
     let mut s = Server::new();
     for block in blocks {
         s.eval(block).unwrap();

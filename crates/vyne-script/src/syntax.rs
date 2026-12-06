@@ -89,6 +89,10 @@ pub(crate) fn register(engine: &mut Engine) {
             vyne_syntax::add_query(&name, kind, &query)
         },
     );
+    engine.register_fn("%catalogued-grammar", |name: String| {
+        let found = vyne_syntax::catalogued(&name).map(|source| source.map(str::to_owned));
+        found.map_or_else(Vec::new, Vec::from)
+    });
     engine.register_fn("grammar-names", || {
         let names = vyne_syntax::names();
         names.into_iter().map(str::to_owned).collect::<Vec<_>>()

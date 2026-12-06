@@ -30,7 +30,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 32] = [
+const SOURCES: [(&str, &str); 33] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -56,6 +56,7 @@ const SOURCES: [(&str, &str); 32] = [
     ("rex.scm", include_str!("rex.scm")),
     ("workspaces.scm", include_str!("workspaces.scm")),
     ("language.scm", include_str!("language.scm")),
+    ("catalogue.scm", include_str!("catalogue.scm")),
     ("compile.scm", include_str!("compile.scm")),
     ("formatting.scm", include_str!("formatting.scm")),
     ("spelling.scm", include_str!("spelling.scm")),
@@ -91,6 +92,8 @@ pub(crate) struct Declared {
     languages: Vec<LanguageServer>,
     forwards: Vec<(String, Forward)>,
     server_settings: Vec<(String, ServerSetting)>,
+    /// Groups of alternative servers the core has not been told of.
+    server_groups: Vec<(String, Vec<String>)>,
     /// What about display rules the core has not been told of.
     rules: Vec<RuleChange>,
     /// What about the status line the core has not been told of.
@@ -563,7 +566,7 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     if completes {
         report(Event::DeclareCompletionSources);
     }
-    let (servers, forwards, settings) = {
+    let (servers, forwards, settings, groups) = {
         let mut declared = lock(declared);
         let servers = std::mem::take(&mut declared.languages);
         let forwards = std::mem::take(&mut declared.forwards);
@@ -571,13 +574,15 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
             servers,
             forwards,
             std::mem::take(&mut declared.server_settings),
+            std::mem::take(&mut declared.server_groups),
         )
     };
-    if !(servers.is_empty() && forwards.is_empty() && settings.is_empty()) {
+    if !(servers.is_empty() && forwards.is_empty() && settings.is_empty() && groups.is_empty()) {
         report(Event::DeclareLanguageServers {
             servers,
             forwards,
             settings,
+            groups,
         });
     }
     let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting, segments) = {
@@ -768,6 +773,8 @@ fn engine(
     crate::remote_directories::register(&mut engine);
     crate::http::register(&mut engine);
     crate::forge::register(&mut engine);
+    crate::review_agent::register(&mut engine);
+    crate::topics::register(&mut engine);
     crate::suggest::register(&mut engine);
     crate::projects::register(&mut engine);
     crate::tags::register(&mut engine);
@@ -954,6 +961,17 @@ fn register_languages(engine: &mut Engine, declared: &Shared<Declared>) {
             let modes = modes.collect::<Result<_, _>>()?;
             let server = LanguageServer::new(name, command, modes, &files, roots, options)?;
             lock(&theirs).languages.push(server);
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-language-server-group!",
+        move |name: String, names: Vec<String>| {
+            if name.trim().is_empty() || names.iter().any(|one| one.trim().is_empty()) {
+                return Err("a group of language servers needs names".to_owned());
+            }
+            lock(&theirs).server_groups.push((name, names));
             Ok::<(), String>(())
         },
     );

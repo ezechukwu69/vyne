@@ -333,20 +333,21 @@ fn has_upstream(root: &Path) -> bool {
 /// the branch's upstream); for merge and rebase, `branch` is what to merge or rebase
 /// onto. Names are checked here and the repository's own settings: see
 /// `refused_for_remote` and `names_programs`.
-fn command(
+pub(crate) fn command(
     root: &Path,
     verb: &str,
     options: &[String],
     remote: &str,
     branch: &str,
 ) -> Result<Vec<String>, String> {
-    let reaches = matches!(verb, "fetch" | "pull" | "push" | "push-delete");
+    let reaches = matches!(verb, "fetch" | "pull" | "push" | "push-delete" | "pr-fetch");
     if matches!(
         verb,
         "fetch"
             | "pull"
             | "push"
             | "push-delete"
+            | "pr-fetch"
             | "merge"
             | "rebase"
             | "rebase-i"
@@ -370,6 +371,8 @@ fn command(
     let filtered = matches!(
         verb,
         "pull"
+            // What is fetched is switched to next, which runs a filter.
+            | "pr-fetch"
             | "merge"
             | "rebase"
             | "rebase-i"
@@ -452,6 +455,24 @@ fn command(
                     return Err("A branch is needed to push to a remote".to_owned());
                 }
             }
+        }
+        // A pull request's head, by its number (`branch`), into a branch pr-N. Not forced:
+        // a branch of the user's with commits the pull request lacks is left alone.
+        "pr-fetch" => {
+            let number: u64 = branch
+                .parse()
+                .map_err(|_| "a pull request is named by its number".to_owned())?;
+            let remote = remote_name(root, remote)?;
+            rest.extend(
+                ["fetch", "--no-recurse-submodules", "--end-of-options"].map(str::to_owned),
+            );
+            rest.push(remote.to_owned());
+            rest.push(format!("refs/pull/{number}/head:refs/heads/pr-{number}"));
+            shown.extend([
+                "fetch".to_owned(),
+                remote.to_owned(),
+                format!("pr-{number}"),
+            ]);
         }
         "push-delete" => {
             // A branch of a remote is deleted by name, never by what HEAD is: the remote

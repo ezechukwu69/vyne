@@ -415,6 +415,9 @@ pub enum Event {
         forwards: Vec<(String, Forward)>,
         /// What is set about servers, by name.
         settings: Vec<(String, ServerSetting)>,
+        /// Servers, by name, that are alternatives for one language, each group with
+        /// its name, in the order they are tried.
+        groups: Vec<(String, Vec<String>)>,
     },
     /// What a language server is busy with, or None once it no longer is.
     ServerProgress {
@@ -2374,6 +2377,16 @@ impl Editor {
         self.languages.retain(|id| buffers.contains_key(&id));
         // Working out a buffer's own settings costs more than this is worth where
         // none of them is this one.
+        for group in self.languages.group_names() {
+            let named = self.style.setting(&format!("{group}-language-server"));
+            let named = match named {
+                Some(Setting::Text(named)) => named.clone(),
+                _ => String::new(),
+            };
+            let together = format!("{group}-language-servers-together");
+            let together = matches!(self.style.setting(&together), Some(Setting::Bool(true)));
+            self.languages.set_group(&group, &named, together);
+        }
         let local = self.locals.names(LANGUAGE_SERVERS_SETTING);
         let hinting = self.locals.names(INLAY_HINTS_SETTING);
         for (&id, open) in buffers {
@@ -2501,9 +2514,13 @@ impl Editor {
                 servers,
                 forwards,
                 settings,
+                groups,
             } => {
                 for server in servers {
                     self.languages.declare(server);
+                }
+                for (name, names) in groups {
+                    self.languages.declare_group(name, names);
                 }
                 let mut unknown = Vec::new();
                 for (name, forward) in forwards {
@@ -6113,6 +6130,8 @@ impl Editor {
                         .collect(),
                     served: self.languages.is_document(buffer_id),
                     servers: self.languages.servers_of(buffer_id),
+                    server_choices: Arc::clone(&self.languages.choice().lines),
+                    server_table: Arc::clone(&self.languages.choice().servers),
                     markers,
                     git: self.git_file(buffer_id),
                     comparison: self.git_comparison(buffer_id, false),

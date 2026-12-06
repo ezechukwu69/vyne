@@ -11,7 +11,7 @@ use crate::syntax::GRAMMAR_SETTING;
 use crate::wrap::{TAB_WIDTH_SETTING, WRAP_SETTING};
 
 /// The most such rules there may be.
-pub const LOCAL_SETTINGS: usize = 200;
+pub const LOCAL_SETTINGS: usize = 2000;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.

@@ -238,6 +238,8 @@
 (define-setting 'grammar "")
 ;; Where grammars of your own are built; empty means a directory with Vyne's state.
 (define-setting 'grammar-directory "")
+;; Whether a grammar of Vyne's catalogue is fetched and built when a file wants it.
+(define-setting 'grammar-fetching #t)
 ;; How a comment is written, with %s for what it holds; none if empty.
 (define-setting 'comment-string "")
 ;; What one step of indentation is made of.
@@ -618,6 +620,8 @@
                    "Whether the window has a title bar with its buttons.")
 (document-setting! 'grammar
                    "The grammar the text of a buffer is parsed by, such as \"rust\", which colours it by its syntax. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
+(document-setting! 'grammar-fetching
+                   "Whether opening a file of a language whose grammar is in Vyne's catalogue, and not yet built, fetches its source and compiles it beside the editor. A grammar is native code from its repository, at the commit Helix names, and runs with all of your permissions. Off, M-x install-grammar builds one when asked.")
 (document-setting! 'grammar-directory
                    "The directory where grammars of your own are fetched and built, by its whole path. Empty means the grammars directory where Vyne keeps its state.")
 (document-setting! 'indent-unit

@@ -3275,6 +3275,15 @@ process API, and will find what those lack.
 Suggested order: M6, M15, M9, M21 (which follows M9), M16, M11. Org's folding and
 editing of outlines needs M4 and M7, as before.
 
+- [ ] Markdown drawn as it reads while it is edited, as Obsidian does: headings at
+      their sizes with the `#` hidden, lists with bullets and numbers, check boxes,
+      bold, italic, code and links drawn as such with their marks hidden except on the
+      line being edited, block quotes and code blocks set apart, and tables laid out in
+      columns with borders, by font lock and text drawn over the buffer's own (asked
+      for by the owner on 2026-12-06; not built: it needs per-line font sizes, hidden
+      text that shows on the cursor's line, and text drawn in place of a range, which
+      the editor may lack)
+
 #### M6 — Evil and Helix keybindings
 
 **Goal:** add Helix editing, so that users choose among Emacs, Evil and Helix. Evil is
@@ -3750,20 +3759,52 @@ wanted before G4). A bundled package, `vc`; one commit each:
       captured and compared; faces, blame margin and detail rows, the rebase todo's window,
       stash and JJ wording fixed. The ssh passphrase prompt is G8's askpass (2026-12-04).
 
-On hold until the owner brings them back (owner, 2026-12-04: code review waits until the
-core Git and JJ interface and its design pass are done):
+Brought back by the owner (2026-12-06), after the core Git and JJ interface and its design pass
+were done (they had been on hold since 2026-12-04):
 
-- [ ] R5 Pull requests: create from the current branch, check out, update, request
+- [x] R5 Pull requests: create from the current branch, check out, update, request
       reviewers, merge and close (from M21)
-- [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
+      R5 done 2026-12-06 (GitHub only): in the list or a topic, `c` writes a pull request from the branch
+      (title and body from its commits and the repository's template; `Base:`, `Draft:` and `Reviewers:` lines;
+      asks before it opens), `o`/`b` fetch `refs/pull/N/head` into `pr-N` (never forced) and switch, `e` edits
+      the title and text, `v` requests reviewers, `x` closes or reopens (asks), `M` merges (`m`, `s`, `r`,
+      `-d` deletes the branch after): the commit message is opened to edit, then a question ("Vyne can't undo a
+      merge"), and the head seen is sent so a moved branch is refused. The status buffer says `Pull:` for the
+      branch from the local store. Not built: Vyne does not push (a branch not on the remote is told to be
+      pushed first, where the canvas offers "Push and create"); "merge when checks pass"; check out into a
+      detached head, a worktree or JJ, and no askpass for a remote that wants a password; GitLab, Forgejo and
+      Gitea have none of these (their review exists, R2 and R3)
+- [x] R6 Lists, issues and notifications: pull requests and issues read into a local store
       on a worker, readable offline, with filters; issues created, edited, commented,
       labelled, assigned, closed and reopened; notifications; topics shown from the status
       buffer (from M21)
-- [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
+      R6 done 2026-12-06 (GitHub only): `N` in the status buffer opens `*forge: OWNER/REPO*` from the store in
+      `.git/vyne/forge` (offline; `g` reads what changed in a task, by `since`, with one GraphQL query for checks
+      and review state), `t` pull requests/issues, `f` states, `m` mine, `/` filters and `S` sorts, RET opens a topic
+      with its comments (`c`, `l`, `a`, `e`, `x`, `o`), `i` writes an issue, and `*forge: notifications*` groups
+      what needs you above updates (`d` done, `r` read, `m` mute, `u` unread only). Texts are cleaned of control
+      sequences on the way in. Not built: the lists, issues and notifications of GitLab, Forgejo and Gitea (the
+      store and calls are GitHub's); a search on the forge's side (`/` filters the rows held); the two-minute
+      check of notifications while Vyne is open (they are read on opening and with `g`; a fine-grained token cannot
+      read them, which the error says); avatars
+- [x] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
       pending review, which the user edits and sends; nothing reaches the forge from the
       agent itself
-- [ ] D4 Design pass on the pull request, issue, notification and agent review screens,
+      R7 done 2026-12-06: `i` in a review asks (the changes leave the machine), then runs the agent headless
+      (`VyneAcp::run`: nobody can be asked, no tool, no file API) with the changes as text; its JSON answer is
+      untrusted: cleaned, cut, kept only on lines the patch shows, at most 30, and written into the pending file
+      marked `by` the agent ("A agent drafted"). `forge-submit` is only reached by the user's keys, so the agent has
+      no way to send. Not built from the canvas: its allow-once card (the agent never asks to submit), `e` to
+      take a draft as yours (drop it with `d` and write your own) and `A` for the key (taken by apply-all; `i`)
+- [x] D4 Design pass on the pull request, issue, notification and agent review screens,
       checked by capture against the canvas
+      D4 done 2026-12-06: gui-check scenarios `forge-list`, `forge-issue`, `forge-notifications`, `forge-create`,
+      `forge-checkout` (the status buffer's `Pull:` line), `forge-merge` and `forge-agent-review`, against a fake
+      GitHub (`fake_forge.py`) and the fake agent, compared with the canvases PrList, Issue, Notifications, PrCreate,
+      PrCheckout, PrMerge and AgentReview (dark only; light not blessed). Chosen from the captures: the switch of
+      pull requests/issues is `t` (TAB is the component's "next control"), the first row has the cursor on
+      opening, and the heading line says the counts. The canvases are not in every checkout:
+      `VYNE_DESIGN_CANVAS` says where they are for `run.py`
 
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs
@@ -3785,30 +3826,30 @@ those land.
 **Risk:** each forge's API differs and changes, and a mistake here is public: a wrong
 comment, review or merge is seen by others at once.
 
-- [ ] One forge interface, with GitHub first, then GitLab; others (Forgejo, Gitea)
-      can be added from packages
-- [ ] Sign in with a token or the forge's own command-line tool; store secrets in the
-      system keychain, never in settings, buffers or logs
-- [ ] Pull repositories' issues, pull requests, comments and notifications into a
+- [x] One forge interface, with GitHub first, then GitLab; others (Forgejo, Gitea)
+      can be added from packages (done 2026-12-06 R1 to R3, except "others from packages": the kinds are Rust (`forge.rs`), a package cannot add a forge yet)
+- [x] Sign in with a token or the forge's own command-line tool; store secrets in the
+      system keychain, never in settings, buffers or logs (done 2026-12-06: `gh`, `glab`, `tea`, a variable or the keychain; `t` on the sign-in screen tries a typed token and keeps it in the keychain)
+- [x] Pull repositories' issues, pull requests, comments and notifications into a
       local store, readable offline, updated incrementally on workers with rate limits
-      respected
-- [ ] Lists with filters and search, and topics shown in buffers and from the Git
-      status buffer, driven by transient menus
-- [ ] Issues: create, edit, comment, label, assign, close and reopen
-- [ ] Pull requests: create, check out, update, see checks, request reviewers, merge
-      and close
-- [ ] Code review in the diff view: comment on lines and ranges, reply to and resolve
+      respected (done 2026-12-06, GitHub only: `.git/vyne/forge`, incremental by `since`, a rate limit says when to try again)
+- [x] Lists with filters and search, and topics shown in buffers and from the Git
+      status buffer, driven by transient menus (done 2026-12-06 R6; search filters the rows held)
+- [x] Issues: create, edit, comment, label, assign, close and reopen (done 2026-12-06 R6)
+- [x] Pull requests: create, check out, update, see checks, request reviewers, merge
+      and close (done 2026-12-06 R1, R5; see R5 for what is not built)
+- [x] Code review in the diff view: comment on lines and ranges, reply to and resolve
       threads, keep a pending review and submit it as comment, approval or request for
-      changes, and mark files as viewed
-- [ ] Code suggestions: write one by editing the proposed code, and apply suggestions
-      from others as commits, one or several at once
-- [ ] Review comments stay attached to the right lines as the code changes, and
-      outdated ones are marked
-- [ ] Drafts survive restarts; a failed submission keeps the text
-- [ ] Nothing is sent to a forge without the user asking; agents (M10) need permission
-      to do so
-- [ ] Text from a forge is treated as untrusted: it cannot run commands or fetch
-      remote content on its own
+      changes, and mark files as viewed (done R1 to R3)
+- [x] Code suggestions: write one by editing the proposed code, and apply suggestions
+      from others as commits, one or several at once (done R4)
+- [x] Review comments stay attached to the right lines as the code changes, and
+      outdated ones are marked (done 2026-12-06 in part: a pending comment is pinned to the commit its review began on, which the submission sends, and a thread carries the forge's own outdated mark; Vyne does not re-map lines itself)
+- [x] Drafts survive restarts; a failed submission keeps the text (done 2026-12-06: the pending review, and the text of a composer, are files in `.git/vyne`; a failed send keeps the text)
+- [x] Nothing is sent to a forge without the user asking; agents (M10) need permission
+      to do so (done: every write is a key of the user's, the risky ones ask; an agent only drafts, R7)
+- [x] Text from a forge is treated as untrusted: it cannot run commands or fetch
+      remote content on its own (done: control sequences are removed on the way in, nothing is run or fetched from it)
 
 **Done when:** a pull request for this repository can be created, reviewed with a
 suggestion, updated and merged without leaving Vyne; cached topics can be read without
@@ -3929,17 +3970,26 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       was taken (it asks for diagnostics by registering them after it starts); HTML's
       and CSS's find nothing unless given settings, which are now their defaults; shell's
       needs ShellCheck for diagnostics, and answers hover without it)
-- [ ] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
+- [x] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
       list them: a catalogue of each one's grammar source (for `install-grammar`, so
       none is compiled into Vyne), queries, major mode, file patterns, comment form and
       default language server, with a command that installs a grammar the first time
-      its file is opened (asked for by the owner on 2026-12-03; the queries' licences
-      and how their capture names map onto Vyne's faces are to be checked first)
-- [ ] Several language servers declared for a language, of which the one installed is
+      its file is opened (asked for by the owner on 2026-12-03, and on 2026-12-06 to
+      match Helix's catalogue: 314 modes and 280 grammars, each built and its queries
+      loaded, written by `scripts/helix-catalogue.py`; Helix's queries are MPL-2.0,
+      [0032](docs/decisions/0032-helix-languages.md); Mint and bovex have no grammar
+      anywhere; these languages are not indented by their syntax and list no symbols)
+- [x] Several language servers declared for a language, of which the one installed is
       started: for Python ty, pyrefly, basedpyright and pyright, in an order the user can
       change, with a setting to name one outright and to run more than one at once;
       the server list says which was picked and why (asked for by the owner on
-      2026-12-06)
+      2026-12-06; `define-language-server-group!`, the settings `python-language-server`
+      and `python-language-servers-together`, and `M-x list-language-servers`; other
+      languages' alternatives are not declared yet)
+- [x] A list of every language with its Tree-sitter grammar and language servers,
+      saying whether each grammar is there and each server's program is installed, as
+      `hx --health` does (asked for by the owner on 2026-12-06; `M-x language-health`,
+      and `language-servers` for scripts)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

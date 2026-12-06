@@ -4,10 +4,12 @@
 //! [`crate::Effect::Changed`].
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use regex::Regex;
 
@@ -698,8 +700,45 @@ struct Document {
     hinted: bool,
 }
 
+/// Servers declared as alternatives for one language, by name in the order they are
+/// tried, and what the user has set about them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Group {
+    names: Vec<String>,
+    /// The one the user names outright. Empty goes by the order.
+    named: String,
+    /// Whether every one found is run, not the first.
+    together: bool,
+}
+
+/// Which of each group's servers run, and why, as of a generation.
+#[derive(Debug, Default)]
+pub(crate) struct Choice {
+    /// The servers of groups that are not run.
+    skipped: BTreeSet<String>,
+    /// What is said of each group and its candidates, for the user.
+    pub(crate) lines: Arc<Vec<String>>,
+    /// Each declared server: its name, its program, "alternative" if a group does not
+    /// run it or else nothing, then the major modes it serves.
+    pub(crate) servers: Arc<Vec<Vec<String>>>,
+}
+
+/// Whether a program is where the shell would find it, in `path` or else in `PATH`.
+fn on_path(program: &str, path: Option<&OsString>) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
+    let paths = path.cloned().or_else(|| std::env::var_os("PATH"));
+    paths.is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Languages {
+    groups: BTreeMap<String, Group>,
+    /// Where programs are looked for in place of `PATH`: for tests.
+    pub(crate) path: Option<OsString>,
+    /// What was chosen of the groups, as of a generation.
+    choice: Mutex<Option<(u64, Arc<Choice>)>>,
     /// What each linter found last in a buffer, in the text of a version. Kept apart
     /// from the documents: a buffer needs no server to be linted.
     linted: BTreeMap<BufferId, BTreeMap<String, (Version, Vec<Diagnostic>)>>,
@@ -718,6 +757,130 @@ impl Languages {
         }
         self.generation += 1;
         self.servers.insert(server.name.clone(), Arc::new(server));
+    }
+
+    /// Declares servers, by name, as alternatives for one language, in the order they
+    /// are tried, in place of any group of the name.
+    pub(crate) fn declare_group(&mut self, name: String, names: Vec<String>) {
+        let group = self.groups.entry(name).or_default();
+        group.names = names;
+        self.generation += 1;
+    }
+
+    /// The names of the groups.
+    pub(crate) fn group_names(&self) -> Vec<String> {
+        self.groups.keys().cloned().collect()
+    }
+
+    /// What the user has set about a group: the server named outright, if any, and
+    /// whether all those found run.
+    pub(crate) fn set_group(&mut self, name: &str, named: &str, together: bool) {
+        if let Some(group) = self.groups.get_mut(name)
+            && (group.named != named || group.together != together)
+        {
+            named.clone_into(&mut group.named);
+            group.together = together;
+            self.generation += 1;
+        }
+    }
+
+    /// Which servers of the groups run, and why.
+    pub(crate) fn choice(&self) -> Arc<Choice> {
+        let mut kept = self
+            .choice
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*kept {
+            Some((generation, choice)) if *generation == self.generation => Arc::clone(choice),
+            _ => {
+                let choice = Arc::new(self.choose());
+                *kept = Some((self.generation, Arc::clone(&choice)));
+                choice
+            }
+        }
+    }
+
+    fn choose(&self) -> Choice {
+        let mut choice = Choice::default();
+        let mut lines = Vec::new();
+        for (group, set) in &self.groups {
+            let declared = set.names.iter().map(String::as_str).filter(|name| {
+                self.servers
+                    .get(*name)
+                    .is_some_and(|server| !server.command.is_empty())
+            });
+            let declared: Vec<&str> = declared.collect();
+            let found = |name: &str| {
+                let program = self.servers[name].command.first();
+                program.is_some_and(|program| on_path(program, self.path.as_ref()))
+            };
+            let order = set.names.join(", ");
+            let named = declared.contains(&set.named.as_str());
+            let (run, why): (Vec<&str>, String) = if named {
+                (
+                    vec![set.named.as_str()],
+                    format!("named by the setting {group}-language-server"),
+                )
+            } else {
+                let on: Vec<&str> = declared
+                    .iter()
+                    .copied()
+                    .filter(|name| found(name))
+                    .collect();
+                let wrong = if set.named.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} is no candidate, so ", set.named)
+                };
+                if on.is_empty() {
+                    (
+                        on,
+                        format!("{wrong}none of {order} is on PATH, so none is run"),
+                    )
+                } else if set.together {
+                    let why = format!(
+                        "{wrong}all of {order} that are on PATH, by {group}-language-servers-together"
+                    );
+                    (on, why)
+                } else {
+                    let why = format!("{wrong}the first of {order} that is on PATH");
+                    (on[..1].to_vec(), why)
+                }
+            };
+            lines.push(format!("{group}: {}, {why}", run.join(" and ")));
+            for name in &set.names {
+                let state = if run.contains(&name.as_str()) {
+                    "run"
+                } else if !declared.contains(&name.as_str()) {
+                    "not declared"
+                } else if found(name) {
+                    "on PATH, not run"
+                } else {
+                    "not on PATH"
+                };
+                lines.push(format!("  {name}: {state}"));
+                if !run.contains(&name.as_str()) {
+                    choice.skipped.insert(name.clone());
+                }
+            }
+        }
+        choice.lines = Arc::new(lines);
+        let declared = self
+            .servers
+            .values()
+            .filter(|server| !server.command.is_empty());
+        let rows = declared.map(|server| {
+            let skipped = choice.skipped.contains(&server.name);
+            let mut row = vec![
+                server.name.clone(),
+                server.command[0].clone(),
+                if skipped { "alternative" } else { "" }.to_owned(),
+            ];
+            row.extend(server.modes.iter().map(|(mode, _)| mode.clone()));
+            row
+        });
+        choice.servers = Arc::new(rows.collect());
+        choice
     }
 
     /// Has requests of a declared server's answered by another. Says whether there
@@ -775,6 +938,7 @@ impl Languages {
     ) -> impl Iterator<Item = DocumentJob> + use<> {
         let mut jobs = [None, None, None];
         if !self.servers.is_empty() {
+            let choice = self.choice();
             let document = self.documents.entry(id).or_default();
             let decided = &document.decided;
             let path = path.unwrap_or(Path::new(""));
@@ -790,6 +954,9 @@ impl Languages {
                     enabled,
                 };
                 let serving = self.servers.values().filter_map(|server| {
+                    if choice.skipped.contains(&server.name) {
+                        return None;
+                    }
                     // A server here cannot read another machine's files.
                     let here =
                         !path.as_os_str().is_empty() && crate::remote::Name::of(path).is_none();
@@ -859,6 +1026,11 @@ impl Languages {
 
     /// Has a document closed and opened again with its text as it is.
     pub(crate) fn decide_again(&mut self, buffer: BufferId) {
+        // Programs may have been installed since.
+        *self
+            .choice
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         if let Some(document) = self.documents.get_mut(&buffer) {
             document.decided = Decided::default();
         }
@@ -1201,5 +1373,92 @@ mod tests {
         assert!(settle(&mut languages).is_empty());
         languages.decide_again(id);
         assert_eq!(settle(&mut languages), ["close", "open"]);
+    }
+
+    /// Servers `ty`, `pyrefly` and `pyright` as alternatives, with fake programs in a
+    /// directory of the ones named.
+    fn alternatives(installed: &[&str]) -> (Languages, std::path::PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "vyne-alternatives-{}-{}",
+            std::process::id(),
+            installed.join("-")
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        for program in installed {
+            std::fs::write(directory.join(program), "").unwrap();
+        }
+        let mut languages = Languages::default();
+        for name in ["ty", "pyrefly", "pyright"] {
+            let modes = vec![("python-mode".to_owned(), "python".to_owned())];
+            let command = vec![name.to_owned()];
+            let server =
+                LanguageServer::new(name.to_owned(), command, modes, "", vec![], String::new());
+            languages.declare(server.unwrap());
+        }
+        let names = ["ty", "pyrefly", "pyright"].map(str::to_owned).to_vec();
+        languages.declare_group("python".to_owned(), names);
+        languages.path = Some(directory.clone().into_os_string());
+        (languages, directory)
+    }
+
+    fn started(languages: &mut Languages) -> Vec<String> {
+        let buffer = Buffer::new(Text::from("a"), Default::default());
+        let path = Some(Path::new("/a.py"));
+        let mut jobs =
+            languages.settle(BufferId(1), &buffer, path, Some("python-mode"), true, false);
+        let opened = jobs.find_map(|job| match job {
+            DocumentJob::Open { servers, .. } => Some(servers),
+            _ => None,
+        });
+        let servers = opened.unwrap_or_default();
+        servers
+            .iter()
+            .map(|(server, _)| server.name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_first_alternative_on_the_path_starts_in_the_order_declared() {
+        let (mut languages, directory) = alternatives(&["pyrefly", "pyright"]);
+        assert_eq!(started(&mut languages), ["pyrefly"]);
+        let lines = languages.choice().lines.clone();
+        assert_eq!(
+            lines[0],
+            "python: pyrefly, the first of ty, pyrefly, pyright that is on PATH"
+        );
+        assert_eq!(lines[1], "  ty: not on PATH");
+        assert_eq!(lines[3], "  pyright: on PATH, not run");
+        let servers = languages.choice().servers.clone();
+        let row = |name: &str| servers.iter().find(|row| row[0] == name).unwrap().clone();
+        assert_eq!(row("pyrefly"), ["pyrefly", "pyrefly", "", "python-mode"]);
+        assert_eq!(row("pyright")[2], "alternative");
+        let order = ["pyright", "ty", "pyrefly"].map(str::to_owned).to_vec();
+        languages.declare_group("python".to_owned(), order);
+        assert_eq!(started(&mut languages), ["pyright"]);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_named_alternative_runs_and_all_found_run_when_asked() {
+        let (mut languages, directory) = alternatives(&["ty", "pyright"]);
+        languages.set_group("python", "pyright", false);
+        assert_eq!(started(&mut languages), ["pyright"]);
+        assert!(
+            languages.choice().lines[0].contains("named by the setting python-language-server")
+        );
+        languages.set_group("python", "", true);
+        assert_eq!(started(&mut languages), ["pyright", "ty"]);
+        languages.set_group("python", "missing", false);
+        assert_eq!(started(&mut languages), ["ty"]);
+        assert!(languages.choice().lines[0].starts_with("python: ty, missing is no candidate"));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn none_runs_when_no_alternative_is_on_the_path() {
+        let (mut languages, directory) = alternatives(&[]);
+        assert!(started(&mut languages).is_empty());
+        assert!(languages.choice().lines[0].contains("none of ty, pyrefly, pyright is on PATH"));
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

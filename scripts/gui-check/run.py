@@ -23,7 +23,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUT = ROOT / "target" / "gui-check"
 TOOL = OUT / "imagetool"
-DESIGN = ROOT / "docs" / "design" / "canvas"
+# The canvases are the owner's and are not in every checkout: VYNE_DESIGN_CANVAS says where they are.
+DESIGN = Path(os.environ.get("VYNE_DESIGN_CANVAS") or ROOT / "docs" / "design" / "canvas")
 BASELINE = ROOT / "docs" / "checks" / "gui" / "baseline"
 # Short, because a socket's path may not pass about 100 bytes.
 WORK = Path("/tmp/vgc")

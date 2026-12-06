@@ -145,6 +145,38 @@ fn answer(
         .unwrap_or(1);
     let body = match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/user") => json!({"login": "me"}),
+        ("POST", "/graphql") if body.contains("pullRequests(") => {
+            json!({"data": {"repository": {"pullRequests": {"nodes": [{
+                "number": 7, "isDraft": false, "reviewDecision": "REVIEW_REQUIRED",
+                "headRefName": "feature", "baseRefName": "main",
+                "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}]}}}})
+        }
+        ("GET", "/repos/acme/widgets/issues") => json!([
+            {"number": 88, "title": "Status is \u{1b}[31mslow", "body": "4 s to open.", "state": "open",
+             "user": {"login": "ben"}, "labels": [{"name": "bug"}], "assignees": [{"login": "sam"}],
+             "updated_at": "2026-12-02T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"},
+            {"number": 7, "title": "Fix the bug", "state": "open", "user": {"login": "alice"},
+             "pull_request": {}, "updated_at": "2026-12-01T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"}]),
+        ("GET", "/repos/acme/widgets/issues/88") => json!(
+            {"number": 88, "title": "Status is slow", "body": "4 s to open.", "state": "open",
+             "user": {"login": "ben"}, "labels": [{"name": "bug"}], "assignees": [{"login": "sam"}],
+             "updated_at": "2026-12-02T10:00:00Z", "created_at": "2026-12-01T10:00:00Z"}),
+        ("GET", "/repos/acme/widgets/issues/88/comments") => json!([
+            {"user": {"login": "sam"}, "body": "# Seen\nStatus now runs on a task.", "created_at": "2026-12-02T10:00:00Z"}]),
+        ("POST", "/repos/acme/widgets/issues/88/comments") => json!({"id": 1}),
+        ("GET", "/notifications") => json!([
+            {"id": "5", "reason": "review_requested", "unread": true, "updated_at": "2026-12-05T10:00:00Z",
+             "repository": {"full_name": "acme/widgets"},
+             "subject": {"type": "PullRequest", "title": "Fix the bug", "url": "https://api.github.com/repos/acme/widgets/pulls/7"}},
+            {"id": "6", "reason": "mention", "unread": true, "updated_at": "2026-12-05T09:00:00Z",
+             "repository": {"full_name": "acme/widgets"},
+             "subject": {"type": "Issue", "title": "Status is slow", "url": "https://api.github.com/repos/acme/widgets/issues/88"}}]),
+        ("DELETE", "/notifications/threads/5") => json!({}),
+        ("POST", "/repos/acme/widgets/pulls") => json!({"number": 9}),
+        ("PATCH", "/repos/acme/widgets/issues/88") => json!({}),
+        ("PUT", "/repos/acme/widgets/pulls/7/merge") => json!({"merged": true}),
+        ("DELETE", "/repos/acme/widgets/git/refs/heads/feature") => json!({}),
         ("GET", "/repos/acme/widgets/pulls") => json!([{"number": 7}]),
         ("GET", "/repos/acme/widgets/pulls/7") => json!({
             "title": "Fix \u{1b}[31mthe\u{1b}[0m bug", "body": "Line one\nline two", "user": {"login": "alice"},
@@ -1377,10 +1409,18 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     s.run("C-c C-k");
     assert!(s.text().starts_with("#7"), "{}", s.text());
     assert!(!pending_file(&r).exists());
+    // The text is on disk too, so that a restart finds it.
+    let drafts = std::fs::read_to_string(r.0.join(".git/vyne/forge/drafts.json")).unwrap();
+    assert!(drafts.contains("half"), "{drafts}");
     s.run("c");
     open_asked(&mut s);
     assert!(s.text().contains("\n\nhalf"), "{}", s.text());
     s.run("C-c C-c");
+    assert!(
+        !std::fs::read_to_string(r.0.join(".git/vyne/forge/drafts.json"))
+            .unwrap()
+            .contains("half")
+    );
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
     assert_eq!(
         (
@@ -3117,10 +3157,17 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
         "VYNE_FORGE_TOKEN_GITHUB_COM",
         "vyne-forge / github.com",
         "Nothing is sent until you submit one.",
-        "Vyne takes no token typed or pasted into it",
+        "A token typed with t is hidden as it is typed",
     ] {
         assert!(text.contains(wanted), "{wanted}\n{text}");
     }
+    no_token_anywhere(&s);
+    // A typed token is tried on the forge and kept (here in memory: no test touches the
+    // keychain); it is in no buffer.
+    s.run("t");
+    s.enter(A, TOKEN);
+    s.run("RET");
+    heard_until(&mut s, "Kept in your keychain for me");
     no_token_anywhere(&s);
     s.run("r");
     until_text(&mut s, NAME, "▸ details");
@@ -3140,4 +3187,254 @@ fn the_sign_in_screen_says_what_holds_a_token_without_one_and_r_reads_again() {
     );
     s.run("l");
     until_text(&mut s, NAME, "Sign in to a forge");
+}
+
+fn rows_of(s: &Server, surface: &str, model: &str) -> Vec<String> {
+    s.editor
+        .surfaces()
+        .by_name(surface)
+        .map(|found| {
+            found
+                .shown("table", model)
+                .iter()
+                .map(|one| one.row.text.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn lists_are_read_into_a_store_that_opens_offline_and_a_comment_is_sent_only_when_asked() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-topics");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+    s.run("t");
+    assert_eq!(rows_of(&s, list, "topics"), ["#88"]);
+    let store = r.0.join(".git/vyne/forge/acme-widgets.json");
+    let kept = std::fs::read_to_string(&store).unwrap();
+    assert!(
+        kept.contains("Status is slow") && !kept.contains(TOKEN),
+        "{kept}"
+    );
+
+    // The issue, from the store and then as the forge has it.
+    s.run("RET");
+    s.settle();
+    until(&mut s, |s| {
+        buffer_text(s, "*forge: #88*").is_some_and(|text| text.contains("runs on a task"))
+    });
+    let text = buffer_text(&s, "*forge: #88*").unwrap();
+    assert!(text.starts_with("#88  Status is slow  open"), "{text}");
+    assert!(text.contains("  # Seen"), "{text}");
+
+    let posts = |bodies: &Mutex<Vec<Sent>>| {
+        let all = bodies.lock().unwrap();
+        all.iter()
+            .filter(|(method, path, _)| method == "POST" && path.ends_with("/comments"))
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(posts(&bodies).is_empty());
+    // A comment kept with C-c C-k is a draft on disk, and comes back; C-c C-c sends it.
+    s.run("c");
+    open_asked(&mut s);
+    s.enter(A, "Tried it.");
+    s.run("C-c C-k");
+    let drafts = r.0.join(".git/vyne/forge/drafts.json");
+    assert!(
+        std::fs::read_to_string(&drafts)
+            .unwrap()
+            .contains("Tried it.")
+    );
+    assert!(posts(&bodies).is_empty());
+    s.run("c");
+    open_asked(&mut s);
+    assert!(s.text().contains("\nTried it."), "{}", s.text());
+    s.run("C-c C-c");
+    until(&mut s, |_| !posts(&bodies).is_empty());
+    assert!(
+        posts(&bodies)[0].contains("Tried it."),
+        "{:?}",
+        posts(&bodies)
+    );
+    until(&mut s, |_| {
+        !std::fs::read_to_string(&drafts)
+            .unwrap()
+            .contains("Tried it.")
+    });
+}
+
+#[test]
+fn notifications_are_marked_done_and_a_merge_is_edited_asked_and_sent_with_the_head_seen() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-merge");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+
+    // The notifications: what needs you is above the updates, and d takes one away.
+    s.run("N");
+    let notes = "*forge: notifications*";
+    until(&mut s, |s| rows_of(s, notes, "notes").len() == 4);
+    let rows = rows_of(&s, notes, "notes");
+    assert!(rows[1].contains("review requested"), "{rows:?}");
+    s.run("d");
+    until(&mut s, |s| rows_of(s, notes, "notes").len() == 2);
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(method, path, _)| method == "DELETE" && path == "/notifications/threads/5")
+    );
+    s.run("q");
+
+    // The merge: nothing is sent until the message was edited and the question answered.
+    let puts = |bodies: &Mutex<Vec<Sent>>| {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(method, path, _)| method == "PUT" && path.ends_with("/merge"))
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    s.run("M");
+    s.run("m");
+    until(&mut s, |s| {
+        buffer_text(s, "FORGE_EDITMSG").is_some_and(|text| text.contains("Fix the bug (#7)"))
+    });
+    assert!(
+        buffer_text(&s, "FORGE_EDITMSG")
+            .unwrap()
+            .contains("Fix the bug (#7)")
+    );
+    s.run("C-c C-c");
+    assert!(puts(&bodies).is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| !puts(&bodies).is_empty());
+    let sent: Value = serde_json::from_str(&puts(&bodies)[0]).unwrap();
+    assert_eq!(sent["sha"], "c3");
+    assert_eq!(sent["merge_method"], "merge");
+    assert_eq!(sent["commit_title"], "Fix the bug (#7)");
+}
+
+#[test]
+fn a_pull_request_is_begun_from_the_branch_and_an_issue_is_closed_only_after_asking() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-create");
+    let mut s = server_for(&r, &url);
+    s.run("C-x g");
+    s.heard();
+    s.run("N");
+    let list = "*forge: acme/widgets*";
+    until(&mut s, |s| rows_of(s, list, "topics") == ["#7"]);
+    let sent = |bodies: &Mutex<Vec<Sent>>, method: &str, path: &str| {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, p, _)| m == method && p == path)
+            .map(|(_, _, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    s.run("c");
+    open_asked(&mut s);
+    let text = buffer_text(&s, "FORGE_EDITMSG").unwrap();
+    assert!(text.contains("not pushed as it is: push first"), "{text}");
+    assert!(text.contains("Base: main\nDraft: no"), "{text}");
+    s.run("C-c C-c");
+    s.settle();
+    let heard = s.heard();
+    assert!(
+        heard.iter().any(|line| line.contains("push it first")),
+        "{heard:?}"
+    );
+    git(&r, &["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+    s.run("C-c C-c");
+    assert!(sent(&bodies, "POST", "/repos/acme/widgets/pulls").is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        !sent(&bodies, "POST", "/repos/acme/widgets/pulls").is_empty()
+    });
+    let made: Value =
+        serde_json::from_str(&sent(&bodies, "POST", "/repos/acme/widgets/pulls")[0]).unwrap();
+    assert_eq!(
+        (
+            made["head"].as_str(),
+            made["base"].as_str(),
+            made["title"].as_str()
+        ),
+        (Some("feature"), Some("main"), Some("feature"))
+    );
+    assert_eq!(made["draft"], false);
+
+    // An issue is closed from its own screen, and not before the question is answered.
+    s.run("t");
+    s.run("RET");
+    until(&mut s, |s| {
+        buffer_text(s, "*forge: #88*").is_some_and(|text| text.contains("runs on a task"))
+    });
+    s.run("x");
+    assert!(sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88").is_empty());
+    s.run("y e s RET");
+    until(&mut s, |_| {
+        !sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88").is_empty()
+    });
+    assert_eq!(
+        sent(&bodies, "PATCH", "/repos/acme/widgets/issues/88")[0],
+        r#"{"state":"closed"}"#
+    );
+}
+
+#[test]
+fn an_agent_drafts_comments_on_the_lines_of_the_diff_into_the_pending_review_and_sends_nothing() {
+    let Some(program) = std::fs::canonicalize(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/debug/fake-acp-agent"),
+    )
+    .ok() else {
+        eprintln!("fake-acp-agent is not built: cargo build -p vyne-acp --bin fake-acp-agent");
+        return;
+    };
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-agent");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    s.eval(&format!(
+        "(acp-define-agent! \"fake\" \"{}\" (list \"1\") #t) (set! vc-review-agent-name \"fake\")",
+        program.display()
+    ))
+    .unwrap();
+    s.run("i");
+    s.run("n o RET");
+    assert!(!pending_file(&r).exists());
+    s.run("i");
+    s.run("y e s RET");
+    heard_until(&mut s, "drafted 1 comment, 1 left out");
+    // The comment is in the pending file, marked as the agent's; the other was not on a line.
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"].as_array().unwrap().len(), 1, "{kept}");
+    let comment = &kept["comments"][0];
+    assert_eq!(
+        (
+            comment["path"].as_str(),
+            comment["line"].as_u64(),
+            comment["side"].as_str()
+        ),
+        (Some("src/lib.rs"), Some(2), Some("RIGHT"))
+    );
+    assert!(comment["by"].as_str().unwrap().contains("fake"), "{kept}");
+    // It shows as the agent's, and nothing was sent to the forge.
+    let text = until_text(&mut s, "*vc-diff: #7*", "drafted, on");
+    assert!(text.contains("is that meant"), "{text}");
+    assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
 }

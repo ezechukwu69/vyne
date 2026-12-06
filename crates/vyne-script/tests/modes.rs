@@ -40,7 +40,8 @@ fn a_file_s_name_chooses_its_mode() {
         ("/a.md", "markdown-mode"),
         ("/a.txt", "text-mode"),
         ("/init.scm", "scheme-mode"),
-        ("/Makefile", "fundamental-mode"),
+        ("/a.unknown", "fundamental-mode"),
+        ("/Makefile", "make-mode"),
     ] {
         visit(&mut s, path, "");
         s.settle();
@@ -548,4 +549,35 @@ fn hooks_that_set_one_another_off_are_stopped() {
     s.define("runs", "(message! cx (number->string *runs*))");
     s.run("M-x r u n s RET");
     assert_eq!(s.heard(), ["16"]);
+}
+
+#[test]
+fn language_health_lists_each_language_with_its_grammar_and_servers() {
+    let mut s = Server::new();
+    s.eval(
+        "(define-language-server! \"fake-sh\" (list \"vyne-no-such-program\")
+           (list (list \"sh-mode\" \"shellscript\")) (list))",
+    )
+    .unwrap();
+    s.run("M-x l a n g u a g e - h e a l t h RET");
+    s.run("C-x b * l a n g u a g e - h e a l t h * RET");
+    let text = s.text();
+    let line = |title: &str| {
+        let found = text.lines().find(|line| line.starts_with(title));
+        found
+            .unwrap_or_else(|| panic!("no line for {title} in:\n{text}"))
+            .to_owned()
+    };
+    assert!(line("Rust ").contains("rust (yes)"), "{text}");
+    assert!(line("Rust ").contains("rust-analyzer"), "{text}");
+    assert!(line("Shell ").contains("fake-sh (not installed)"), "{text}");
+    assert!(
+        line("HTML ").contains("html (built when first opened)"),
+        "{text}"
+    );
+    assert!(
+        line("Zig ").contains("zig (built when first opened)"),
+        "{text}"
+    );
+    assert!(line("Python ").contains("pyright"), "{text}");
 }

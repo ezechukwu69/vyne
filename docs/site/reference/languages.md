@@ -2,6 +2,20 @@
 
 # Scheme functions: languages
 
+## `%declare-language-server-group!`
+
+```scheme
+(%declare-language-server-group! name servers)
+```
+
+Tell the core which declared language servers are alternatives for one language: see define-language-server-group!.
+
+Example:
+
+```scheme
+(lambda () (%declare-language-server-group! "python" (list "ty" "pyright")))
+```
+
 ## `%disable-language-server-features!`
 
 ```scheme
@@ -198,6 +212,20 @@ Example:
 (define-language-server! "zls" (list "zls") (list (list "zig-mode" "zig")) (list "build.zig"))
 ```
 
+## `define-language-server-group!`
+
+```scheme
+(define-language-server-group! name servers)
+```
+
+Declare language servers, by name, as alternatives for one language, in the order they are tried, in place of any group of the name. Declare the servers first. Only the first whose program is on the path runs; the setting NAME-language-server names one outright, and NAME-language-servers-together, if true, runs every one found. Define both settings with define-setting for a group of your own. The command list-language-servers says which ran and why.
+
+Example:
+
+```scheme
+(define-language-server-group! "python" (list "pyrefly" "ty"))
+```
+
 ## `define-linter!`
 
 ```scheme
@@ -294,6 +322,34 @@ Example:
 
 ```scheme
 (if (language-server-buffer? cx) (ask-language-server! cx "hover" "show-it"))
+```
+
+## `language-server-choices`
+
+```scheme
+(language-server-choices cx)
+```
+
+Return lines saying, for each language with several servers declared by define-language-server-group!, which of them run and why, then each candidate and whether it runs. None if there is no group.
+
+Example:
+
+```scheme
+(for-each (lambda (line) (message! cx line)) (language-server-choices cx))
+```
+
+## `language-servers`
+
+```scheme
+(language-servers cx)
+```
+
+Return a list for each declared language server: its name, its program, "alternative" if it is a group's candidate that is not run or else an empty string, then the major modes it serves.
+
+Example:
+
+```scheme
+(for-each (lambda (row) (message! cx (car row))) (language-servers cx))
 ```
 
 ## `override-language-server-settings!`

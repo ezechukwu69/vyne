@@ -112,8 +112,34 @@
     (unless (null? data)
       (message! cx (string-append "Installed the grammar " (car data))))))
 
+;; Where a grammar comes from: declared with grammar-source!, or else Vyne's catalogue
+;; of Helix's languages. False if neither knows it.
+(define (%grammar-source name)
+  (or (hash-try-get %grammar-sources name)
+      (let ([found (%catalogued-grammar name)]) (and (not (null? found)) found))))
+
+;; The grammars being built because a file wanted them, so each is built once.
+(define %grammars-building (list))
+
+;; A file of a language whose grammar is not there yet: load it if it was built
+;; before, or else build it beside the editor.
+(define (%grammar-for-file cx)
+  (define name (buffer-setting cx 'grammar))
+  (define source (and (not (equal? name ""))
+                      (not (member name (grammar-names)))
+                      (not (member name %grammars-building))
+                      (%grammar-source name)))
+  (when source
+    (unless (or (%load-built-grammar! (%grammar-directory) name
+                                      (car source) (cadr source) (caddr source))
+                (not (setting 'grammar-fetching)))
+      (set! %grammars-building (cons name %grammars-building))
+      (%install-beside cx name source))))
+
+(add-hook! "file-opened-hook" "grammar" %grammar-for-file)
+
 (define-command "install-grammar" "syntax"
-  "Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source!, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory."
+  "Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source! or of Vyne's catalogue, which a file of its language fetches by itself, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory."
   "M-x i n s t a l l - g r a m m a r RET"
   (lambda (cx)
     (define answer (prompt-answer cx))
@@ -131,8 +157,8 @@
          [(null? words) (message! cx "No grammar named")]
          [(> (length words) 1)
           (%install-beside cx (word 0) (list (word 1) (word 2) (word 3)))]
-         [(hash-try-get %grammar-sources (word 0))
-          (%install-beside cx (word 0) (hash-try-get %grammar-sources (word 0)))]
+         [(%grammar-source (word 0))
+          (%install-beside cx (word 0) (%grammar-source (word 0)))]
          [else
           (message! cx (string-append "No source is declared for " (word 0)
                                       ": give a directory or address after the name"))])])))

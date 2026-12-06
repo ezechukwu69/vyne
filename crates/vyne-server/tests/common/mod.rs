@@ -49,12 +49,15 @@ impl Drop for Directory {
 
 /// Starts a server kept from the user's own state: what it remembers, such as the
 /// projects its files are in, goes to a directory of this test program's own.
-pub fn isolated(options: Options) -> io::Result<Server> {
+pub fn isolated(mut options: Options) -> io::Result<Server> {
     static STATE: std::sync::Once = std::sync::Once::new();
     STATE.call_once(|| {
         let state = std::env::temp_dir().join(format!("vyne-state-{}", std::process::id()));
         vyne_core::keep_state_in(state);
     });
+    // No grammar is fetched for the files tests open.
+    let scheme = options.scheme.take().unwrap_or_default();
+    options.scheme = Some(format!("(set-setting! 'grammar-fetching #f)\n{scheme}"));
     Server::start(options)
 }
 

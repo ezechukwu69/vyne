@@ -178,6 +178,8 @@ pub(crate) struct NewComment {
     pub start_line: Option<u64>,
     pub start_side: Option<String>,
     pub body: String,
+    /// The agent that drafted it, or empty for the user's own.
+    pub by: String,
 }
 
 /// A reply to a thread, named by the thread and the number of its first comment.
@@ -210,6 +212,11 @@ pub(crate) struct Listed<T> {
 /// Gitea (R3) implement the same trait. Every method waits for the network, so it is
 /// called in a task. A forge says plainly what it lacks.
 pub(crate) trait Forge {
+    /// The backend of issues, pull requests and notifications (`topics.rs`), which only
+    /// GitHub has yet.
+    fn github(&self) -> Option<&GitHub> {
+        None
+    }
     /// The login of whoever the token is for.
     fn login(&self) -> Result<String, String>;
     /// The number of the open pull request whose head is the branch, if any.
@@ -397,6 +404,7 @@ pub(crate) struct Located {
     pub branch: String,
     /// The branch on the remote it follows, else its own name.
     pub upstream: String,
+    pub remote: String,
 }
 
 fn git_line(root: &Path, arguments: &[&str]) -> Option<String> {
@@ -405,7 +413,7 @@ fn git_line(root: &Path, arguments: &[&str]) -> Option<String> {
     Some(said).filter(|said| !said.is_empty())
 }
 
-fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
+pub(crate) fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
     let branch = git_line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
     let config = |key: &str| {
         (!branch.is_empty())
@@ -437,6 +445,7 @@ fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
         kind,
         branch,
         upstream,
+        remote,
     })
 }
 
@@ -559,6 +568,47 @@ fn not_signed_in(host: &str, kind: &str) -> String {
     )
 }
 
+/// Tries a token that was typed and, if the forge knows whose it is, keeps it in the
+/// system keychain (under a test base, in memory instead). Says who it is for. The token
+/// is in no message: an error from the forge is cleaned of it first.
+pub(crate) fn keep_token(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+    typed: &str,
+) -> Result<String, String> {
+    let token = typed.trim();
+    if token.is_empty() || token.len() > 512 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(
+            "that is not a token: it has no spaces and no other letters than ASCII".to_owned(),
+        );
+    }
+    let (located, forge) = connect_as(root, hosts, base, Some(token.to_owned()))?;
+    let login = forge
+        .login()
+        .map_err(|error| error.replace(token, "(the token)"))?;
+    if base.is_empty() {
+        keep_in_keychain(&located.repo.host, token)?;
+    } else {
+        *TEST_TOKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.to_owned());
+    }
+    Ok(login)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn keep_in_keychain(host: &str, token: &str) -> Result<(), String> {
+    keyring::Entry::new(SERVICE, host)
+        .and_then(|entry| entry.set_password(token))
+        .map_err(|error| format!("the keychain would not keep it: {error}"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn keep_in_keychain(_: &str, _: &str) -> Result<(), String> {
+    Err("this system has no keychain to keep it in: set the variable instead".to_owned())
+}
+
 /// What a forge's own tool is run as to sign in.
 fn login_command(host: &str, kind: &str) -> String {
     match kind {
@@ -569,7 +619,21 @@ fn login_command(host: &str, kind: &str) -> String {
 }
 
 /// The forge of a repository's remote, with the token it is asked with.
-fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn Forge>), String> {
+pub(crate) fn connect(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+) -> Result<(Located, Box<dyn Forge>), String> {
+    connect_as(root, hosts, base, None)
+}
+
+/// As `connect`, with a token typed to be tried before it is kept.
+fn connect_as(
+    root: &Path,
+    hosts: &str,
+    base: &str,
+    typed: Option<String>,
+) -> Result<(Located, Box<dyn Forge>), String> {
     let located = locate(root, hosts)?;
     let testing = !base.is_empty();
     if testing && !loopback(base) {
@@ -578,7 +642,10 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
                 .to_owned(),
         );
     }
-    let token = token_for(&located.repo.host, located.kind, testing)?;
+    let token = match typed {
+        Some(token) => token,
+        None => token_for(&located.repo.host, located.kind, testing)?,
+    };
     if matches!(located.kind, "forgejo" | "gitea") {
         if located.repo.owner.contains('/') {
             return Err(format!(
@@ -628,11 +695,11 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
     Ok((located, Box::new(github)))
 }
 
-struct GitHub {
-    rest: String,
+pub(crate) struct GitHub {
+    pub(crate) rest: String,
     graphql: String,
     token: String,
-    repo: Repo,
+    pub(crate) repo: Repo,
     login: OnceLock<String>,
 }
 
@@ -670,7 +737,6 @@ fn answer(response: Response) -> Result<Value, String> {
             .map(|(_, value)| value.as_str())
     };
     match response.status {
-        // Some calls that start work (a re-run) answer 201 with nothing in the body.
         200..=299 if response.body.is_empty() => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| "GitHub's answer could not be read".to_owned()),
@@ -754,7 +820,7 @@ pub(crate) fn paged(
 }
 
 impl GitHub {
-    fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
+    pub(crate) fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
         let headers = [
             ("authorization".to_owned(), format!("Bearer {}", self.token)),
             (
@@ -775,16 +841,16 @@ impl GitHub {
         .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
-    fn get(&self, path: &str) -> Result<Value, String> {
+    pub(crate) fn get(&self, path: &str) -> Result<Value, String> {
         self.send("GET", &format!("{}{path}", self.rest), "")
     }
 
-    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+    pub(crate) fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
         self.send("POST", &format!("{}{path}", self.rest), &body.to_string())
     }
 
     /// A GraphQL query or mutation. Its values are variables, never part of its text.
-    fn graph(&self, query: &str, variables: &Value) -> Result<Value, String> {
+    pub(crate) fn graph(&self, query: &str, variables: &Value) -> Result<Value, String> {
         let body = json!({"query": query, "variables": variables});
         let got = self.send("POST", &self.graphql, &body.to_string())?;
         if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
@@ -798,13 +864,18 @@ impl GitHub {
         Ok(got)
     }
 
-    fn prefix(&self) -> String {
+    pub(crate) fn prefix(&self) -> String {
         format!("/repos/{}/{}", self.repo.owner, self.repo.name)
     }
 
     /// The items of a list that comes in pages of `per`, up to `most`, and whether more
     /// were left.
-    fn pages(&self, path: &str, per: usize, most: usize) -> Result<(Vec<Value>, bool), String> {
+    pub(crate) fn pages(
+        &self,
+        path: &str,
+        per: usize,
+        most: usize,
+    ) -> Result<(Vec<Value>, bool), String> {
         paged(|path| self.get(path), path, per, most)
     }
 
@@ -989,6 +1060,10 @@ fn github_merge(got: &Value) -> Merge {
 }
 
 impl Forge for GitHub {
+    fn github(&self) -> Option<&GitHub> {
+        Some(self)
+    }
+
     fn login(&self) -> Result<String, String> {
         if let Some(login) = self.login.get() {
             return Ok(login.clone());
@@ -1662,7 +1737,7 @@ fn keeps_viewed(kind: &str) -> bool {
 }
 
 /// A call that waits for the network may only be made in a task.
-fn in_task(name: &str) -> Result<(), String> {
+pub(crate) fn in_task(name: &str) -> Result<(), String> {
     if crate::tasks::on_task() {
         Ok(())
     } else {
@@ -1672,7 +1747,7 @@ fn in_task(name: &str) -> Result<(), String> {
     }
 }
 
-fn root_of(root: &str) -> Result<&Path, String> {
+pub(crate) fn root_of(root: &str) -> Result<&Path, String> {
     let path = Path::new(root);
     if path.is_absolute() {
         Ok(path)
@@ -1716,7 +1791,7 @@ fn unix_of(time: &str) -> Option<i64> {
 
 /// How long before `now` (seconds since 1970) a time was, in a few words; its date when it
 /// is a month or more ago, or when it is not a time.
-fn ago(created: &str, now: i64) -> String {
+pub(crate) fn ago(created: &str, now: i64) -> String {
     let date = || created.chars().take(10).collect::<String>();
     let Some(then) = unix_of(created) else {
         return date();
@@ -1748,6 +1823,7 @@ pub(crate) fn register(engine: &mut Engine) {
             kind,
             branch,
             upstream,
+            ..
         } = found;
         Ok::<_, String>(vec![
             kind.to_owned(),
@@ -1850,6 +1926,14 @@ pub(crate) fn register(engine: &mut Engine) {
                 ..Check::default()
             })?;
             Ok::<_, String>(digest(&clean(&log)))
+        },
+    );
+    // Tries a token that was typed, and keeps it in the keychain; says whose it is.
+    engine.register_fn(
+        "forge-keep-token",
+        |root: String, hosts: String, base: String, token: String| {
+            in_task("forge-keep-token")?;
+            keep_token(root_of(&root)?, &hosts, &base, &token)
         },
     );
     // Starts failed checks again, given their ids and pages in turn; says what was started.
@@ -2018,6 +2102,7 @@ pub(crate) fn register(engine: &mut Engine) {
                                 start,
                                 c.start_side.unwrap_or_default(),
                                 clean(&c.body),
+                                clean(&c.by),
                             ],
                         );
                     }
@@ -2076,6 +2161,7 @@ pub(crate) fn register(engine: &mut Engine) {
                             Some(field(5)?)
                         },
                         body: field(6)?,
+                        by: String::new(),
                     })
                 }
                 "reply" => now.add_reply(Reply {

@@ -55,8 +55,9 @@ orchestrator's key). It stays in Rust: it is never given to Scheme, a setting, a
 a log, and goes only in the `Authorization` header of a request to the forge's own API
 host over https (GitLab as `Authorization: Bearer`, which serves personal and OAuth
 tokens; Forgejo and Gitea as `Authorization: token`). H1's errors hold no header value, and the backend also takes the token
-out of what a server says. The order is now an environment variable (`VYNE_FORGE_TOKEN_HOST`, with dots as underscores, for any host; `GH_TOKEN` and `GITHUB_TOKEN` for github.com only, `GITLAB_TOKEN` for gitlab.com only), then the tool, then the keychain. There is no command to store a token: Vyne has no secret
-prompt, so a pasted token is not taken (the sign-in screen says so). Only the tool's sign-in, a variable or a keychain entry made by hand (`security add-generic-password -s vyne-forge -a HOST -w` on macOS) works. The tests ask a
+out of what a server says. The order is now an environment variable (`VYNE_FORGE_TOKEN_HOST`, with dots as underscores, for any host; `GH_TOKEN` and `GITHUB_TOKEN` for github.com only, `GITLAB_TOKEN` for gitlab.com only), then the tool, then the keychain. `t` on the sign-in screen asks for a token with a hidden prompt (`prompt-secret!`), tries it on the forge
+(`forge-keep-token`, in a task: only if the forge says whose it is is it kept) and keeps it in the keychain; it is in no
+buffer, setting or log, and an error from the forge is cleaned of it. A keychain entry made by hand (`security add-generic-password -s vyne-forge -a HOST -w` on macOS), a variable or the tool's sign-in work as before. The tests ask a
 server on this machine with a token set by `%forge-test-token!`, which is used for no
 other server, and never touch `gh` or the keychain; `vc-forge-base` (a variable, not a
 setting) names that server and is refused unless it is on this machine.
@@ -293,3 +294,37 @@ All are reads, GET only; nothing is sent but by submitting. The token stays in R
 - **Batch** (`B` on a suggestion, `C-c C-a` applies). The same checks as `a` (`suggest.rs`, unchanged) apply to the batch as one.
 - **Sign-in** (`*vc-signin: HOST*`, when no token is found): says what holds a token (the tool, the
   variable names, the keychain entry) without ever reading one out; `r` reads again, `q` leaves.
+
+## Issues, pull requests and notifications (M26: R5, R6)
+
+For users: [vc.md](../site/vc.md#issues-pull-requests-and-notifications). GitHub only; GitLab, Forgejo and Gitea
+have their review (R2, R3) but no lists, issues or notifications yet, and say so.
+
+| File | Holds |
+|---|---|
+| `vyne-script/src/topics.rs` | The local store, the GitHub calls of R5 and R6, and the functions Scheme calls (`forge-cached`, `forge-refresh`, `forge-topic`, `forge-act`, `forge-draft`, `forge-pull-draft`, `forge-merge-facts`, `forge-checkout`) |
+| `vyne-script/src/review_agent.rs` | R7: `forge-agent-review` |
+| `vyne-script/packages/vc/vc.scm` | The section "Issues, pull requests and notifications (M26)": the list `*forge: OWNER/REPO*`, a topic `*forge: #N*`, `*forge: notifications*`, the composer `FORGE_EDITMSG` |
+
+**The store** is `<git-common-dir>/vyne/forge/OWNER-REPO.json` (a worktree shares it) and `drafts.json`
+beside it, written with mode 600 by `pending::write_private`, never holding a token. A read is incremental: issues and pull
+requests by REST `since` (updated first, the first read only what is open), checks, review state, head and base of the open pull
+requests by one GraphQL query. Opening the list reads only the store, so it works offline and never waits for the network; `g`
+reads what changed, in a task. A forge's text is cleaned (`clean`) on its way into the store, so a control sequence in a title
+cannot reach a buffer.
+
+**Writes** (`forge-act`) are only ever the result of a key: an issue, a comment, an edit, close or reopen, labels, assignees,
+reviewers, a pull request, a merge, the deletion of its branch, and a notification's done, read or mute. A merge sends the head
+that was shown (`sha`), so GitHub refuses it if the branch moved; Vyne asks, in words, "Vyne can't undo a merge". A text being
+written is a draft on disk (`C-c C-k` keeps it; a failed send keeps it; so do the review comments' composers, key `review ...`).
+A pull request is not pushed by Vyne: with the branch not on the remote as it is here, `C-c C-c` says push first.
+
+**Checking out** (`o`, `b`) fetches `refs/pull/N/head` into `pr-N` (never forced) with the hardened remote command
+(`pr-fetch`, as `fetch` is) and switches to it.
+
+**Agent review** (R7, `i` in a review): the agent is run headless (`vyne_acp::board::VyneAcp::run`: nobody can be asked, so
+each request of its own is refused, no file or terminal API is offered) with the changes as text and no tool; asking is a
+yes/no question first, as the changes leave the machine. Its answer is untrusted: it is read as JSON, each comment is cleaned,
+cut to 2000 characters and kept only if it is on a line the patch shows (`places`), at most 30; they go into the pending review
+with `by` set to the agent, which the review shows as "A AGENT drafted". The agent has no way to submit: `forge-submit` is only
+a key of the user's. `vc-review-agent-name` names the agent (else the first installed).

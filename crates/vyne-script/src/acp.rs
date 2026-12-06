@@ -106,6 +106,17 @@ fn configs() -> Vec<Config> {
     held.get_or_insert_with(registry::defaults).clone()
 }
 
+/// The configured agent of a name, or the first one on the PATH if the name is empty.
+pub(crate) fn config_named(name: &str) -> Option<Config> {
+    let all = configs();
+    if name.is_empty() {
+        all.into_iter()
+            .find(|config| registry::on_path(&config.command))
+    } else {
+        all.into_iter().find(|config| config.name == name)
+    }
+}
+
 fn agent(id: isize) -> Result<Arc<Agent>, String> {
     u64::try_from(id)
         .ok()

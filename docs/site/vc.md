@@ -700,6 +700,43 @@ only if it is yours and nobody else can write it), else a token kept in the keyc
 - Your comments, replies and summary go as one review, as comment, approval or request for
   changes; a reply to a review's own text is a comment on the pull request.
 
+### Issues, pull requests and notifications
+
+On GitHub, `N` in the status buffer opens `*forge: OWNER/REPO*`: the pull requests and issues of
+the repository, read from a store in `.git/vyne/forge`, so that it opens at once and works with no
+network (the screen says how old it is). Nothing is read from the forge until you press `g`, and
+that happens in a task, so typing is never held. GitLab, Forgejo and Gitea have the review above but
+no lists yet.
+
+| Key | Does |
+|---|---|
+| `RET` | Open the issue or pull request: its text, labels, assignees and comments |
+| `t` | Switch between pull requests and issues |
+| `f` | Open ones, closed ones, all |
+| `m` | Only yours: written by, assigned to or asked of you |
+| `/`, `S` | Filter the rows by text (in the store, not on the forge), and sort |
+| `c`, `i` | Write a pull request from the current branch, or an issue |
+| `o` | Check out a pull request into `pr-N` (fetched, never forced) |
+| `R`, `M` | Review the pull request, or merge it |
+| `N` | Your notifications: what needs you above the updates; `d` done, `r` read, `m` mute, `u` unread only |
+| `g` | Read what changed from the forge |
+
+In an issue or pull request: `c` comment, `l` labels, `a` assignees, `v` reviewers, `e` edit, `x`
+close or reopen (asks), `o` its page, `R` review, `b` check out, `M` merge. A text is written in a
+buffer where `C-c C-c` sends and `C-c C-k` keeps it as a draft, which comes back, also after a
+restart, when you write at the same place. Nothing is sent without a key of yours; a pull request,
+a merge (which also asks, and cannot be undone, and is sent for the commit you saw) and closing ask
+a question first. Vyne does not push: a pull request needs its branch on the remote. A comment, a
+title or a name from the forge has its control sequences removed before it is shown.
+
+The notifications need a classic token or `gh`'s sign-in: a fine-grained token cannot read them.
+They are read when you open the screen and with `g`; they are not polled.
+
+An agent can draft a review: `i` in a review asks first, as the changes are sent to it, then runs
+your ACP agent (the first installed one, or the one `vc-review-agent-name` names) with no tool and no
+way to the forge. Its comments go into your pending review marked "A agent drafted", only on lines
+the diff shows; you send or drop them like your own (`d` drops).
+
 ### Suggestions
 
 `S` suggests a change. On an added or an unchanged line (or a region of them, in one file)
