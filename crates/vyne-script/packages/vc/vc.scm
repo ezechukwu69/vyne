@@ -6304,8 +6304,16 @@
     [else view]))
 
 ;; The text of a composer that was cancelled, with the place it was for: it comes back when
-;; a composer is opened for the same place.
+;; a composer is opened for the same place, also after a restart (the forge store's drafts).
 (define vc-review-kept (hash))
+
+(define (vc-review-draft-key name key) (string-append "review " (to-string name) " " key))
+(define (vc-review-draft cx name key)
+  (with-handler (lambda (failure) "")
+                (forge-draft (hash-ref (hash-ref vc-reviews name) "root") (vc-review-draft-key name key))))
+(define (vc-review-draft! cx name key text)
+  (with-handler (lambda (failure) #f)
+                (forge-draft! (hash-ref (hash-ref vc-reviews name) "root") (vc-review-draft-key name key) text)))
 
 (define (vc-review-compose! cx kind data heading initial)
   (vc-review-compose-in! cx (buffer-name cx) kind data heading initial))
@@ -6314,8 +6322,11 @@
   (define key (string-append kind " " (to-string data)))
   (define existing (buffer-id cx "REVIEW_EDITMSG"))
   (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define persisted (vc-review-draft cx name key))
   (define text
-    (if (equal? (hash-try-get vc-review-kept "key") key) (hash-ref vc-review-kept "text") initial))
+    (cond [(equal? (hash-try-get vc-review-kept "key") key) (hash-ref vc-review-kept "text")]
+          [(not (equal? persisted "")) persisted]
+          [else initial]))
   (define path
     (vc-git-write-message
      (hash-ref (hash-ref vc-reviews name) "root") "REVIEW_EDITMSG"
@@ -6955,6 +6966,7 @@
        [else
         (when (equal? (hash-try-get vc-review-kept "key") (hash-try-get state "key"))
           (set! vc-review-kept (hash)))
+        (vc-review-draft! cx name (hash-try-get state "key") "")
         (vc-review-compose-close! cx)
         (vc-review-put! name "notice" "")
         (vc-review-draw! cx name)
@@ -6976,7 +6988,8 @@
     (define text (vc-review-compose-text cx))
     (define key (hash-try-get vc-review-compose-state "key"))
     (when (and key text (not (equal? text "")))
-      (set! vc-review-kept (hash "key" key "text" text)))
+      (set! vc-review-kept (hash "key" key "text" text))
+      (vc-review-draft! cx (hash-ref vc-review-compose-state "review") key text))
     (vc-review-compose-close! cx)
     (message! cx (if (and text (not (equal? text ""))) "Cancelled: the text is kept for the next time you write here" "Cancelled"))))
 

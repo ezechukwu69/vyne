@@ -1406,10 +1406,18 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     s.run("C-c C-k");
     assert!(s.text().starts_with("#7"), "{}", s.text());
     assert!(!pending_file(&r).exists());
+    // The text is on disk too, so that a restart finds it.
+    let drafts = std::fs::read_to_string(r.0.join(".git/vyne/forge/drafts.json")).unwrap();
+    assert!(drafts.contains("half"), "{drafts}");
     s.run("c");
     open_asked(&mut s);
     assert!(s.text().contains("\n\nhalf"), "{}", s.text());
     s.run("C-c C-c");
+    assert!(
+        !std::fs::read_to_string(r.0.join(".git/vyne/forge/drafts.json"))
+            .unwrap()
+            .contains("half")
+    );
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
     assert_eq!(
         (
