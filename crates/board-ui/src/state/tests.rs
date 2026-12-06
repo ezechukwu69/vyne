@@ -577,8 +577,37 @@ fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
         matches!(jobs.as_slice(), [Job::Start { remote: None, .. }]),
         "{jobs:?}"
     );
-    // o asks for a card's host, sends it, and refuses one ssh would read as an option.
+    // o asks the host for the machines, then offers them in a menu: its default, this
+    // machine, each machine listed and a typed host.
     press(&mut s, "o");
+    assert_eq!(s.take_jobs(), [Job::Machines(CardId(1))]);
+    let machines = vec![crate::Machine {
+        host: "tailscale:vps".into(),
+        name: "vps".into(),
+        what: "tailscale ssh".into(),
+    }];
+    s.apply(Reply::Machines(CardId(1), machines));
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("{:?}", s.mode)
+    };
+    assert_eq!(menu.items.len(), 4, "{:?}", menu.items);
+    assert!(
+        menu.items[2].starts_with("tailscale:vps  vps"),
+        "{:?}",
+        menu.items
+    );
+    press(&mut s, "v p s enter");
+    let jobs = s.take_jobs();
+    assert!(
+        matches!(jobs.as_slice(), [Job::Call { tool: "board.set_host", args, .. }] if args["host"] == "tailscale:vps"),
+        "{jobs:?}"
+    );
+    // Its last item types one, and a host ssh would read as an option is refused.
+    press(&mut s, "o");
+    s.take_jobs();
+    s.apply(Reply::Machines(CardId(1), vec![]));
+    press(&mut s, "o t h e r");
+    press(&mut s, "enter");
     assert!(matches!(s.mode, Mode::Typing(Target::Host(_), _)));
     press(&mut s, "ctrl-u");
     type_text(&mut s, "-oProxyCommand=x");

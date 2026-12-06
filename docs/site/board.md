@@ -76,8 +76,9 @@ takes one (`ssh:name`, `tailscale:name`, `user@name` or a name of your `~/.ssh/c
 is cloned there by its folder's name, when it is not there yet, and the agent runs in it
 over `ssh -t`. The agents the Board starts by itself for waiting cards go there too.
 
-Each card can name its own host: `o` in a card's panel asks for it (`ssh:name`,
-`tailscale:name`, `user@name`, a name of your `~/.ssh/config`, or `local` for this machine),
+Each card can name its own host: `o` in a card's panel opens a menu of the machines, the
+hosts of your `~/.ssh/config` and your tailnet's machines as the agent picker lists them, with
+**default**, **local** (this machine) and **other…**, which types a host (`user@name` works),
 and a deliverable has a **Host** field that its cards follow. A card's own host beats its
 deliverable's, which beats **Agents run on**; empty follows the next. The agents the Board
 starts by itself for waiting cards go to the card's host too, and the panel's **Runs on**

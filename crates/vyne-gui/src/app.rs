@@ -293,11 +293,27 @@ fn board_options(
             })
             .collect()
     };
+    // Rows of the host as the Agents run on setting takes it, a name and what it is.
+    let machines = || {
+        vyne_script::remote_hosts()
+            .into_iter()
+            .filter_map(|mut row| {
+                let what = row.pop()?;
+                let name = row.pop()?;
+                Some(board_ui::Machine {
+                    host: row.pop()?,
+                    name,
+                    what,
+                })
+            })
+            .collect()
+    };
     board_ui::Options {
         host: Some(board_ui::Host {
             jump: Arc::new(jump),
             start: Arc::new(start),
             acp: Arc::new(acp),
+            machines: Arc::new(machines),
         }),
         project: project.map(board_core::ProjectId),
         card: card

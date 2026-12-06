@@ -432,6 +432,10 @@ fn execute(
             vec![Reply::Done(link.call(tool, args).map(|_| done))]
         }
         Job::Detail(card) => vec![Reply::Detail(card, engine::card_detail(link, card))],
+        Job::Machines(card) => {
+            let machines = host.map(|h| (h.machines)()).unwrap_or_default();
+            vec![Reply::Machines(card, machines)]
+        }
         Job::Knowledge { project, query } => {
             vec![Reply::Knowledge(engine::knowledge(link, &project, &query))]
         }

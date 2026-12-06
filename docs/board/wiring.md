@@ -178,7 +178,7 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `host` in `board.add_card`), else `Deliverable.host`, else `agent_host`; `local` is this
   machine over the setting, empty follows the next. `engine.host_of` resolves it for the wake
   `starts` (`start.host`, `start.root`) and for the card's detail (`runs_on`), which `s` uses
-  once the panel is open. `o` in the card panel edits it; the deliverable editor has a Host
+  once the panel is open. `o` in the card panel lists the machines (`Job::Machines`, from `Host.machines`, which is `vyne_script::remote_hosts`: the hosts of `~/.ssh/config` and the tailnet's) in a menu (`Then::Host`) whose items begin with the host, and `other…` types one; the deliverable editor has a Host
   field. `Remote::parse` is not run by the engine: the server refuses a host that starts with
   `-` or holds a space or control character, and `ssh` does the rest.
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
