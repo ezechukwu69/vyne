@@ -534,10 +534,13 @@ list that `C-x r l` shows.
 | `vc-forge-activate` |  | Open the issue or pull request of the row. |
 | `vc-forge-compose-cancel` | `C-c C-k` | Close what is being written and keep it as a draft. |
 | `vc-forge-compose-finish` | `C-c C-c` | Send what was written to the forge; opening and merging a pull request ask first. A failure keeps the text as a draft. |
+| `vc-forge-compose-mode` |  | Write for the forge. C-c C-c sends it, C-c C-k keeps it as a draft. |
 | `vc-forge-filter` | `/` | Search the list: show only the rows with the text that is typed. |
 | `vc-forge-filtered` |  | Filter the forge's list by the text typed. |
+| `vc-forge-merge-menu` | `M` | Merge it on the forge; the message is shown to edit first. |
 | `vc-forge-merge-read` |  | Show the commit message of the merge to edit. |
 | `vc-forge-mine` | `m` | Show only yours: written by you, assigned to you or waiting for your review. |
+| `vc-forge-mode` |  | The pull requests and issues of the repository's forge. |
 | `vc-forge-new-issue` | `i` | Write a new issue. |
 | `vc-forge-new-pull` | `c` | Write a pull request from the current branch, begun from its commits and the repository's template. C-c C-c asks, then opens it. |
 | `vc-forge-note-activate` |  | Open what the notification is about. |
@@ -548,10 +551,12 @@ list that `C-x r l` shows.
 | `vc-forge-notes-refresh` | `g` | Check the notifications now. |
 | `vc-forge-notes-unread` | `u` | Show only the unread notifications, or all. |
 | `vc-forge-notifications` | `N` | Show your notifications from the forge; they are read when you open this or press g. |
+| `vc-forge-notifications-mode` |  | What your forge tells you of. |
 | `vc-forge-refresh` | `g` | Read what changed on the forge. |
 | `vc-forge-refreshed` |  | Show what a task read from the forge. |
 | `vc-forge-state` | `f` | Show the open ones, the closed ones, or all. |
 | `vc-forge-tab` | `t` | Switch between the pull requests and the issues. |
+| `vc-forge-topic-mode` |  | One issue or pull request and its comments. |
 | `vc-forge-words-given` |  | Set what was typed on the issue or pull request. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
 | `vc-g7-confirm` |  | Do what was asked of a branch or a worktree, once the answer is yes. |
@@ -795,7 +800,7 @@ list that `C-x r l` shows.
 | `vc-topic-assign` | `a` | Set who it is assigned to. |
 | `vc-topic-browse` | `o` | Open the issue or pull request on its forge's page. |
 | `vc-topic-checked-out` |  | Say how a check out went. |
-| `vc-topic-checkout` | `b` | Fetch the pull request's head into the branch pr-N and switch to it. A branch of yours is never replaced. |
+| `vc-topic-checkout` | `b`, `o` | Fetch the pull request's head into the branch pr-N and switch to it. A branch of yours is never replaced. |
 | `vc-topic-close` | `x` | Close the issue or pull request, or reopen it, after asking. |
 | `vc-topic-comment` | `c` | Write a comment on the issue or pull request. |
 | `vc-topic-done` |  | Show the topic a task read. |

@@ -7836,9 +7836,10 @@
   "M-x v c - s i g n i n - t o k e n - t r i e d RET"
   (lambda (cx)
     (define data (command-data cx))
+    (if (not (pair? data)) #f
     (if (equal? (car data) "ok")
         (message! cx (string-append "Kept in your keychain for " (cadr data) ": r reads the pull request"))
-        (message! cx (string-append "Not kept: " (cadr data))))))
+        (message! cx (string-append "Not kept: " (cadr data)))))))
 
 (define-command "vc-signin-close" "vc"
   "Leave the sign-in screen: the review stays unread, and g reads it again."
@@ -11536,7 +11537,7 @@
 (define-command "vc-forge-activate" "vc" "Open the issue or pull request of the row."
   "M-x v c - f o r g e - a c t i v a t e RET"
   (lambda (cx)
-    (define view (vc-forge-view cx))
+    (define view (hash-try-get vc-forges (buffer-name cx)))
     (define number (and view (string->number (to-string (cadr (command-data cx))))))
     (when number (vc-topic-open! cx (hash-ref view "root") number))))
 
@@ -11658,10 +11659,11 @@
   "M-x v c - f o r g e - a c t e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define tag (hash-ref vc-forge-sent (car data)))
-    (define root (car tag))
-    (define draft (list-ref tag 2))
+    (define tag (and (pair? data) (hash-try-get vc-forge-sent (car data))))
+    (define root (and tag (car tag)))
+    (define draft (and tag (list-ref tag 2)))
     (cond
+      [(not tag) #f]
       [(equal? (cadr data) "failed")
        (message! cx (string-append (caddr data) (if (equal? draft "") "" " · your text is kept: write at the same place again")))]
       [else
@@ -11927,7 +11929,8 @@
   "M-x v c - t o p i c - c h e c k e d - o u t RET"
   (lambda (cx)
     (define data (command-data cx))
-    (message! cx (caddr data))))
+    (when (and (pair? data) (pair? (cdr data)) (pair? (cddr data)))
+      (message! cx (caddr data)))))
 
 ;; Merging: the method, then the commit message to edit, then a question.
 (define vc-forge-merging (hash))
@@ -11960,6 +11963,7 @@
   (lambda (cx)
     (define data (command-data cx))
     (cond
+      [(not (and (pair? data) (hash-try-get vc-forge-merging "number"))) #f]
       [(equal? (cadr data) "failed") (message! cx (caddr data))]
       [else
        (define facts (cddr data))
@@ -12064,9 +12068,10 @@
   "M-x v c - f o r g e - n o t e s - d o n e RET"
   (lambda (cx)
     (define data (command-data cx))
-    (if (equal? (cadr data) "failed")
-        (message! cx (caddr data))
-        (vc-forge-notes-draw! cx))))
+    (when (and (pair? data) (pair? (cdr data)))
+      (if (equal? (cadr data) "failed")
+          (message! cx (caddr data))
+          (vc-forge-notes-draw! cx)))))
 
 (define-command "vc-forge-notifications" "vc" "Show your notifications from the forge; they are read when you open this or press g."
   "N"
@@ -12113,8 +12118,10 @@
 (define-command "vc-forge-note-activate" "vc" "Open what the notification is about."
   "M-x v c - f o r g e - n o t e - a c t i v a t e RET"
   (lambda (cx)
-    (define note (vc-forge-note cx (to-string (cadr (command-data cx)))))
-    (define root (hash-ref vc-forge-notes "root"))
+    (define data (command-data cx))
+    (define note (and (pair? data) (pair? (cdr data)) (hash-try-get vc-forge-notes "root")
+                      (vc-forge-note cx (to-string (cadr data)))))
+    (define root (hash-try-get vc-forge-notes "root"))
     (when note
       (define records (vc-review-records (forge-cached root (vc-forge-hosts))))
       (cond
