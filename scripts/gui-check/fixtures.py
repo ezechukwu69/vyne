@@ -125,10 +125,27 @@ def mixed_sizes(base):
           "## A second heading\n\n"
           "    let code = \"stays in the editor font\";\n")
     init = ('(set-setting! \'wrap #t)\n'
+            '(set-setting! \'markdown-live #f)\n'
             '(set-face! \'syntax.title.markup.h1 \'bold \'scale "1.6" \'family "Helvetica")\n'
             '(define-face \'prose \'family "Times New Roman")\n'
             '(font-lock! "prose" (list "any") "^Prose.*$" \'prose)\n')
     return {"file": path, "cwd": d, "init": init}
+
+
+def markdown_live(base):
+    """A Markdown note of every kind of block live rendering draws, wrapped, the cursor on its last line."""
+    d = base / "notes"
+    d.mkdir(parents=True)
+    path = d / "note.md"
+    write(path, "# Live Markdown\n\n"
+          "Prose with **bold**, *italic*, ~~struck~~ and `code`, and a [link to Vyne](https://example.org/vyne) "
+          "that runs on long enough to be wrapped onto a second row of the window.\n\n"
+          "## Lists\n\n- one\n- two\n  - nested\n1. first\n2. second\n- [ ] to do\n- [x] done\n\n"
+          "### A quote and code\n\n> Quoted text\n> on two lines\n\n"
+          "```rust\nfn main() {}\n```\n\n"
+          "#### A table\n\n| Name | **Size** |\n|---|---:|\n| a | 1 |\n| longer | 22 |\n\n"
+          "The cursor's line shows its **marks**.\n")
+    return {"file": path, "cwd": d, "init": "(set-setting! 'wrap #t)\n"}
 
 
 def spelling(base):
@@ -512,7 +529,7 @@ def nofile(base):
 
 FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

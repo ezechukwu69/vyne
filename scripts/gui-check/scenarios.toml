@@ -41,6 +41,14 @@ fixture = "mixed-sizes"
 keys = "wait:2500 alt-x type(markdown-preview) enter wait:1200"
 
 [[scenario]]
+name = "markdown-live"
+about = "A Markdown note drawn as it reads: headings, bullets, check boxes, emphasis, a link, a quote, a code block and a table; the cursor's line shows its marks"
+fixture = "markdown-live"
+size = "760x1100"
+keys = "wait:2500 alt-x type(end-of-buffer) enter ctrl-p wait:1000"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "decoration-hover"
 about = "decorate-hover!: the cursor within a range with hover content, shown in a box beside it"
 fixture = "project"

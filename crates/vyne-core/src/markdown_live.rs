@@ -136,6 +136,17 @@ impl Live {
                     live.groups.push(trimmed(&source, range));
                 }
                 (true, "emphasis_delimiter" | "code_span_delimiter") => live.put(range, "", None),
+                (true, "emphasis") => live.faces.push((range, "markdown-live-emphasis")),
+                (true, "strong_emphasis") => live.faces.push((range, "markdown-live-strong")),
+                // `~~a~~` is a strikethrough within a strikethrough.
+                (true, "strikethrough") => {
+                    let within = live.faces.last().is_some_and(|(outer, face)| {
+                        *face == "markdown-live-strike" && outer.end >= range.end
+                    });
+                    if !within {
+                        live.faces.push((range, "markdown-live-strike"));
+                    }
+                }
                 (true, "inline_link") => {
                     let held = parts[index..]
                         .iter()
@@ -482,6 +493,12 @@ mod tests {
         assert_eq!(drawn("see [text](http://x.y) now\n"), "see text now\n");
         let (_, found) = live("[text](http://x.y)\n");
         assert_eq!(found.faces, vec![(1..5, "link")]);
+        let (_, found) = live("**b** *c* ~~e~~\n");
+        let faces: Vec<&str> = found.faces.iter().map(|(_, face)| *face).collect();
+        assert_eq!(
+            faces,
+            ["markdown-live-strong", "markdown-live-emphasis", "markdown-live-strike"]
+        );
     }
 
     #[test]
