@@ -24,6 +24,12 @@ and the agent that claims it has it. Claude Code is told so when it starts and w
 your prompts in that project, as context, since it never asks the board by itself; that
 prompt hook comes with `vyne integrations install` (run it again after updating Vyne).
 
+A Claude Code in a Vyne terminal that waits at its prompt is reused: the Board types the next
+card of its project into it, also after it finished others, and starts no new agent there. A
+card with a model picked for it goes to a new agent, unless the idle one reported that exact
+model. Reuse relies on Claude Code's hooks (`vyne integrations install`), so an idle Codex
+is not woken.
+
 - `n` (or **New draft** in the right-click menu) asks for a title and makes a draft in the
   lane of the card in focus, in the project shown. With **All projects** shown, a draft
   needs a card in focus to know its project.

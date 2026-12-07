@@ -761,13 +761,9 @@ fn a_completed_build_makes_a_test_card_and_a_failed_test_goes_back_to_build() {
     // The test card is assigned, held and fails: a Build card comes back.
     let test = test["id"].as_i64().unwrap();
     rig.ok("board.assign", json!({"card_id": test, "agent": "claude"}));
-    // One session works on one card: the test card is another's.
-    let refused = rig.call("claim", json!({"session_id": session, "card_id": test}));
-    assert!(
-        refused
-            .unwrap_err()
-            .contains("one session works on one card")
-    );
+    // A session that finished a card may take another.
+    rig.ok("claim", json!({"session_id": session, "card_id": test}));
+    rig.ok("release", json!({"session_id": session, "card_id": test}));
     let tester = rig.ok("sync_start", json!({ "agent": "claude", "cwd": repo.id() }))["session_id"]
         .as_i64()
         .unwrap();
@@ -1080,7 +1076,7 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
 }
 
 #[test]
-fn a_session_does_one_card_and_agents_at_once_caps_how_many_hold_cards() {
+fn a_session_takes_more_cards_and_agents_at_once_caps_how_many_hold_them() {
     let rig = Rig::with(Some(Arc::new(Later(std::sync::Mutex::new(true)))));
     // Agents in Vyne terminals of one project, told apart by their tabs.
     let start = |tab: &str| {
@@ -1113,10 +1109,10 @@ fn a_session_does_one_card_and_agents_at_once_caps_how_many_hold_cards() {
         "complete_card",
         json!({"session_id": b, "card_id": two, "summary": "done"}),
     );
-    // Done with its card, B is let stop and offered nothing more.
+    // Done with its card, B is let stop, and may ask for more.
     assert_eq!(stop("*B*"), json!({}));
     let work = rig.ok("next_work", json!({"session_id": b}));
-    assert_eq!(work["cards"], json!([]), "{work}");
+    assert_eq!(work["cards"][0]["id"], three, "{work}");
 
     // Agents at once: with one allowed, while A holds a card a new session cannot claim.
     assert!(
@@ -1265,6 +1261,86 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
         json!({"session_id": a, "card_id": card, "summary": "done"}),
     );
     assert_eq!(wake(&["*A*", "*B*"])[0]["tab"], "*B*");
+}
+
+/// A `claude-code` session in tab `*A*` that did a card of `/w` and waits at its prompt.
+fn an_idle_agent_that_did_a_card(rig: &Rig) -> i64 {
+    let card = |title: &str| {
+        let add = json!({"project": "/w", "stage": "build", "title": title});
+        rig.ok("board.add_card", add)["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let session = rig.ok(
+        "sync_start",
+        json!({"agent": "claude-code", "cwd": "/w", "project": "/w", "tab": "*A*", "origin": "vyne_terminal"}),
+    )["session_id"]
+        .as_i64()
+        .unwrap();
+    let first = card("first");
+    rig.ok("claim", json!({"session_id": session, "card_id": first}));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": session, "card_id": first, "summary": "done"}),
+    );
+    let payload = json!({"cwd": "/w", "vyne_tab": "*A*"});
+    rig.ok("board.hook", json!({"event": "Stop", "payload": payload}));
+    session
+}
+
+#[test]
+fn an_idle_agent_that_finished_a_card_is_reused_and_no_other_is_started() {
+    let rig = Rig::new();
+    let session = an_idle_agent_that_did_a_card(&rig);
+    let add = |title: &str| {
+        let add = json!({"project": "/w", "stage": "build", "title": title});
+        rig.ok("board.add_card", add)["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    add("second");
+    let wake = || rig.ok("board.wake", json!({"tabs": ["*A*"]}));
+    let answer = wake();
+    assert_eq!(answer["wakes"][0]["tab"], "*A*", "{answer}");
+    assert_eq!(answer["starts"], json!([]), "{answer}");
+    // Nor on the next tick, while the offer stands.
+    assert_eq!(wake(), json!({"wakes": [], "starts": []}));
+    // First in the queue is the Test card the first card made.
+    let offered = rig.ok("next_work", json!({"session_id": session}));
+    let next = &offered["cards"][0]["id"];
+    rig.ok("claim", json!({"session_id": session, "card_id": next}));
+    // Done within the offer's two minutes: it is not typed at again yet, nor replaced.
+    rig.ok(
+        "complete_card",
+        json!({"session_id": session, "card_id": next, "summary": "done"}),
+    );
+    assert_eq!(wake(), json!({"wakes": [], "starts": []}));
+}
+
+#[test]
+fn a_card_with_another_model_starts_a_new_agent_and_not_the_idle_one() {
+    let rig = Rig::new();
+    let session = an_idle_agent_that_did_a_card(&rig);
+    // Only the new card is left: the first one's Test card is cancelled.
+    for card in rig.ok("board.cards", json!({}))["cards"]
+        .as_array()
+        .unwrap()
+    {
+        if card["status"] != "completed" {
+            rig.ok("board.cancel", json!({"card_id": card["id"]}));
+        }
+    }
+    let add = json!({"project": "/w", "stage": "build", "title": "big"});
+    let big = rig.ok("board.add_card", add)["card"]["id"].clone();
+    rig.ok(
+        "board.assign",
+        json!({"card_id": big, "agent": "claude-code", "model": "opus"}),
+    );
+    let offered = rig.ok("next_work", json!({"session_id": session}));
+    assert_eq!(offered["cards"], json!([]), "{offered}");
+    let answer = rig.ok("board.wake", json!({"tabs": ["*A*"]}));
+    assert_eq!(answer["wakes"], json!([]), "{answer}");
+    assert_eq!(answer["starts"][0]["card"], big, "{answer}");
 }
 
 #[test]

@@ -128,10 +128,10 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
   directory share a session, unless they run in Vyne terminals: `vyne hook` passes the tab
   (`VYNE_BOARD_TERMINAL`) as `vyne_tab`, and the hook then takes only that tab's session.
-- **One session, one card.** A session that completed or failed a card is offered nothing
-  more, its `claim` is refused and its `Stop` is answered `{}` (it logs `agent.idle`): each
-  card starts in a new agent with a clean context, which the board starts (below). There is
-  no longer a Stop that pushes the next card.
+- **Sessions are reused.** A session that completed or failed a card may claim another, and
+  once idle is woken with it (below), so tabs do not pile up. A reused session is not offered
+  a card whose picked model it did not record (`runs_model`). A `Stop` is answered `{}` (it
+  logs `agent.idle`): there is no Stop that pushes the next card.
 - **Cards that need others** (`card_needs`, `Card.needs`, `board.set_needs {card_id,
   needs}`, logged `card.needs_set`). A card waits until every card it needs is completed
   (`board_core::waiting_on`); same project only, never itself, no cycles. A card is takeable
@@ -147,15 +147,18 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   one checkout), each card once in 2 minutes (`card.agent_started`). The server starts each
   as `s` does, in a terminal of the editor in the card's project, told to claim it, without
   showing it (`agent-terminal-start-quietly`; `C-c a o` shows it). This is Vyne starting
-  agents, not the engine: with no editor open nothing is started. An idle agent is not woken
-  in a project where another holds a card, nor with a card an agent was just started for.
+  agents, not the engine: with no editor open nothing is started. None is started in a project
+  with an idle agent that can take one of its cards, or a card offered in the last 2 minutes.
+  An idle agent is not woken in a project where another holds a card or was just offered one,
+  nor with a card an agent was just started for.
 - **Waking an idle agent** (`board.wake {tabs}`). A Stop that offered nothing logs
   `agent.idle` for the session, a `UserPromptSubmit` logs `agent.busy`. Every 20 s the Vyne
   server (`launch.rs`, thread `vyne-board-wake`) sends the engine the agent terminals still
   running; the engine answers `{tab, prompt}` for each live `vyne_terminal` session whose last
-  mark is idle, holds no card, was offered nothing in the last 2 minutes and finished no card,
+  mark is idle, holds no card, was offered nothing in the last 2 minutes,
   with a card offered to its agent that nobody was offered in that time, up to
-  Agents at once, logging `card.next_offered`. The server types the prompt into the tab
+  Agents at once, whose model it can run (a picked model only where the session recorded that
+  exact name), logging `card.next_offered`. The server types the prompt into the tab
   (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
   Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
   Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.

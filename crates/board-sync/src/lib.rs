@@ -880,7 +880,7 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
-/// How many cards a session completed or failed: one is all a session works on.
+/// How many cards a session completed or failed: over none, it is being reused.
 fn finished(read: &Reader<'_>, session: SessionId) -> Result<u64> {
     Ok(read.session_events(session, "card.completed")?
         + read.session_events(session, "card.failed")?)
@@ -964,6 +964,25 @@ fn offered_to(agent: &str, card: &Card, open: bool) -> bool {
             Status::Queued => open && card.assignee.is_none(),
             _ => false,
         }
+}
+
+/// Whether a session may be reused for `card`: a card whose model was picked goes only to a
+/// session that recorded exactly that name, as a running agent's model is not changed. A
+/// session that recorded none, or a full id for an alias, leaves the card to a new agent. The
+/// model in Settings is for every card, and is not compared.
+fn runs_model(read: &Reader<'_>, card: &Card, session: &Session) -> Result<bool> {
+    Ok(picked_model(read, card, &session.agent)?
+        .is_none_or(|model| session.model.as_ref() == Some(&model)))
+}
+
+/// Whether a card still waits for the agent it was offered to a moment ago: its project has
+/// that agent coming, so no other is woken or started there.
+fn offer_stands(read: &Reader<'_>, card: &Card, now: u64) -> Result<bool> {
+    Ok(card.claim.is_none()
+        && matches!(card.status, Status::Queued | Status::Assigned)
+        && read
+            .last_card_event(card.id, OFFERED)?
+            .is_some_and(|at| at + OFFER_MS > now))
 }
 
 /// A card as its agent is given it: with what the user attached, whose files and pictures
@@ -1206,8 +1225,7 @@ impl Context<'_> {
             }
         }
         if event == "Stop" {
-            // It waits at its prompt, and may be woken (`board.wake`) if it has done no card:
-            // one session works on one card, so that each starts with a clean context.
+            // It waits at its prompt, and may be woken (`board.wake`) with its next card.
             for session in &mine {
                 tx.log(self.now, IDLE, Some(session.id), None, &json!({}))?;
             }
@@ -1225,14 +1243,18 @@ impl Context<'_> {
     /// `{tab, prompt}`, for Vyne to type. A session is idle when its last Stop offered it
     /// nothing and no prompt came since. Each is given one card it can claim, under Agents
     /// at once, and not within [`OFFER_MS`] of its last offer; a card offered to anyone in
-    /// that time is not offered again, so two agents are not sent after one card.
+    /// that time is not offered again, so two agents are not sent after one card. A session
+    /// that finished cards is reused for the next, so that tabs do not pile up.
     fn wake_idle(&self, tx: &Tx<'_>, tabs: &[String]) -> Result<Value> {
         let read = tx.read();
         let busy = busy_sessions(&read)?;
         let mut room = max_agents(&read)?.saturating_sub(busy.len() as u64);
         let open = queue_is_open(&read)?;
         let recent = |at: Option<u64>| at.is_some_and(|at| at + OFFER_MS > self.now);
-        let mut taken: Vec<CardId> = Vec::new();
+        // The projects an agent was woken in now, and those with an idle agent that can take
+        // a card of theirs, offered now or later: no new agent is started in the latter.
+        let mut woken: Vec<ProjectId> = Vec::new();
+        let mut idle: Vec<ProjectId> = Vec::new();
         let mut wakes = Vec::new();
         for session in read.open_sessions()? {
             if room == 0 {
@@ -1252,11 +1274,6 @@ impl Context<'_> {
             if last.as_ref().is_none_or(|(kind, _)| kind != IDLE) {
                 continue;
             }
-            let offered = read.last_session_event(session.id, &[OFFERED])?;
-            let finished = finished(&read, session.id)?;
-            if recent(offered.map(|(_, at)| at)) || finished > 0 {
-                continue;
-            }
             let project = session.project.clone().or_else(|| {
                 self.registry
                     .and_then(|registry| registry.project_for_path(Path::new(&session.cwd)))
@@ -1273,13 +1290,16 @@ impl Context<'_> {
             {
                 continue;
             }
-            let mut next = None;
             let cards = read.cards(Some(&project))?;
+            let mut coming = woken.contains(&project);
+            for card in &cards {
+                coming = coming || offer_stands(&read, card, self.now)?;
+            }
+            let mut next = None;
             for card in &cards {
                 if offered_to(&session.agent, card, open)
                     && takeable(card, &cards)
-                    && !taken.contains(&card.id)
-                    && !recent(read.last_card_event(card.id, OFFERED)?)
+                    && runs_model(&read, card, &session)?
                     && !recent(read.last_card_event(card.id, SPAWNED)?)
                 {
                     next = Some(card.clone());
@@ -1289,6 +1309,11 @@ impl Context<'_> {
             let Some(card) = next else {
                 continue;
             };
+            idle.push(project.clone());
+            let offered = read.last_session_event(session.id, &[OFFERED])?;
+            if coming || recent(offered.map(|(_, at)| at)) {
+                continue;
+            }
             tx.log(
                 self.now,
                 OFFERED,
@@ -1296,7 +1321,7 @@ impl Context<'_> {
                 Some(card.id),
                 &json!({}),
             )?;
-            taken.push(card.id);
+            woken.push(project);
             room -= 1;
             wakes.push(json!({
                 "tab": tab,
@@ -1307,16 +1332,17 @@ impl Context<'_> {
                 ),
             }));
         }
-        let starts = self.starts(tx, room, &taken)?;
+        let starts = self.starts(tx, room, idle)?;
         Ok(json!({ "wakes": wakes, "starts": starts }))
     }
 
-    /// The cards to start an agent for, once idle agents were given theirs (`taken`), while
-    /// the `spawn_agents` setting is on: up to `room`, less the agents started in the last
+    /// The cards to start an agent for, once idle agents were given theirs, outside the
+    /// projects that have an idle agent to reuse (`idle`), while the `spawn_agents` setting
+    /// is on: up to `room`, less the agents started in the last
     /// [`OFFER_MS`] that have not claimed yet, each card once in that time. An agent is started
     /// for a card of Claude Code or Codex, or nobody's (Claude Code), as `{card, agent,
     /// directory, prompt}`; the directory is the card's project.
-    fn starts(&self, tx: &Tx<'_>, room: u64, taken: &[CardId]) -> Result<Vec<Value>> {
+    fn starts(&self, tx: &Tx<'_>, room: u64, idle: Vec<ProjectId>) -> Result<Vec<Value>> {
         let read = tx.read();
         let on = read.setting(SPAWN)?.is_none_or(|value| value == "true");
         if !on || room == 0 {
@@ -1328,13 +1354,13 @@ impl Context<'_> {
         let mut starting = 0;
         // shortcut: one agent at a time in a project, which shares one checkout, so agents
         // do not edit over each other; per-card worktrees or dependencies would allow more.
-        let mut working: Vec<ProjectId> = Vec::new();
+        let mut working: Vec<ProjectId> = idle;
         for card in &cards {
             let started = card.claim.is_none() && recent(read.last_card_event(card.id, SPAWNED)?);
             if started {
                 starting += 1;
             }
-            if started || card.claim.is_some() {
+            if started || card.claim.is_some() || offer_stands(&read, card, self.now)? {
                 working.push(card.project.clone());
             }
         }
@@ -1361,9 +1387,7 @@ impl Context<'_> {
                 || !takeable(&card, &cards_now)
                 || !matches!(agent.as_str(), "claude-code" | "codex")
                 || working.contains(&card.project)
-                || taken.contains(&card.id)
                 || recent(read.last_card_event(card.id, SPAWNED)?)
-                || recent(read.last_card_event(card.id, OFFERED)?)
             {
                 continue;
             }
@@ -1599,9 +1623,8 @@ impl Context<'_> {
             Command::NextWork { session_id } => {
                 let session = self.session(tx, session_id)?;
                 // A session of no project is offered nothing: no project's work is its.
-                let done = finished(&tx.read(), session.id)? > 0;
+                let reused = finished(&tx.read(), session.id)? > 0;
                 let cards = match &session.project {
-                    Some(_) if done => Vec::new(),
                     Some(project) => {
                         self.wake(tx, Some(project))?;
                         tx.read().cards(Some(project))?
@@ -1609,14 +1632,16 @@ impl Context<'_> {
                     None => Vec::new(),
                 };
                 let open = queue_is_open(&tx.read())?;
-                let offered: Vec<&Card> = cards
-                    .iter()
-                    .filter(|card| offered_to(&session.agent, card, open) && takeable(card, &cards))
-                    .collect();
-                let offered = offered
-                    .into_iter()
-                    .map(|card| card_with_attachments(&tx.read(), card))
-                    .collect::<Result<Vec<_>>>()?;
+                let mut offered = Vec::new();
+                for card in &cards {
+                    // A fresh agent may have been started for the card, with its model.
+                    if offered_to(&session.agent, card, open)
+                        && takeable(card, &cards)
+                        && (!reused || runs_model(&tx.read(), card, &session)?)
+                    {
+                        offered.push(card_with_attachments(&tx.read(), card)?);
+                    }
+                }
                 let context = self.context(tx, &session)?;
                 Ok(
                     json!({ "cards": offered, "holding": context["holding"], "answers": context["answers"] }),
@@ -1629,12 +1654,6 @@ impl Context<'_> {
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
-                if finished(&tx.read(), session.id)? > 0 && card.claim.is_none() {
-                    return Err(Error::refused(
-                        "this session has done its card: one session works on one card, so that \
-                         each starts with a clean context; the board starts a new agent for the next",
-                    ));
-                }
                 let waiting = waiting_on(&card, &tx.read().cards(Some(&card.project))?);
                 if !waiting.is_empty() {
                     let list: Vec<String> = waiting.iter().map(|id| format!("#{}", id.0)).collect();
@@ -2522,13 +2541,19 @@ mod rules_tests;
 /// The model an agent started on this card runs with: the one picked for the card (with this
 /// agent), else the agent's model in Settings, else none (the agent's own default).
 fn model_for(read: &Reader<'_>, card: &Card, agent: &str) -> Result<Option<String>> {
-    if let Some(data) = read.assignment(card.id)? {
-        let picked: board_core::Assignment = serde_json::from_str(&data)
-            .map_err(|e| Error::refused(format!("a card's assignment is damaged: {e}")))?;
-        if picked.agent == agent && picked.model.is_some() {
-            return Ok(picked.model);
-        }
+    if let Some(model) = picked_model(read, card, agent)? {
+        return Ok(Some(model));
     }
     let set = read.setting(&format!("model.{agent}"))?;
     Ok(set.filter(|model| !model.is_empty()))
+}
+
+/// The model picked for the card with this agent, if one was.
+fn picked_model(read: &Reader<'_>, card: &Card, agent: &str) -> Result<Option<String>> {
+    let Some(data) = read.assignment(card.id)? else {
+        return Ok(None);
+    };
+    let picked: board_core::Assignment = serde_json::from_str(&data)
+        .map_err(|e| Error::refused(format!("a card's assignment is damaged: {e}")))?;
+    Ok(picked.model.filter(|_| picked.agent == agent))
 }
