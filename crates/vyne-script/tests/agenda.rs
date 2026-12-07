@@ -233,3 +233,35 @@ fn the_agenda_follows_a_file_written_from_outside() {
     }
     panic!("the agenda did not follow: {:?}", titles(&s));
 }
+
+#[test]
+fn f_and_b_go_to_the_next_and_the_earlier_week_with_evil_on() {
+    let _one = common::one_notes_folder();
+    let (_notes, _org, mut s) = folder("weeks");
+    // Evil's normal state has an f and a b of its own, which must not take the agenda's.
+    s.eval(include_str!("../packages/evil/evil.scm")).unwrap();
+    s.eval("(set-setting! 'evil #t)").unwrap();
+    s.open(A, "/elsewhere/x.txt", "");
+    s.run("C-c n a");
+    until(&mut s, |s| !titles(s).is_empty());
+    s.eval("(define-command \"first\" \"test\" \"First.\" \"(first cx)\" (lambda (cx) (message! cx %agenda-first)))").unwrap();
+    let monday = |s: &mut Server| {
+        s.heard();
+        s.run("M-x f i r s t RET");
+        s.heard().pop().unwrap_or_default()
+    };
+    let this = monday(&mut s);
+    s.run("f");
+    let next = monday(&mut s);
+    assert_ne!(next, this, "f moves to the next week");
+    assert!(
+        !titles(&s).iter().any(|title| title == "Write the docs"),
+        "{:?}",
+        titles(&s)
+    );
+    s.run("b");
+    assert_eq!(monday(&mut s), this, "b moves back");
+    until(&mut s, |s| {
+        titles(s).iter().any(|title| title == "Write the docs")
+    });
+}
