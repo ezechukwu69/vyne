@@ -175,6 +175,32 @@ fn codex_toml_block_round_trips_and_refuses_a_hand_written_entry() {
 }
 
 #[test]
+fn codex_gets_the_tab_variable_and_its_hooks_beside_the_users() {
+    let fixture = Fixture::new("codex-hooks");
+    let theirs = "{\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"mine\"\n          }\n        ]\n      }\n    ]\n  }\n}\n";
+    fixture.put("home/.codex/hooks.json", theirs);
+    let tool = fixture.tool(Kind::Codex, "/usr/local/bin/vyne");
+    round_trip(&fixture, &tool, Scope::User);
+    tool.install(Scope::User).unwrap();
+    let toml = fixture.read("home/.codex/config.toml");
+    assert!(
+        toml.contains("env_vars = [\"VYNE_BOARD_TERMINAL\"]"),
+        "{toml}"
+    );
+    let hooks: Value = serde_json::from_str(&fixture.read("home/.codex/hooks.json")).unwrap();
+    // After the user's: Codex keeps its trust of a hook by its place.
+    assert_eq!(hooks["hooks"]["Stop"][0]["hooks"][0]["command"], "mine");
+    assert_eq!(
+        hooks["hooks"]["Stop"][1]["hooks"][0]["command"],
+        "/usr/local/bin/vyne hook Stop codex"
+    );
+    assert_eq!(
+        hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+        "/usr/local/bin/vyne hook UserPromptSubmit codex"
+    );
+}
+
+#[test]
 fn goose_goes_inside_extensions_or_makes_the_section() {
     for original in [None, Some(GOOSE), Some("GOOSE_MODE: auto\n")] {
         let fixture = Fixture::new("gooseA");

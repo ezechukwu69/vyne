@@ -415,6 +415,15 @@ impl<B: Backend> Server<B> {
             Some(args @ Value::Object(_)) => args.clone(),
             Some(_) => return Err("arguments must be an object".to_owned()),
         };
+        // Codex calls itself `codex-mcp-client`; its cards and hooks are `codex`'s.
+        if name == "sync_start"
+            && self.client.as_deref() == Some("codex-mcp-client")
+            && args["agent"]
+                .as_str()
+                .is_none_or(|agent| agent.to_ascii_lowercase().starts_with("codex"))
+        {
+            args["agent"] = json!("codex");
+        }
         if name == "sync_start"
             && args.get("agent").is_none()
             && let Some(client) = &self.client
@@ -526,6 +535,11 @@ mod tests {
         assert_eq!(called["result"]["structuredContent"], json!({"ok": true}));
         // The client's name is the agent's kind unless the call says another.
         assert_eq!(server.backend().calls[0].1["agent"], "codex");
+        // Codex's own client name is the Board's `codex`.
+        server.remember(Some(&json!({"name": "codex-mcp-client"})));
+        let params = json!({"name": "sync_start", "arguments": {"cwd": "/p"}});
+        server.call(&params).unwrap();
+        assert_eq!(server.backend().calls.last().unwrap().1["agent"], "codex");
     }
 
     #[test]

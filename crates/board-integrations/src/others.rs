@@ -25,11 +25,16 @@
 //! tells the agent to use the board's tools. The instruction files of Codex, Gemini,
 //! Copilot, Cursor and Goose were not confirmed from what was read, so none is written.
 //!
-//! **Hooks.** Gemini CLI has them (`SessionStart`, `AfterTool`, `SessionEnd` and others,
+//! **Codex's hooks** (learn.chatgpt.com/docs/hooks, 2026-12-08): `~/.codex/hooks.json` or
+//! `.codex/hooks.json`, in Claude Code's shape, with `cwd` on standard input. `UserPromptSubmit`
+//! and `Stop` get `vyne hook <Event> codex`. Codex runs a new hook only once the user trusted
+//! it with `/hooks`; Vyne does not write that trust. Its MCP servers get a few variables only,
+//! so the entry names `VYNE_BOARD_TERMINAL` in `env_vars`.
+//!
+//! **Other hooks.** Gemini CLI has them (`SessionStart`, `AfterTool`, `SessionEnd` and others,
 //! in `settings.json`), but the JSON a hook is given on standard input was not readable,
-//! and `vyne hook` understands Claude Code's. Codex's page said only that managed hooks
-//! exist. Cursor's, Copilot's, Amp's and Goose's could not be read. **No hooks are
-//! installed for any of these**; their progress comes through the board's MCP tools
+//! and `vyne hook` understands Claude Code's and Codex's. Cursor's, Copilot's, Amp's and
+//! Goose's could not be read. **No hooks are installed for any of these**; their progress comes through the board's MCP tools
 //! (`report_step`), and `vyne hook` needs a per-tool payload reader first.
 //!
 //! **Aider** has no MCP support (as the spec says; its MCP page returned 404): nothing is
@@ -53,7 +58,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::claude_code::{SERVER, member, prune};
+use crate::claude_code::{SERVER, edit_hooks, member, prune};
 use crate::text::{self, EDITOR, HASH, HTML};
 use crate::{Adapter, Change, Detection, Document, Error, Scope, Server, Status};
 
@@ -153,6 +158,8 @@ enum Target {
         path: PathBuf,
         key: &'static str,
     },
+    /// Codex's `hooks.json`.
+    Hooks(PathBuf),
     /// TOML, YAML or Markdown, as a block.
     Block {
         path: PathBuf,
@@ -163,7 +170,7 @@ enum Target {
 impl Target {
     fn path(&self) -> &Path {
         match self {
-            Target::Json { path, .. } | Target::Block { path, .. } => path,
+            Target::Json { path, .. } | Target::Block { path, .. } | Target::Hooks(path) => path,
         }
     }
 }
@@ -184,10 +191,11 @@ impl Tool {
             all.retain(|target| {
                 !matches!(
                     target,
-                    Target::Block {
-                        kind: Kind::Amp | Kind::Goose,
-                        ..
-                    }
+                    Target::Hooks(_)
+                        | Target::Block {
+                            kind: Kind::Amp | Kind::Goose,
+                            ..
+                        }
                 )
             });
         }
@@ -199,8 +207,14 @@ impl Tool {
         let json = |path: PathBuf, key| Target::Json { path, key };
         let block = |path: PathBuf, kind| Target::Block { path, kind };
         match (self.kind, scope) {
-            (Kind::Codex, Scope::User) => vec![block(h.join(".codex/config.toml"), Kind::Codex)],
-            (Kind::Codex, Scope::Project) => vec![block(p.join(".codex/config.toml"), Kind::Codex)],
+            (Kind::Codex, Scope::User) => vec![
+                block(h.join(".codex/config.toml"), Kind::Codex),
+                Target::Hooks(h.join(".codex/hooks.json")),
+            ],
+            (Kind::Codex, Scope::Project) => vec![
+                block(p.join(".codex/config.toml"), Kind::Codex),
+                Target::Hooks(p.join(".codex/hooks.json")),
+            ],
             (Kind::Gemini, Scope::User) => {
                 vec![json(h.join(".gemini/settings.json"), "mcpServers")]
             }
@@ -272,9 +286,16 @@ impl Tool {
             Kind::Codex => (
                 self.markers(),
                 format!(
-                    "[mcp_servers.{}]\ncommand = {vyne}\nargs = {}\n",
+                    "[mcp_servers.{}]\ncommand = {vyne}\nargs = {}\n{}",
                     self.server.name(),
-                    serde_json::to_string(&self.server.args(self.kind.slug())).unwrap_or_default()
+                    serde_json::to_string(&self.server.args(self.kind.slug())).unwrap_or_default(),
+                    // Codex gives an MCP server few variables: the board needs the Vyne
+                    // terminal's tab (`board_core::TAB_ENV`).
+                    if self.server == Server::Board {
+                        "env_vars = [\"VYNE_BOARD_TERMINAL\"]\n"
+                    } else {
+                        ""
+                    }
                 ),
                 None,
             ),
@@ -320,6 +341,19 @@ impl Tool {
                     }
                 }
                 prune(top, key, original.as_ref());
+                Ok(Change {
+                    after: document.render(&root, false),
+                    before: document.text,
+                    path,
+                })
+            }
+            Target::Hooks(_) => {
+                let document = Document::read(&path)?;
+                let mut root = document.value.clone();
+                // What `board.wake` needs: when Codex waits at its prompt, and when not.
+                let events = ["UserPromptSubmit", "Stop"];
+                let vyne = self.vyne_text()?;
+                edit_hooks(&mut root, &path, vyne, &events, " codex", install)?;
                 Ok(Change {
                     after: document.render(&root, false),
                     before: document.text,

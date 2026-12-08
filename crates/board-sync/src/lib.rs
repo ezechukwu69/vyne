@@ -1145,14 +1145,18 @@ impl Context<'_> {
         }))
     }
 
-    /// A hook of Claude Code. Hooks carry Claude's own session id, which the board does not
-    /// keep: a hook is matched to the live `claude-code` session of its directory (the
+    /// A hook of Claude Code, or of Codex (`vyne_agent`). Hooks carry the agent's own session
+    /// id, which the board does not keep: a hook is matched to the live session of that
+    /// agent in its directory (the
     /// one `vyne mcp` made, if the agent has the board's tools), and starts one if there
     /// is none. Any hook counts as hearing from the session. A tool the agent used becomes
     /// a step of the card that session holds. Nothing here ends a session: `SessionEnd`
     /// also fires on `/clear`, and a quiet session lapses by itself.
     fn hook(&self, tx: &Tx<'_>, event: &str, payload: &Value) -> Result<Value> {
-        const AGENT: &str = "claude-code";
+        let agent = match payload["vyne_agent"].as_str() {
+            Some("codex") => "codex",
+            _ => "claude-code",
+        };
         let cwd = payload["cwd"].as_str().unwrap_or_default();
         text("cwd", cwd, FILE * 4)?;
         // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
@@ -1163,7 +1167,7 @@ impl Context<'_> {
             .open_sessions()?
             .into_iter()
             .filter(|s| {
-                s.agent == AGENT
+                s.agent == agent
                     && s.cwd == cwd
                     && s.live(self.now, self.timing.session_ms)
                     && (tab.is_none() || s.tab.as_deref() == tab)
@@ -1179,7 +1183,7 @@ impl Context<'_> {
                 .map(|found| found.id);
             let model = payload["model"].as_str();
             let session = tx.new_session(
-                AGENT,
+                agent,
                 Origin::External,
                 model,
                 cwd,
@@ -1191,9 +1195,9 @@ impl Context<'_> {
                 "session.started",
                 Some(session.id),
                 None,
-                &json!({ "agent": AGENT, "cwd": cwd, "hook": event }),
+                &json!({ "agent": agent, "cwd": cwd, "hook": event }),
             )?;
-            return self.nudge(tx, event, cwd);
+            return self.nudge(tx, agent, event, cwd);
         }
         if event == "PostToolUse"
             && let Some((title, kind)) = step_of(payload)
@@ -1236,7 +1240,7 @@ impl Context<'_> {
                 tx.log(self.now, BUSY, Some(session.id), None, &json!({}))?;
             }
         }
-        self.nudge(tx, event, cwd)
+        self.nudge(tx, agent, event, cwd)
     }
 
     /// The agents in Vyne terminals that wait at their prompt and are to be given a card, as
@@ -1438,11 +1442,10 @@ impl Context<'_> {
         Ok(if host == "local" { String::new() } else { host })
     }
 
-    /// The hook's answer: when Claude Code starts or is given a prompt in a project where
-    /// cards wait for it, it is told so, as context, so that it calls `next_work`. Claude
-    /// Code never asks the board by itself.
-    fn nudge(&self, tx: &Tx<'_>, event: &str, cwd: &str) -> Result<Value> {
-        const AGENT: &str = "claude-code";
+    /// The hook's answer: when the agent starts or is given a prompt in a project where
+    /// cards wait for it, it is told so, as context, so that it calls `next_work`. An agent
+    /// never asks the board by itself.
+    fn nudge(&self, tx: &Tx<'_>, agent: &str, event: &str, cwd: &str) -> Result<Value> {
         if !matches!(event, "SessionStart" | "UserPromptSubmit") {
             return Ok(json!({}));
         }
@@ -1457,7 +1460,7 @@ impl Context<'_> {
         let cards = read.cards(Some(&project.id))?;
         let waiting: Vec<String> = cards
             .iter()
-            .filter(|card| offered_to(AGENT, card, open) && takeable(card, &cards))
+            .filter(|card| offered_to(agent, card, open) && takeable(card, &cards))
             .map(|card| format!("#{} {}", card.id.0, card.title))
             .collect();
         if waiting.is_empty() {

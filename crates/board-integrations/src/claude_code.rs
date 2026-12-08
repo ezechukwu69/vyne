@@ -137,10 +137,6 @@ impl ClaudeCode {
         }
     }
 
-    fn command(&self, event: &str) -> Result<String, Error> {
-        Ok(format!("{} hook {event}", quote(self.vyne_text()?)))
-    }
-
     /// Edits `root`; what in it is missing or out of date, in words, when `install` is
     /// false nothing is added and what is there of ours is removed.
     fn edit(&self, path: &Path, root: &mut Value, kind: Kind, install: bool) -> Result<(), Error> {
@@ -164,20 +160,7 @@ impl ClaudeCode {
                 }
                 prune(top, "mcpServers", original.get("mcpServers"));
             }
-            Kind::Hooks => {
-                let hooks = member(top, "hooks", install, "hooks", path)?;
-                if let Some(hooks) = hooks {
-                    for event in EVENTS {
-                        let command = self.command(event)?;
-                        let groups = member_array(hooks, event, install, path)?;
-                        if let Some(groups) = groups {
-                            edit_groups(groups, event, &command, install);
-                        }
-                        prune(hooks, event, original["hooks"].get(event));
-                    }
-                }
-                prune(top, "hooks", original.get("hooks"));
-            }
+            Kind::Hooks => edit_hooks(root, path, self.vyne_text()?, &EVENTS, "", install)?,
         }
         Ok(())
     }
@@ -205,6 +188,35 @@ impl ClaudeCode {
                 .collect(),
         })
     }
+}
+
+/// Puts `<vyne> hook <Event><agent>` in the `hooks` of `root` for each of `events`, or takes
+/// it out. Codex's `hooks.json` has the same shape; `agent` is empty for Claude Code.
+pub(crate) fn edit_hooks(
+    root: &mut Value,
+    path: &Path,
+    vyne: &str,
+    events: &[&str],
+    agent: &str,
+    install: bool,
+) -> Result<(), Error> {
+    let original = root.clone();
+    let top = root.as_object_mut().ok_or_else(|| Error::Shape {
+        path: path.to_owned(),
+        what: "the file",
+    })?;
+    if let Some(hooks) = member(top, "hooks", install, "hooks", path)? {
+        for event in events {
+            let tail = format!("{event}{agent}");
+            let command = format!("{} hook {tail}", quote(vyne));
+            if let Some(groups) = member_array(hooks, event, install, path)? {
+                edit_groups(groups, &tail, &command, install);
+            }
+            prune(hooks, event, original["hooks"].get(event));
+        }
+    }
+    prune(top, "hooks", original.get("hooks"));
+    Ok(())
 }
 
 /// `top[name]` as an object, made if there is none and `make`; `None` if there is none.

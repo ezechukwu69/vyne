@@ -191,6 +191,13 @@ pub(crate) fn agent_terminal_launch(
     args: Vec<String>,
     directory: String,
 ) -> Result<String, String> {
+    let mut args = args;
+    // Codex's shared daemon runs hooks and MCP servers with its own environment, not this
+    // terminal's, so the Board would not know the tab. shortcut: an old Codex without the
+    // flag does not start; ask its version if that is ever met.
+    if program == "codex" {
+        args.insert(0, "--no-daemon".to_owned());
+    }
     agent_terminal_launch_with(title, |_| (program, args, directory))
 }
 
@@ -328,6 +335,17 @@ mod tests {
         assert_eq!(VyneTerminals.status(&handle), TerminalStatus::Running);
         agent_terminal_ended(tab.clone(), false);
         assert_eq!(VyneTerminals.status(&handle), TerminalStatus::Exited(None));
+        let codex = agent_terminal_launch(
+            "Codex test".to_owned(),
+            "codex".to_owned(),
+            vec!["go".to_owned()],
+            cwd.clone(),
+        )
+        .unwrap();
+        let taken = agent_terminal_take();
+        let ours = taken.iter().find(|r| r[0] == codex).unwrap();
+        assert_eq!(ours[4..], ["codex", "--no-daemon", "go"]);
+        agent_terminal_ended(codex, false);
         // A second launch of the same title gets another tab.
         let second =
             agent_terminal_launch("Claude test".to_owned(), "claude".to_owned(), vec![], cwd)

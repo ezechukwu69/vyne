@@ -1263,8 +1263,8 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
     assert_eq!(wake(&["*A*", "*B*"])[0]["tab"], "*B*");
 }
 
-/// A `claude-code` session in tab `*A*` that did a card of `/w` and waits at its prompt.
-fn an_idle_agent_that_did_a_card(rig: &Rig) -> i64 {
+/// A session of `agent` in tab `*A*` that did a card of `/w` and waits at its prompt.
+fn an_idle_agent_that_did_a_card(rig: &Rig, agent: &str) -> i64 {
     let card = |title: &str| {
         let add = json!({"project": "/w", "stage": "build", "title": title});
         rig.ok("board.add_card", add)["card"]["id"]
@@ -1273,7 +1273,7 @@ fn an_idle_agent_that_did_a_card(rig: &Rig) -> i64 {
     };
     let session = rig.ok(
         "sync_start",
-        json!({"agent": "claude-code", "cwd": "/w", "project": "/w", "tab": "*A*", "origin": "vyne_terminal"}),
+        json!({"agent": agent, "cwd": "/w", "project": "/w", "tab": "*A*", "origin": "vyne_terminal"}),
     )["session_id"]
         .as_i64()
         .unwrap();
@@ -1283,15 +1283,26 @@ fn an_idle_agent_that_did_a_card(rig: &Rig) -> i64 {
         "complete_card",
         json!({"session_id": session, "card_id": first, "summary": "done"}),
     );
-    let payload = json!({"cwd": "/w", "vyne_tab": "*A*"});
+    let payload = json!({"cwd": "/w", "vyne_tab": "*A*", "vyne_agent": agent});
     rig.ok("board.hook", json!({"event": "Stop", "payload": payload}));
     session
 }
 
 #[test]
+fn an_idle_codex_that_finished_a_card_is_reused_and_no_other_is_started() {
+    let rig = Rig::new();
+    an_idle_agent_that_did_a_card(&rig, "codex");
+    let add = json!({"project": "/w", "stage": "build", "title": "second", "assignee": "codex"});
+    rig.ok("board.add_card", add);
+    let answer = rig.ok("board.wake", json!({"tabs": ["*A*"]}));
+    assert_eq!(answer["wakes"][0]["tab"], "*A*", "{answer}");
+    assert_eq!(answer["starts"], json!([]), "{answer}");
+}
+
+#[test]
 fn an_idle_agent_that_finished_a_card_is_reused_and_no_other_is_started() {
     let rig = Rig::new();
-    let session = an_idle_agent_that_did_a_card(&rig);
+    let session = an_idle_agent_that_did_a_card(&rig, "claude-code");
     let add = |title: &str| {
         let add = json!({"project": "/w", "stage": "build", "title": title});
         rig.ok("board.add_card", add)["card"]["id"]
@@ -1320,7 +1331,7 @@ fn an_idle_agent_that_finished_a_card_is_reused_and_no_other_is_started() {
 #[test]
 fn a_card_with_another_model_starts_a_new_agent_and_not_the_idle_one() {
     let rig = Rig::new();
-    let session = an_idle_agent_that_did_a_card(&rig);
+    let session = an_idle_agent_that_did_a_card(&rig, "claude-code");
     // Only the new card is left: the first one's Test card is cancelled.
     for card in rig.ok("board.cards", json!({}))["cards"]
         .as_array()

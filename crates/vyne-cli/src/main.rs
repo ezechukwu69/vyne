@@ -24,7 +24,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne mcp [--project ID] [--http PORT] [--rotate-token]
        vyne launchers
        vyne vyne://board[/PROJECT[/CARD]]
-       vyne hook EVENT
+       vyne hook EVENT [codex]
        vyne engine --background
        vyne relay --remote [--project PATH]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
@@ -142,9 +142,10 @@ enum Asked {
         http: Option<u16>,
         rotate_token: bool,
     },
-    /// Claude Code's hook, with the event it fires for.
+    /// An agent's hook, with the event it fires for; `agent` is none for Claude Code.
     Hook {
         event: String,
+        agent: Option<String>,
     },
     /// Puts `vyne mcp` and `vyne hook` in an agent's configuration, or takes them out.
     Integrations {
@@ -264,6 +265,9 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             "--rotate-token" if verb == "mcp" => rotate = true,
             "--background" if verb == "engine" => flag = true,
             "--remote" if verb == "relay" => flag = true,
+            other if verb == "hook" && word.is_some() && other == "codex" && agent.is_none() => {
+                agent = Some(argument);
+            }
             other
                 if word.is_none()
                     && match verb.as_str() {
@@ -299,6 +303,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         },
         "hook" if word.is_some() => Asked::Hook {
             event: word?.to_owned(),
+            agent: agent.cloned(),
         },
         "engine" if flag => Asked::Engine,
         "relay" if flag => Asked::Relay { project },
@@ -455,7 +460,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
             rotate_token,
         } => engine::mcp(&socket()?, project, http, rotate_token)?,
         Asked::Engine => engine::background(&socket()?)?,
-        Asked::Hook { event } => engine::hook(&socket()?, &event)?,
+        Asked::Hook { event, agent } => engine::hook(&socket()?, &event, agent.as_deref())?,
         Asked::Integrations {
             action,
             scope,
@@ -614,6 +619,15 @@ mod tests {
                 "hook SessionStart",
                 Asked::Hook {
                     event: "SessionStart".to_owned(),
+                    agent: None,
+                },
+                None,
+            ),
+            (
+                "hook Stop codex",
+                Asked::Hook {
+                    event: "Stop".to_owned(),
+                    agent: Some("codex".to_owned()),
                 },
                 None,
             ),

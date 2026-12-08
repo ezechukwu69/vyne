@@ -61,7 +61,7 @@ pub fn background(_: &std::path::Path) -> Result<(), crate::Failure> {
 }
 
 #[cfg(not(feature = "board"))]
-pub fn hook(_: &std::path::Path, _: &str) -> Result<(), crate::Failure> {
+pub fn hook(_: &std::path::Path, _: &str, _: Option<&str>) -> Result<(), crate::Failure> {
     mcp(std::path::Path::new(""), None, None, false)
 }
 
@@ -142,12 +142,12 @@ mod with_board {
     /// How long a hook waits for an engine it started: Claude Code gives it ten seconds.
     const HOOK_PATIENCE: Duration = Duration::from_secs(8);
 
-    /// `vyne hook EVENT`: Claude Code's hook. Reads the event's JSON on standard input,
+    /// `vyne hook EVENT [codex]`: Claude Code's hook, or Codex's. Reads the event's JSON on standard input,
     /// hands it to the engine (started if none runs, except for `SessionEnd`, which has
     /// 1.5 seconds and nothing to tell an engine that is not there) and prints what the
     /// engine answers. It never fails the agent: a board that cannot be reached is said on
     /// standard error, with exit code 0, since another code would show Claude Code an error.
-    pub fn hook(socket: &Path, event: &str) -> Result<(), Failure> {
+    pub fn hook(socket: &Path, event: &str, agent: Option<&str>) -> Result<(), Failure> {
         use std::io::{Read, Write};
         let mut input = String::new();
         let _ = io::stdin().take(1 << 20).read_to_string(&mut input);
@@ -158,6 +158,9 @@ mod with_board {
             std::env::var("VYNE_BOARD_TERMINAL"),
         ) {
             object.insert("vyne_tab".to_owned(), serde_json::Value::String(tab));
+        }
+        if let (Some(object), Some(agent)) = (payload.as_object_mut(), agent) {
+            object.insert("vyne_agent".to_owned(), agent.into());
         }
         let args = serde_json::json!({ "event": event, "payload": payload });
         let reached = if event == "SessionEnd" {
