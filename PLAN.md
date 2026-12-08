@@ -3114,9 +3114,10 @@ server's host thread.
       same files; a plan's items say what they need (`after`, else the item before), `N` in
       the card panel edits it (`board.set_needs`). A session that finished a card takes no
       other: each card starts in a new agent with a clean context (replaced by the next item)
-- [x] Idle agents are reused (S): a Claude Code idle in a Vyne terminal is woken with its
-      project's next card, also after finishing others, and no new one is started there; a
-      card with a picked model goes to a new agent unless the idle one reported that model
+- [x] Idle agents are reused (S): a Claude Code or Codex idle in a Vyne terminal is woken with
+      its project's next card, also after finishing others, and no new one is started there; a
+      card with a picked model goes to a new agent unless the idle one reported that model. Codex needs `vyne integrations install --agent
+      codex` and its hooks trusted with `/hooks`; not tried with a live Codex
 - [x] Choose the model (S): `m` in the card panel picks the agent and model a card runs with,
       and Settings holds each agent's model; Vyne starts the agent with `--model`
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp

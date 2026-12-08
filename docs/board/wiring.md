@@ -117,17 +117,26 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   a moved `vyne` is found by its hooks and its path rewritten; a file that is not JSON is
   never written. With `--editor` it writes the editor's own MCP entry instead, with no
   hooks ([Other programs](../site/outside.md#setting-up-agents)).
-- **`vyne hook EVENT`** reads the event on stdin, sends `board.hook` to the engine (started
+- **`vyne hook EVENT [codex]`** reads the event on stdin, sends `board.hook` to the engine (started
   if none runs, except for `SessionEnd`) and prints the answer. It exits 0 even when the
   board cannot be reached, so it never shows Claude Code an error.
-- **`board.hook`** (engine). Claude's own session id is not kept: a hook is matched to the
-  live `claude-code` session of the same `cwd`, which `vyne mcp` made if the agent has the
+- **`board.hook`** (engine). The agent's own session id is not kept: a hook is matched to
+  the live session of its agent (`claude-code`, or `codex` when the payload's `vyne_agent`
+  says so) of the same `cwd`, which `vyne mcp` made if the agent has the
   board tools, else one is started. Every hook counts as hearing from the session. A
   `PostToolUse` of `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or `Bash` becomes a step of
   the card that session holds; reading tools are not steps. No hook ends a session (`SessionEnd`
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
   directory share a session, unless they run in Vyne terminals: `vyne hook` passes the tab
   (`VYNE_BOARD_TERMINAL`) as `vyne_tab`, and the hook then takes only that tab's session.
+- **Codex reports idle** with the same two marks. `vyne integrations install --agent codex`
+  adds `UserPromptSubmit` and `Stop` hooks (`vyne hook <Event> codex`) to `~/.codex/hooks.json`,
+  after any already there; Codex runs them only once trusted with `/hooks`. Its MCP entry has
+  `env_vars = ["VYNE_BOARD_TERMINAL"]`, since Codex gives MCP servers few variables. Vyne
+  starts a local `codex` with `--no-daemon`: Codex's shared daemon would give hooks and the
+  MCP server the daemon's environment, not the tab's. The relay names Codex's client
+  (`codex-mcp-client`) `codex`. No `PostToolUse` or `SessionEnd` hook is added for Codex, and
+  none on a remote host, so a Codex there is not woken.
 - **Sessions are reused.** A session that completed or failed a card may claim another, and
   once idle is woken with it (below), so tabs do not pile up. A reused session is not offered
   a card whose picked model it did not record (`runs_model`). A `Stop` is answered `{}` (it
@@ -160,7 +169,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   Agents at once, whose model it can run (a picked model only where the session recorded that
   exact name), logging `card.next_offered`. The server types the prompt into the tab
   (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
-  Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
+  Enter half a second later, so the agent reads it as typed, not pasted (Codex takes an Enter
+  within 120 ms of a burst as a newline). Only agents in
   Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.
 - **Models** (`board.assign {card_id, agent, model}`, settings `model.claude-code` and
   `model.codex`). `m` in the card panel picks the agent and model a card runs with (Claude
@@ -223,7 +233,7 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   uninstall gives back the original bytes. A JSON file is re-rendered with its own indent,
   so a file whose inner objects were written compactly on one line comes back expanded.
   `vyne integrations install|uninstall|status --agent NAME|all`.
-- **Not built.** The generic ACP adapter (see PLAN.md, M46), hooks for these tools, and
+- **Not built.** The generic ACP adapter (see PLAN.md, M46), hooks for these tools but Codex, and
   instruction blocks other than Amp's. OpenCode's "V2" layout (`mcp.servers.<name>`) is
   not written: the files OpenCode reads today put servers directly under `mcp`.
 - **HTTP.** `vyne mcp --http PORT` serves `POST http://127.0.0.1:PORT/mcp` for clients
