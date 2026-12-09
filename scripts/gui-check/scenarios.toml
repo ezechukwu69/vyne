@@ -430,6 +430,13 @@ fixture = "agent-plan"
 keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:500 ctrl-x o type(Also update the callers @) wait:1000"
 
 [[scenario]]
+name = "agent-mention-selection"
+design = "AgentPanel.dc.html"
+about = "The panel opened from a buffer with a selection offers it in the @ list as lines a-b"
+fixture = "agent-plan"
+keys = "wait:3000 ctrl-space down down ctrl-c a a wait:2000 type(Look at @) wait:1000"
+
+[[scenario]]
 name = "agent-terminal"
 design = "AgentTerminal.dc.html"
 about = "A real coding agent (Claude Code) in a terminal on a fresh HOME: its first screen, nothing sent"
