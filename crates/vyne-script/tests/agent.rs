@@ -619,3 +619,41 @@ fn a_command_asked_for_is_drawn_in_a_box_with_the_keys_that_answer_it() {
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn tab_folds_the_newest_step_and_a_hunk_says_its_line() {
+    let Some(program) = fake() else { return };
+    let dir = std::env::temp_dir().join(format!("vyne-agent-tab-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("w.txt");
+    std::fs::write(&file, "a\nb\nc\nd\ne\n").unwrap();
+    let mut s = Server::new();
+    start(&mut s, &program, &dir, &file);
+    // The first hunk of the fake's edit is at line 1: the ninth cell of its row.
+    s.eval(
+        r#"(unless (equal? "1" (list-ref (car (filter (lambda (r) (equal? (car r) "hunk")) (acp-snapshot sid))) 8))
+             (error "no line in the hunk row"))"#,
+    )
+    .unwrap();
+    // TAB is the panel's, not a move between its controls: with three steps open it folds the newest.
+    s.eval(
+        r#"(let* ([rows (list (list "tool" "a") (list "tool" "b") (list "tool" "c"))]
+                   [state (hash 'rows rows 'folded (list "a"))]
+                   [after (%agent-tab state)])
+             (unless (equal? (hash-ref after 'folded) (list "c" "a")) (error "tab" (hash-ref after 'folded)))
+             (unless (null? (hash-ref (%agent-tab (hash 'rows rows 'folded (list "a" "b" "c"))) 'folded))
+               (error "tab did not open them again")))"#,
+    )
+    .unwrap();
+    s.eval(r#"(unless (equal? (hash-ref (ui-state "*agent*") 'folded) (list)) (error "folded at start"))"#)
+        .unwrap();
+    // The key itself reaches the panel's handler (the fake's write has a tool row to fold).
+    s.run("TAB");
+    eventually(
+        &mut s,
+        r#"(let ([tools (filter (lambda (r) (equal? (car r) "tool")) (hash-ref (ui-state "*agent*") 'rows))])
+             (unless (= (length tools) (length (hash-ref (ui-state "*agent*") 'folded))) (error "TAB did not fold")))"#,
+    );
+    s.eval("(acp-stop! sid)").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

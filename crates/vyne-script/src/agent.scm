@@ -128,8 +128,8 @@
                            'wrap #t))
                    steps))
        (row (list 'gap 1)
-            (ui-button (if (hash-ref state 'pause) "C-c a p  Stop pausing" "C-c a p  Pause after this step") 'key "pause")
-            (ui-button "C-c a e  Edit plan" 'key "editplan")))))
+            (%agent-button "C-c a p" (if (hash-ref state 'pause) "Stop pausing" "Pause after this step") "pause")
+            (%agent-button "C-c a e" "Edit plan" "editplan")))))
 
 ;; Keys as the design draws them: a cap, then what it does.
 (define (%agent-keys items)
@@ -216,7 +216,8 @@
   (define state (%agent-cell h 5))
   (define mark (%agent-hunk-mark state))
   (framed (list 'border 'line)
-   (text (list (list (string-append "▾ hunk " (number->string n) " of " (number->string total) "  ")
+   (text (list (list (string-append "▾ hunk " (number->string n) " of " (number->string total)
+                                    (if (equal? (%agent-cell h 8) "") "" (string-append " · line " (%agent-cell h 8))) "  ")
                      "ui-text")
                mark))
    (apply column
@@ -335,7 +336,7 @@
   ;; Follows: in a short window the latest reply and the message field stay in view.
   ;; A cell of padding all round, so nothing touches the panel's edges.
   (framed
-   (list 'border 'none 'padding 1 'gap 1 'follow #t)
+   (list 'border 'none 'padding 1 'gap 1 'follow #t 'tab-key "tab")
    ;; One line, as the design has it: who, which model, what it is doing, and the keys.
    (row (list 'gap 2)
         (text (list (list name "ui-heading")
@@ -380,7 +381,8 @@
                      'placeholder (string-append "Tell " name " something…")
                      'focus (null? asks))
            (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
-           (%agent-keys (list (list "@" "mention") (list "RET" "send") (list "C-c m" "model"))))))
+           (%agent-keys (list (list "@" "mention") (list "RET" "send") (list "TAB" "fold")
+                              (list "C-c m" "model"))))))
 
 (define-component "agent-panel"
   (lambda (state)
@@ -508,6 +510,7 @@
            (hash-insert %agent-stale sid (filter (lambda (p) (not (equal? p path))) (%agent-stale-of sid))))
      (hash-insert state 'stale (%agent-stale-of sid))]
     [(equal? verb "fold") (hash-insert state 'folded (%agent-toggle (hash-ref state 'folded) (list-ref parts 1)))]
+    [(equal? verb "tab") (%agent-tab state)]
     [(equal? verb "pause") (%agent-toggle-pause state)]
     [(equal? verb "editplan") (run-command! cx "agent-edit-plan") state]
     [(equal? verb "mention") (run-command! cx "agent-mention") state]
@@ -520,6 +523,13 @@
     [(equal? verb "close") (run-command! cx "agent-close") state]
     [(equal? verb "start") (run-command! cx "agent-start") state]
     [else state]))
+
+(define (%agent-tab state)
+  (define ids (map (lambda (r) (%agent-cell r 1)) (%agent-of "tool" (hash-ref state 'rows))))
+  (define open (filter (lambda (id) (not (member id (hash-ref state 'folded)))) ids))
+  ;; TAB folds the newest open step; with every step folded it opens them all again.
+  (hash-insert state 'folded
+               (if (null? open) (list) (cons (car (reverse open)) (hash-ref state 'folded)))))
 
 (define (%agent-event state event)
   (define cx (ui-event-context))
@@ -1452,7 +1462,7 @@
           (text (if (null? counts) "none yet" (string-join counts " · ")) 'face 'ui-muted))
      ;; As tall as its rows, so the cards are under the table, not past an empty part.
      (framed (list 'border 'rounded)
-             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for" "Card" "Actions")
+             (ui-table "sessions" (list "State" "Agent" "Kind" "Project" "Files" "Running" "Waiting for" (if (null? %agent-held-cards) "" "Card") "Actions")
                        'label "Agent sessions"
                        'rows (max 1 (min 12 (+ (length rows) (length (agent-terminals)))))
                        'on-activate "agent-session-open"))
@@ -1509,9 +1519,13 @@
   (define held
     (filter (lambda (c) (if (equal? tab "") (and (equal? (car c) folder) (equal? (cadr c) "")) (equal? (cadr c) tab)))
             cards))
-  (if (null? held)
-      (list "▭ link" "ui-muted")
-      (list (string-append "▭ " (list-ref (car held) 2)) "ui-text")))
+  (cond
+    ;; No board hosted (no card held anywhere): nothing to link, so nothing is drawn.
+    [(null? cards) (list "" "ui-muted")]
+    [(null? held)
+      (list "▭ link" "ui-muted")]
+    [else
+      (list (string-append "▭ " (list-ref (car held) 2)) "ui-text")]))
 
 ;; The Actions cell: each key as a cap beside its label, only keys that do it in this list.
 (define (%agent-actions ended)
@@ -1830,7 +1844,8 @@
     (define waiting
       (length (filter (lambda (r) (equal? (list-ref r 3) "needs-you")) (acp-sessions))))
     (and (> waiting 0)
-         (string-append "⏸ " (number->string waiting) (if (= waiting 1) " agent needs you" " agents need you")))))
+         (string-append "⏸ " (number->string waiting) (if (= waiting 1) " agent needs you" " agents need you")
+                        "  C-c a a"))))
 
 ;;; Agents in terminals (M46): a coding agent such as `claude` in a Vyne terminal, started with
 ;;; the variable that makes its `vyne mcp` session one of a Vyne terminal. Rust (terminals.rs)
@@ -1998,6 +2013,8 @@
 (bind-key "C-c a s" "agent-start")
 (bind-key "C-c a t" "agent-terminal")
 (bind-key "C-c a @" "agent-mention")
+(bind-key "C-c a y" "agent-yes")
+(bind-key "C-c a n" "agent-no")
 (bind-key "C-c a p" "agent-pause")
 (bind-key "C-c a e" "agent-edit-plan")
 (bind-key "C-c a f" "agent-fold-step")

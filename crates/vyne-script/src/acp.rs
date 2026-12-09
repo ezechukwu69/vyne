@@ -366,7 +366,7 @@ pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
                 if file.hunks.is_empty() {
                     // A patch that came as text, or a file with nothing to split.
                     rows.push(row([
-                        "hunk", &id, &f, "0", &file.path, "whole", "", &file.new,
+                        "hunk", &id, &f, "0", &file.path, "whole", "", &file.new, "",
                     ]));
                 }
                 for (h, hunk) in file.hunks.iter().enumerate() {
@@ -384,6 +384,7 @@ pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
                         state,
                         &hunk.old.concat(),
                         &hunk.new.concat(),
+                        &(hunk.at + 1).to_string(),
                     ]));
                 }
             }
