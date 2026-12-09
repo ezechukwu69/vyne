@@ -4,7 +4,7 @@
 //! (`theme.scm`), and sent to the clients that can use it. See
 //! `docs/features/style.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// How text in one face looks. What is absent is that of the text beneath.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -89,12 +89,22 @@ pub struct Style {
     previewed: Option<String>,
     /// [`Style::has_families`], found at each change: asked of every run of lines.
     families: bool,
+    /// The name of every face some theme gives a look, found when themes or faces
+    /// change: [`Style::has_face`] is asked of every highlight of every view.
+    named: HashSet<String>,
 }
 
 impl Style {
     /// Applies a change, and says whether anything is different.
     pub(crate) fn apply(&mut self, change: StyleChange) -> bool {
+        let faces_changed = !matches!(change, StyleChange::Setting { .. });
         let changed = self.change(change);
+        if faces_changed {
+            let themes = self.themes.values();
+            self.named = themes
+                .flat_map(|theme| theme.faces.keys().cloned())
+                .collect();
+        }
         let themed = self.themes.values().flat_map(|theme| theme.faces.values());
         let mut all = themed
             .chain(self.faces.values())
@@ -206,8 +216,7 @@ impl Style {
 
     /// Whether any theme gives a face of this name a look.
     pub fn has_face(&self, name: &str) -> bool {
-        let mut themes = self.themes.values();
-        themes.any(|theme| theme.faces.contains_key(name))
+        self.named.contains(name)
     }
 
     pub fn setting(&self, name: &str) -> Option<&Setting> {
@@ -223,7 +232,28 @@ impl Style {
 
 #[cfg(test)]
 mod tests {
-    use super::{Face, Style, StyleChange, line_weight};
+    use super::{Face, Style, StyleChange, Theme, line_weight};
+
+    #[test]
+    fn a_face_is_known_to_a_theme_once_one_has_it_and_not_after_it_goes() {
+        let mut style = Style::default();
+        let theme = |faces: &[&str]| {
+            StyleChange::Theme(Theme {
+                name: "dim".to_owned(),
+                dark: true,
+                faces: faces
+                    .iter()
+                    .map(|face| ((*face).to_owned(), Face::default()))
+                    .collect(),
+            })
+        };
+        assert!(!style.has_face("syntax.keyword"));
+        style.apply(theme(&["syntax.keyword"]));
+        assert!(style.has_face("syntax.keyword"));
+        assert!(!style.has_face("syntax.string"));
+        style.apply(theme(&["syntax.string"]));
+        assert!(style.has_face("syntax.string") && !style.has_face("syntax.keyword"));
+    }
 
     #[test]
     fn families_are_known_as_faces_change() {

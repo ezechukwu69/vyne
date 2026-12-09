@@ -20,6 +20,9 @@
 //! pausing between bursts so that the spelling check runs beside the next, with the
 //! check on and off.
 //!
+//! The scenario `scroll` scrolls a Scheme file by thirds of a line, as a trackpad does, and by
+//! pages, timing the view each request brings.
+//!
 //! The scenario `commands` instead times Vyne's own heavier commands, run one after
 //! another, to show how long they take and how long the collector holds them up.
 
@@ -281,6 +284,52 @@ fn scaled(server: &Server, scaled_faces: bool, seconds: u64) -> Result<(), Box<d
     std::process::exit(0);
 }
 
+/// Scrolls the window a third of a line at a time, as a trackpad does, timing the view
+/// each request brings, and then a page at a time.
+fn scrolling(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
+    typist.press("M-<")?;
+    let (mut parts, mut pages) = (Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    let mut offset = 0u16;
+    while Instant::now() < end {
+        for _ in 0..30 {
+            // Down a third of a line: the part carries into a whole line every third time.
+            let (lines, next) = match offset.checked_add(21_845) {
+                Some(next) => (0, next),
+                None => (1, offset.wrapping_add(21_845)),
+            };
+            offset = next;
+            let scroll = Request::Scroll {
+                lines,
+                offset,
+                window: None,
+            };
+            parts.push(typist.send(scroll, |_| true)?);
+            thread::sleep(PACE);
+        }
+        for _ in 0..10 {
+            let scroll = Request::Scroll {
+                lines: 40,
+                offset: 0,
+                window: None,
+            };
+            pages.push(typist.send(scroll, |_| true)?);
+            thread::sleep(PACE);
+        }
+        typist.send(
+            Request::Scroll {
+                lines: -400,
+                offset: 0,
+                window: None,
+            },
+            |_| true,
+        )?;
+    }
+    report("scroll", "third of a line", parts);
+    report("scroll", "page", pages);
+    std::process::exit(0);
+}
+
 /// Types the letters of a word with the completion list open and takes them back, and
 /// types into the `M-x` prompt, timing each key: the candidates are drawn at every one.
 fn popups(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
@@ -332,7 +381,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let scenario = args.next().ok_or("name a scenario")?;
     let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
     let background = match scenario.as_str() {
-        "quiet" | "stalled" | "commands" | "popup" | "scaled" | "scaled-off" | "spelling" => "",
+        "quiet" | "stalled" | "commands" | "popup" | "scroll" | "scaled" | "scaled-off"
+        | "spelling" => "",
         "spelling-off" => "(set-setting-for! (list 'mode 'text-mode) 'spell-check #f)",
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
@@ -340,7 +390,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "hooks" => HOOKS,
         _ => {
             return Err(
-                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, popup, scaled, scaled-off, spelling, spelling-off".into(),
+                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, popup, scroll, scaled, scaled-off, spelling, spelling-off".into(),
             );
         }
     };
@@ -367,6 +417,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if scenario.starts_with("spelling") {
         return spelling(&mut typist, seconds, &scenario);
+    }
+    if scenario == "scroll" {
+        return scrolling(&mut typist, seconds);
     }
     if scenario == "popup" {
         return popups(&mut typist, seconds);
