@@ -22,7 +22,7 @@ The panel opens beside the code you are in, at the right edge, as a [panel](disp
 (60 columns), and the picker of `C-c a s` is docked there too (86 columns). Change either with `display-rule!` for
 `*agent*` and `*agent-start*`.
 
-Every button of the panel can be clicked, or reached with `TAB` and pressed with `RET`.
+Every button of the panel can be clicked, or reached with `Down`/`Up` (or `C-n`/`C-p`) and pressed with `RET`. In the panel `TAB` is not a move between controls: it folds a step (below).
 
 ## Agents
 
@@ -64,9 +64,10 @@ saving over it is still refused.
 - `p` (`C-c a p`) asks the agent to stop when the plan step now running ends; ACP has no
   pause, so Vyne cancels the turn at that point. `e` (`C-c a e`) lets you retype the steps
   that are left, separated by semicolons, and tells the agent to go on from them.
-- Each step has an arrow that folds its output; `f` (`C-c a f`) folds or unfolds all.
+- `TAB` folds the newest open step's output, again the one before it, and once every step is folded it opens them all; a step's own arrow folds just that one, and `f` (`C-c a f`) folds or unfolds all. A hunk says its line (`hunk 1 of 2 · line 40`).
 - `C-c a r` brings back an earlier agent session of this run.
-- The mode line shows "N agents need you" while agents wait for an answer.
+- The mode line shows "N agents need you  C-c a a" while agents wait for an answer. From any buffer, `C-c a y` allows the command or accepts the hunk the agent waits on, and `C-c a n` denies or rejects it.
+- The sessions list shows its Card column only where a Board hosts cards.
 
 ## Agents in terminals
 
