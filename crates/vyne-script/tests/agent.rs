@@ -621,39 +621,112 @@ fn a_command_asked_for_is_drawn_in_a_box_with_the_keys_that_answer_it() {
 }
 
 #[test]
-fn tab_folds_the_newest_step_and_a_hunk_says_its_line() {
+fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
     let Some(program) = fake() else { return };
     let dir = std::env::temp_dir().join(format!("vyne-agent-tab-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("w.txt");
     std::fs::write(&file, "a\nb\nc\nd\ne\n").unwrap();
     let mut s = Server::new();
-    start(&mut s, &program, &dir, &file);
-    // The first hunk of the fake's edit is at line 1: the ninth cell of its row.
-    s.eval(
-        r#"(unless (equal? "1" (list-ref (car (filter (lambda (r) (equal? (car r) "hunk")) (acp-snapshot sid))) 8))
-             (error "no line in the hunk row"))"#,
-    )
+    s.open(A, file.to_str().unwrap(), "a\nb\nc\nd\ne\n");
+    s.eval(&format!(
+        r#"(acp-define-agent! "fake" "{}" (list "1") #t)
+           (define sid (acp-start! "fake" "{}"))
+           (acp-prompt! sid "steps {}" (list))"#,
+        program.display(),
+        dir.display(),
+        file.display()
+    ))
     .unwrap();
-    // TAB is the panel's, not a move between its controls: with three steps open it folds the newest.
-    s.eval(
-        r#"(let* ([rows (list (list "tool" "a") (list "tool" "b") (list "tool" "c"))]
-                   [state (hash 'rows rows 'folded (list "a"))]
-                   [after (%agent-tab state)])
-             (unless (equal? (hash-ref after 'folded) (list "c" "a")) (error "tab" (hash-ref after 'folded)))
-             (unless (null? (hash-ref (%agent-tab (hash 'rows rows 'folded (list "a" "b" "c"))) 'folded))
-               (error "tab did not open them again")))"#,
-    )
-    .unwrap();
-    s.eval(r#"(unless (equal? (hash-ref (ui-state "*agent*") 'folded) (list)) (error "folded at start"))"#)
-        .unwrap();
-    // The key itself reaches the panel's handler (the fake's write has a tool row to fold).
-    s.run("TAB");
+    // The agent reads, queues a command and asks to edit: three steps and a question.
     eventually(
         &mut s,
-        r#"(let ([tools (filter (lambda (r) (equal? (car r) "tool")) (hash-ref (ui-state "*agent*") 'rows))])
-             (unless (= (length tools) (length (hash-ref (ui-state "*agent*") 'folded))) (error "TAB did not fold")))"#,
+        r#"(let ([rows (acp-snapshot sid)])
+             (unless (and (= 3 (length (filter (lambda (r) (equal? (car r) "tool")) rows)))
+                          (= 1 (length (filter (lambda (r) (equal? (car r) "ask")) rows))))
+               (error "not yet")))"#,
     );
+    // The hunk row carries its line (the first), and the edit step finds its question.
+    s.eval(
+        r#"(let* ([rows (acp-snapshot sid)]
+                  [hunk (car (filter (lambda (r) (equal? (car r) "hunk")) rows))]
+                  [edit (car (filter (lambda (r) (and (equal? (car r) "tool") (equal? (list-ref r 1) "e1"))) rows))])
+             (unless (equal? "1" (list-ref hunk 8)) (error "no line in the hunk row"))
+             (unless (%agent-tool-ask edit rows) (error "the edit step has no question"))
+             (unless (= 1 (length (%agent-inline-asks rows))) (error "not drawn inside its step")))"#,
+    )
+    .unwrap();
+    s.command("t-open", "C-c 1", "(%agent-open! cx sid)");
+    s.command("t-sync", "C-c 2", r#"(%agent-sync! cx (ui-state "*agent*"))"#);
+    s.run("C-c 1");
+    s.run("C-c 2");
+    // Shut by default: the finished read and the queued run. Open: the edit that waits for you.
+    let shut = r#"(let* ([st (ui-state "*agent*")] [rows (hash-ref st 'rows)]
+                         [shut (lambda (id) (%agent-tool-shut? st rows (car (filter (lambda (r) (and (equal? (car r) "tool") (equal? (list-ref r 1) id))) rows))))])
+                    (list (shut "r1") (shut "q1") (shut "e1")))"#;
+    let check = |s: &mut Server, want: &str| {
+        s.eval(&format!(r#"(unless (equal? {shut} (list {want})) (error "folds" {shut}))"#))
+            .unwrap();
+    };
+    check(&mut s, "#t #t #f");
+    // TAB folds the newest open step, the edit.
+    s.run("TAB");
+    check(&mut s, "#t #t #t");
+    // Everything folded: TAB opens them all.
+    s.run("TAB");
+    check(&mut s, "#f #f #f");
+    // Then it folds the newest again, and a step's own arrow opens one.
+    s.run("TAB");
+    check(&mut s, "#f #f #t");
+    // What it proposes is drawn in the buffer of the file: its old line marked, its new one and a note below.
+    s.command(
+        "t-draw",
+        "C-c 6",
+        r#"(%agent-draw! cx (hash-ref (ui-state "*agent*") 'rows))"#,
+    );
+    s.run("C-c 6");
+    let heard = s.heard();
+    assert!(heard.is_empty(), "{heard:?}");
+    s.eval("(define %dbg 0)").unwrap();
+    s.eval(r#"(unless (= 3 (length %agent-deco)) (error "not drawn" %agent-deco))"#).unwrap();
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn p_and_e_are_the_panels_only_while_a_plan_runs_and_nothing_is_typed() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(let* ([rows (list (list "meta" "1" "x" "running") (list "plan" "a" "in_progress"))]
+                   [st (hash 'draft "" 'lines (list))])
+             (unless (%agent-quick? st rows) (error "quick keys off while the plan runs"))
+             (when (%agent-quick? (hash 'draft "p" 'lines (list)) rows) (error "on while typing"))
+             (when (%agent-quick? (hash 'draft "" 'lines (list "first line")) rows) (error "on while a line is typed"))
+             (when (%agent-quick? st (list (list "meta" "1" "x" "idle") (list "plan" "a" "in_progress")))
+               (error "on while idle")))"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_at_that_starts_a_word_opens_the_mention_list_and_a_selection_names_its_lines() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(unless (equal? (%agent-mention-token "look at @sr") "sr") (error "token"))
+           (unless (equal? (%agent-mention-token "@") "") (error "bare at"))
+           (when (%agent-mention-token "mail me@x.org") (error "an at inside a word"))
+           (when (%agent-mention-token "@a b") (error "a space ends it"))
+           (when (%agent-mention-token "nothing") (error "no at"))"#,
+    )
+    .unwrap();
+    s.open(A, "/tmp/mention-me.rs", "fn main() {}\n");
+    s.eval("(define %rows 0)").unwrap();
+    s.command(
+        "t-rows",
+        "C-c 8",
+        r#"(set! %rows (%agent-mention-rows cx "mention"))"#,
+    );
+    s.run("C-c 8");
+    s.eval(r#"(unless (and (= 1 (length (filter (lambda (r) (starts-with? (car r) "buffer:")) %rows)))) (error "rows" %rows))"#)
+        .unwrap();
 }
