@@ -18,6 +18,12 @@ const RIGHT_CLICK: &str = "right-click:";
 /// `drag:200,300:200,400`.
 const DRAG: &str = "drag:";
 
+/// What a step that scrolls begins with, before the place and the lines: `scroll:200,300:0.5`
+/// moves the text half a line up as a trackpad does, in pixels; `wheel:200,300:3` as a wheel
+/// does, which eases in; a negative number goes the other way.
+const SCROLL: &str = "scroll:";
+const WHEEL: &str = "wheel:";
+
 /// What a step that waits begins with, before the milliseconds: `wait:1500`. For what the
 /// server does in the background, such as running `git`, which no key waits for.
 const WAIT: &str = "wait:";
@@ -225,6 +231,34 @@ async fn take(
                     ..Default::default()
                 };
                 window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            })
+            .map_err(|error| error.to_string())?;
+        } else if let Some((asked, wheel)) = key
+            .strip_prefix(SCROLL)
+            .map(|asked| (asked, false))
+            .or_else(|| key.strip_prefix(WHEEL).map(|asked| (asked, true)))
+        {
+            let (place, lines) = asked
+                .rsplit_once(':')
+                .ok_or_else(|| format!("not a scroll: {asked:?}"))?;
+            let lines: f32 = lines
+                .parse()
+                .map_err(|_| format!("not a number of lines: {lines:?}"))?;
+            let position = place_of(place)?;
+            cx.update_window(window.into(), |view, window, cx| {
+                let height = view
+                    .downcast::<Editor>()
+                    .map_or(20., |editor| editor.read(cx).line_height(window));
+                let delta = match wheel {
+                    true => ScrollDelta::Lines(point(0., -lines)),
+                    false => ScrollDelta::Pixels(point(px(0.), px(-lines * height))),
+                };
+                let scrolled = ScrollEvent {
+                    position,
+                    delta,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::Scroll(scrolled), cx);
             })
             .map_err(|error| error.to_string())?;
         } else if let Some(places) = key.strip_prefix(DRAG) {

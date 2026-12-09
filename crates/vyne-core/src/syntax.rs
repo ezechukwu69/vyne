@@ -97,7 +97,10 @@ pub(crate) struct Parsing {
 impl Parsing {
     /// What the tree says of the faces of a stretch of the buffer's text, and maybe of
     /// more about it: the caller leaves out what it did not ask for. `keep` runs the
-    /// query over lines around the stretch too and holds on to the answer.
+    /// query over lines around the stretch too. The answer is held on to, and a second
+    /// question of the same text that it does not answer, over most of the same stretch,
+    /// is taken to be a window being scrolled over it, which gets the lines around too,
+    /// so that the next steps of the scroll are answered from what was kept.
     pub(crate) fn highlights(
         &self,
         buffer: &Buffer,
@@ -120,7 +123,17 @@ impl Parsing {
             return Arc::clone(&kept.found);
         }
         let mut asked = span.clone();
-        if keep {
+        // A window moved over the same text by under half its height; a jump of a page is
+        // not asked around, as it would pay for lines it will not show.
+        let scrolled = kept.as_ref().is_some_and(|kept| {
+            let overlap = kept
+                .span
+                .end
+                .min(span.end)
+                .saturating_sub(kept.span.start.max(span.start));
+            kept.version == version && overlap * 2 >= span.len()
+        });
+        if keep || scrolled {
             let first = text.line_of(span.start).saturating_sub(AROUND);
             let last = (text.line_of(span.end) + AROUND).min(text.line_count() - 1);
             let wide = text.line_range(first).start..text.line_range(last).end.max(span.end);
@@ -135,13 +148,11 @@ impl Parsing {
             read.unwrap_or_default()
         };
         let found: Arc<[Highlight]> = tree.highlights(asked.clone(), read).into();
-        if keep {
-            *kept = Some(Highlighted {
-                version,
-                span: asked,
-                found: Arc::clone(&found),
-            });
-        }
+        *kept = Some(Highlighted {
+            version,
+            span: asked,
+            found: Arc::clone(&found),
+        });
         found
     }
 
@@ -460,6 +471,43 @@ mod tests {
             &parsing.highlights(&buffer, 0..22, true)
         ));
         assert_eq!(strings(&parsing, &buffer), 1);
+    }
+
+    #[test]
+    fn a_window_scrolled_over_a_text_is_answered_from_the_lines_asked_around_the_second_time() {
+        let text = Text::from("let a = 1;\n".repeat(400).as_str());
+        let mut buffer = Buffer::new(text, FileFormat::default());
+        let mut parsing = Parsing::default();
+        let rust = vyne_syntax::language("rust");
+        let (id, one) = (BufferId(1), RequestId(1));
+        let job = parsing.settle(&buffer, rust, one, id).unwrap();
+        parsing.arrived(&buffer, one, job.run());
+        let at = |buffer: &Buffer, n: usize| {
+            let text = buffer.text();
+            text.line_range(n).start..text.line_range(n + 20).end
+        };
+        let first = parsing.highlights(&buffer, at(&buffer, 100), false);
+        // The next window is not in what was kept, and is asked over its neighbours.
+        let second = parsing.highlights(&buffer, at(&buffer, 105), false);
+        assert!(!Arc::ptr_eq(&first, &second));
+        // The steps after it, as far as the neighbours go, are not asked again.
+        assert!(Arc::ptr_eq(
+            &second,
+            &parsing.highlights(&buffer, at(&buffer, 110), false)
+        ));
+        assert!(Arc::ptr_eq(
+            &second,
+            &parsing.highlights(&buffer, at(&buffer, 95), false)
+        ));
+        // A change of the text begins again with the window alone.
+        change(&mut buffer, vec![change::Edit::new(0..0, "x")]);
+        parsing.catch_up(&buffer);
+        let after = parsing.highlights(&buffer, at(&buffer, 105), false);
+        assert!(!Arc::ptr_eq(&second, &after));
+        assert!(!Arc::ptr_eq(
+            &after,
+            &parsing.highlights(&buffer, at(&buffer, 110), false)
+        ));
     }
 
     #[test]

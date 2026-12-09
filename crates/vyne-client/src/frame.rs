@@ -564,7 +564,7 @@ fn percent(said: Option<&Value>) -> u8 {
 }
 
 /// The window of a number among an element and those inside it.
-fn find(element: &Element, id: u64) -> Option<&TextWindow> {
+pub(crate) fn find(element: &Element, id: u64) -> Option<&TextWindow> {
     match element {
         Element::Window(window) => (window.id == id).then_some(window),
         Element::Node(node) => node.children.iter().find_map(|child| find(child, id)),

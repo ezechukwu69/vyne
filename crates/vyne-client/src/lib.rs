@@ -9,6 +9,7 @@ pub mod canvas;
 pub mod connection;
 mod frame;
 mod frontend;
+pub mod glide;
 pub mod icons;
 pub mod image;
 pub mod keys;

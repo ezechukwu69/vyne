@@ -1238,6 +1238,12 @@ terminal client, and a bad configuration can leave the editor unusable.
       [only parting one line was measured](docs/features/windows.md#wrapping). Blanks
       and indentation were seen in a drawn image; blinking and wrapping in a window on
       one Mac on 2026-11-29)
+- [x] Smooth scrolling and a faster window (done 2026-12-09: the GUI scrolls by parts of a line for a
+      trackpad, eases a wheel's lines over 140 ms and slides the text on the jumps the server makes, with
+      the `smooth-scrolling` setting ([themes](docs/site/themes.md#scrolling)); the server answers a scrolled
+      window about four times faster in a debug build; numbers, and what was not checked (a real trackpad,
+      the OS "reduce motion" preference, which GPUI does not pass on), in
+      [the note](docs/checks/2026-12-smooth-scrolling-and-frame-time.md))
 - [x] Frame and widgets: mode line and header line contents and layout, minibuffer
       and command palette placement, completion popups, tabs, split dividers,
       scrollbars, spacing and padding, showing or hiding each element (done 2026-12-05:

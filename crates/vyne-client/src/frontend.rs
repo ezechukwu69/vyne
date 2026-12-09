@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use vyne_protocol::{MAX_FRAME, Request, ServerMessage, TextWindow, WindowKind};
 
 use crate::connection::{Connection, Incoming};
+use crate::frame::find;
+use crate::glide::{Glide, Position};
 use crate::keys::{self, Pressed};
 use crate::look::Palette;
 use crate::model::Model;
@@ -71,6 +73,13 @@ pub enum Event {
         window: Option<u64>,
         lines: f32,
     },
+    /// Scrolling by part of a line, as a trackpad's pixels do: the window starts in the
+    /// middle of its first line, if it shows text. A terminal, which cannot, goes by
+    /// whole lines as [`Event::Scroll`] does.
+    ScrollBy { window: Option<u64>, lines: f32 },
+    /// A wheel's lines, which are handed to the window over the next frames, in
+    /// [`Frontend::glide`], where it can show part of a line.
+    Glide { window: Option<u64>, lines: f32 },
     /// The window of this [`TextWindow::id`] was chosen, as with a click.
     Focus(u64),
     /// What is offered beside a line of this window was clicked.
@@ -149,6 +158,10 @@ pub struct Frontend {
     /// Scrolling not yet amounting to a line, and the window it is over.
     wheel: f32,
     scrolled: Option<u64>,
+    /// Where the window being scrolled by parts of lines stands within its first line.
+    position: Position,
+    /// What a wheel has yet to scroll by, and the window it is over.
+    gliding: Option<(Option<u64>, Glide)>,
     /// The last mouse event sent for a terminal, not to send it again.
     moused: Option<(u64, u64, u64, vyne_protocol::MouseAction)>,
     /// The keys of a sequence not yet complete, as last seen.
@@ -180,6 +193,8 @@ impl Frontend {
             advances: Vec::new(),
             wheel: 0.,
             scrolled: None,
+            position: Position::default(),
+            gliding: None,
             moused: None,
             prefix: String::new(),
             hinting: false,
@@ -219,6 +234,10 @@ impl Frontend {
                     }
                 }
                 self.model.apply(incoming);
+                if let Some(shown) = self.scrolled_window(self.scrolled) {
+                    let offset = shown.offset;
+                    self.position.seen(offset);
+                }
                 self.await_hints(now);
                 self.await_command(now);
             }
@@ -288,21 +307,21 @@ impl Frontend {
                     .map(|text| lines(&text));
                 self.connection.send(Request::Clipboard { id, text });
             }
-            Event::Scroll { window, lines } => {
-                // What was left over was meant for the window it was over.
-                if window != self.scrolled {
-                    self.scrolled = window;
-                    self.wheel = 0.;
-                }
-                self.wheel += lines;
-                let lines = self.wheel.trunc();
-                if lines != 0. {
-                    self.wheel -= lines;
-                    self.send(Request::Scroll {
-                        lines: lines as i64,
-                        offset: 0,
-                        window,
-                    });
+            Event::Scroll { window, lines } => self.wheel_lines(window, lines),
+            Event::ScrollBy { window, lines } => self.scroll_by(window, lines),
+            Event::Glide { window, lines } => {
+                if !self.by_parts(window) {
+                    self.wheel_lines(window, lines);
+                } else {
+                    if self
+                        .gliding
+                        .as_ref()
+                        .is_some_and(|(over, _)| *over != window)
+                    {
+                        self.gliding = None;
+                    }
+                    let (_, glide) = self.gliding.get_or_insert((window, Glide::new(now)));
+                    glide.add(lines, now);
                 }
             }
             Event::Focus(window) => {
@@ -552,6 +571,75 @@ impl Frontend {
         let shown = self.text_window()?;
         let modified = if shown.modified { " ●" } else { "" };
         Some(format!("{}{modified} — Vyne", shown.name))
+    }
+
+    /// The text window a scroll over `window` is for: that one, or the one with the focus.
+    fn scrolled_window(&self, window: Option<u64>) -> Option<&TextWindow> {
+        let root = &self.model.view.as_ref()?.root;
+        match window {
+            Some(id) => find(root, id),
+            None => root.focused_window(),
+        }
+    }
+
+    /// Whether the window a scroll is over can start in the middle of a line: text can,
+    /// a terminal or a surface cannot.
+    fn by_parts(&self, window: Option<u64>) -> bool {
+        self.scrolled_window(window)
+            .is_some_and(|shown| shown.terminal.is_none() && shown.surface.is_none())
+    }
+
+    /// Scrolls by whole lines, keeping what is left over for the next.
+    fn wheel_lines(&mut self, window: Option<u64>, lines: f32) {
+        // What was left over was meant for the window it was over.
+        if window != self.scrolled {
+            self.scrolled = window;
+            self.wheel = 0.;
+        }
+        self.wheel += lines;
+        let lines = self.wheel.trunc();
+        if lines != 0. {
+            self.wheel -= lines;
+            self.send(Request::Scroll {
+                lines: lines as i64,
+                offset: 0,
+                window,
+            });
+        }
+    }
+
+    /// Scrolls by `lines` and what is part of a line, as far as the window can.
+    fn scroll_by(&mut self, window: Option<u64>, lines: f32) {
+        if !self.by_parts(window) {
+            return self.wheel_lines(window, lines);
+        }
+        if window != self.scrolled {
+            self.scrolled = window;
+            self.position = Position::default();
+        }
+        let shown = self.scrolled_window(window).map_or(0, |shown| shown.offset);
+        if let Some((lines, offset)) = self.position.push(shown, lines) {
+            self.send(Request::Scroll {
+                lines,
+                offset,
+                window,
+            });
+        }
+    }
+
+    /// Hands a wheel's lines to the window as far as `now` has eased them. Whether
+    /// there are more, for which the renderer is to ask again on its next frame.
+    pub fn glide(&mut self, now: Instant) -> bool {
+        let Some((window, glide)) = &mut self.gliding else {
+            return false;
+        };
+        let (window, lines) = (*window, glide.step(now));
+        let more = glide.active();
+        if !more {
+            self.gliding = None;
+        }
+        self.scroll_by(window, lines);
+        more
     }
 
     /// The number of the last request sent.

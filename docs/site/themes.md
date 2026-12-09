@@ -366,6 +366,15 @@ keeps at most half its height on each side, so a large number holds the cursor i
 middle. The mouse wheel and `C-l` put the window where you ask; the next command that
 moves the cursor, or changes text, brings the margin back.
 
+The window scrolls smoothly. A trackpad moves the text by the pixel; each step of a mouse
+wheel eases in over about a tenth of a second, and a step during one goes on from where it
+has come to. A jump of the window that a command makes, such as `C-v`, `M-v`, `C-l`, a
+search or going to a line, slides the old text out and the new text in over the same time,
+and the cursor, selections and clicks go by where the text is drawn. `(set-setting!
+'smooth-scrolling #f)` goes back to moving a whole line at a time and jumping at once. The
+window also does so where the system asks to reduce motion. Terminals scroll by rows, and
+the command-line client by lines.
+
 ## Long lines
 
 A line wider than its window runs off its edge, and the window follows the cursor

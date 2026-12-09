@@ -122,6 +122,8 @@ pub struct Metrics {
     /// Whether windows without the focus show their cursor's line too.
     pub cursor_line_unfocused: bool,
     pub cursor_blink: bool,
+    /// Whether scrolling moves by parts of a line and jumps slide.
+    pub smooth_scrolling: bool,
     /// Whether spaces and tabs are marked.
     pub whitespace: bool,
     /// How many columns apart the lines through a line's indentation are; 0 for none.
@@ -485,6 +487,7 @@ impl<'a> Palette<'a> {
             margin: self.size("margin-width", 2., 0., 64.) as usize,
             line_numbers: LineNumbers::written(self.written("line-numbers")),
             cursor_blink: self.switch("cursor-blink", false),
+            smooth_scrolling: self.switch("smooth-scrolling", true),
             whitespace: self.switch("show-whitespace", false),
             indent_guides: self.size("indent-guides", 0., 0., 16.) as usize,
             which_key: self.switch("which-key", true).then_some(delay),
