@@ -445,6 +445,30 @@ impl Editor {
             };
             return self.surface_pressed(session, id, pressed, effects);
         }
+        // With `empty-keys` on the root, those plain keys are the surface's while the focused field is
+        // empty (the agent panel's p and e while a plan runs).
+        if typing
+            && plain
+            && let KeyCode::Char(c) = key.code
+            && let Some(surface) = self.surfaces.get(id)
+            && let Some(UiData::Text(keys)) = surface.tree.attributes.get("empty-keys")
+            && keys.contains(c)
+            && surface.focused_kind().as_deref() == Some("field")
+            && surface.focused_value().is_empty()
+        {
+            let happened = Happened {
+                element: 0,
+                event: "activate".to_owned(),
+                key: format!("quick:{c}"),
+                value: String::new(),
+            };
+            let pressed = Pressed {
+                taken: true,
+                changed: false,
+                happened: Some(happened),
+            };
+            return self.surface_pressed(session, id, pressed, effects);
+        }
         let movement = match key {
             // A field takes what is typed, so that no key that means more elsewhere
             // is lost to it but the plain ones.

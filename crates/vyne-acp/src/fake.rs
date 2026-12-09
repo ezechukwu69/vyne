@@ -2,6 +2,8 @@
 //! it over standard input and output). What it does in a turn depends on the prompt's text:
 //!
 //! - `plan`: sends a plan and a message.
+//! - `steps PATH`: (v1) a plan, a message, a finished read and a queued command of tool steps, then asks
+//!   permission to edit `PATH` (its first line uppercased).
 //! - `ask`: asks permission to run `cargo test`, then says what was chosen.
 //! - `write PATH`: (v1) writes `PATH`, then says what came back.
 //! - `run`: (v1) starts `echo hi` in a terminal and says its output.
@@ -254,6 +256,35 @@ fn turn(
                 );
             }
             say(peer, "planned");
+        }
+        "steps" => {
+            let path = text.split_whitespace().nth(1).unwrap_or("/tmp/none").to_owned();
+            let old = std::fs::read_to_string(&path).unwrap_or_default();
+            let (first, rest) = old.split_once('\n').unwrap_or((&old, ""));
+            let new = format!("{}\n{rest}", first.to_uppercase());
+            peer.update(session, json!({"sessionUpdate": "plan", "entries": [
+                {"content": "Read it", "priority": "high", "status": "completed"},
+                {"content": "Change it", "priority": "high", "status": "in_progress"},
+                {"content": "Test it", "priority": "low", "status": "pending"}]}));
+            say(peer, "I will read the file, then change its first line.");
+            peer.update(session, json!({"sessionUpdate": "tool_call", "toolCallId": "r1", "title": "read",
+                "kind": "read", "status": "completed", "locations": [{"path": path}],
+                "content": [{"type": "content", "content": {"type": "text", "text": "212 lines"}}]}));
+            peer.update(session, json!({"sessionUpdate": "tool_call", "toolCallId": "q1",
+                "title": "cargo check -p vyne-core", "kind": "execute", "status": "pending"}));
+            let tool = json!({"toolCallId": "e1", "title": "edit", "kind": "edit", "status": "pending",
+                "locations": [{"path": path, "line": 1}],
+                "content": [{"type": "diff", "path": path, "oldText": old, "newText": new}]});
+            let options = json!([
+                {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]);
+            match peer.ask("session/request_permission", json!({"sessionId": session, "options": options, "toolCall": tool})) {
+                Some(Ok(answer)) => {
+                    let outcome = answer["outcome"]["optionId"].as_str().unwrap_or("cancelled").to_owned();
+                    say(peer, &format!("outcome: {outcome}"));
+                }
+                _ => stop = "cancelled",
+            }
         }
         "ask" => {
             if version >= 2 {

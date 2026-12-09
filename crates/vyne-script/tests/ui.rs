@@ -813,3 +813,40 @@ fn a_timer_due_with_another_fires_on_the_next_tick() {
     s.run("C-c 4");
     assert_eq!(s.heard(), ["(1 1)"]);
 }
+
+const KEYED: &str = r#"
+(define-component "keyed"
+  (lambda (state)
+    (framed (list 'tab-key "tab" 'empty-keys "pe")
+      (ui-field "Name" (hash-ref state 'name) 'focus #t)))
+  (lambda (state event)
+    (define name (ui-event-name event))
+    (cond
+      [(equal? name "input") (hash-insert state 'name (ui-event-value event))]
+      [(equal? name "activate") (hash-insert state 'last (ui-event-key event))]
+      [else state]))
+  (hash 'name "" 'last "none"))
+"#;
+
+#[test]
+fn tab_and_the_empty_keys_of_a_surface_are_its_own_until_something_is_typed() {
+    let mut s = Server::new();
+    s.eval(KEYED).unwrap();
+    s.command("open-keyed", "C-c 1", r#"(ui-open! cx "keyed" "*keyed*")"#);
+    s.run("C-c 1");
+    let state = |s: &Server, name: &str| -> UiData {
+        match &s.editor.surfaces().by_name("*keyed*").unwrap().state {
+            UiData::Map(pairs) => pairs.iter().find(|(key, _)| key == name).unwrap().1.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    s.run("TAB");
+    assert_eq!(state(&s, "last"), UiData::Text("tab".into()));
+    // Empty: p is the surface's. Typed into: it is text again.
+    s.run("p");
+    assert_eq!(state(&s, "last"), UiData::Text("quick:p".into()));
+    assert_eq!(state(&s, "name"), UiData::Text(String::new()));
+    s.run("x");
+    s.run("p");
+    assert_eq!(state(&s, "name"), UiData::Text("xp".into()));
+}
