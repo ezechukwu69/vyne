@@ -767,6 +767,18 @@ impl Surface {
         self.focused().map(|(_, kind, _)| kind)
     }
 
+    /// The text of the focused field, empty if the focus is on none.
+    #[must_use]
+    pub fn focused_value(&self) -> String {
+        match self.focused() {
+            Some((id, kind, _)) if kind == "field" => match self.attr(id, "value") {
+                Some(UiData::Text(text)) => text.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        }
+    }
+
     /// The model and kind of the focused element.
     fn focused(&self) -> Option<(u64, String, String)> {
         self.focusable()

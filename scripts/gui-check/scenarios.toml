@@ -415,6 +415,21 @@ keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "agent-steps"
+design = "AgentPanel.dc.html"
+about = "An agent's steps as one-line rows, its edit proposed inline and drawn in the file's buffer"
+fixture = "agent-steps"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:2500"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "agent-mention"
+design = "AgentPanel.dc.html"
+about = "An @ typed in the message opens the list of what may be mentioned, beside a plan with its keys"
+fixture = "agent-plan"
+keys = "wait:3000 ctrl-c j wait:800 down enter wait:2000 ctrl-x o ctrl-x b type(main.rs) enter wait:500 ctrl-x o type(Also update the callers @) wait:1000"
+
+[[scenario]]
 name = "agent-terminal"
 design = "AgentTerminal.dc.html"
 about = "A real coding agent (Claude Code) in a terminal on a fresh HOME: its first screen, nothing sent"

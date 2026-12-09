@@ -22,7 +22,7 @@ The panel opens beside the code you are in, at the right edge, as a [panel](disp
 (60 columns), and the picker of `C-c a s` is docked there too (86 columns). Change either with `display-rule!` for
 `*agent*` and `*agent-start*`.
 
-Every button of the panel can be clicked, or reached with `TAB` and pressed with `RET`.
+Every button of the panel can be clicked, or reached with `Down`/`Up` (or `C-n`/`C-p`) and pressed with `RET`. In the panel `TAB` is not a move between controls: it folds a step (below).
 
 ## Agents
 
@@ -64,9 +64,14 @@ saving over it is still refused.
 - `p` (`C-c a p`) asks the agent to stop when the plan step now running ends; ACP has no
   pause, so Vyne cancels the turn at that point. `e` (`C-c a e`) lets you retype the steps
   that are left, separated by semicolons, and tells the agent to go on from them.
-- Each step has an arrow that folds its output; `f` (`C-c a f`) folds or unfolds all.
+- Each step is one line: `▸`/`▾`, what it does, its target, and at the right its state (`✓`, `✓ applied`, `◌ proposed · 1 hunk`, `○ queued`, `⏸ waiting for you`). Finished and queued steps start folded; an edit waiting for you is open, and an edit of one hunk shows that hunk right under its line with `y` accept, `n` reject, `d` full diff. The proposed text is also drawn in the file's buffer: the lines it replaces are marked `−`, the new ones sit under them with `◌`, and a note says it is not in the file yet.
+- `TAB` folds the newest open step; again, the one before; with every step folded it opens them all. A step's own line folds just that one (`RET`), and `f` (`C-c a f`) folds or unfolds all. A hunk says its line (`hunk 1 of 2 · line 40`).
+- Typing `@` at the start of a word opens a list of the open files (`▣`) and `@file…` (`▤`); more letters narrow it, `Down`/`Up` choose, `RET` takes one. A mention of a selection reads `selection 40–41`.
+- `M-RET` (or `C-j`) starts another line of the message; `RET` sends all of it. (A graphical Shift+RET is the same key as `RET` to Vyne, so it cannot be the newline.)
+- While a plan runs and nothing is typed, `p` pauses after the step and `e` edits the plan; `C-c a p` and `C-c a e` work always. The plan shows what the running step is doing at its right, and a NOW box with the agent's last words. The mode line says `◐ Claude step 3 of 5`.
 - `C-c a r` brings back an earlier agent session of this run.
-- The mode line shows "N agents need you" while agents wait for an answer.
+- The mode line shows "N agents need you  C-c a a" while agents wait for an answer. From any buffer, `C-c a y` allows the command or accepts the hunk the agent waits on, and `C-c a n` denies or rejects it.
+- The sessions list shows its Card column only where a Board hosts cards.
 
 ## Agents in terminals
 
