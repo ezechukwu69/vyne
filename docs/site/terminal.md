@@ -76,6 +76,7 @@ its own cell size and its own window, so what is about those is ignored.
 | `spacing`, `border-width`, `popup-radius`, `menu-row-height`, `status-line-height`, `message-area-height`, `scrollbar`, `prompt-position` | Ignored: they size things in pixels; a row is one cell high and the prompt is below the windows |
 | `cursor-shape`, `cursorline`, `cursorline-unfocused`, `line-numbers`, `margin-width`, `show-whitespace`, `workspace-label` | Used |
 | `status-line`, `tab-line`, `workspace-line`, `which-key`, `git-indicators`, `diagnostic-*-sign` | Used, decided by the server |
+| `smooth-scrolling` | Not drawn: the terminal scrolls by whole lines |
 | `cursor-blink`, `indent-guides` | Not drawn: the terminal's cursor blinks as it is set to, and guides are not drawn |
 | Colours (the theme's) | Reduced to the terminal's depth: 24-bit, the nearest of 256, or the nearest of the 16 |
 | Background | The terminal's own, unless `--theme-background` |

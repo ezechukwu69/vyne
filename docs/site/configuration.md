@@ -125,6 +125,7 @@ This changes every window of the server.
 | `cursorline-unfocused` | `#f` | Whether windows without the keyboard mark theirs too |
 | `line-numbers` | `"absolute"` | [Beside each line](themes.md#line-numbers): `"absolute"`, `"relative"` or `"off"` |
 | `cursor-blink` | `#f` | Whether the cursor blinks |
+| `smooth-scrolling` | `#t` | Whether the window scrolls by [parts of a line, and slides when it jumps](themes.md#scrolling) |
 | `show-whitespace` | `#f` | Whether [spaces and tabs are marked](themes.md#blanks-and-indentation) |
 | `indent-guides` | `0` | Columns between [lines through indentation](themes.md#blanks-and-indentation); 0 draws none |
 | `scroll-margin` | `0` | [Lines kept around the cursor](themes.md#scrolling) |

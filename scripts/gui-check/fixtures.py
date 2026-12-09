@@ -132,6 +132,15 @@ def mixed_sizes(base):
     return {"file": path, "cwd": d, "init": init}
 
 
+def scrolled(base):
+    """A Rust file of numbered lines, long enough to scroll, for the window moved by parts of a line."""
+    d = base / "scrolled"
+    d.mkdir(parents=True)
+    path = d / "numbers.rs"
+    write(path, "".join(f"fn number_{n:02}() -> u32 {{ {n} }} // line {n}\n" for n in range(1, 61)))
+    return {"file": path, "cwd": d}
+
+
 def markdown_live(base):
     """A Markdown note of every kind of block live rendering draws, wrapped, the cursor on its last line."""
     d = base / "notes"
@@ -575,7 +584,7 @@ def nofile(base):
     return fx
 
 
-FIXTURES = {"spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
+FIXTURES = {"scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,

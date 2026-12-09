@@ -73,6 +73,14 @@ if `show-whitespace` asks. It draws indent guides from the spaces a row begins w
 `cursor-blink` asks and the window has the keyboard, a task turns the cursor off and on;
 each turn draws the window again, and a key starts it over.
 
+Scrolling is smooth (`smooth-scrolling`, on). The window's offset into its first line is in the
+protocol (`TextWindow::offset`), so a trackpad's pixels become `Request::Scroll` with a part of a
+line (`Frontend` and `vyne_client::glide`), a wheel's lines are eased over frames, and the text
+area draws the first row moved up by the offset: the cursor, marks, popups and clicks are placed
+from the same rows. A jump the server makes, which sends the new rows alone, is drawn as a slide
+between the rows last drawn and the new (`Snap` in `text.rs`). Frames are asked for only while
+something moves. `VYNE_FRAME_TIMES=file` writes what each frame cost.
+
 Everything else is ordinary GPUI elements. A prompt, or the list of key hints, covers the
 bottom lines of the text without telling the server that the window has fewer. The title
 bar is the client's, in place of the system's, whose buttons stay.

@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use vyne_client::Event;
+use vyne_client::glide::{self, Slide};
 use vyne_client::layout::{self, Row};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 use vyne_protocol::FontAdvances;
@@ -81,6 +82,7 @@ impl Advances {
 }
 
 /// A row ready to draw.
+#[derive(Clone)]
 struct Drawn {
     row: Row,
     number: ShapedLine,
@@ -221,6 +223,31 @@ pub(super) struct Prepared {
     /// The font and size of the cell, and the families measured against it that
     /// had not been before.
     measured: Option<Measured>,
+    /// Which text this is, for telling a jump of the view from a change of the text.
+    buffer: u64,
+    revision: u64,
+    /// Whether a jump of the view slides, and whether the window was just scrolled by
+    /// hand, which is not a jump.
+    smooth: bool,
+    quiet: bool,
+}
+
+/// What of a window was drawn: the rows that stood on it.
+pub(super) struct Old {
+    rows: Vec<Drawn>,
+    marks: Vec<Vec<Option<u32>>>,
+    /// How far the first row was moved up.
+    raised: Pixels,
+}
+
+/// A text window as last drawn, which a jump of its view slides away from.
+pub(super) struct Snap {
+    buffer: u64,
+    revision: u64,
+    size: gpui::Size<Pixels>,
+    now: Old,
+    /// A slide going on, and the text it slides away from.
+    slide: Option<(Slide, Old)>,
 }
 
 impl TextArea {
@@ -444,7 +471,12 @@ impl TextArea {
             .as_ref()
             .filter(|popup| popup.surface.is_none())
             .map(|popup| popup::prepare(popup, palette, &metrics, &font, cell, window));
+        let quiet = editor.quiet(Instant::now());
         Some(Prepared {
+            buffer: shown.buffer,
+            revision: shown.revision,
+            smooth: metrics.smooth_scrolling && !cx.reduce_motion(),
+            quiet,
             measured,
             popup,
             surface_beside,
@@ -507,7 +539,9 @@ impl Element for TextArea {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Prepared> {
+        let began = Instant::now();
         let mut prepared = self.prepare(bounds, window, cx)?;
+        let spent = began.elapsed().as_micros();
         let measured = prepared.measured.take();
         // One column is left for a cursor after the last character of a row.
         let across = (bounds.size.width - prepared.gutter) / prepared.cell;
@@ -518,6 +552,9 @@ impl Element for TextArea {
         let margin = (prepared.gutter / prepared.cell).ceil() as u32 + 1;
         let room = (window.viewport_size().width / prepared.cell).floor() as u32;
         self.0.update(cx, |editor, _| {
+            if let Some(frames) = &mut editor.frames {
+                frames.prepare += spent;
+            }
             let now = Instant::now();
             editor.frontend.handle(Event::Width(room), now);
             let event = Event::Columns(id, columns, margin);
@@ -543,6 +580,7 @@ impl Element for TextArea {
         let Some(prepared) = prepared.take() else {
             return;
         };
+        let began = Instant::now();
         if prepared.focused {
             let focus = self.0.read(cx).focus.clone();
             window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
@@ -555,304 +593,377 @@ impl Element for TextArea {
             point(bounds.right(), bounds.bottom()),
         );
         let mut cursor_at = None;
-        // Rows follow one another by their own heights.
-        let mut next = bounds.top() - prepared.raised;
-        let tops = prepared.rows.iter().map(|drawn| {
-            let top = next;
-            next += drawn.height;
-            top
-        });
-        let tops: Vec<Pixels> = tops.collect();
-        // Rows of a card, next to each other, are one box with a border and rounded corners,
-        // from the first text to a cell past the longest row.
-        let carded = |drawn: &Drawn| drawn.row.filled().is_some_and(layout::is_card);
-        let mut cards: Vec<(Bounds<Pixels>, u32)> = Vec::new();
-        let mut index = 0;
-        while index < prepared.rows.len() {
-            if !carded(&prepared.rows[index]) {
-                index += 1;
-                continue;
-            }
-            let mut end = index;
-            while end < prepared.rows.len() && carded(&prepared.rows[end]) {
-                end += 1;
-            }
-            let run = &prepared.rows[index..end];
-            let lead = |drawn: &Drawn| drawn.row.text.len() - drawn.row.text.trim_start().len();
-            let indent = run.iter().map(lead).min().unwrap_or(0).saturating_sub(1);
-            let right = run
-                .iter()
-                .map(|drawn| drawn.text.x_for_index(drawn.row.text.len()))
-                .fold(px(0.), |a, b| if b > a { b } else { a });
-            let from = left - prepared.shift + cell * indent as f32;
-            let top = tops[index] + px(2.);
-            let bottom = tops[end - 1] + run[run.len() - 1].height - px(2.);
-            let fill = run[0].behind.unwrap_or(0);
-            let width = (left - prepared.shift + right + cell - from).max(cell);
-            cards.push((
-                Bounds::new(point(from, top), size(width, bottom - top)),
-                fill,
-            ));
-            index = end;
-        }
-        for (card, fill) in cards {
-            window.paint_quad(quad(
-                card,
-                px(6.),
-                rgb(fill),
-                px(1.),
-                rgb(prepared.guide),
-                BorderStyle::Solid,
-            ));
-        }
-        let drawn_rows = prepared.rows.iter().zip(&prepared.marks).zip(tops);
-        for (index, ((drawn, marks), top)) in drawn_rows.enumerate() {
-            let height = drawn.height;
-            let stretch = match prepared.metrics.cursor_line {
-                CursorLine::Row => Some((bounds.left(), bounds.right())),
-                CursorLine::Text => Some((left, bounds.right())),
-                CursorLine::Number => Some((bounds.left(), left)),
-                CursorLine::Off => None,
+        let now = Instant::now();
+        let id = self.1;
+        let key = (prepared.buffer, prepared.revision, bounds.size);
+        let before = self.0.update(cx, |editor, _| editor.slides.remove(&id));
+        // A jump of the view, not of the text and not by hand, slides: the old rows move
+        // out as the new move in.
+        let mut sliding = None;
+        if let Some(before) = before
+            && prepared.smooth
+            && !prepared.quiet
+            && (before.buffer, before.revision, before.size) == key
+        {
+            let heights = |rows: &[Drawn]| -> Vec<(u64, f32)> {
+                let rows = rows.iter();
+                rows.map(|drawn| (drawn.row.number, f32::from(drawn.height)))
+                    .collect()
             };
-            if drawn.row.current
-                && let Some((from, to)) = stretch
-            {
-                let line = Bounds::new(point(from, top), size(to - from, height));
-                window.paint_quad(fill(line, rgb(prepared.current_line)));
-            }
-            if let Some(behind) = drawn.behind.filter(|_| !carded(drawn)) {
-                let across =
-                    Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
-                window.paint_quad(fill(across, rgb(behind)));
-            }
-            // Numbers and signs are of the editor's size, on the row's baseline.
-            let low = top + height - base;
-            let number = point(bounds.left() + prepared.indent, low);
-            paint_line(&drawn.number, number, base, window, cx);
-            if let Some(sign) = &drawn.sign {
-                let beside = point(bounds.left() + prepared.margin, low);
-                paint_line(sign, beside, base, window, cx);
-            }
-            if let Some((bar, colour)) = drawn.change {
-                // Between the numbers and the text.
-                let x = (left - cell * 0.75).max(bounds.left());
-                // Lines that are gone are marked where they were.
-                let short = size(cell * 0.6, px(CHANGE));
-                let mark = match bar {
-                    Bar::Along => Bounds::new(point(x, top), size(px(CHANGE), height)),
-                    Bar::Above => Bounds::new(point(x, top), short),
-                    Bar::Below => Bounds::new(point(x, top + height - px(CHANGE)), short),
-                };
-                window.paint_quad(fill(mark, rgb(colour)));
-            }
-            let mask = gpui::ContentMask {
-                bounds: text_bounds,
+            let by = glide::moved(
+                &heights(&before.now.rows),
+                f32::from(before.now.raised),
+                &heights(&prepared.rows),
+                f32::from(prepared.raised),
+                f32::from(bounds.size.height),
+            );
+            let going = before.slide.filter(|(slide, _)| !slide.done(now));
+            sliding = if by.abs() >= 0.5 {
+                let slide = Slide::new(by, going.map(|(slide, _)| slide), now);
+                Some((slide, before.now))
+            } else {
+                going
             };
-            window.with_content_mask(Some(mask), |window| {
-                let x = |at: usize| left - prepared.shift + drawn.text.x_for_index(at);
-                let block = |from: Pixels, to: Pixels| {
-                    Bounds::from_corners(point(from, top), point(to, top + height))
-                };
-                for (mark, behind) in drawn.row.marks.iter().zip(marks) {
-                    let Some(behind) = *behind else { continue };
-                    let broken = match mark.line_break {
-                        true => drawn.text.cell_at(mark.range.end, cell),
-                        false => px(0.),
-                    };
-                    let stretch = block(x(mark.range.start), x(mark.range.end) + broken);
-                    window.paint_quad(fill(stretch, rgb(behind)));
-                }
-                let apart = prepared.metrics.indent_guides;
-                if apart > 0 {
-                    // Through the indentation of a line that has text after it.
-                    let indent = layout::indentation(&drawn.row).unwrap_or(0);
-                    for column in (0..indent).step_by(apart) {
-                        let from = point(x(column), top);
-                        let line = Bounds::new(from, size(px(1.), height));
-                        let lit = prepared.lit_guide.as_ref();
-                        let lit =
-                            lit.is_some_and(|(of, rows)| *of == column && rows.contains(&index));
-                        // shortcut: in the colour of subtle text, until a theme
-                        // asks for a face of its own.
-                        let colour = if lit { prepared.subtle } else { prepared.guide };
-                        window.paint_quad(fill(line, rgb(colour)));
+        }
+        // What is drawn: the text sliding out, if there is some, then the text itself.
+        let mut passes = Vec::new();
+        let mut gone = 0..=0;
+        if let Some((slide, old)) = &sliding {
+            let first = prepared.rows.first().map_or(0, |drawn| drawn.row.number);
+            let last = prepared.rows.last().map_or(0, |drawn| drawn.row.number);
+            gone = first..=last;
+            let at = bounds.top() - old.raised + px(slide.old_at(now));
+            passes.push((&old.rows, &old.marks, at, false));
+        }
+        let moved = sliding.as_ref().map_or(0., |(slide, _)| slide.new_at(now));
+        let at = bounds.top() - prepared.raised + px(moved);
+        passes.push((&prepared.rows, &prepared.marks, at, true));
+        if sliding.is_some() {
+            window.request_animation_frame();
+        }
+        let mask = gpui::ContentMask { bounds };
+        window.with_content_mask(Some(mask), |window| {
+            for (list, marks_list, origin, live) in passes {
+                // Rows follow one another by their own heights.
+                let mut next = origin;
+                let tops = list.iter().map(|drawn| {
+                    let top = next;
+                    next += drawn.height;
+                    top
+                });
+                let tops: Vec<Pixels> = tops.collect();
+                // Rows of a card, next to each other, are one box with a border and rounded corners,
+                // from the first text to a cell past the longest row.
+                let carded = |drawn: &Drawn| drawn.row.filled().is_some_and(layout::is_card);
+                let mut cards: Vec<(Bounds<Pixels>, u32)> = Vec::new();
+                let mut index = 0;
+                while index < list.len() {
+                    if !carded(&list[index]) {
+                        index += 1;
+                        continue;
                     }
+                    let mut end = index;
+                    while end < list.len() && carded(&list[end]) {
+                        end += 1;
+                    }
+                    let run = &list[index..end];
+                    let lead =
+                        |drawn: &Drawn| drawn.row.text.len() - drawn.row.text.trim_start().len();
+                    let indent = run.iter().map(lead).min().unwrap_or(0).saturating_sub(1);
+                    let right = run
+                        .iter()
+                        .map(|drawn| drawn.text.x_for_index(drawn.row.text.len()))
+                        .fold(px(0.), |a, b| if b > a { b } else { a });
+                    let from = left - prepared.shift + cell * indent as f32;
+                    let top = tops[index] + px(2.);
+                    let bottom = tops[end - 1] + run[run.len() - 1].height - px(2.);
+                    let fill = run[0].behind.unwrap_or(0);
+                    let width = (left - prepared.shift + right + cell - from).max(cell);
+                    cards.push((
+                        Bounds::new(point(from, top), size(width, bottom - top)),
+                        fill,
+                    ));
+                    index = end;
                 }
-                if prepared.metrics.whitespace {
-                    for &(at, tab) in &drawn.row.blanks {
-                        // Of the cell and the middle of the text at the mark.
-                        let scale = drawn.text.scale_at(at);
-                        let cell = cell * scale;
-                        let middle = top + height - base * scale / 2.;
-                        let mark = match tab {
-                            // A line most of the way across the first column.
-                            true => Bounds::new(
-                                point(x(at) + cell * 0.15, middle),
-                                size(cell * 0.7, px(1.)),
-                            ),
-                            false => Bounds::new(
-                                point(x(at) + cell / 2. - px(1.), middle - px(1.)),
-                                size(px(2.), px(2.)),
-                            ),
+                for (card, fill) in cards {
+                    window.paint_quad(quad(
+                        card,
+                        px(6.),
+                        rgb(fill),
+                        px(1.),
+                        rgb(prepared.guide),
+                        BorderStyle::Solid,
+                    ));
+                }
+                let drawn_rows = list.iter().zip(marks_list).zip(tops);
+                for (index, ((drawn, marks), top)) in drawn_rows.enumerate() {
+                    if !live && gone.contains(&drawn.row.number) {
+                        continue;
+                    }
+                    // Rows moved wholly out of the window, as in a slide, draw nothing.
+                    if top + drawn.height <= bounds.top() || top >= bounds.bottom() {
+                        continue;
+                    }
+                    let height = drawn.height;
+                    let stretch = match prepared.metrics.cursor_line {
+                        CursorLine::Row => Some((bounds.left(), bounds.right())),
+                        CursorLine::Text => Some((left, bounds.right())),
+                        CursorLine::Number => Some((bounds.left(), left)),
+                        CursorLine::Off => None,
+                    };
+                    if drawn.row.current
+                        && let Some((from, to)) = stretch
+                    {
+                        let line = Bounds::new(point(from, top), size(to - from, height));
+                        window.paint_quad(fill(line, rgb(prepared.current_line)));
+                    }
+                    if let Some(behind) = drawn.behind.filter(|_| !carded(drawn)) {
+                        let across =
+                            Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
+                        window.paint_quad(fill(across, rgb(behind)));
+                    }
+                    // Numbers and signs are of the editor's size, on the row's baseline.
+                    let low = top + height - base;
+                    let number = point(bounds.left() + prepared.indent, low);
+                    paint_line(&drawn.number, number, base, window, cx);
+                    if let Some(sign) = &drawn.sign {
+                        let beside = point(bounds.left() + prepared.margin, low);
+                        paint_line(sign, beside, base, window, cx);
+                    }
+                    if let Some((bar, colour)) = drawn.change {
+                        // Between the numbers and the text.
+                        let x = (left - cell * 0.75).max(bounds.left());
+                        // Lines that are gone are marked where they were.
+                        let short = size(cell * 0.6, px(CHANGE));
+                        let mark = match bar {
+                            Bar::Along => Bounds::new(point(x, top), size(px(CHANGE), height)),
+                            Bar::Above => Bounds::new(point(x, top), short),
+                            Bar::Below => Bounds::new(point(x, top + height - px(CHANGE)), short),
                         };
-                        window.paint_quad(fill(mark, rgb(prepared.subtle)));
+                        window.paint_quad(fill(mark, rgb(colour)));
                     }
-                }
-                for cursor in &drawn.row.cursors {
-                    let start = x(cursor.range.start);
-                    // At the end of a line a cursor is a column wide.
-                    let end = match cursor.range.is_empty() {
-                        true => start + drawn.text.cell_at(cursor.range.start, cell),
-                        false => x(cursor.range.end),
+                    let mask = gpui::ContentMask {
+                        bounds: text_bounds,
                     };
-                    let colour = rgb(prepared.cursor);
-                    // A window without the keyboard shows where the cursor is, hollow.
-                    let quad = match (prepared.active, prepared.shape) {
-                        (false, _) => outline(block(start, end), colour, BorderStyle::Solid),
-                        (true, CursorShape::Block) => fill(block(start, end), colour),
-                        (true, CursorShape::Bar) => fill(block(start, start + px(LINE)), colour),
-                        (true, CursorShape::Underline) => {
-                            let from = point(start, top + height - px(LINE));
-                            let to = point(end, top + height);
-                            fill(Bounds::from_corners(from, to), colour)
+                    window.with_content_mask(Some(mask), |window| {
+                        let x = |at: usize| left - prepared.shift + drawn.text.x_for_index(at);
+                        let block = |from: Pixels, to: Pixels| {
+                            Bounds::from_corners(point(from, top), point(to, top + height))
+                        };
+                        for (mark, behind) in drawn.row.marks.iter().zip(marks) {
+                            let Some(behind) = *behind else { continue };
+                            let broken = match mark.line_break {
+                                true => drawn.text.cell_at(mark.range.end, cell),
+                                false => px(0.),
+                            };
+                            let stretch = block(x(mark.range.start), x(mark.range.end) + broken);
+                            window.paint_quad(fill(stretch, rgb(behind)));
                         }
-                    };
-                    if !prepared.unlit {
-                        window.paint_quad(quad);
-                    }
-                    if cursor.primary {
-                        cursor_at = Some(block(start, end));
-                    }
-                }
-                let origin = point(left - prepared.shift, top);
-                for piece in &drawn.text.pieces {
-                    // Pieces of every size stand on the row's baseline.
-                    let tall = base * piece.scale;
-                    let at = point(origin.x + piece.x, top + height - tall);
-                    paint_line(&piece.line, at, tall, window, cx);
-                }
-                for &(at, arms, colour) in &drawn.text.lines {
-                    // From the row's top to its bottom and across its whole cell, so
-                    // that rows and cells next to it carry the line on.
-                    let (left, right) = (x(at), x(at + '─'.len_utf8()));
-                    let (cx_, cy) = (
-                        px(f32::from((left + right) / 2.).floor()),
-                        px(f32::from(top + height / 2.).floor()),
-                    );
-                    let thick = |weight: u8| px(f32::from(weight));
-                    let [l, r, u, d] = arms;
-                    let hold = thick(l.max(r).max(u).max(d)) / 2.;
-                    let hold = px(f32::from(hold).floor());
-                    let bar = |from: Point<Pixels>, to: Point<Pixels>| {
-                        fill(Bounds::from_corners(from, to), rgb(colour))
-                    };
-                    let bottom = top + height;
-                    let reach = [
-                        (
-                            l,
-                            point(left, cy - thick(l) / 2.),
-                            point(cx_ + hold + px(1.), cy + thick(l) / 2.),
-                        ),
-                        (
-                            r,
-                            point(cx_ - hold, cy - thick(r) / 2.),
-                            point(right, cy + thick(r) / 2.),
-                        ),
-                        (
-                            u,
-                            point(cx_ - thick(u) / 2., top),
-                            point(cx_ + thick(u) / 2., cy + hold + px(1.)),
-                        ),
-                        (
-                            d,
-                            point(cx_ - thick(d) / 2., cy - hold),
-                            point(cx_ + thick(d) / 2., bottom),
-                        ),
-                    ];
-                    for (weight, from, to) in reach {
-                        if weight > 0 {
-                            window.paint_quad(bar(from, to));
+                        let apart = prepared.metrics.indent_guides;
+                        if apart > 0 {
+                            // Through the indentation of a line that has text after it.
+                            let indent = layout::indentation(&drawn.row).unwrap_or(0);
+                            for column in (0..indent).step_by(apart) {
+                                let from = point(x(column), top);
+                                let line = Bounds::new(from, size(px(1.), height));
+                                let lit = prepared.lit_guide.as_ref();
+                                let lit = live
+                                    && lit.is_some_and(|(of, rows)| {
+                                        *of == column && rows.contains(&index)
+                                    });
+                                // shortcut: in the colour of subtle text, until a theme
+                                // asks for a face of its own.
+                                let colour = if lit { prepared.subtle } else { prepared.guide };
+                                window.paint_quad(fill(line, rgb(colour)));
+                            }
                         }
-                    }
-                }
-                // A click in the row puts the cursor at the character under it. It is
-                // listened for before what is offered on the row, which goes first.
-                if drawn.row.column_at(0).is_some() {
-                    let across = Bounds::from_corners(
-                        point(text_bounds.left(), top),
-                        point(text_bounds.right(), top + height),
-                    );
-                    let hit = across.intersect(&text_bounds);
-                    let (editor, id, text, row) = (
-                        self.0.clone(),
-                        self.1,
-                        drawn.text.clone(),
-                        drawn.row.clone(),
-                    );
-                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                        // A right click puts the cursor there too, then opens the menu
-                        // of what is there, as a terminal client does.
-                        let menu = event.button == MouseButton::Right;
-                        if phase == DispatchPhase::Bubble
-                            && (menu || event.button == MouseButton::Left)
-                            && hit.contains(&event.position)
-                        {
-                            let byte = text.closest_index_for_x(event.position.x - origin.x);
-                            // A right click in a selection leaves it, for the menu to
-                            // act on.
-                            let mut marks = row.marks.iter();
-                            let selected = menu
-                                && marks.any(|mark| {
-                                    mark.face == layout::SELECTION && mark.range.contains(&byte)
-                                });
-                            if let Some(column) = row.column_at(byte) {
-                                editor.update(cx, |editor, cx| {
-                                    if !selected {
-                                        editor.happened(
-                                            Event::Click {
-                                                window: id,
-                                                line: row.number,
-                                                column,
-                                            },
-                                            cx,
-                                        );
-                                    }
-                                    if menu {
-                                        editor.happened(Event::ContextMenu, cx);
-                                    }
-                                });
-                                if menu {
-                                    cx.stop_propagation();
+                        if prepared.metrics.whitespace {
+                            for &(at, tab) in &drawn.row.blanks {
+                                // Of the cell and the middle of the text at the mark.
+                                let scale = drawn.text.scale_at(at);
+                                let cell = cell * scale;
+                                let middle = top + height - base * scale / 2.;
+                                let mark = match tab {
+                                    // A line most of the way across the first column.
+                                    true => Bounds::new(
+                                        point(x(at) + cell * 0.15, middle),
+                                        size(cell * 0.7, px(1.)),
+                                    ),
+                                    false => Bounds::new(
+                                        point(x(at) + cell / 2. - px(1.), middle - px(1.)),
+                                        size(px(2.), px(2.)),
+                                    ),
+                                };
+                                window.paint_quad(fill(mark, rgb(prepared.subtle)));
+                            }
+                        }
+                        for cursor in &drawn.row.cursors {
+                            let start = x(cursor.range.start);
+                            // At the end of a line a cursor is a column wide.
+                            let end = match cursor.range.is_empty() {
+                                true => start + drawn.text.cell_at(cursor.range.start, cell),
+                                false => x(cursor.range.end),
+                            };
+                            let colour = rgb(prepared.cursor);
+                            // A window without the keyboard shows where the cursor is, hollow.
+                            let quad = match (prepared.active, prepared.shape) {
+                                (false, _) => {
+                                    outline(block(start, end), colour, BorderStyle::Solid)
+                                }
+                                (true, CursorShape::Block) => fill(block(start, end), colour),
+                                (true, CursorShape::Bar) => {
+                                    fill(block(start, start + px(LINE)), colour)
+                                }
+                                (true, CursorShape::Underline) => {
+                                    let from = point(start, top + height - px(LINE));
+                                    let to = point(end, top + height);
+                                    fill(Bounds::from_corners(from, to), colour)
+                                }
+                            };
+                            if !prepared.unlit {
+                                window.paint_quad(quad);
+                            }
+                            if cursor.primary && live {
+                                cursor_at = Some(block(start, end));
+                            }
+                        }
+                        let origin = point(left - prepared.shift, top);
+                        for piece in &drawn.text.pieces {
+                            // Pieces of every size stand on the row's baseline.
+                            let tall = base * piece.scale;
+                            let at = point(origin.x + piece.x, top + height - tall);
+                            paint_line(&piece.line, at, tall, window, cx);
+                        }
+                        for &(at, arms, colour) in &drawn.text.lines {
+                            // From the row's top to its bottom and across its whole cell, so
+                            // that rows and cells next to it carry the line on.
+                            let (left, right) = (x(at), x(at + '─'.len_utf8()));
+                            let (cx_, cy) = (
+                                px(f32::from((left + right) / 2.).floor()),
+                                px(f32::from(top + height / 2.).floor()),
+                            );
+                            let thick = |weight: u8| px(f32::from(weight));
+                            let [l, r, u, d] = arms;
+                            let hold = thick(l.max(r).max(u).max(d)) / 2.;
+                            let hold = px(f32::from(hold).floor());
+                            let bar = |from: Point<Pixels>, to: Point<Pixels>| {
+                                fill(Bounds::from_corners(from, to), rgb(colour))
+                            };
+                            let bottom = top + height;
+                            let reach = [
+                                (
+                                    l,
+                                    point(left, cy - thick(l) / 2.),
+                                    point(cx_ + hold + px(1.), cy + thick(l) / 2.),
+                                ),
+                                (
+                                    r,
+                                    point(cx_ - hold, cy - thick(r) / 2.),
+                                    point(right, cy + thick(r) / 2.),
+                                ),
+                                (
+                                    u,
+                                    point(cx_ - thick(u) / 2., top),
+                                    point(cx_ + thick(u) / 2., cy + hold + px(1.)),
+                                ),
+                                (
+                                    d,
+                                    point(cx_ - thick(d) / 2., cy - hold),
+                                    point(cx_ + thick(d) / 2., bottom),
+                                ),
+                            ];
+                            for (weight, from, to) in reach {
+                                if weight > 0 {
+                                    window.paint_quad(bar(from, to));
                                 }
                             }
                         }
-                    });
-                }
-                let marks = drawn.row.marks.iter();
-                let clicked = [layout::LENS, layout::HEADING, layout::PLACE];
-                let marks = marks.filter(|mark| clicked.contains(&mark.face.as_str()));
-                // What a plugin put above the line with a command is clicked as a lens is.
-                let ranges = marks.map(|mark| &mark.range).chain(&drawn.row.clicks);
-                for range in ranges {
-                    let offered = block(x(range.start), x(range.end));
-                    let hit = offered.intersect(&text_bounds);
-                    let (editor, id) = (self.0.clone(), self.1);
-                    let line = drawn.row.number;
-                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                        let left = event.button == MouseButton::Left;
-                        if phase == DispatchPhase::Bubble && left && hit.contains(&event.position) {
-                            editor.update(cx, |editor, cx| {
-                                let click = Event::Lens { window: id, line };
-                                editor.happened(click, cx);
+                        // A click in the row puts the cursor at the character under it. It is
+                        // listened for before what is offered on the row, which goes first.
+                        if live && drawn.row.column_at(0).is_some() {
+                            let across = Bounds::from_corners(
+                                point(text_bounds.left(), top),
+                                point(text_bounds.right(), top + height),
+                            );
+                            let hit = across.intersect(&text_bounds);
+                            let (editor, id, text, row) = (
+                                self.0.clone(),
+                                self.1,
+                                drawn.text.clone(),
+                                drawn.row.clone(),
+                            );
+                            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                                // A right click puts the cursor there too, then opens the menu
+                                // of what is there, as a terminal client does.
+                                let menu = event.button == MouseButton::Right;
+                                if phase == DispatchPhase::Bubble
+                                    && (menu || event.button == MouseButton::Left)
+                                    && hit.contains(&event.position)
+                                {
+                                    let byte =
+                                        text.closest_index_for_x(event.position.x - origin.x);
+                                    // A right click in a selection leaves it, for the menu to
+                                    // act on.
+                                    let mut marks = row.marks.iter();
+                                    let selected = menu
+                                        && marks.any(|mark| {
+                                            mark.face == layout::SELECTION
+                                                && mark.range.contains(&byte)
+                                        });
+                                    if let Some(column) = row.column_at(byte) {
+                                        editor.update(cx, |editor, cx| {
+                                            if !selected {
+                                                editor.happened(
+                                                    Event::Click {
+                                                        window: id,
+                                                        line: row.number,
+                                                        column,
+                                                    },
+                                                    cx,
+                                                );
+                                            }
+                                            if menu {
+                                                editor.happened(Event::ContextMenu, cx);
+                                            }
+                                        });
+                                        if menu {
+                                            cx.stop_propagation();
+                                        }
+                                    }
+                                }
                             });
-                            // The click focuses the window itself, and what it
-                            // runs may move on from there.
-                            cx.stop_propagation();
+                        }
+                        let marks = drawn.row.marks.iter();
+                        let clicked = [layout::LENS, layout::HEADING, layout::PLACE];
+                        let marks = marks.filter(|mark| clicked.contains(&mark.face.as_str()));
+                        // What a plugin put above the line with a command is clicked as a lens is.
+                        let ranges = marks.map(|mark| &mark.range).chain(&drawn.row.clicks);
+                        let ranges = ranges.filter(|_| live);
+                        for range in ranges {
+                            let offered = block(x(range.start), x(range.end));
+                            let hit = offered.intersect(&text_bounds);
+                            let (editor, id) = (self.0.clone(), self.1);
+                            let line = drawn.row.number;
+                            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                                let left = event.button == MouseButton::Left;
+                                if phase == DispatchPhase::Bubble
+                                    && left
+                                    && hit.contains(&event.position)
+                                {
+                                    editor.update(cx, |editor, cx| {
+                                        let click = Event::Lens { window: id, line };
+                                        editor.happened(click, cx);
+                                    });
+                                    // The click focuses the window itself, and what it
+                                    // runs may move on from there.
+                                    cx.stop_propagation();
+                                }
+                            });
                         }
                     });
                 }
-            });
-        }
+            }
+        });
         if let (Some(composing), Some(at)) = (&prepared.composing, cursor_at) {
             // On the baseline of the row, at the size of the text it is typed in.
             let tall = base * prepared.composing_scale;
@@ -865,6 +976,21 @@ impl Element for TextArea {
         if let (Some(popup), Some(at), None) = (&prepared.popup, cursor_at, &prepared.composing) {
             popup.paint(at, cell, &prepared.metrics, bounds, window, cx);
         }
+        let rows = prepared.rows.len();
+        let now_drawn = Old {
+            rows: prepared.rows,
+            marks: prepared.marks,
+            raised: prepared.raised,
+        };
+        let snap = Snap {
+            buffer: key.0,
+            revision: key.1,
+            size: key.2,
+            now: now_drawn,
+            slide: sliding,
+        };
+        self.0
+            .update(cx, |editor, _| editor.slides.insert(id, snap));
         if prepared.focused {
             // A surface beside the cursor was placed before this was drawn: once more,
             // if the cursor has moved since.
@@ -874,7 +1000,7 @@ impl Element for TextArea {
             }
             self.0.update(cx, |editor, _| {
                 editor.cursor = cursor_at;
-                editor.painted();
+                editor.painted(began.elapsed(), rows);
             });
         }
     }

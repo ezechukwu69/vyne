@@ -14,7 +14,7 @@ mod text;
 mod capture;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -48,6 +48,8 @@ const SIZE: (u32, u32) = (900, 600);
 const TITLE: f32 = 28.;
 /// The smallest size a setting can open a window at.
 const SMALLEST: (f32, f32) = (300., 200.);
+/// How long after a scroll by hand the views that come are the scroll's, not jumps.
+const SCROLLED: Duration = Duration::from_millis(250);
 /// How long the cursor stays lit, and then unlit, where it blinks.
 const BLINK: Duration = Duration::from_millis(530);
 const BUTTONS_AT: (f32, f32) = (9., 8.);
@@ -437,7 +439,7 @@ struct Editor {
     cursor: Option<Bounds<Pixels>>,
     /// Whether the window is only drawn to a file.
     unseen: bool,
-    /// The families of the fonts installed, in lower case.
+    /// The families of the fonts installed, in lower case; empty until the list is made.
     fonts: HashSet<String>,
     /// How glyphs were last asked to be smoothed.
     rendering: Rendering,
@@ -447,6 +449,8 @@ struct Editor {
     timer: Option<(Instant, Task<()>)>,
     /// Times keys, if VYNE_KEY_TIMES names a file to write the times to.
     times: Option<KeyTimes>,
+    /// Times frames, if VYNE_FRAME_TIMES names a file to write the times to.
+    frames: Option<FrameTimes>,
     /// Whether the window has been given the size it is to open at.
     sized: bool,
     /// What shows through, and whether there is a title bar, as last asked for.
@@ -458,6 +462,11 @@ struct Editor {
     drag: Option<panels::Drag>,
     /// The web pages of the surfaces' browser elements.
     pages: browser::Pages,
+    /// The text windows as last drawn, which a jump of the view slides away from.
+    slides: HashMap<u64, text::Snap>,
+    /// When a window was last scrolled by hand or by a wheel's easing, whose answers
+    /// from the server are not jumps.
+    scrolled_at: Option<Instant>,
     /// The server's socket, for the windows it asks this process to open.
     socket: PathBuf,
     /// A panel of the Board docked below the text (M39), and what hears it.
@@ -475,6 +484,30 @@ struct KeyTimes {
     file: std::fs::File,
     pressed: Option<Instant>,
     answered: Option<u128>,
+}
+
+/// For each frame drawn, the microseconds spent building its element tree, preparing the
+/// text (shaping its rows) and painting it, and how many rows there were, a line each.
+struct FrameTimes {
+    file: std::fs::File,
+    render: u128,
+    prepare: u128,
+}
+
+impl FrameTimes {
+    fn wanted() -> Option<Self> {
+        let path = std::env::var_os("VYNE_FRAME_TIMES")?;
+        let file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(path);
+        let file = file.map_err(|error| eprintln!("vyne-gui: VYNE_FRAME_TIMES: {error}"));
+        Some(Self {
+            file: file.ok()?,
+            render: 0,
+            prepare: 0,
+        })
+    }
 }
 
 impl KeyTimes {
@@ -538,7 +571,20 @@ impl Editor {
             .detach();
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
-        let fonts = cx.text_system().all_font_names();
+        // The list of fonts takes long to make: until it is made, all are taken to be installed.
+        let system = cx.text_system().clone();
+        cx.spawn(async move |this, cx| {
+            let names = cx
+                .background_executor()
+                .spawn(async move { system.all_font_names() })
+                .await;
+            let fonts = names.iter().map(|name| name.to_lowercase()).collect();
+            let _ = this.update(cx, |editor, cx| {
+                editor.fonts = fonts;
+                cx.notify();
+            });
+        })
+        .detach();
         Self {
             frontend: Frontend::new(connection),
             focus: cx.focus_handle(),
@@ -546,17 +592,20 @@ impl Editor {
             cursor: None,
             unseen,
             socket,
-            fonts: fonts.iter().map(|name| name.to_lowercase()).collect(),
+            fonts: HashSet::new(),
             rendering: Rendering::default(),
             advances: text::Advances::default(),
             timer: None,
             times: KeyTimes::wanted(),
+            frames: FrameTimes::wanted(),
             sized: unseen,
             framed: (WindowBackgroundAppearance::Opaque, true),
             blinking: None,
             unlit: false,
             drag: None,
             pages: browser::Pages::new(tell),
+            slides: HashMap::new(),
+            scrolled_at: None,
             #[cfg(feature = "board")]
             dock: None,
         }
@@ -641,7 +690,19 @@ impl Editor {
     }
 
     /// The text of the window with the keyboard has been painted.
-    fn painted(&mut self) {
+    fn painted(&mut self, paint: Duration, rows: usize) {
+        if let Some(frames) = &mut self.frames {
+            let (render, prepare) = (frames.render, frames.prepare);
+            let line = writeln!(
+                frames.file,
+                "{render} {prepare} {} {rows}",
+                paint.as_micros()
+            );
+            if let Err(error) = line {
+                eprintln!("vyne-gui: VYNE_FRAME_TIMES: {error}");
+            }
+            frames.prepare = 0;
+        }
         let Some(times) = &mut self.times else {
             return;
         };
@@ -863,16 +924,44 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let style = &self.frontend.model().style;
-        let height = Palette::new(style, self.dark(window)).metrics().line_height;
-        let up = match event.delta {
-            ScrollDelta::Lines(lines) => lines.y,
-            ScrollDelta::Pixels(pixels) => pixels.y.as_f32() / height,
+        let metrics = Palette::new(style, self.dark(window)).metrics();
+        let smooth = metrics.smooth_scrolling && !cx.reduce_motion();
+        let scrolled = match (event.delta, smooth) {
+            // A trackpad's pixels move the text by the pixel.
+            (ScrollDelta::Pixels(pixels), true) => Event::ScrollBy {
+                window: over,
+                lines: -pixels.y.as_f32() / metrics.line_height,
+            },
+            // A wheel's lines ease in over the next frames, which `render` asks for.
+            (ScrollDelta::Lines(lines), true) => Event::Glide {
+                window: over,
+                lines: -lines.y,
+            },
+            (ScrollDelta::Pixels(pixels), false) => Event::Scroll {
+                window: over,
+                lines: -pixels.y.as_f32() / metrics.line_height,
+            },
+            (ScrollDelta::Lines(lines), false) => Event::Scroll {
+                window: over,
+                lines: -lines.y,
+            },
         };
-        let scrolled = Event::Scroll {
-            window: over,
-            lines: -up,
-        };
+        self.scrolled_at = Some(Instant::now());
         self.happened(scrolled, cx);
+    }
+
+    /// How tall a line of text is, in pixels.
+    #[cfg(feature = "capture")]
+    fn line_height(&self, window: &Window) -> f32 {
+        let style = &self.frontend.model().style;
+        Palette::new(style, self.dark(window)).metrics().line_height
+    }
+
+    /// Whether a window was scrolled by hand just now, so that the views the server sends
+    /// are the scroll's own and not a jump.
+    fn quiet(&self, now: Instant) -> bool {
+        let lately = |at: Instant| now.saturating_duration_since(at) < SCROLLED;
+        self.scrolled_at.is_some_and(lately)
     }
 
     /// The sizes and fonts in force, with fonts that are not installed replaced, and
@@ -912,9 +1001,9 @@ impl Editor {
 }
 
 /// Whether a font family is one of those installed. A name beginning with a full
-/// stop is the system's own.
+/// stop is the system's own. Of an empty list, which is one not yet made, all are.
 fn installed(fonts: &HashSet<String>, family: &str) -> bool {
-    family.starts_with('.') || fonts.contains(&family.to_lowercase())
+    family.starts_with('.') || fonts.is_empty() || fonts.contains(&family.to_lowercase())
 }
 
 /// The drawings of the icons.
@@ -997,6 +1086,7 @@ fn text_run(len: usize, font: &Font, look: Look) -> TextRun {
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let began = Instant::now();
         let dark = self.dark(window);
         let style = &self.frontend.model().style;
         let (metrics, missing) = self.metrics(Palette::new(style, dark));
@@ -1027,6 +1117,11 @@ impl Render for Editor {
             window.set_traffic_light_position(point(px(across), px(BUTTONS_AT.1)));
         }
         self.blink(&metrics, window, cx);
+        // A wheel's lines go on being handed to the window a frame at a time.
+        if self.frontend.glide(Instant::now()) {
+            self.scrolled_at = Some(Instant::now());
+            window.request_animation_frame();
+        }
         self.pages.sync(&self.frontend.model().surfaces, window, cx);
         let viewport = window.viewport_size();
         let view = self.frontend.model().view.as_ref();
@@ -1072,8 +1167,11 @@ impl Render for Editor {
             keys,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
-        let editor = painter
-            .draw(&self.frontend, frame)
+        let drawn = painter.draw(&self.frontend, frame);
+        if let Some(frames) = &mut self.frames {
+            frames.render = began.elapsed().as_micros();
+        }
+        let editor = drawn
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))

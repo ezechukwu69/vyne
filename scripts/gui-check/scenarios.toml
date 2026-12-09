@@ -7,6 +7,27 @@ keys = "wait:2500 alt-x o p e"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "scrolled-half-line"
+about = "A trackpad moved the text half a line: the first line is cut across, and the last shows no gap and no overlap"
+fixture = "scrolled"
+size = "720x400"
+keys = "wait:2500 scroll:300,200:3.5 wait:600"
+
+[[scenario]]
+name = "scrolled-wheel"
+about = "A wheel's three lines, which ease in, have come to rest on a whole line"
+fixture = "scrolled"
+size = "720x400"
+keys = "wait:2500 wheel:300,200:3 wait:900"
+
+[[scenario]]
+name = "scrolled-page-down"
+about = "C-v, whose jump slides, has come to rest: the next page, with no old text left behind"
+fixture = "scrolled"
+size = "720x400"
+keys = "wait:2500 ctrl-v wait:900"
+
+[[scenario]]
 name = "key-hints"
 design = "CurrentDay.dc.html"
 about = "A prefix pressed: the key hints that follow it (the design's Vyne Day)"
