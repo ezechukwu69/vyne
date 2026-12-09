@@ -210,8 +210,11 @@ fn a_window_that_starts_partway_into_a_line_is_sent_one_more() {
     };
     assert_eq!(at(1, 0), (1, 0, "1,2,3,4,5".to_owned()));
     assert_eq!(at(0, 30_000), (1, 30_000, "1,2,3,4,5,6".to_owned()));
+    // Up from partway into a line is into the line before, as a trackpad's pixels go.
+    assert_eq!(at(-1, 40_000), (0, 40_000, "0,1,2,3,4,5".to_owned()));
     // There is not always one more to send.
-    assert_eq!(at(7, 1), (8, 1, "8,".to_owned()));
+    assert_eq!(at(7, 1), (7, 1, "7,8,".to_owned()));
+    assert_eq!(at(1, 1), (8, 1, "8,".to_owned()));
 }
 
 fn search_of(client: &TestClient) -> Option<&Search> {
