@@ -30,6 +30,20 @@ Example:
 (buffer-id cx "*scratch*")
 ```
 
+## `buffer-line-range-of`
+
+```scheme
+(buffer-line-range-of cx id line)
+```
+
+Return where a line (from zero) of the buffer of a number starts and ends, before its line break, as a list of two byte positions, as the buffer was when the command began; #f if it was not open or has no such line.
+
+Example:
+
+```scheme
+(buffer-line-range-of cx (buffer-id cx "*scratch*") 0)
+```
+
 ## `buffer-modified?`
 
 ```scheme

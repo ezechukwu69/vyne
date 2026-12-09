@@ -530,6 +530,12 @@ fn run_example(command: &Command) {
             "notes-rebuild-index" => Some("Notes indexed: 0"),
             // Nothing was trusted where the example runs.
             "project-revoke-trust" => Some("/ was not trusted"),
+            // No agent panel is open where the example runs.
+            "agent-newline" => Some("Open an agent panel first (C-c a a)"),
+            // The Board is off in the default build; its commands say so.
+            name if name.starts_with("board-") || name.starts_with("start-board-") => {
+                Some("The Board is off in this build")
+            }
             _ => None,
         };
         let complaints: Vec<String> = s

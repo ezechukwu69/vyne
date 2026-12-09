@@ -28,9 +28,12 @@ command agent-mention
 command agent-mention-buffer
 command agent-mention-file
 command agent-mention-kind
+command agent-mention-kind-file
+command agent-mention-pick
 command agent-mode
 command agent-model
 command agent-model-chosen
+command agent-newline
 command agent-no
 command agent-panel
 command agent-pause
@@ -1740,6 +1743,7 @@ function (ask-servers-before-files! cx changes command data)
 function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
+function (board-available?)
 function (board-dock! cx panel)
 function (board-open! cx project)
 function (bookmarks . list)
@@ -1749,6 +1753,7 @@ function (buffer-directory cx)
 function (buffer-file cx id)
 function (buffer-id cx name)
 function (buffer-language-servers cx)
+function (buffer-line-range-of cx id line)
 function (buffer-major-mode cx id)
 function (buffer-modified? cx id)
 function (buffer-name cx)

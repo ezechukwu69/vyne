@@ -26,7 +26,6 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-mode` |  | Show this buffer as an agent surface. |
 | `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
 | `agent-model-chosen` |  | Set the model the user chose. |
-| `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
 | `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
 | `agent-picker-approval` | `m` | Choose the approval mode the agent starts in, where it takes one at its start. |
 | `agent-picker-carry` | `b` | Turn on or off bringing the uncommitted work to the other machine. |
@@ -63,13 +62,17 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-turn-undone` |  | Say what agent-undo-turn did. |
 | `agent-undo-turn` | `C-c a u`, `u` | Take back what the agent's last writing turn changed, in every buffer it touched, as one. Your own changes stay. Files that were written while no buffer held them are not undone. |
 | `agent-wrote` |  | Tell the agent that an edit it was allowed to make has been made in the buffer of its file, or write the file itself when no buffer holds it. |
-| `agent-yes` | `y` | Accept the hunk the agent waits on, or allow the command it waits on once. |
 | `agent-edit-plan` | `C-c a e`, `e` | Change the steps of the plan that are left: type them separated by semicolons, and the agent is told to go on from them. |
 | `agent-fold-step` | `C-c a f`, `f` | Fold the output of every step of the agent's work, or unfold them all. A step's own arrow folds just that one. |
 | `agent-mention` | `@`, `C-c a @` | Add what the agent should look at to your message: in a buffer with a selection, that selection; otherwise a file or an open buffer, which you choose. |
 | `agent-mention-buffer` |  | Mention the open buffer the user chose. |
 | `agent-mention-file` |  | Mention the file the user chose. |
 | `agent-mention-kind` |  | Ask which file or buffer to mention, after agent-mention asked what kind. |
+| `agent-mention-kind-file` |  | Ask which file to mention. |
+| `agent-mention-pick` |  | Mention what the user chose in the list that an @ typed in the message opens. |
+| `agent-newline` | `C-j`, `M-RET` | Start another line of the message in the agent panel (S-RET; M-RET and C-j do the same where a terminal cannot tell S-RET): RET still sends the whole of it. |
+| `agent-no` | `C-c a n`, `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
+| `agent-yes` | `C-c a y`, `y` | Accept the hunk the agent waits on, or allow the command it waits on once. |
 | `agent-pause` | `C-c a p`, `p` | Ask the agent to stop when the plan step that is running now ends, or take that back. |
 | `agent-plan-edited` |  | Tell the agent the plan the user wrote. |
 | `agent-resume` | `C-c a r` | Bring back an earlier agent session of this run: pick which, and a new session of that agent in that folder loads or resumes it. |

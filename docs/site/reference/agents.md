@@ -450,6 +450,20 @@ Example:
 (agent-write! cx "Claude" 1 "/home/ada/work/a.rs" "fn main() {}" "show-wrote")
 ```
 
+## `board-available?`
+
+```scheme
+(board-available?)
+```
+
+Return whether this build has the Vyne Board: it is off by default while it is reviewed, and the Board's commands, keys and start screen entries are not made without it.
+
+Example:
+
+```scheme
+(board-available?)
+```
+
 ## `folder-list`
 
 ```scheme

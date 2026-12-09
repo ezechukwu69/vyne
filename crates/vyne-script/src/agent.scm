@@ -1998,8 +1998,10 @@
   "Mention what the user chose in the list that an @ typed in the message opens."
   "M-x a g e n t - m e n t i o n - p i c k RET"
   (lambda (cx)
-    (define key (list-ref (command-data cx) 1))
-    (%agent-panel-update!
+    (define data (command-data cx))
+    (define key (and (pair? data) (pair? (cdr data)) (cadr data)))
+    (when key
+     (%agent-panel-update!
      cx
      (lambda (state)
        (define value (hash-ref state 'draft))
@@ -2012,7 +2014,7 @@
           (hash-insert closed 'mentions (append (hash-ref closed 'mentions) (list (list "buffer" name name))))]
          [(and (equal? key "selection") %agent-selection)
           (hash-insert closed 'mentions (append (hash-ref closed 'mentions) (list %agent-selection)))]
-         [else (run-command! cx "agent-mention-kind-file") closed])))))
+         [else (run-command! cx "agent-mention-kind-file") closed]))))))
 
 (define-command "agent-mention-kind-file" "agents"
   "Ask which file to mention."
@@ -2053,7 +2055,7 @@
 
 (define-command "agent-newline" "agents"
   "Start another line of the message in the agent panel (S-RET; M-RET and C-j do the same where a terminal cannot tell S-RET): RET still sends the whole of it."
-  "M-RET"
+  "M-x a g e n t - n e w l i n e RET"
   (lambda (cx) (%agent-panel-update! cx %agent-newline)))
 
 (define-command "agent-pause" "agents"

@@ -210,8 +210,20 @@ mod tests {
             ..Pressed::default()
         };
         assert_eq!(written(enter), "S-RET");
-        assert_eq!(written(Pressed { control: true, ..enter }), "C-RET");
-        assert_eq!(written(Pressed { key: "tab", ..enter }), "TAB");
+        assert_eq!(
+            written(Pressed {
+                control: true,
+                ..enter
+            }),
+            "C-RET"
+        );
+        assert_eq!(
+            written(Pressed {
+                key: "tab",
+                ..enter
+            }),
+            "TAB"
+        );
     }
 
     #[test]

@@ -161,9 +161,23 @@ fn without_the_board_the_screen_has_no_board_tile_or_command() {
     let state = Directory::with("start-no-board", &[]);
     let mut s = server(&state, &["alpha"]);
     s.run("C-c s");
-    let text = format!("{:?}", s.editor.surfaces().by_name("*start*").expect("it is open").tree);
-    assert!(!text.contains("Open Board") && !text.contains("Board of"), "{text}");
-    s.command("avail", "C-c 5", "(message! cx (to-string (board-available?)))");
+    let text = format!(
+        "{:?}",
+        s.editor
+            .surfaces()
+            .by_name("*start*")
+            .expect("it is open")
+            .tree
+    );
+    assert!(
+        !text.contains("Open Board") && !text.contains("Board of"),
+        "{text}"
+    );
+    s.command(
+        "avail",
+        "C-c 5",
+        "(message! cx (to-string (board-available?)))",
+    );
     s.run("C-c 5");
     assert_eq!(s.heard().last().map(String::as_str), Some("#false"));
 }
