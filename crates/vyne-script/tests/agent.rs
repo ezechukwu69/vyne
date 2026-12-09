@@ -657,7 +657,11 @@ fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
     )
     .unwrap();
     s.command("t-open", "C-c 1", "(%agent-open! cx sid)");
-    s.command("t-sync", "C-c 2", r#"(%agent-sync! cx (ui-state "*agent*"))"#);
+    s.command(
+        "t-sync",
+        "C-c 2",
+        r#"(%agent-sync! cx (ui-state "*agent*"))"#,
+    );
     s.run("C-c 1");
     s.run("C-c 2");
     // Shut by default: the finished read and the queued run. Open: the edit that waits for you.
@@ -665,8 +669,10 @@ fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
                          [shut (lambda (id) (%agent-tool-shut? st rows (car (filter (lambda (r) (and (equal? (car r) "tool") (equal? (list-ref r 1) id))) rows))))])
                     (list (shut "r1") (shut "q1") (shut "e1")))"#;
     let check = |s: &mut Server, want: &str| {
-        s.eval(&format!(r#"(unless (equal? {shut} (list {want})) (error "folds" {shut}))"#))
-            .unwrap();
+        s.eval(&format!(
+            r#"(unless (equal? {shut} (list {want})) (error "folds" {shut}))"#
+        ))
+        .unwrap();
     };
     check(&mut s, "#t #t #f");
     // TAB folds the newest open step, the edit.
@@ -688,7 +694,8 @@ fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
     let heard = s.heard();
     assert!(heard.is_empty(), "{heard:?}");
     s.eval("(define %dbg 0)").unwrap();
-    s.eval(r#"(unless (= 4 (length %agent-deco)) (error "not drawn" %agent-deco))"#).unwrap();
+    s.eval(r#"(unless (= 4 (length %agent-deco)) (error "not drawn" %agent-deco))"#)
+        .unwrap();
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -730,7 +737,8 @@ fn an_at_that_starts_a_word_opens_the_mention_list_and_a_selection_names_its_lin
     s.eval(r#"(unless (and (= 1 (length (filter (lambda (r) (starts-with? (car r) "buffer:")) %rows)))) (error "rows" %rows))"#)
         .unwrap();
     // The selection the panel was opened with is offered first, and says its lines.
-    s.eval(r#"(set! %agent-selection (list "selection" "selection 40–41" "a.rs" "x"))"#).unwrap();
+    s.eval(r#"(set! %agent-selection (list "selection" "selection 40–41" "a.rs" "x"))"#)
+        .unwrap();
     s.run("C-c 8");
     s.eval(r#"(unless (and (equal? "selection" (car (car %rows))) (equal? "▌ @selection  lines 40–41" (list-ref (car %rows) 2))) (error "rows" %rows))"#)
         .unwrap();
@@ -741,5 +749,6 @@ fn an_at_that_starts_a_word_opens_the_mention_list_and_a_selection_names_its_lin
         r#"(set! %rows (buffer-line-range-of cx (buffer-id cx (buffer-name cx)) 0))"#,
     );
     s.run("C-c 9");
-    s.eval(r#"(unless (equal? %rows (list 0 12)) (error "span" %rows))"#).unwrap();
+    s.eval(r#"(unless (equal? %rows (list 0 12)) (error "span" %rows))"#)
+        .unwrap();
 }

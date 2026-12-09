@@ -198,6 +198,7 @@ mod tests {
                 control,
                 meta,
                 command: false,
+                shift: false,
             })
             .expect("a name"),
             other => panic!("{other:?}"),

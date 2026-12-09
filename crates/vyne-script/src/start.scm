@@ -151,11 +151,12 @@
       (then cx (list-ref shown (- number 1)))
       (message! cx "No such project here")))
 
-(when %board?
+(define (%board-off cx) (message! cx "The Board is off in this build"))
+
 (define-command "board-open" "start"
   "Open the Vyne Board window, the same as running vyne board."
-  "C-c v"
-  (lambda (cx) (board-open! cx ""))))
+  "M-x b o a r d - o p e n RET"
+  (lambda (cx) (if %board? (board-open! cx "") (%board-off cx))))
 
 (for-each
  (lambda (n)
@@ -164,48 +165,45 @@
      (string-append "Open recent project number " digit " of the start screen.")
      (string-append "M-x s t a r t - p r o j e c t - " digit " RET")
      (lambda (cx) (%start-nth cx n %start-open-project)))
-   (when %board?
-     (define-command (string-append "start-board-" digit) "start"
-       (string-append "Open the board of recent project number " digit " of the start screen.")
-       (string-append "M-x s t a r t - b o a r d - " digit " RET")
-       (lambda (cx) (%start-nth cx n %start-open-board))))
+   (define-command (string-append "start-board-" digit) "start"
+     (string-append "Open the board of recent project number " digit " of the start screen.")
+     (string-append "M-x s t a r t - b o a r d - " digit " RET")
+     (lambda (cx) (if %board? (%start-nth cx n %start-open-board) (%board-off cx))))
    (bind-key-in "start-mode" digit (string-append "start-project-" digit))
-   (when %board?
-     (bind-key-in "start-mode" (string-append "b " digit) (string-append "start-board-" digit))))
+   (bind-key-in "start-mode" (string-append "b " digit) (string-append "start-board-" digit)))
  (list 1 2 3 4 5 6 7 8 9))
 
-(when %board?
 (define-command "board-dock-board" "start"
   "Dock the Board's lanes below the text of the window, or take them away again."
-  "C-c b b"
-  (lambda (cx) (board-dock! cx "board")))
+  "M-x b o a r d - d o c k - b o a r d RET"
+  (lambda (cx) (if %board? (board-dock! cx "board") (%board-off cx))))
 
 (define-command "board-dock-needs-you" "start"
   "Dock the cards that need you, with the answer box, below the text of the window, or take them away again."
-  "C-c b n"
-  (lambda (cx) (board-dock! cx "needs-you")))
+  "M-x b o a r d - d o c k - n e e d s - y o u RET"
+  (lambda (cx) (if %board? (board-dock! cx "needs-you") (%board-off cx))))
 
 (define-command "board-dock-knowledge" "start"
   "Dock what the agents have learned, searchable, below the text of the window, or take it away again."
-  "C-c b k"
-  (lambda (cx) (board-dock! cx "knowledge")))
+  "M-x b o a r d - d o c k - k n o w l e d g e RET"
+  (lambda (cx) (if %board? (board-dock! cx "knowledge") (%board-off cx))))
 
 (define-command "board-dock-deliverables" "start"
   "Dock the deliverables and their cards, with the host each runs on, below the text of the window, or take them away again."
-  "C-c b d"
-  (lambda (cx) (board-dock! cx "deliverables")))
+  "M-x b o a r d - d o c k - d e l i v e r a b l e s RET"
+  (lambda (cx) (if %board? (board-dock! cx "deliverables") (%board-off cx))))
 
 (define-command "board-dock-settings" "start"
   "Dock the Board's settings (where agents run, API keys, the web port) below the text of the window, or take them away again."
-  "C-c b s"
-  (lambda (cx) (board-dock! cx "settings")))
+  "M-x b o a r d - d o c k - s e t t i n g s RET"
+  (lambda (cx) (if %board? (board-dock! cx "settings") (%board-off cx))))
 
 (bind-key "C-c b b" "board-dock-board")
 (bind-key "C-c b n" "board-dock-needs-you")
 (bind-key "C-c b k" "board-dock-knowledge")
 (bind-key "C-c b d" "board-dock-deliverables")
 (bind-key "C-c b s" "board-dock-settings")
-(bind-key "C-c v" "board-open"))
+(bind-key "C-c v" "board-open")
 (bind-key "C-c s" "start-screen")
 (bind-key-in "start-mode" "q" "start-screen-close")
 
