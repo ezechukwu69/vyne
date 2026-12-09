@@ -61,6 +61,9 @@ helpers! {
     Context::buffer_size_of => "buffer-size-of", "buffers", "cx id",
         "Return the length in bytes of the text of the buffer of a number, as it was when the command began, or #f if it was not open.",
         "(buffer-size-of cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_line_range_of => "buffer-line-range-of", "buffers", "cx id line",
+        "Return where a line (from zero) of the buffer of a number starts and ends, before its line break, as a list of two byte positions, as the buffer was when the command began; #f if it was not open or has no such line.",
+        "(buffer-line-range-of cx (buffer-id cx \"*scratch*\") 0)";
     Context::buffer_substring_of => "buffer-substring-of", "buffers", "cx id start end",
         "Return the text between two positions of the buffer of a number, as it was when the command began, or #f if it was not open. Positions count bytes from zero; ones outside the text or inside a character are an error.",
         "(buffer-substring-of cx (buffer-id cx \"*scratch*\") 0 0)";

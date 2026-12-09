@@ -678,7 +678,7 @@ fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
     // Then it folds the newest again, and a step's own arrow opens one.
     s.run("TAB");
     check(&mut s, "#f #f #t");
-    // What it proposes is drawn in the buffer of the file: its old line marked, its new one and a note below.
+    // What it proposes is drawn in the buffer of the file: its old line marked and in red, its new one and a note below.
     s.command(
         "t-draw",
         "C-c 6",
@@ -688,7 +688,7 @@ fn steps_are_one_line_rows_that_tab_folds_and_a_hunk_says_its_line() {
     let heard = s.heard();
     assert!(heard.is_empty(), "{heard:?}");
     s.eval("(define %dbg 0)").unwrap();
-    s.eval(r#"(unless (= 3 (length %agent-deco)) (error "not drawn" %agent-deco))"#).unwrap();
+    s.eval(r#"(unless (= 4 (length %agent-deco)) (error "not drawn" %agent-deco))"#).unwrap();
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -724,9 +724,22 @@ fn an_at_that_starts_a_word_opens_the_mention_list_and_a_selection_names_its_lin
     s.command(
         "t-rows",
         "C-c 8",
-        r#"(set! %rows (%agent-mention-rows cx "mention"))"#,
+        r#"(set! %rows (%agent-mention-rows cx ""))"#,
     );
     s.run("C-c 8");
     s.eval(r#"(unless (and (= 1 (length (filter (lambda (r) (starts-with? (car r) "buffer:")) %rows)))) (error "rows" %rows))"#)
         .unwrap();
+    // The selection the panel was opened with is offered first, and says its lines.
+    s.eval(r#"(set! %agent-selection (list "selection" "selection 40–41" "a.rs" "x"))"#).unwrap();
+    s.run("C-c 8");
+    s.eval(r#"(unless (and (equal? "selection" (car (car %rows))) (equal? "▌ @selection  lines 40–41" (list-ref (car %rows) 2))) (error "rows" %rows))"#)
+        .unwrap();
+    // A line of a buffer by its bytes, for the red of a replaced line.
+    s.command(
+        "t-span",
+        "C-c 9",
+        r#"(set! %rows (buffer-line-range-of cx (buffer-id cx (buffer-name cx)) 0))"#,
+    );
+    s.run("C-c 9");
+    s.eval(r#"(unless (equal? %rows (list 0 12)) (error "span" %rows))"#).unwrap();
 }

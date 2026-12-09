@@ -358,6 +358,20 @@ impl Context {
         Ok(self.other(id)?.map(|text| text.len()))
     }
 
+    /// Where a line of the buffer of a number starts and ends in bytes, before its break.
+    pub(crate) fn buffer_line_range_of(
+        self,
+        id: u64,
+        line: usize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        Ok(self.other(id)?.and_then(|text| {
+            (line < text.line_count()).then(|| {
+                let range = text.line_range(line);
+                vec![range.start, range.end]
+            })
+        }))
+    }
+
     pub(crate) fn buffer_substring_of(
         self,
         id: u64,

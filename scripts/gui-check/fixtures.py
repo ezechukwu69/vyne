@@ -489,7 +489,11 @@ def agent(prompts):
     """The fake ACP agent started at launch, once for each prompt, in the project."""
     def make(base):
         fx = project(base)
-        program = Path(__file__).resolve().parents[2] / "target" / "debug" / "fake-acp-agent"
+        real = Path(__file__).resolve().parents[2] / "target" / "debug" / "fake-acp-agent"
+        # A link in the scenario's own directory, so the path the picker shows is the same from any checkout.
+        program = base / "bin" / "fake-acp-agent"
+        program.parent.mkdir(parents=True, exist_ok=True)
+        program.symlink_to(real)
         write(fx["cwd"] / "w.txt", "a\nb\nc\nd\ne\n")
         init = f'(acp-define-agent! "fake" "{program}" (list "1") #t)\n'
         for n, prompt in enumerate(prompts):

@@ -736,6 +736,9 @@
                              (fits n)))
             (buffer-names cx)))
   (append
+   (if (and %agent-selection (fits "selection"))
+       (list (list "selection" "" (string-append "▌ @selection  lines " (substring (cadr %agent-selection) 10 (string-length (cadr %agent-selection)))) "" #f))
+       (list))
    (map (lambda (n) (list (string-append "buffer:" n) "" (string-append "▣ @" n "  buffer") "" #f)) buffers)
    (if (fits "file") (list (list "file" "" "▤ @file…  choose a file" "" #f)) (list))))
 
@@ -825,6 +828,13 @@
                   (set! %agent-deco (cons (list buffer key) %agent-deco)))])
     (map (lambda (l i) (mark! (string-append "agent-old-" (number->string n) "-" (number->string i)) (+ at i) 'gutter "−" 'error))
               old (%agent-count-to (length old)))
+    ;; The replaced lines in the face of a removed line.
+    (map (lambda (l i)
+           (define span (buffer-line-range-of cx id (+ at i)))
+           (when span
+             (decorate-range! cx buffer (string-append "agent-red-" (number->string n) "-" (number->string i)) (car span) (cadr span) 'diff-removed)
+             (set! %agent-deco (cons (list buffer (string-append "agent-red-" (number->string n) "-" (number->string i))) %agent-deco))))
+         old (%agent-count-to (length old)))
     (map (lambda (l i)
                 (mark! (string-append "agent-new-" (number->string n) "-" (number->string i)) (max last 0) 'below
                        (string-append "◌ " (number->string (+ at 1 i)) "  " l) 'diff-added))
@@ -942,7 +952,19 @@
          (when (ui-state %agent-panel)
            (ui-update! cx %agent-panel (lambda (state) (hash-insert state 'rev -1))))]))))
 
+;; The selection of the buffer the panel was opened from, as a mention: its label, buffer and text.
+(define %agent-selection #f)
+
+(define (%agent-selection-of cx)
+  (define region (and (not (member (buffer-name cx) (list %agent-panel %agent-list %agent-picker))) (%region cx)))
+  (and region
+       (let ([range (car region)])
+         (list "selection"
+               (string-append "selection " (number->string (+ 1 (line-at cx (car range)))) "–" (number->string (+ 1 (line-at cx (cadr range)))))
+               (buffer-name cx) (buffer-substring cx (car range) (cadr range))))))
+
 (define (%agent-open! cx sid)
+  (set! %agent-selection (%agent-selection-of cx))
   (ui-open! cx "agent-panel" %agent-panel)
   (ui-every! cx %agent-panel %agent-seconds "tick")
   (ui-set-state! cx %agent-panel (%agent-refresh (%agent-fresh sid))))
@@ -1965,12 +1987,10 @@
   "Add what the agent should look at to your message: in a buffer with a selection, that selection; otherwise a file or an open buffer, which you choose."
   "C-c a @"
   (lambda (cx)
-    (define region (and (not (member (buffer-name cx) (list %agent-panel %agent-list %agent-picker))) (%region cx)))
+    (define selected (%agent-selection-of cx))
     (cond
-      [region
-       (define range (car region))
-       (%agent-add-mention! cx (list "selection" (string-append "selection " (number->string (+ 1 (line-at cx (car range)))) "–" (number->string (+ 1 (line-at cx (cadr range)))))
-                                     (buffer-name cx) (buffer-substring cx (car range) (cadr range))))
+      [selected
+       (%agent-add-mention! cx selected)
        (message! cx "Mentioned the selection")]
       [else (prompt! cx "Mention: " "agent-mention-kind" (list "File" "Buffer"))])))
 
@@ -1990,6 +2010,8 @@
          [(starts-with? key "buffer:")
           (define name (substring key 7 (string-length key)))
           (hash-insert closed 'mentions (append (hash-ref closed 'mentions) (list (list "buffer" name name))))]
+         [(and (equal? key "selection") %agent-selection)
+          (hash-insert closed 'mentions (append (hash-ref closed 'mentions) (list %agent-selection)))]
          [else (run-command! cx "agent-mention-kind-file") closed])))))
 
 (define-command "agent-mention-kind-file" "agents"
