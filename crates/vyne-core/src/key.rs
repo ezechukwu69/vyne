@@ -10,6 +10,8 @@ pub enum KeyCode {
     /// A key that types a character, as typed: shift is part of the character.
     Char(char),
     Enter,
+    /// Shift with RET, which only some clients can tell from RET.
+    ShiftEnter,
     Backspace,
     Delete,
     Tab,
@@ -25,9 +27,10 @@ pub enum KeyCode {
 }
 
 /// Names used when writing keys. Space is a `Char` with a name.
-const NAMES: [(&str, KeyCode); 14] = [
+const NAMES: [(&str, KeyCode); 15] = [
     ("SPC", KeyCode::Char(' ')),
     ("RET", KeyCode::Enter),
+    ("S-RET", KeyCode::ShiftEnter),
     ("DEL", KeyCode::Backspace),
     ("TAB", KeyCode::Tab),
     ("ESC", KeyCode::Escape),

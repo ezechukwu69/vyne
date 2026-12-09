@@ -391,6 +391,14 @@ impl Editor {
         self.surfaces.of_buffer(buffer)
     }
 
+    /// Whether the surface the session's window shows has this attribute on its root.
+    pub(super) fn surface_wants(&self, session: SessionId, attribute: &str) -> bool {
+        self.sessions
+            .get(&session)
+            .and_then(|state| self.surfaces.of_buffer(state.window.buffer))
+            .is_some_and(|surface| surface.tree.attributes.contains_key(attribute))
+    }
+
     /// What a key does to the surface the session's window shows, if it shows one that
     /// takes it. Keys that mean something else (`C-x`, `M-x`, `C-g`) are not taken, so
     /// the window commands work as in any window.
@@ -419,6 +427,26 @@ impl Editor {
             .and_then(Surface::focused_kind)
             .as_deref()
             == Some("field");
+        // S-RET on a surface that names a `newline-key` is that activation.
+        if key.code == KeyCode::ShiftEnter
+            && let Some(UiData::Text(newline)) = self
+                .surfaces
+                .get(id)
+                .and_then(|surface| surface.tree.attributes.get("newline-key"))
+        {
+            let happened = Happened {
+                element: 0,
+                event: "activate".to_owned(),
+                key: newline.clone(),
+                value: String::new(),
+            };
+            let pressed = Pressed {
+                taken: true,
+                changed: false,
+                happened: Some(happened),
+            };
+            return self.surface_pressed(session, id, pressed, effects);
+        }
         // A surface whose root has `tab-key` takes TAB as that activation instead of moving
         // between its controls (the agent panel folds a step with it).
         if key

@@ -1074,7 +1074,7 @@ pub fn encode_key_event(key: crate::Key, press: KeyPress, modes: &Modes) -> Opti
             }
         }
         KeyCode::Char(c) => shifted.unwrap_or(c).to_string().into_bytes(),
-        KeyCode::Enter => vec![b'\r'],
+        KeyCode::Enter | KeyCode::ShiftEnter => vec![b'\r'],
         KeyCode::Backspace => vec![0x7f],
         KeyCode::Tab if press.shift && flags != 0 => b"\x1b[Z".to_vec(),
         KeyCode::Tab => vec![b'\t'],

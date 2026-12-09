@@ -15,6 +15,8 @@ pub struct Pressed<'a> {
     pub meta: bool,
     /// Command on macOS, which Vyne's keys cannot express.
     pub command: bool,
+    /// Shift, written only on RET (`S-RET`): on other keys it is part of the character.
+    pub shift: bool,
 }
 
 /// GPUI's names of the keys that Vyne names too.
@@ -61,6 +63,9 @@ pub fn name(pressed: Pressed<'_>) -> Option<String> {
         None if pressed.control || pressed.meta => single(pressed.key)?.to_string(),
         None => single(pressed.typed?)?.to_string(),
     };
+    if pressed.shift && base == "RET" && !pressed.control && !pressed.meta {
+        return Some("S-RET".to_owned());
+    }
     let control = if pressed.control { "C-" } else { "" };
     let meta = if pressed.meta { "M-" } else { "" };
     Some(format!("{control}{meta}{base}"))
@@ -113,6 +118,7 @@ pub fn from_web(flags: &str, code: &str, key: &str) -> Option<String> {
         control,
         meta: alt,
         command: false,
+        shift: false,
     })
 }
 
@@ -194,6 +200,18 @@ mod tests {
         assert_eq!(written(plain("q", "ๆ")), "ๆ");
         assert_eq!(written(plain("-", "-")), "-");
         assert_eq!(written(plain("space", " ")), "SPC");
+    }
+
+    #[test]
+    fn shift_is_written_on_return_alone() {
+        let enter = Pressed {
+            key: "enter",
+            shift: true,
+            ..Pressed::default()
+        };
+        assert_eq!(written(enter), "S-RET");
+        assert_eq!(written(Pressed { control: true, ..enter }), "C-RET");
+        assert_eq!(written(Pressed { key: "tab", ..enter }), "TAB");
     }
 
     #[test]

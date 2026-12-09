@@ -817,7 +817,7 @@ fn a_timer_due_with_another_fires_on_the_next_tick() {
 const KEYED: &str = r#"
 (define-component "keyed"
   (lambda (state)
-    (framed (list 'tab-key "tab" 'empty-keys "pe")
+    (framed (list 'tab-key "tab" 'newline-key "newline" 'empty-keys "pe")
       (ui-field "Name" (hash-ref state 'name) 'focus #t)))
   (lambda (state event)
     (define name (ui-event-name event))
@@ -849,4 +849,16 @@ fn tab_and_the_empty_keys_of_a_surface_are_its_own_until_something_is_typed() {
     s.run("x");
     s.run("p");
     assert_eq!(state(&s, "name"), UiData::Text("xp".into()));
+    // S-RET is the surface's too, not a RET that would send.
+    s.run("S-RET");
+    assert_eq!(state(&s, "last"), UiData::Text("newline".into()));
+}
+
+#[test]
+fn s_ret_is_ret_where_nothing_takes_it() {
+    let mut s = Server::new();
+    s.open(common::A, "/tmp/s-ret.txt", "ab");
+    s.run("C-f");
+    s.run("S-RET");
+    assert_eq!(s.text(), "a\nb");
 }

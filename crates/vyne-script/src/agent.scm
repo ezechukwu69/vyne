@@ -507,7 +507,7 @@
   ;; Follows: in a short window the latest reply and the message field stay in view.
   ;; A cell of padding all round, so nothing touches the panel's edges.
   (framed
-   (list 'border 'none 'padding 1 'gap 1 'follow #t 'tab-key "tab" 'empty-keys (if (%agent-quick? state rows) "pe" ""))
+   (list 'border 'none 'padding 1 'gap 1 'follow #t 'tab-key "tab" 'newline-key "newline" 'empty-keys (if (%agent-quick? state rows) "pe" ""))
    ;; One line, as the design has it: who, which model, what it is doing, and the keys.
    (row (list 'gap 2)
         (text (list (list name "ui-heading")
@@ -557,7 +557,7 @@
                      'focus (null? asks)
                      (if (hash-ref state 'menu) (list 'list "mentions") (list)))
            (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
-           (%agent-keys (list (list "@" "mention") (list "RET" "send") (list "M-RET" "newline")
+           (%agent-keys (list (list "@" "mention") (list "RET" "send") (list "S-RET" "newline")
                               (list "TAB" "fold"))))))
 
 (define-component "agent-panel"
@@ -689,6 +689,7 @@
      (define t (filter (lambda (t) (equal? (%agent-cell t 1) (list-ref parts 1))) (%agent-of "tool" rows)))
      (if (null? t) state (%agent-set-shut state (list-ref parts 1) (not (%agent-tool-shut? state rows (car t)))))]
     [(equal? verb "tab") (%agent-tab state)]
+    [(equal? verb "newline") (%agent-newline state)]
     [(equal? verb "quick") (if (equal? (list-ref parts 1) "p") (%agent-toggle-pause state) (begin (run-command! cx "agent-edit-plan") state))]
     [(equal? verb "pause") (%agent-toggle-pause state)]
     [(equal? verb "editplan") (run-command! cx "agent-edit-plan") state]
@@ -2025,12 +2026,13 @@
     (define data (%agent-answer cx))
     (when (pair? data) (%agent-add-mention! cx (list "buffer" (car data) (car data))))))
 
+(define (%agent-newline state)
+  (hash-insert (hash-insert state 'lines (append (hash-ref state 'lines) (list (hash-ref state 'draft)))) 'draft ""))
+
 (define-command "agent-newline" "agents"
-  "Start another line of the message in the agent panel: RET still sends the whole of it."
+  "Start another line of the message in the agent panel (S-RET; M-RET and C-j do the same where a terminal cannot tell S-RET): RET still sends the whole of it."
   "M-RET"
-  (lambda (cx)
-    (%agent-panel-update! cx (lambda (state)
-                               (hash-insert (hash-insert state 'lines (append (hash-ref state 'lines) (list (hash-ref state 'draft)))) 'draft "")))))
+  (lambda (cx) (%agent-panel-update! cx %agent-newline)))
 
 (define-command "agent-pause" "agents"
   "Ask the agent to stop when the plan step that is running now ends, or take that back."

@@ -5686,6 +5686,18 @@ impl Editor {
     /// The input state machine: keys gather until they name a command, type a
     /// character, or lead nowhere.
     fn key(&mut self, session: SessionId, key: Key, effects: &mut Vec<Effect>) {
+        // S-RET is RET wherever nothing takes it: a key bound to it, or a surface that says so.
+        let key = if key.code == KeyCode::ShiftEnter
+            && matches!(self.keymap.lookup(&[key]), Lookup::Unbound)
+            && !self.surface_wants(session, "newline-key")
+        {
+            Key {
+                code: KeyCode::Enter,
+                ..key
+            }
+        } else {
+            key
+        };
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };

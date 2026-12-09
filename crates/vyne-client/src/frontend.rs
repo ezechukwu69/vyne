@@ -243,6 +243,8 @@ impl Frontend {
                     control,
                     meta,
                     command: false,
+                    // A terminal program under a keyboard protocol takes Shift itself.
+                    shift: shift && flags == 0,
                 };
                 let Some(key) = keys::name(pressed) else {
                     return false;
