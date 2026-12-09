@@ -33,6 +33,8 @@ fn root(state: &Directory, name: &str) -> String {
     state.0.join(name).display().to_string()
 }
 
+// Needs the Board: `cargo test -p vyne-script --features board`.
+#[cfg(feature = "board")]
 #[test]
 fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
     let state = Directory::with("start-state", &[]);
@@ -65,6 +67,8 @@ fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
     );
 }
 
+// Needs the Board: `cargo test -p vyne-script --features board`.
+#[cfg(feature = "board")]
 #[test]
 fn return_on_the_first_button_and_on_a_boards_button_ask_for_the_board() {
     let state = Directory::with("start-activate", &[]);
@@ -94,8 +98,8 @@ fn the_toggle_sets_the_setting_that_a_new_session_reads() {
     s.run("C-c 8");
     assert_eq!(s.heard(), vec!["#true".to_owned()]);
     s.run("C-c s");
-    // The tiles, then the toggle, which RET flips.
-    for _ in 0..4 {
+    // The tiles (the Board's too, when it is on), then the toggle, which RET flips.
+    for _ in 0..if cfg!(feature = "board") { 4 } else { 3 } {
         s.run("TAB");
     }
     s.run("RET");
@@ -149,4 +153,17 @@ fn starting_an_agent_offers_the_project_opened_last_when_there_is_no_other() {
     // The last known project comes first; the picker is a card titled as the screen.
     assert!(text.contains(&root(&state, "beta")), "{text}");
     assert!(text.contains("Start an agent"));
+}
+
+#[cfg(not(feature = "board"))]
+#[test]
+fn without_the_board_the_screen_has_no_board_tile_or_command() {
+    let state = Directory::with("start-no-board", &[]);
+    let mut s = server(&state, &["alpha"]);
+    s.run("C-c s");
+    let text = format!("{:?}", s.editor.surfaces().by_name("*start*").expect("it is open").tree);
+    assert!(!text.contains("Open Board") && !text.contains("Board of"), "{text}");
+    s.command("avail", "C-c 5", "(message! cx (to-string (board-available?)))");
+    s.run("C-c 5");
+    assert_eq!(s.heard().last().map(String::as_str), Some("#false"));
 }

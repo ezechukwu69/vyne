@@ -573,6 +573,7 @@ keys = "wait:2500 ctrl-x v h wait-for:version+1+of+7 wait:400 p p wait-for:versi
 
 [[scenario]]
 name = "start-screen"
+skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
 design = "BoardStart.dc.html"
 about = "The start screen when Vyne opens on no file, the keyboard moved down two buttons to Open project"
 fixture = "nofile"
@@ -580,6 +581,7 @@ keys = "wait:2000 down ctrl-n wait:400"
 
 [[scenario]]
 name = "board-run-on"
+skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
 about = "The docked Board's Run on menu for a draft with a long title: the title and the hosts with long names end in an ellipsis inside the menu"
 fixture = "board-hosts"
 size = "900x700"
@@ -587,6 +589,7 @@ keys = "wait:2500 ctrl-c b b wait:1500 ctrl-x p p wait:500 type(vyne) enter wait
 
 [[scenario]]
 name = "board-settings-scrolled"
+skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
 about = "The docked Board's Settings with the keyboard moved far down: the page scrolls so the chosen row stays in view"
 fixture = "board-hosts"
 size = "900x700"
@@ -594,6 +597,7 @@ keys = "wait:2500 ctrl-c b s wait:1500 j j j j j j j j j j j j j j j j j j wait:
 
 [[scenario]]
 name = "board-deliverable-form"
+skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
 about = "The docked Board's new deliverable: short labels, each empty field saying what it holds, and the agent chosen from a menu"
 fixture = "board-hosts"
 size = "1000x760"

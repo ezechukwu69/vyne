@@ -40,11 +40,15 @@
   (define size (string-length path))
   (if (<= size most) path (string-append "…" (substring path (- size (- most 1)) size))))
 
+;; The Board is off while it is under review (the `board` feature of vyne-cli): without it
+;; nothing of it is shown or bound here.
+(define %board? (board-available?))
+
 ;; A recent project: a flat row, the project's name and where it is at the left, and at the
 ;; right a control of its own, the keys that open its board.
 (define (%start-project-row number root)
   (define name (project-name root))
-  (row (list 'gap 1)
+  (apply row (cons (list 'gap 1) (cons
        (%ui-flat name
                  (list (list "▭  " "ui-muted")
                        (list name "ui-text")
@@ -52,10 +56,12 @@
                        (list (%start-fit root 34) "ui-muted"))
                  (list)
                  'key (string-append "project:" root) 'on-activate "start-activate")
-       (%ui-flat (string-append "Board of " name)
-                 (append (list (list " board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
-                 (list)
-                 'fit #t 'key (string-append "board:" root) 'on-activate "start-activate")))
+       (if %board?
+           (list (%ui-flat (string-append "Board of " name)
+                     (append (list (list " board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
+                     (list)
+                     'fit #t 'key (string-append "board:" root) 'on-activate "start-activate"))
+           (list))))))
 
 (define (%start-rows projects)
   (let loop ([rest projects] [n 1])
@@ -80,11 +86,11 @@
                           (text "Vyne" 'face 'vc-title 'rows 2))
                      (separator)))
      (framed (list 'border 'none 'width %start-width)
-             (column (list 'gap 1)
-                     (%start-tile "▦" "accent" "Open Board" "board" "C-c v")
-                     (%start-tile "▤" "link" "Open file" "file" "C-x C-f")
-                     (%start-tile "▭" "warning" "Open project" "choose" "C-x p p")
-                     (%start-tile "◉" "accent" "Start an agent" "agent" "C-c a s")))
+             (apply column (cons (list 'gap 1)
+                     (append (if %board? (list (%start-tile "▦" "accent" "Open Board" "board" "C-c v")) (list))
+                             (list (%start-tile "▤" "link" "Open file" "file" "C-x C-f")
+                                   (%start-tile "▭" "warning" "Open project" "choose" "C-x p p")
+                                   (%start-tile "◉" "accent" "Start an agent" "agent" "C-c a s"))))))
      (if (null? projects)
          (%start-card "RECENT PROJECTS"
                       (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))
@@ -145,10 +151,11 @@
       (then cx (list-ref shown (- number 1)))
       (message! cx "No such project here")))
 
+(when %board?
 (define-command "board-open" "start"
   "Open the Vyne Board window, the same as running vyne board."
   "C-c v"
-  (lambda (cx) (board-open! cx "")))
+  (lambda (cx) (board-open! cx ""))))
 
 (for-each
  (lambda (n)
@@ -157,14 +164,17 @@
      (string-append "Open recent project number " digit " of the start screen.")
      (string-append "M-x s t a r t - p r o j e c t - " digit " RET")
      (lambda (cx) (%start-nth cx n %start-open-project)))
-   (define-command (string-append "start-board-" digit) "start"
-     (string-append "Open the board of recent project number " digit " of the start screen.")
-     (string-append "M-x s t a r t - b o a r d - " digit " RET")
-     (lambda (cx) (%start-nth cx n %start-open-board)))
+   (when %board?
+     (define-command (string-append "start-board-" digit) "start"
+       (string-append "Open the board of recent project number " digit " of the start screen.")
+       (string-append "M-x s t a r t - b o a r d - " digit " RET")
+       (lambda (cx) (%start-nth cx n %start-open-board))))
    (bind-key-in "start-mode" digit (string-append "start-project-" digit))
-   (bind-key-in "start-mode" (string-append "b " digit) (string-append "start-board-" digit)))
+   (when %board?
+     (bind-key-in "start-mode" (string-append "b " digit) (string-append "start-board-" digit))))
  (list 1 2 3 4 5 6 7 8 9))
 
+(when %board?
 (define-command "board-dock-board" "start"
   "Dock the Board's lanes below the text of the window, or take them away again."
   "C-c b b"
@@ -195,7 +205,7 @@
 (bind-key "C-c b k" "board-dock-knowledge")
 (bind-key "C-c b d" "board-dock-deliverables")
 (bind-key "C-c b s" "board-dock-settings")
-(bind-key "C-c v" "board-open")
+(bind-key "C-c v" "board-open"))
 (bind-key "C-c s" "start-screen")
 (bind-key-in "start-mode" "q" "start-screen-close")
 
@@ -210,4 +220,6 @@
       (run-command! cx "start-screen"))))
 
 (define-key-row! %start-surface
-  (list (list "TAB" "move") (list "RET" "press") (list "1–9" "open a project") (list "b 1–9" "its board") (list "q" "close")))
+  (append (list (list "TAB" "move") (list "RET" "press") (list "1–9" "open a project"))
+          (if %board? (list (list "b 1–9" "its board")) (list))
+          (list (list "q" "close"))))

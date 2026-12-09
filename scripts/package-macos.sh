@@ -29,16 +29,20 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/Vyne.icns"
 
+# The Board is off pending review: VYNE_BOARD=1 (with a vyne built `--features board`) adds
+# its stub.
+board="$app/Contents/Library/Vyne Board.app"
+if [ -n "${VYNE_BOARD:-}" ]; then
 # Vyne Board.app: a stub that runs `vyne board`, so there is still one real binary. It is
 # linked into /Applications by `vyne launchers` (first run), not by this script.
-board="$app/Contents/Library/Vyne Board.app"
 mkdir -p "$board/Contents/MacOS" "$board/Contents/Resources"
 cp packaging/board-stub.sh "$board/Contents/MacOS/vyne-board"
 chmod +x "$board/Contents/MacOS/vyne-board"
 sed "s/@VERSION@/$version/g" packaging/Board-Info.plist >"$board/Contents/Info.plist"
 cp "$app/Contents/Resources/Vyne.icns" "$board/Contents/Resources/Vyne.icns"
+fi
 
 # Inside out: the stub first, then the bundle that holds it.
-codesign --force --sign - "$board"
+if [ -n "${VYNE_BOARD:-}" ]; then codesign --force --sign - "$board"; fi
 codesign --force --sign - "$app"
 echo "built $app (version $version)"

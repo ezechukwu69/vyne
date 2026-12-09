@@ -189,6 +189,11 @@ pub(crate) fn acp_agents() -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether the Board is built in: the `board` feature, which is off while it is under review.
+pub(crate) fn board_available() -> bool {
+    cfg!(feature = "board")
+}
+
 /// Whether a program is found on the PATH.
 pub(crate) fn program_on_path(program: String) -> bool {
     registry::on_path(&program)

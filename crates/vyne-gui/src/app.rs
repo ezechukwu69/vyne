@@ -356,12 +356,12 @@ fn dock_board(cx: &mut App, panel: &str, socket: &Path) -> Result<(), String> {
 
 #[cfg(not(feature = "board"))]
 fn dock_board(_: &mut App, _: &str, _: &Path) -> Result<(), String> {
-    Err("built without the `board` feature".to_owned())
+    Err("the Board is off in this build (`--features board`)".to_owned())
 }
 
 #[cfg(not(feature = "board"))]
 fn open_board(_: &mut App, _: Option<String>, _: Option<String>, _: &Path) -> Result<(), String> {
-    Err("built without the `board` feature".to_owned())
+    Err("the Board is off in this build (`--features board`)".to_owned())
 }
 
 /// Runs a window process whose first window is a Board window: it is connected to the

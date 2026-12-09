@@ -22,7 +22,8 @@ install -m755 "$VYNE_BIN" "$prefix/bin/vyne"
 install -m644 packaging/vyne.svg "$prefix/share/icons/hicolor/scalable/apps/vyne.svg"
 # Absolute Exec, so the entry works when the menu's PATH lacks $prefix/bin.
 # vyne-board.desktop opens the board; vyne-url.desktop is the vyne:// scheme handler.
-for entry in vyne vyne-board vyne-url; do
+# The Board entry is off pending review: VYNE_BOARD=1 installs it too.
+for entry in vyne ${VYNE_BOARD:+vyne-board} vyne-url; do
 	sed "s|^Exec=vyne|Exec=$prefix/bin/vyne|" "packaging/$entry.desktop" >"$prefix/share/applications/$entry.desktop"
 done
 if command -v update-desktop-database >/dev/null; then update-desktop-database "$prefix/share/applications" || true; fi

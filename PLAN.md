@@ -353,6 +353,10 @@ Vyne are in [docs/vyne-integration.md](docs/vyne-integration.md). Board mileston
 and 5b are M33 and M36 to M48 below; the spec numbers them 1 to 12, which would clash with
 Vyne's M1 to M12.
 
+**The Board is switched off pending review (2026-12-09):** `board` is out of `vyne-cli`'s default
+features, so the installed app has none of it; `--features board` builds it, and nothing is deleted.
+See [docs/board/wiring.md](docs/board/wiring.md). The effort goes to the ACP agent panel.
+
 Each status below was checked against the commit that landed it, not only against its
 tick here. Shas are on `main`.
 

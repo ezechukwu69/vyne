@@ -1,5 +1,16 @@
 # How Vyne Board is wired (M33)
 
+**Switched off for review.** `vyne-cli`'s default features are `["gui"]`; the `board`
+feature (`cargo build -p vyne-cli --features board`) brings back the engine
+(`vyne-server/board`, which also turns on `vyne-script/board`), the Board window
+(`vyne-gui/board`) and `vyne hook`, `vyne integrations`, `vyne engine`, `vyne mcp`. Without it
+Scheme's `board-available?` is false, so `start.scm` leaves out the Board tile, the project
+rows' board control and every `board-*` command and key (`C-c v`, `C-c b ...`, `b 1-9`), and the
+Board commands of the CLI say the Board is off. To turn it back on, put `"board"` in
+`default` in `crates/vyne-cli/Cargo.toml`; the installers add the launcher entries with
+`VYNE_BOARD=1`, and the `skip` keys of the Board scenarios in `scripts/gui-check/scenarios.toml`
+come out. The Board's crates are still built and tested in CI on their own.
+
 The skeleton of [the spec](CLAUDE.md), and where it differs from it. The mapping onto
 Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piece-runs).
 

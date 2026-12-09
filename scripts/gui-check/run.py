@@ -312,6 +312,8 @@ def main():
     a = ap.parse_args()
     cfg = tomllib.loads((HERE / "scenarios.toml").read_text())
     scs = cfg["scenario"]
+    # A scenario with `skip = "why"` is off, not deleted: take the key out to run it again.
+    scs = [s for s in scs if not s.get("skip")]
     names = {s["name"] for s in scs}
     for n in a.only:
         if n not in names:

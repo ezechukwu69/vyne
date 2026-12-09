@@ -38,13 +38,20 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne mcp --editor [--socket PATH] [--as NAME]
        vyne --version | --help";
 
+/// What a Board command says in a build without the Board.
+const BOARD_OFF: &str =
+    "the Board is off in this build while it is under review: build with `--features board`";
+
 const HELP: &str = "\
+The Board (board, mcp, hook, engine, integrations, vyne://board) is off in the default build while
+it is under review: build with `--features board` to have it.
+
 (none)  Open the window, or ask the running one to open another. `vyne --list-fonts`
         lists the fonts installed. Built with the `gui` feature, which is on by default.
 tui     Open the editor in this terminal: `vyne tui --help`.
 server  Run the editor's server in this terminal until it is stopped. It stays when the
         last window closes (keep syncing in background, which `--no-keep` or
-        VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
+        VYNE_NO_KEEP turns off) in a build with the `board` feature, which is off for now.
 board   Open a Board window: in the running window process, or in this one if none runs.
 launchers
         Register or repair the Vyne Board launcher entries: the link in /Applications on
@@ -367,6 +374,9 @@ fn board(
     project: Option<String>,
     card: Option<String>,
 ) -> Result<(), Failure> {
+    if !cfg!(feature = "board") {
+        return Err(BOARD_OFF.to_owned().into());
+    }
     Ok(vyne_gui::cli::board(socket, project, card)?)
 }
 

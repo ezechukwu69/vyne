@@ -637,6 +637,9 @@ helpers! {
     crate::acp::acp_agents => "acp-agents", "agents", "",
         "Return the agents that can be started, as rows of text: the name, the program, its arguments, yes or no for whether version 2 is asked for, and yes or no for whether the program is found on the PATH.",
         "(map car (acp-agents))";
+    crate::acp::board_available => "board-available?", "agents", "",
+        "Return whether this build has the Vyne Board: it is off by default while it is reviewed, and the Board's commands, keys and start screen entries are not made without it.",
+        "(board-available?)";
     crate::acp::program_on_path => "program-on-path?", "agents", "program",
         "Return whether a program of this name is found on the PATH Vyne runs with.",
         "(program-on-path? \"claude\")";

@@ -32,8 +32,8 @@ Options:
 After installing, `vyne --help` lists Vyne's own commands:
   vyne [FILE]          open the window          vyne tui [FILE]   open in this terminal
   vyne server | stop   run or stop the server   vyne attach       line-by-line client
-  vyne board           open the Board           vyne mcp          the Board's MCP server
-  vyne integrations    agents' configs          vyne mergetool | diffedit | askpass
+  vyne mergetool | diffedit | askpass
+  (The Board is off while it is reviewed: `cargo build --features board` brings it back.)
   vyne api | call      Scheme interface         vyne --version
 EOF
 }

@@ -75,11 +75,15 @@ fn write_desktop(exe: &Path, applications: &Path) -> Result<String, String> {
             include_str!("../../../packaging/vyne-url.desktop"),
         ),
     ] {
+        // The Board is off in a build without it, so it has no entry.
+        if name == "vyne-board.desktop" && !cfg!(feature = "board") {
+            continue;
+        }
         let text = text.replace("Exec=vyne", &format!("Exec={exe}"));
         std::fs::write(applications.join(name), text).map_err(|error| error.to_string())?;
     }
     Ok(format!(
-        "wrote the three .desktop entries in {}",
+        "wrote the .desktop entries in {}",
         applications.display()
     ))
 }

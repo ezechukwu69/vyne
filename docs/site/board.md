@@ -1,5 +1,9 @@
 # The Board window
 
+> **The Board is off in the default build** while it is under review: none of it is
+> shown or bound (no `vyne board`, `C-c v`, **Open Board** tile or launcher entry). Build
+> with `cargo build -p vyne-cli --features board` to have it, as described below.
+
 Vyne Board is a kanban of the work your coding agents do. `vyne board`, the **Vyne Board**
 launcher entry, `C-c v` and the start screen's **Open Board** tile open it. Every screen
 works from the keyboard and with the mouse.

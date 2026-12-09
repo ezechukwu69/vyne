@@ -50,9 +50,7 @@ pub fn mcp(
     _: Option<u16>,
     _: bool,
 ) -> Result<(), crate::Failure> {
-    Err("this build has no board: built without the `board` feature"
-        .to_owned()
-        .into())
+    Err(crate::BOARD_OFF.to_owned().into())
 }
 
 #[cfg(not(feature = "board"))]

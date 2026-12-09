@@ -31,7 +31,9 @@ vyne-core = { path = "../vyne-core" }
 serde_json = "1.0.150"
 
 [features]
-default = ["gui", "board"]
+# The Board is off pending review: build with `--features board` to have it. See
+# docs/board/wiring.md. Turning it back on is adding "board" here.
+default = ["gui"]
 gui = ["dep:vyne-gui"]
 # Vyne Board: the engine in the server, and the Board window in the `gui` build. With
 # `--no-default-features` none of it is linked. See docs/board/wiring.md.

@@ -33,6 +33,7 @@ libghostty-vt = { version = "=0.2.2", default-features = false, optional = true 
 [features]
 ghostty = ["dep:libghostty-vt"]
 board = [
+    "vyne-script/board",
     "dep:board-core",
     "dep:board-exec",
     "dep:board-ipc",

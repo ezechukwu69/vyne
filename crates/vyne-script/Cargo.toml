@@ -38,6 +38,11 @@ keyring = { version = "3.6.3", default-features = false, features = ["linux-nati
 # The soak counts collections from Steel's log.
 log = "0.4"
 
+# Whether the Board is on: `board-available?` in Scheme says so, and the start screen and the
+# Board commands are left out without it. vyne-server/board turns it on.
+[features]
+board = []
+
 [lints]
 workspace = true
 
