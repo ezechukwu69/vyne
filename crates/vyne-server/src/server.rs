@@ -1049,8 +1049,7 @@ impl Core {
             && self.departing.iter().any(|one| one.0 == SessionId(session))
         {
             self.departing.retain(|one| one.0 != SessionId(session));
-            let text = "Not leaving".to_owned();
-            connection.outbox.push(ServerMessage::Message { text });
+            self.tell(SessionId(session), "Not leaving");
             return;
         }
         match request {
@@ -1937,14 +1936,11 @@ impl Core {
         for (session, leave, asked, mut told) in std::mem::take(&mut self.departing) {
             let held = formatting && asked.elapsed() < self.tool_time();
             if held || self.editor.is_saving(session) {
-                if held
-                    && !told
-                    && let Some(id) = self.connection_of(session.0)
-                {
-                    let text = "Waiting for a formatter before leaving; C-g to stay".to_owned();
-                    self.connections[&id]
-                        .outbox
-                        .push(ServerMessage::Message { text });
+                if held && !told {
+                    self.tell(
+                        session,
+                        "Waiting for a formatter before leaving; C-g to stay",
+                    );
                     told = true;
                 }
                 self.departing.push((session, leave, asked, told));
@@ -1964,9 +1960,7 @@ impl Core {
                 self.close(id, Some(CloseReason::Detached));
             } else if leave == Leave::Saved {
                 let text = format!("Not quitting: {} is not saved", unsaved.join(", "));
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.tell(session, &text);
             } else {
                 for effect in self
                     .editor
@@ -2067,6 +2061,13 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// Says something in one session's message area. A bare [`ServerMessage::Message`]
+    /// is not drawn: a client draws what its view says.
+    fn tell(&mut self, session: SessionId, text: &str) {
+        let text = text.to_owned();
+        self.handle(Event::Told { session, text });
     }
 
     fn tell_all(&self, text: String) {

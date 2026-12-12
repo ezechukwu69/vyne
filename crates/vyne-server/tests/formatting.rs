@@ -208,9 +208,17 @@ fn leaving_says_it_waits_for_a_formatter_and_c_g_calls_it_off() {
     let d = Directory::new();
     let (server, mut client) = formatting_in(&d, 4);
     client.run("C-x C-c");
-    client.hear("Waiting for a formatter before leaving");
+    // Where a client draws it from, not only as a message sent.
+    let shown = |client: &TestClient, text: &str| {
+        let message = client
+            .view
+            .as_ref()
+            .and_then(|view| view.message.as_deref());
+        message.is_some_and(|message| message.starts_with(text))
+    };
+    client.until(|client| shown(client, "Waiting for a formatter before leaving"));
     client.run("C-g");
-    client.hear("Not leaving");
+    client.until(|client| shown(client, "Not leaving"));
     // The formatter ends, and the client it no longer holds stays.
     client.until(|client| client.text().starts_with("XONE"));
     client.run("y");
