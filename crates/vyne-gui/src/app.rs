@@ -42,6 +42,9 @@ use self::terminal::TerminalArea;
 use self::text::TextArea;
 use crate::args::{Capture, Options};
 
+#[cfg(test)]
+mod tests;
+
 /// The size of a window when it opens, in pixels.
 const SIZE: (u32, u32) = (900, 600);
 /// The height of the title bar, and where the window's buttons sit in it.
