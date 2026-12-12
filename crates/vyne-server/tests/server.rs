@@ -1388,6 +1388,45 @@ fn an_init_file_that_fails_is_told_of_and_does_not_stop_the_start() {
 }
 
 #[test]
+fn an_init_form_that_fails_is_named_with_its_line_and_the_rest_is_run() {
+    let define = |name: &str, key: &str| {
+        format!(
+            "(define-command \"{name}\" \"user\" \"Say.\" \"{key}\"\n  (lambda (cx) (message! cx \"{name}\")))\n(bind-key \"{key}\" \"{name}\")\n"
+        )
+    };
+    // A form that stops as it runs, and one naming what is not there.
+    for broken in ["(error \"boom\")", "(no-such-thing)"] {
+        let d = Directory::new();
+        let init = format!(";; mine\n\n{broken}\n{}", define("after", "C-t"));
+        let (_server, mut a) = started_with(&d, &init);
+        let shown = told(&a);
+        assert!(shown.contains("line 3, "), "{shown}");
+        assert!(shown.contains(broken), "{shown}");
+        a.run("C-t");
+        a.hear("after");
+    }
+    // Of a file that cannot be read, what stands before the broken form is run.
+    let d = Directory::new();
+    let init = format!("{}\n(define half\n", define("before", "C-t"));
+    let (_server, mut a) = started_with(&d, &init);
+    let shown = told(&a);
+    assert!(shown.contains("line 5, (define half: "), "{shown}");
+    assert!(shown.contains("nothing from that line on was run"), "{shown}");
+    a.run("C-t");
+    a.hear("before");
+}
+
+#[test]
+fn an_init_file_has_room_for_status_segments_of_its_own() {
+    let d = Directory::new();
+    let init: String = (0..60)
+        .map(|n| format!("(define-status-segment! 'mine{n} 'right 5 (lambda (cx) \"\"))\n"))
+        .collect();
+    let (_server, a) = started_with(&d, &init);
+    assert!(!told(&a).contains("init file failed"), "{}", told(&a));
+}
+
+#[test]
 fn a_value_a_setting_does_not_take_leaves_the_rest_of_the_init_file() {
     let d = Directory::new();
     let init = "(set-setting! 'font-size 200)

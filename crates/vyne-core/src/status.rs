@@ -5,8 +5,9 @@
 /// The hook whose procedures set the text of segments. It runs beside typing.
 pub const STATUS_HOOK: &str = "status-hook";
 
-/// The most segments there may be.
-pub const SEGMENTS: usize = 32;
+/// The most segments there may be: every one is kept, and drawn, per window. Vyne
+/// declares about thirty of them itself.
+pub const SEGMENTS: usize = 128;
 
 /// The most characters of a segment's text that are kept.
 const TEXT: usize = 200;

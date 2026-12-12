@@ -178,8 +178,8 @@ The [terminal client](terminal.md) draws the same three lines from the same segm
 ## Limits
 
 - The editing state is not coloured by which state it is.
-- There can be 32 segments on the three lines together, and 200 characters of each are
-  kept.
+- There can be 128 segments on the three lines together, Vyne's own thirty or so among
+  them, and 200 characters of each are kept.
 - Segments are text in the line's own colours: no icons, faces or clicks yet.
 - Two windows on one buffer read the same.
 - Widths are counted in characters, so wide characters may be cut off at the line's end.

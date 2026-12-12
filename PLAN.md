@@ -854,6 +854,9 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       2026-11-29, with [what it keeps](docs/decisions/0012-api-stability.md) listed and
       held by a test)
 - [x] Init file, live evaluation, error reporting that does not kill the server
+- [x] An init form that fails is named with its line, and the other forms still run; there
+      is room for 128 status segments, so Vyne's own leave yours (2026-12-12, from the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md))
 - [x] Async tasks and cancellation from Scheme ([how](docs/features/tasks.md): three
       threads of the one engine, whose results go to a command; needed a [fifth patch to
       Steel](docs/decisions/0011-tasks.md#a-panic-on-a-task-thread); progress reports and
