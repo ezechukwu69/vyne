@@ -33,7 +33,7 @@ use crate::kill::{Join, KillRing};
 use crate::language::{
     Answer, CompletionItem, Diagnostic, DocumentJob, FileOperation, Forward, InlayHint,
     LANGUAGE_SERVERS_SETTING, LanguageServer, Languages, Lens, Location, Operated, ProjectSymbol,
-    ServerEdit, ServerSetting, SignatureHelp, Token,
+    ServerEdit, ServerSetting, SignatureHelp, Token, Unopened,
 };
 use crate::local::{
     AUTO_PAIRS_SETTING, INLAY_HINTS_SETTING, SCROLL_MARGIN_SETTING, SELF_INSERT_SETTING,
@@ -42,8 +42,9 @@ use crate::local::{
 use crate::local::{LocalChange, Locals};
 use crate::markdown;
 use crate::modes::{
-    BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DueHook, FILE_OPENED_HOOK,
-    FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK, exit_hook, mode_hook,
+    BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DIAGNOSTICS_CHANGED_HOOK, DueHook,
+    FILE_OPENED_HOOK, FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK,
+    exit_hook, mode_hook,
 };
 use crate::project_search::{ProjectJob, ProjectReport};
 use crate::prompt::{
@@ -51,7 +52,8 @@ use crate::prompt::{
     MINIBUFFER, Marks, MatchStyle, Prompt, PromptRequest, Source, Usual,
 };
 use crate::script::{
-    Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, Definition, KeyLog, Leave, Menu, Offered, Previous, ScriptCall, ScriptOutcome,
+    Ticket,
 };
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
@@ -565,6 +567,18 @@ pub enum Event {
         version: Version,
         diagnostics: Vec<Diagnostic>,
     },
+    /// The folder a session's client was started in.
+    ClientFolder {
+        session: SessionId,
+        folder: PathBuf,
+    },
+    /// All that a server now says of a file no buffer is open for: nothing once
+    /// the file is clean, or the server that said otherwise is gone.
+    UnopenedDiagnostics {
+        server: String,
+        path: PathBuf,
+        found: Vec<Unopened>,
+    },
     /// The workspaces of an earlier run, to be sent before any session begins.
     RestoreWorkspaces {
         stored: Vec<StoredWorkspace>,
@@ -771,7 +785,11 @@ pub enum Effect {
         contents: Option<(Snapshot, FileFormat)>,
     },
     /// Remove what earlier runs kept for the file at `path`.
-    DiscardRecovery { path: PathBuf },
+    DiscardRecovery {
+        path: PathBuf,
+        /// Every earlier run's copy, and not only the newest, which was offered.
+        every: bool,
+    },
     /// List the directory at `path`, then send [`Event::DirectoryListed`]. One that
     /// does not exist has no entries.
     ListDirectory { request: RequestId, path: PathBuf },
@@ -854,8 +872,8 @@ pub enum Effect {
     Compare(Box<CompareJob>),
     /// Tell language servers of a document.
     Document(Box<DocumentJob>),
-    /// The user asked to leave: end the session's connection.
-    Disconnect { session: SessionId },
+    /// The user asked to leave: end the session's connection, as `leave` says.
+    Disconnect { session: SessionId, leave: Leave },
     /// The user asked for a Vyne Board window: the server passes it to a window process.
     OpenBoard {
         session: SessionId,
@@ -909,6 +927,8 @@ pub struct OpenBuffer {
     recovery: Option<Text>,
     /// Whether it has been put back, so that the next save is the end of it.
     recovered: bool,
+    /// Whether nobody has been told of the recovery text yet.
+    untold: bool,
     /// The copy this run keeps of the unsaved text.
     copy: RecoveryCopy,
     /// Whether it is not one of the editor's buffers, such as a prompt's input, whose
@@ -1285,6 +1305,11 @@ pub(crate) enum Input {
 }
 
 pub struct Session {
+    /// Whether a client has said what it draws, so that somebody is looking: not
+    /// so of a session made for one call from outside.
+    attached: bool,
+    /// The folder its client was started in, on this machine.
+    folder: Option<PathBuf>,
     user: u64,
     /// The window with the focus, which commands act on.
     pub(crate) window: Window,
@@ -1386,6 +1411,9 @@ pub struct Session {
     reading: Option<(String, bool)>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
+    /// The last thing it was told because it attached, which what its client does
+    /// on starting leaves in the message area.
+    greeting: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
     pub(crate) prompt: Option<Prompt>,
     /// The text it has killed.
@@ -1878,7 +1906,7 @@ fn takes_over(action: &Action) -> bool {
             | Action::Tab(_)
             | Action::Workspace(_)
             | Action::ShowPrevious
-            | Action::Disconnect
+            | Action::Disconnect(_)
             | Action::OpenBoard(_)
             | Action::WriteTo { .. }
     )
@@ -2011,6 +2039,8 @@ pub struct Editor {
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
+    /// Those of `reads` asked for to restore the workspaces of an earlier run.
+    restoring: Vec<RequestId>,
     /// The files being read to revert buffers.
     reverting: BTreeMap<RequestId, revert::Reverting>,
     writes: BTreeMap<RequestId, Write>,
@@ -2089,6 +2119,7 @@ impl Editor {
             key_press: Default::default(),
             reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
+            restoring: Vec::new(),
             writes: BTreeMap::new(),
             scratch: BufferId(0),
             messages: BufferId(0),
@@ -2424,7 +2455,7 @@ impl Editor {
             Event::SessionStarted { session, user } => {
                 self.start(session, user, effects);
                 if let Some(text) = self.notice.clone() {
-                    effects.push(Effect::Message { session, text });
+                    self.greet(session, text, effects);
                 }
             }
             Event::SessionEnded { session } => self.end(session, effects),
@@ -2664,6 +2695,23 @@ impl Editor {
                 Input::Ui(window, surface, element, event, key),
                 effects,
             ),
+            Event::ClientFolder { session, folder } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.folder = Some(folder);
+                }
+            }
+            Event::UnopenedDiagnostics {
+                server,
+                path,
+                found,
+            } => {
+                let of = (path, server);
+                match found.is_empty() {
+                    true => self.languages.unopened.remove(&of),
+                    false => self.languages.unopened.insert(of, found),
+                };
+                self.diagnostics_changed(true);
+            }
             Event::Diagnostics {
                 buffer,
                 server,
@@ -2674,6 +2722,7 @@ impl Editor {
                     let text = &open.buffer;
                     self.languages
                         .report(buffer, text, server, version, diagnostics);
+                    self.diagnostics_changed(true);
                     // The status line counts them, with no key to ask it to.
                     let sessions = self.sessions.iter();
                     let shown = sessions.filter(|(_, state)| state.window.buffer == buffer);
@@ -2845,6 +2894,7 @@ impl Editor {
                 clipboard,
             } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
+                    state.attached = true;
                     state.clipboard = clipboard;
                     state.one_window = !splits;
                     state.floats = floats;
@@ -2857,6 +2907,7 @@ impl Editor {
                         self.arrange(session);
                     }
                 }
+                self.tell_recovered(effects);
             }
             Event::Scaled { session, scaled } => {
                 if let Some(state) = self.sessions.get_mut(&session)
@@ -2999,11 +3050,9 @@ impl Editor {
             } => self.searched(session, request, report, effects),
             Event::ProjectSearched { id, report } => self.project_found(id, report, effects),
             Event::Notice { text } => {
-                for &session in self.sessions.keys() {
-                    effects.push(Effect::Message {
-                        session,
-                        text: text.clone(),
-                    });
+                let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+                for session in sessions {
+                    self.greet(session, text.clone(), effects);
                 }
                 self.notice = Some(text);
             }
@@ -3216,10 +3265,14 @@ impl Editor {
         };
         // What was said is over once the user goes on. A command still to run for an
         // earlier one is not the user going on, nor is a client opening the file it
-        // was started with, which would hide what every new session is told.
+        // was started with or showing the start screen, which would hide what a
+        // session is told on attaching.
         let kept = match &input {
             Input::Next(..) | Input::Evaluate(..) | Input::Places(_) | Input::Question(..) => true,
-            Input::OpenFile(_) => state.echo == self.notice,
+            Input::OpenFile(_) => state.echo == state.greeting,
+            Input::Invoke(command) if command == "start-screen-at-start" => {
+                state.echo == state.greeting
+            }
             Input::Key(_)
             | Input::Fed(_)
             | Input::Text(_)
@@ -4202,8 +4255,8 @@ impl Editor {
                 Action::Overwrite => save(&mut context, true),
                 Action::Undo => commands::undo(&mut context),
                 Action::Redo => commands::redo(&mut context),
-                Action::Disconnect => {
-                    context.effects.push(Effect::Disconnect { session });
+                Action::Disconnect(leave) => {
+                    context.effects.push(Effect::Disconnect { session, leave });
                     Ok(())
                 }
                 Action::OpenBoard(project) => {
@@ -4696,6 +4749,8 @@ impl Editor {
         self.sessions.insert(
             session,
             Session {
+                attached: false,
+                folder: None,
                 user,
                 layout: Layout::Window(window.id),
                 workspace: self.last_workspace,
@@ -4746,6 +4801,7 @@ impl Editor {
                 menu: None,
                 reading: None,
                 echo: None,
+                greeting: None,
                 prompt: None,
                 kills: KillRing::default(),
                 last: None,
@@ -4871,6 +4927,7 @@ impl Editor {
                 parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
+                untold: false,
                 copy: RecoveryCopy::default(),
                 private: true,
                 modes: BufferModes::default(),
@@ -6140,6 +6197,7 @@ impl Editor {
                     folds: window.folds_of(open),
                     locals: owned(self.locals.of(open)),
                     workspaces: spaces,
+                    folder: state.folder.clone(),
                     diagnostics: self
                         .diagnostics(buffer_id)
                         .into_iter()
@@ -6325,6 +6383,65 @@ impl Editor {
         result: Result<Loaded, String>,
         effects: &mut Vec<Effect>,
     ) {
+        self.take_read(request, result, effects);
+        self.tell_recovered(effects);
+    }
+
+    /// Tells of recovered text that nobody has been told of, once somebody is there
+    /// and every file of an earlier run has been read, so that all are told of at once.
+    fn tell_recovered(&mut self, effects: &mut Vec<Effect>) {
+        let attached = self.sessions.iter().filter(|(_, state)| state.attached);
+        let attached: Vec<SessionId> = attached.map(|(&session, _)| session).collect();
+        if attached.is_empty()
+            || self
+                .restoring
+                .iter()
+                .any(|one| self.reads.contains_key(one))
+        {
+            return;
+        }
+        let mut names = Vec::new();
+        for open in self.buffers.values_mut() {
+            if std::mem::take(&mut open.untold) && open.recovery.is_some() && !open.recovered {
+                names.push(open.name.clone());
+            }
+        }
+        // The reads end in no set order.
+        names.sort();
+        let text = match names.as_slice() {
+            [] => return,
+            [name] => recovery_of(name),
+            all => {
+                let more = if all.len() > 3 { ", …" } else { "" };
+                let some = all[..all.len().min(3)].join(", ");
+                format!(
+                    "{} files have unsaved changes from an earlier run ({some}{more}): go to each with C-x b, then recover-this-file (C-x M-r)",
+                    all.len()
+                )
+            }
+        };
+        for session in attached {
+            self.greet(session, text.clone(), effects);
+        }
+    }
+
+    /// Tells a session something because it has just attached.
+    fn greet(&mut self, session: SessionId, text: String, effects: &mut Vec<Effect>) {
+        if let Some(state) = self.sessions.get_mut(&session) {
+            // As the message area will have it.
+            let mut shown = text.clone();
+            shown.truncate(shown.floor_char_boundary(MESSAGE_BYTES));
+            state.greeting = Some(shown);
+        }
+        effects.push(Effect::Message { session, text });
+    }
+
+    fn take_read(
+        &mut self,
+        request: RequestId,
+        result: Result<Loaded, String>,
+        effects: &mut Vec<Effect>,
+    ) {
         if let Some(reverting) = self.reverting.remove(&request) {
             return self.reverted(reverting, result, effects);
         }
@@ -6377,6 +6494,12 @@ impl Editor {
         }
         let (id, notes) = self.add_loaded(loaded, effects);
         self.file_arrived(&read.path);
+        // Whoever asked for the file is told with it.
+        if !read.waiting.is_empty()
+            && let Some(open) = self.buffers.get_mut(&id)
+        {
+            open.untold = false;
+        }
         for session in read.waiting {
             self.display_opened(session, id, effects);
             for text in notes.clone() {
@@ -6403,17 +6526,15 @@ impl Editor {
         // A copy with nothing the file lacks is of no use.
         let stale = recovery.as_ref() == Some(&text);
         if stale {
-            effects.push(Effect::DiscardRecovery { path: path.clone() });
+            let path = path.clone();
+            effects.push(Effect::DiscardRecovery { path, every: false });
         }
         let recovery = recovery.filter(|_| !stale);
-        let found = recovery.is_some().then(|| {
-            format!(
-                "{name} has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
-            )
-        });
+        let found = recovery.is_some().then(|| recovery_of(&name));
         let id = self.add_buffer(&name, Some(path), text, format);
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
+        open.untold = recovery.is_some();
         open.recovery = recovery;
         open.file_settings = settings.into();
         open.owe(FILE_OPENED_HOOK.to_owned());
@@ -6466,9 +6587,17 @@ impl Editor {
                 if open.recovered && !moved {
                     open.recovered = false;
                     open.recovery = None;
-                    effects.push(Effect::DiscardRecovery { path: path.clone() });
+                    let path = path.clone();
+                    effects.push(Effect::DiscardRecovery { path, every: false });
                 }
-                format!("Wrote {}", path.display())
+                match open.recovery.is_some() && !moved {
+                    // Saved without it: it stays, and whoever saved is to know.
+                    true => format!(
+                        "Wrote {}; changes from an earlier run are still kept: C-x M-r puts them back, C-x M-k drops them",
+                        path.display()
+                    ),
+                    false => format!("Wrote {}", path.display()),
+                }
             }
             Err(WriteError::Changed) if write.to.is_some() => format!(
                 "{} has appeared on disk, so it was not written; write-file again to overwrite it",
@@ -6654,6 +6783,12 @@ impl Editor {
         }
     }
 
+    /// Whether a save of some buffer may still be under way for a session: a file
+    /// being written, or a script of the session's that a save waits on.
+    pub fn is_saving(&self, session: SessionId) -> bool {
+        !self.writes.is_empty() || self.sessions.get(&session).is_some_and(Session::blocked)
+    }
+
     /// Whether a file or a recovery copy is still being written.
     pub fn is_writing(&self) -> bool {
         !self.writes.is_empty()
@@ -6761,6 +6896,7 @@ impl Editor {
                 parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
+                untold: false,
                 copy: RecoveryCopy::default(),
                 private: false,
                 modes: BufferModes::default(),
@@ -6946,6 +7082,31 @@ impl Editor {
             state.invoked = key;
             state.last = last;
             state.window.goal = goal;
+        }
+    }
+
+    /// Owes `diagnostics-changed-hook` to each session somebody is looking at, or
+    /// else to one, once however often what is said to be wrong changes before it is
+    /// free. `told` is for what came from outside, which no hook set off and so ends
+    /// a chain of them.
+    pub(super) fn diagnostics_changed(&mut self, told: bool) {
+        if !self.modes.is_hooked(DIAGNOSTICS_CHANGED_HOOK) {
+            return;
+        }
+        let hook = DueHook::plain(DIAGNOSTICS_CHANGED_HOOK);
+        let attached = self.sessions.values().any(|state| state.attached);
+        let most = if attached { usize::MAX } else { 1 };
+        let watching = self.sessions.values_mut();
+        for state in watching
+            .filter(|state| state.attached || !attached)
+            .take(most)
+        {
+            if !state.later.contains(&hook) {
+                if told {
+                    state.hook_runs = 0;
+                }
+                state.later.push(hook.clone());
+            }
         }
     }
 
@@ -7195,6 +7356,13 @@ fn report(buffer: BufferId, applied: Applied, effects: &mut Vec<Effect>) {
     }
 }
 
+/// What is said of a file for which an earlier run kept unsaved text.
+fn recovery_of(name: &str) -> String {
+    format!(
+        "{name} has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
+    )
+}
+
 /// Saves the buffer of a command's context, replacing a file changed by others only
 /// to `overwrite` it. One write per buffer is under way at a time, so that an older
 /// one can never finish after a newer one.
@@ -7219,7 +7387,10 @@ fn discard_recovery(context: &mut Context<'_>) -> Result<(), CommandError> {
     context.open.recovered = false;
     let path = context.open.path.clone();
     let path = path.expect("only a file has recovered text");
-    context.effects.push(Effect::DiscardRecovery { path });
+    let every = true;
+    context
+        .effects
+        .push(Effect::DiscardRecovery { path, every });
     context.message("Discarded the recovered text");
     Ok(())
 }

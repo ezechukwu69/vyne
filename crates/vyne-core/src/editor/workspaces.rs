@@ -849,6 +849,7 @@ impl Editor {
                 outdated: Vec::new(),
             };
             self.reads.insert(request, read);
+            self.restoring.push(request);
             effects.push(Effect::ReadFile { request, path });
         }
     }

@@ -17,6 +17,14 @@ cargo build --release -p vyne-cli
 
 The program is `target/release/vyne`. It runs on macOS and Linux.
 
+## The folder you start in
+
+`vyne`, `vyne tui` and `vyne attach` tell the server the folder they were started in.
+Where a buffer has no file, as `*scratch*` and the start screen have not, and its
+[workspace](workspaces.md) has no folder of its own, `C-x C-f` asks from there, and the
+[project](projects.md) and [Git](git.md) commands work on it. The window opened from the
+Finder starts in your home folder.
+
 ## Attaching
 
 ```sh
@@ -49,6 +57,20 @@ last client leaves**, because it hosts Vyne Board's engine, which keeps syncing 
 with `--no-keep`, the server **quits as soon as its last client leaves**. Files keep what you saved; unsaved
 changes are kept as [recovery copies](editing.md#recovery), offered when you next open the
 file. Everything else goes with it: sessions, undo history and `*scratch*`.
+
+So if you leave as the last client while files have unsaved changes, with `C-x C-c`,
+Command-Q or the window's close button, you are asked first, with the file named (or how
+many there are):
+
+| Choice | What happens |
+|---|---|
+| `stay`, the one `RET` alone takes | Nothing |
+| `save and quit` | The files are saved, then you leave. If a save fails you stay, and it says which file |
+| `quit without saving` | You leave. The changes are kept as recovery copies, as `vyne stop --force` keeps them |
+
+You are not asked where the server stays or another client is connected, since the text
+stays there. With [Evil](evil.md), `:q`, `:qa`, `ZZ` and `:wq` ask in the same way, and
+`:q!`, `:qa!` and `ZQ` leave without asking.
 
 To have the server stay and keep all of that, say so in your
 [init file](configuration.md):

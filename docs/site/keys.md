@@ -920,6 +920,7 @@ list that `C-x r l` shows.
 | `signature-help` | `C-c c s`, `C-s` | Show the signature of the function being called at the cursor. Again, where the name has several, show the next. |
 | `rename-symbol` | `C-c c r`, `SPC c r`, `g r n` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
 | `%diagnostics-listed` |  | Show the list of diagnostics. |
+| `%diagnostics-refreshed` |  | Fill the list of diagnostics again with what is wrong now. |
 | `%format-answered` |  | Put what a formatter made in its buffer. |
 | `%format-applied` |  | Say what came of formatting. |
 | `%lint-answered` |  | Keep what linters found. |
@@ -933,7 +934,7 @@ list that `C-x r l` shows.
 | `format-buffer` | `C-c c f`, `SPC c f` | Lay out this buffer, or the lines selected, with the formatters of its mode, or else as its language server says, or with the mode's default formatter. |
 | `lint-buffer` |  | Run the linters of this buffer's mode over its text. |
 | `lint-fix` |  | Mend this buffer with what the linters of its mode can fix by themselves. |
-| `list-diagnostics` | `C-c !`, `g` | List everything language servers and linters say is wrong in the open buffers, to go to. |
+| `list-diagnostics` | `C-c !`, `g` | List everything language servers and linters say is wrong, in the open buffers and in files a server reports that are not open, to go to. The list follows what they say while it is open. |
 | `trust-project-tools` |  | Let formatters and linters run in this project, where their configuration may run the project's own code. Remembered between runs. |
 | `code-actions` | `C-c c a`, `SPC c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
 | `toggle-code-lenses` | `C-c c L` | Show what language servers offer beside this buffer's lines, or stop. |
@@ -1842,7 +1843,8 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | Command | Keys | What it does |
 |---|---|---|
 | `keyboard-quit` | `C-g` | Cancel: drop extra cursors and selections. |
-| `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
+| `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected; with files unsaved, you are asked first. |
+| `%ask-to-leave` |  | Ask what to do with unsaved files before leaving. |
 
 ## Links and the browser
 

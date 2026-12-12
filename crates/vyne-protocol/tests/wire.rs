@@ -22,6 +22,7 @@ fn requests() -> Vec<Request> {
                 scaled_faces: true,
             },
             pid: Some(42),
+            directory: Some("/home/me/project".to_owned()),
         })
     };
     vec![

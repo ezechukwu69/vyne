@@ -158,6 +158,17 @@ pub enum Severity {
     Hint,
 }
 
+/// What a server says is wrong in a file that no buffer is open for. The line and
+/// the column in bytes are from zero, as there is no text to make a range of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unopened {
+    pub line: usize,
+    pub column: usize,
+    pub severity: Severity,
+    pub message: String,
+    pub source: String,
+}
+
 /// What a server says of a stretch of a buffer, counted in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
@@ -742,6 +753,8 @@ pub(crate) struct Languages {
     /// What each linter found last in a buffer, in the text of a version. Kept apart
     /// from the documents: a buffer needs no server to be linted.
     linted: BTreeMap<BufferId, BTreeMap<String, (Version, Vec<Diagnostic>)>>,
+    /// What each server says of files no buffer is open for, by file and server.
+    pub(crate) unopened: BTreeMap<(PathBuf, String), Vec<Unopened>>,
     servers: BTreeMap<String, Arc<LanguageServer>>,
     /// Counts the declarations, so that buffers are decided on again after one.
     generation: u64,

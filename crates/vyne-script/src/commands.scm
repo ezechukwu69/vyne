@@ -1718,10 +1718,38 @@
 (bind-key "C-g" "keyboard-quit")
 
 (define-command "save-buffers-kill-client" "session"
-  "Disconnect this client. The server then quits, unless it is kept or others are connected."
+  "Disconnect this client. The server then quits, unless it is kept or others are connected; with files unsaved, you are asked first."
   "C-x C-c"
   (lambda (cx) (disconnect! cx)))
 (bind-key "C-x C-c" "save-buffers-kill-client")
+
+;; Run by the server, with the names of the buffers, when leaving would end it and
+;; lose sight of unsaved changes.
+(define-command "%ask-to-leave" "session" "Ask what to do with unsaved files before leaving."
+  "M-x % a s k - t o - l e a v e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define names (command-data cx))
+    (cond
+      [(equal? answer "save and quit")
+       (for-each (lambda (id) (save-buffer-by-id! cx id))
+                 (%unsaved cx (map (lambda (name) (buffer-id cx name)) (buffer-names cx))))
+       (disconnect-saved! cx)]
+      [(equal? answer "quit without saving") (disconnect-anyway! cx)]
+      [(or answer (null? names)) (message! cx "Not quitting")]
+      [else
+       (prompt-with-data!
+        cx
+        (if (null? (cdr names))
+            (string-append (car names) " has unsaved changes: ")
+            (string-append (number->string (length names)) " files have unsaved changes: "))
+        "%ask-to-leave"
+        (list (list "stay" "do not quit")
+              (list "save and quit" "")
+              (list "quit without saving" "recovery copies keep the changes"))
+        names)
+       ;; RET alone must change nothing, whatever was answered before.
+       (set-history-order! cx #f)])))
 
 ;; The input modes: what the keys go to for a while, whatever the buffer. The core
 ;; puts a session in them and takes it out; their keys are in the keymaps of their

@@ -145,11 +145,12 @@ impl Editor {
             })
             .collect();
         self.languages.lint(buffer, &open.buffer, source, found);
+        self.diagnostics_changed(false);
     }
 
-    /// Tells a command everything that is said to be wrong in the open buffers:
-    /// `diagnostics`, then for each its file or buffer name, line from one, column in
-    /// bytes, severity, message and source.
+    /// Tells a command everything that is said to be wrong, in the open buffers and
+    /// in files that are not open: `diagnostics`, then for each its file or buffer
+    /// name, line from one, column in bytes, severity, message and source.
     pub(super) fn list_diagnostics(
         &mut self,
         session: SessionId,
@@ -164,23 +165,39 @@ impl Editor {
             let text = open.buffer.text();
             for one in self.languages.diagnostics(id, &open.buffer) {
                 let line = text.line_of(one.range.start);
-                let severity = match one.severity {
-                    Severity::Error => "error",
-                    Severity::Warning => "warning",
-                    Severity::Information => "information",
-                    Severity::Hint => "hint",
-                };
                 data.extend([
                     name.clone(),
                     (line + 1).to_string(),
                     (one.range.start - text.line_range(line).start).to_string(),
-                    severity.to_owned(),
+                    severity_name(one.severity).to_owned(),
+                    one.message.clone(),
+                    one.source.clone(),
+                ]);
+            }
+        }
+        for ((path, _), found) in &self.languages.unopened {
+            let name = path.display().to_string();
+            for one in found {
+                data.extend([
+                    name.clone(),
+                    (one.line + 1).to_string(),
+                    one.column.to_string(),
+                    severity_name(one.severity).to_owned(),
                     one.message.clone(),
                     one.source.clone(),
                 ]);
             }
         }
         self.run(session, then, Asked::About(&data), effects);
+    }
+}
+
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Information => "information",
+        Severity::Hint => "hint",
     }
 }
 

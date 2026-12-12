@@ -463,7 +463,7 @@
      (list 'gap 0)
      (row (list 'gap 3)
           (text "Diagnostics" 'face 'ui-heading)
-          (text (string-append (number->string (length rows)) " in the open files") 'face 'ui-muted)
+          (text (string-append (number->string (length rows)) " in the project") 'face 'ui-muted)
           (filtering "errors") (filtering "warnings") (filtering "info"))
      (ui-table %diagnostics-model (list "" "Where" "Message" "Source")
                'label "Diagnostics"
@@ -493,7 +493,7 @@
 (define %diagnostics-shown (list))
 
 (define-command "list-diagnostics" "languages"
-  "List everything language servers and linters say is wrong in the open buffers, to go to."
+  "List everything language servers and linters say is wrong, in the open buffers and in files a server reports that are not open, to go to. The list follows what they say while it is open."
   "C-c !"
   (lambda (cx) (ask-all-diagnostics! cx "%diagnostics-listed")))
 (bind-key "C-c !" "list-diagnostics")
@@ -509,6 +509,52 @@
       (ui-set-state! cx %diagnostics-buffer (hash 'rows rows 'hidden (list)))
       (%diagnostics-fill! cx rows (list))
       (display-buffer cx %diagnostics-buffer))))
+
+;; Where the cursor of the list is among the rows shown, or 0.
+(define (%diagnostics-at cx)
+  (define on (ui-model-cursor cx %diagnostics-buffer %diagnostics-model))
+  (let loop ([left %diagnostics-keys] [n 0])
+    (cond [(null? left) 0]
+          [(equal? (car left) on) n]
+          [else (loop (cdr left) (+ n 1))])))
+
+;; Fills the list again with what is wrong now, with the same kinds hidden and the
+;; cursor on the same diagnostic, or else as near to where it was.
+(define-command "%diagnostics-refreshed" "languages"
+  "Fill the list of diagnostics again with what is wrong now."
+  "M-x % d i a g n o s t i c s - r e f r e s h e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define state (ui-state %diagnostics-buffer))
+    (define rows (if (null? data) (list) (%diagnostic-rows (cdr data))))
+    (when (and state (not (null? data)) (not (equal? rows %diagnostics-shown)))
+      (define at (%diagnostics-at cx))
+      (define was (and (< at (length %diagnostics-keys))
+                       (list-ref %diagnostics-shown
+                                 (string->number (list-ref %diagnostics-keys at)))))
+      (set! %diagnostics-shown rows)
+      (ui-set-state! cx %diagnostics-buffer (hash-insert state 'rows rows))
+      (%diagnostics-fill! cx rows (hash-ref state 'hidden))
+      (unless (null? %diagnostics-keys)
+        (define same (let loop ([left rows] [number 0])
+                       (cond [(null? left) #f]
+                             [(equal? (car left) was) (number->string number)]
+                             [else (loop (cdr left) (+ number 1))])))
+        (ui-model-view! cx %diagnostics-buffer %diagnostics-model
+                        (if (and same (member same %diagnostics-keys))
+                            same
+                            (list-ref %diagnostics-keys (min at (- (length %diagnostics-keys) 1))))
+                        (list))))))
+
+;; Only while a window shows the list, as what is wrong changes with much typing.
+(define (%diagnostics-refresh! cx)
+  (when (member %diagnostics-buffer
+                (map (lambda (window) (window-buffer cx window)) (window-ids cx)))
+    (ask-all-diagnostics! cx "%diagnostics-refreshed")))
+
+(add-hook! "diagnostics-changed-hook" "diagnostics-list" %diagnostics-refresh!)
+;; What changed while the list was away is there when it is back.
+(add-hook! "buffer-switched-hook" "diagnostics-list" %diagnostics-refresh!)
 
 ;; The diagnostic of the row the cursor is on, or #f.
 (define (%diagnostic-chosen cx)

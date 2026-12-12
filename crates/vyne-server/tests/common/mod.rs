@@ -151,6 +151,9 @@ impl TestClient {
             Ok(ServerMessage::Surface(surface)) => {
                 self.surfaces.insert(surface.id, *surface);
             }
+            Ok(ServerMessage::Dropped { surface }) => {
+                self.surfaces.remove(&surface);
+            }
             Ok(ServerMessage::Message { text }) => self.said.push(text),
             Ok(ServerMessage::Style(style)) => self.style = Some(*style),
             Ok(ServerMessage::Error { text, .. }) => self.said.push(format!("error: {text}")),

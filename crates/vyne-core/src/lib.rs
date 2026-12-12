@@ -106,14 +106,14 @@ pub use language::{
     Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Finding,
     Forward, InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated,
     ProjectSymbol, Query, Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting,
-    ServerSymbol, Severity, SignatureHelp, TextEdit, Token,
+    ServerSymbol, Severity, SignatureHelp, TextEdit, Token, Unopened,
 };
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{
     BEFORE_SAVE_HOOK, BUFFER_KILLED_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, CURSOR_MOVED_HOOK,
-    DEBUG_EVENT_HOOK, DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS,
-    IDLE_HOOK, INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK,
-    TEXT_CHANGED_HOOK, exit_hook, mode_hook,
+    DEBUG_EVENT_HOOK, DIAGNOSTICS_CHANGED_HOOK, DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK,
+    FILE_SAVED_HOOK, HOOKS, IDLE_HOOK, INPUT_MODES, Mode, ModeChange, ModeKind, Modes,
+    SESSION_STARTED_HOOK, TEXT_CHANGED_HOOK, exit_hook, mode_hook,
 };
 pub use project_search::{
     Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
@@ -128,8 +128,8 @@ pub use scan::{
     Syntax, Tally, count, scan,
 };
 pub use script::{
-    Action, Binding, BufferState, Definition, KeyLog, Menu, MenuEntry, Offered, Previous, Runs,
-    ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, BufferState, Definition, KeyLog, Leave, Menu, MenuEntry, Offered, Previous,
+    Runs, ScriptCall, ScriptOutcome, Ticket,
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,

@@ -287,7 +287,7 @@ helpers! {
         "Like show-at-line!, but put the cursor this many bytes into the line, or at its end if it is shorter.",
         "(begin (open-file! cx \"/etc/hosts\") (show-at-place! cx 2 4))";
     Context::buffer_directory => "buffer-directory", "files", "cx",
-        "Return the directory of the buffer's file, ending with /, or / if it has no file.",
+        "Return the directory of the buffer's file, ending with /. A buffer of no file is in its workspace's directory, or if that has none, in the folder the session's client was started in, and / without either.",
         "(buffer-directory cx)";
     Context::commands => "command-list", "commands", "cx",
         "Return the commands offered to users, each as a list of its name and description.",
@@ -752,7 +752,7 @@ helpers! {
         "After the command ends, put what a linter of the name source found in the buffer of a number in place of what it found before, if the text is still of the version given. Each finding is a list of strings: the line and the column in characters, both from one, the severity (\"error\", \"warning\", \"information\" or \"hint\"), the message and the code. They are diagnostics like a language server's.",
         "(set-linter-diagnostics! cx (buffer-id cx \"*scratch*\") (buffer-version cx (buffer-id cx \"*scratch*\")) \"mine\" (list (list \"1\" \"1\" \"warning\" \"unused\" \"\")))";
     Context::all_diagnostics => "ask-all-diagnostics!", "languages", "cx command",
-        "After the command ends, run the command with the command-data \"diagnostics\" and then, for each thing said to be wrong in the open buffers, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.",
+        "After the command ends, run the command with the command-data \"diagnostics\" and then, for each thing said to be wrong, in the open buffers and in files a language server reports that are not open, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.",
         "(ask-all-diagnostics! cx \"show-diagnostics\")";
     Context::agent_undo => "agent-undo!", "agents", "cx agent group command",
         "After the command ends, undo what agent-write! of the named agent did with the group number, in every buffer, or in none if a later change is in the way in one of them or it is read-only. Then run the command with the command-data \"agent-undone\" and either \"done\" and how many buffers changed, or \"blocked\" and the name of the buffer in the way.",
@@ -1004,6 +1004,12 @@ helpers! {
         "Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is \"board\", \"needs-you\", \"knowledge\", \"deliverables\" or \"settings\". With no window process connected there is a message saying so.",
         "(board-dock! cx \"needs-you\")";
     Context::disconnect => "disconnect!", "session", "cx",
-        "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
+        "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on. Where it would quit with files unsaved, the user is asked first; saves under way are waited for.",
         "(disconnect! cx)";
+    Context::disconnect_saved => "disconnect-saved!", "session", "cx",
+        "As disconnect!, after saving: leave once the saves under way are done, and stay if a file is still unsaved, such as one whose save failed.",
+        "(disconnect-saved! cx)";
+    Context::disconnect_anyway => "disconnect-anyway!", "session", "cx",
+        "As disconnect!, without asking about unsaved files. Their recovery copies keep the changes.",
+        "(disconnect-anyway! cx)";
 }

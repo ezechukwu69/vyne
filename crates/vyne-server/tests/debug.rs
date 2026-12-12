@@ -331,6 +331,26 @@ fn a_breakpoint_follows_lines_added_above_it() {
 }
 
 #[test]
+fn margin_marks_are_sent_in_the_order_of_their_lines() {
+    let d = Directory::new();
+    let file = d.file("main.rs", "a\nb\nc\nd\n");
+    let scheme = r#"
+(define-command "t-mark" "user" "Mark." "C-c z m"
+  (lambda (cx)
+    (%ui-decorate! cx "main.rs" "user" "low" "gutter" 3 0 0 "●" "warning" "")
+    (%ui-decorate! cx "main.rs" "user" "high" "gutter" 1 0 0 "●" "warning" "")))
+(bind-key "C-c z m" "t-mark")
+"#;
+    let server = server(scheme.to_owned());
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-c z m");
+    a.until(|client| client.window().signs.len() == 2);
+    let lines: Vec<u64> = a.window().signs.iter().map(|sign| sign.line).collect();
+    assert_eq!(lines, [1, 3]);
+}
+
+#[test]
 fn saving_a_dart_file_hot_reloads_the_flutter_app_of_its_project() {
     let d = Directory::new();
     d.file("pubspec.yaml", "name: app\n");

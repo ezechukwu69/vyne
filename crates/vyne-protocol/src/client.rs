@@ -109,6 +109,9 @@ impl Client {
             attach,
             capabilities,
             pid: Some(std::process::id()),
+            directory: std::env::current_dir()
+                .ok()
+                .and_then(|folder| folder.into_os_string().into_string().ok()),
         }))?;
         match client.receive(GREETING)? {
             ServerMessage::Welcome { session, .. } => {

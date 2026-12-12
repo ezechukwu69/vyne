@@ -90,11 +90,21 @@ impl Copies {
 
     /// The newest copy of the file at `path` that other runs left.
     pub(crate) fn left(&self, path: &Path) -> io::Result<Option<Vec<u8>>> {
-        let newest = self
-            .others(path)?
-            .into_iter()
-            .max_by_key(|copy| fs::metadata(copy).and_then(|found| found.modified()).ok());
-        newest.map(fs::read).transpose()
+        self.newest(path)?.map(fs::read).transpose()
+    }
+
+    /// Removes the newest copy that other runs left, which is the one offered. Older
+    /// ones stay, to be offered in turn, as they may hold what it does not.
+    pub(crate) fn discard_newest(&self, path: &Path) -> io::Result<()> {
+        match self.newest(path)? {
+            Some(copy) => gone(fs::remove_file(copy)),
+            None => Ok(()),
+        }
+    }
+
+    fn newest(&self, path: &Path) -> io::Result<Option<PathBuf>> {
+        let others = self.others(path)?.into_iter();
+        Ok(others.max_by_key(|copy| fs::metadata(copy).and_then(|found| found.modified()).ok()))
     }
 
     /// Removes every copy of the file at `path` that other runs left.

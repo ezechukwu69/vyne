@@ -39,10 +39,12 @@ open Vyne again.
 ### When it goes wrong
 
 The server starts all the same. The message area of every window says
-`init file failed:` and why, and `C-h e` shows the messages again. A file with unbalanced
-brackets, or using a name that is defined nowhere, does nothing at all. If something goes
-wrong while the file runs, what it did before that stays. A file still running after 10
-seconds is stopped.
+`init file failed:`, the line and start of each form that failed, and why, and `C-h e`
+shows the messages again. A form that fails is left, and the forms after it are still
+run. Where the brackets or a string are not closed, the forms before that one are run and
+nothing from it on. If a name is defined nowhere, the forms are run one at a time, so a
+form that used that name fails and the others work. A file still running after 10 seconds
+is stopped.
 
 To start without your init file, set `VYNE_NO_INIT` to anything:
 

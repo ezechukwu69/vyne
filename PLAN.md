@@ -854,6 +854,16 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       2026-11-29, with [what it keeps](docs/decisions/0012-api-stability.md) listed and
       held by a test)
 - [x] Init file, live evaluation, error reporting that does not kill the server
+- [x] An init form that fails is named with its line, and the other forms still run; there
+      is room for 128 status segments, so Vyne's own leave yours (2026-12-12, from the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md))
+- [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
+      saving one without recovering keeps the earlier copy and says so (2026-12-12)
+- [x] Leaving as the last client with unsaved files asks first: save and quit, quit without
+      saving, or stay; in the window too (2026-12-12)
+- [x] A session asks for file names, and finds projects and repositories, in the folder
+      its client was started in, where a buffer and its workspace have none; the window
+      opened from the Finder starts in the home folder (2026-12-12)
 - [x] Async tasks and cancellation from Scheme ([how](docs/features/tasks.md): three
       threads of the one engine, whose results go to a command; needed a [fifth patch to
       Steel](docs/decisions/0011-tasks.md#a-panic-on-a-task-thread); progress reports and
@@ -3382,7 +3392,9 @@ tools configured by a project can execute that project's code.
       linting is off by default and gives each tool one second)
 - [x] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them (done 2026-12-05: `C-c !`,
-      over the open files; `lint-fix` for linters that mend)
+      over the open files; `lint-fix` for linters that mend. Since 2026-12-12 the files a
+      server reports that are not open are listed too, marked once opened, and the open
+      list follows changes, through `diagnostics-changed-hook`)
 - [x] Respect project configuration files, including EditorConfig (started 2026-11-30:
       how a file is indented is read from its .editorconfig files; since 2026-12-03 the
       final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`

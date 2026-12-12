@@ -14,6 +14,7 @@ use crate::history::Author;
 use crate::key::KeyCode;
 use crate::pairs;
 use crate::prompt;
+use crate::script::Leave;
 use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::syntax;
@@ -1323,6 +1324,7 @@ fn save_anyway(context: &mut Context<'_>) -> Result<(), CommandError> {
 
 fn leave(context: &mut Context<'_>) -> Result<(), CommandError> {
     let session = context.session;
-    context.effects.push(Effect::Disconnect { session });
+    let leave = Leave::Asking;
+    context.effects.push(Effect::Disconnect { session, leave });
     Ok(())
 }

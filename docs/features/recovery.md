@@ -52,14 +52,17 @@ not change, or copies kept by an earlier version would not be found.
 
 When a file is first opened, the read also returns the newest copy another run left, as
 `Loaded::recovery`. If it equals the file, it is discarded unasked. Otherwise the core
-keeps it with the buffer and says so. Nothing changes until asked:
+keeps it with the buffer and says so to whoever opened the file. A file nobody asked for,
+such as one a restored workspace opens, is told of once a client is attached (it has sent
+`Event::Drawing`, which a session made for one outside call never does) and every restored
+file has been read, so that one message counts them all. Nothing changes until asked:
 
 | Action | Effect |
 |---|---|
 | `Action::Recover` | Replaces the buffer's text with the copy, as one undoable change by the user. The file is untouched |
-| The next successful save after it | `DiscardRecovery` |
-| `Action::DiscardRecovery` | `DiscardRecovery` now |
-| Saving without recovering | The copy stays and is offered again by the next run |
+| The next successful save after it | `DiscardRecovery` of the copy that was offered |
+| `Action::DiscardRecovery` | `DiscardRecovery` of every earlier run's copy, now |
+| Saving without recovering | The copy stays, the save says so, and the next run offers it |
 
 ## Limits
 
@@ -68,7 +71,9 @@ keeps it with the buffer and says so. Nothing changes until asked:
 - A copy is offered only when its file is opened. Nothing lists what is waiting, and
   copies of files never opened again stay.
 - The offer does not say how old the copy is, or whether the file has changed since.
-- Only the newest of several runs' copies is offered; the others go when it is discarded.
+- Only the newest of several runs' copies is offered. Saving what was recovered removes
+  that one alone, so an older one is offered next, even if it holds nothing new.
+  `discard-recovery-data` removes them all.
 - Two servers running at once, on different sockets, share the directory. Each takes the
   other's copy of a file for an earlier run's, and discarding removes it until the other
   file changes again.

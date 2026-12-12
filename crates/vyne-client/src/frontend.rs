@@ -560,6 +560,11 @@ impl Frontend {
         self.model.closed.as_deref()
     }
 
+    /// Whether the session can be attached to again, once closed.
+    pub fn resumable(&self) -> bool {
+        self.model.resumable
+    }
+
     /// The text window with the focus.
     pub fn text_window(&self) -> Option<&TextWindow> {
         self.model.view.as_ref()?.root.focused_window()

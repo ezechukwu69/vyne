@@ -76,12 +76,14 @@ Keys are the editor's [usual ones](keys.md).
 | Option | `M-` |
 | Command-V | Pastes the system's clipboard |
 | `C-y` | [Yanks](killing.md#the-systems-clipboard) the system's clipboard, or the latest kill |
-| Command-Q, Command-W, closing the window | Leaves |
+| Command-W, closing the window | Leaves from this window, as `C-x C-c` does |
+| Command-Q | Leaves from every window |
 
-`C-x C-c` also closes the window. The server quits with its last client, keeping unsaved
-changes as [recovery copies](editing.md#recovery); it does not ask first. Set
-[`keep-server-running`](running.md#coming-back) to keep it, and stop a kept one with
-`vyne stop`, or `cargo run -p vyne-cli -- stop`.
+`C-x C-c` also closes the window. The server quits with its last client; with unsaved
+changes it [asks first](running.md#coming-back). Quitting from the Dock and logging out
+do not ask: the changes are then kept as [recovery copies](editing.md#recovery). Set
+[`keep-server-running`](running.md#coming-back) to keep the server, and stop a kept one
+with `vyne stop`, or `cargo run -p vyne-cli -- stop`.
 
 If `C-SPC` does nothing, macOS may be using it to switch input sources: turn that shortcut
 off in System Settings, under Keyboard Shortcuts.

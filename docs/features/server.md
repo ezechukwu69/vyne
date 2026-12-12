@@ -98,6 +98,14 @@ server. That one cannot have the lock until the old one has finished, so
 between may see its connection close. A server given no `Options` keeps running, as the
 tests and the latency measurement need.
 
+A client that asks to leave (`Effect::Disconnect`) is let go only once no file is being
+written and its session runs no script, so that what it asked to have saved is. Then, if it
+is the one whose leaving would stop the server and a file is unsaved, it is not let go: the
+command `%ask-to-leave` asks its user. How it asked says what else holds: `disconnect!`
+asks, `disconnect-saved!` (after saving, as `:wqa`) stays with a message while anything is
+unsaved, and `disconnect-anyway!` (`:q!`) leaves. Only the server can decide this, as only
+it knows who else is connected. `Request::Detach` and a lost connection ask nothing.
+
 ## Stopping
 
 `vyne stop` is refused while a buffer with a file has unsaved changes, unless forced. The

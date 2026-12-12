@@ -196,6 +196,7 @@ impl Editor {
                 windows: self.window_states(session),
                 locals: super::owned(self.locals.of(open)),
                 workspaces: self.workspace_states(session),
+                folder: state.folder.clone(),
                 diagnostics: self
                     .diagnostics(buffer)
                     .into_iter()

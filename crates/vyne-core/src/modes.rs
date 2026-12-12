@@ -33,6 +33,8 @@ pub const BUFFER_KILLED_HOOK: &str = "buffer-killed-hook";
 pub const TEXT_CHANGED_HOOK: &str = "text-changed-hook";
 /// Run after a session's cursor has moved, or its window has turned to another buffer.
 pub const CURSOR_MOVED_HOOK: &str = "cursor-moved-hook";
+/// Run once what is said to be wrong, in a buffer or a file, has changed.
+pub const DIAGNOSTICS_CHANGED_HOOK: &str = "diagnostics-changed-hook";
 /// Run once a user who was doing something has paused.
 /// Run for what a debug adapter says, other than output, and when a debug session ends.
 pub const DEBUG_EVENT_HOOK: &str = "debug-event-hook";
@@ -52,7 +54,7 @@ pub(crate) const BESIDE: [&str; 5] = [
 ];
 
 /// The hooks there are besides those of modes ([`mode_hook`] and [`exit_hook`]).
-pub const HOOKS: [&str; 13] = [
+pub const HOOKS: [&str; 14] = [
     TEXT_CHANGED_HOOK,
     CURSOR_MOVED_HOOK,
     POST_COMMAND_HOOK,
@@ -66,6 +68,7 @@ pub const HOOKS: [&str; 13] = [
     DIRECTORY_CHANGED_HOOK,
     STATUS_HOOK,
     DEBUG_EVENT_HOOK,
+    DIAGNOSTICS_CHANGED_HOOK,
 ];
 
 /// A hook that is to run, with what it is about.

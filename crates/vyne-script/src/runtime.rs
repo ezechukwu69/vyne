@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use steel::rvals::{IntoSteelVal, SteelVal};
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
+use steel_parser::parser::Parser;
 use vyne_core::{
     Answered, Binding, BufferMatch, Definition, Event, Forward, Hint, INPUT_MODES, Key, LOCKS,
     LanguageServer, LocalChange, LocalKey, Lock, LockChange, Mode, ModeChange, ModeKind, Placement,
@@ -75,6 +77,8 @@ pub(crate) struct Declared {
     pub(crate) styles: Vec<StyleChange>,
     /// While a file is evaluated, the setting values refused, which do not stop it.
     pub(crate) refused: Option<Vec<String>>,
+    /// The number of the last form of a user's file that was begun.
+    pub(crate) reached: Option<usize>,
     /// The names of the themes there are.
     pub(crate) themes: BTreeSet<String>,
     /// The faces given a look in every theme.
@@ -523,14 +527,16 @@ impl Runtime {
                     };
                     return loading::load(engine, &theirs, source);
                 }
-                let file = path.is_some();
-                lock(&theirs).refused = file.then(Vec::new);
-                let result = run_code(engine, &theirs, code, path.as_deref());
-                let refused = lock(&theirs).refused.take().unwrap_or_default();
-                result.map_err(|error| error.to_string())?;
-                match refused.is_empty() {
+                let Some(path) = path else {
+                    let result = run_code(engine, &theirs, code, None);
+                    return result.map(drop).map_err(|error| error.to_string());
+                };
+                lock(&theirs).refused = Some(Vec::new());
+                let mut problems = run_file(engine, &theirs, &code, &path);
+                problems.extend(lock(&theirs).refused.take().unwrap_or_default());
+                match problems.is_empty() {
                     true => Ok(()),
-                    false => Err(refused.join("; ")),
+                    false => Err(problems.join("; ")),
                 }
             },
             move |answer| {
@@ -1183,6 +1189,10 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
         },
     );
     let theirs = Arc::clone(declared);
+    engine.register_fn("%form-reached!", move |at: usize| {
+        lock(&theirs).reached = Some(at);
+    });
+    let theirs = Arc::clone(declared);
     engine.register_fn(
         "%declare-segment!",
         move |name: String, line: String, right: bool, priority: isize| {
@@ -1480,6 +1490,105 @@ pub(crate) fn run_code(
     }
     let value = result?.pop();
     Ok(value.filter(|_| !prepared.assigns_last))
+}
+
+/// Runs a user's file. A top-level form that fails is told of with its line, and the
+/// other forms are still run. Of a file that cannot be read, the forms before the
+/// broken one are run.
+fn run_file(
+    engine: &mut Engine,
+    declared: &Mutex<Declared>,
+    code: &str,
+    path: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let (code, unread) = match Parser::parse_without_lowering(code) {
+        Ok(_) => (code, None),
+        Err(error) => {
+            // The longest run of whole lines that can be read ends where the broken
+            // form begins.
+            let mut ends = code.rmatch_indices('\n').map(|(at, _)| at + 1);
+            let end = ends.find(|&end| Parser::parse_without_lowering(&code[..end]).is_ok());
+            let end = end.unwrap_or(0);
+            let skipped = code[end..].lines().enumerate().find(|(_, line)| {
+                let line = line.trim();
+                !line.is_empty() && !line.starts_with(';')
+            });
+            let (after, first) = skipped.unwrap_or_default();
+            let line = code[..end].matches('\n').count() + after + 1;
+            let form = shown(first);
+            let unread = format!("line {line}, {form}: {error}; nothing from that line on was run");
+            (&code[..end], Some(unread))
+        }
+    };
+    let forms = Parser::parse_without_lowering(code).unwrap_or_default();
+    let starts: Vec<usize> = forms
+        .iter()
+        .map(|form| form.span().start as usize)
+        .collect();
+    // Each form as it stands, told apart by a call before it on its first line.
+    let chunk = |at: usize| {
+        let end = starts.get(at + 1).copied().unwrap_or(code.len());
+        format!("(%form-reached! {at}) {}", &code[starts[at]..end])
+    };
+    let mut run = |from: Range<usize>| {
+        let mut program = String::new();
+        // What stands before the first form is kept, so that lines stay theirs.
+        program.push_str(&code[..starts.first().copied().unwrap_or(0)]);
+        program.extend(from.map(&chunk));
+        lock(declared).reached = None;
+        let result = run_code(engine, declared, program, Some(path));
+        (result.map(drop), lock(declared).reached)
+    };
+    let told = |at: usize, error: &steel::SteelErr| {
+        let start = starts[at];
+        let line = code[..start].matches('\n').count() + 1;
+        let form = shown(code[start..].lines().next().unwrap_or_default());
+        format!("line {line}, {form}: {error}")
+    };
+    let mut from = 0;
+    while from < starts.len() {
+        match run(from..starts.len()) {
+            (Ok(()), _) => break,
+            (Err(error), Some(at)) => {
+                problems.push(told(at, &error));
+                from = at + 1;
+            }
+            // Nothing ran, as a name is unknown somewhere. One at a time, then, and
+            // again for those that waited on a later one.
+            (Err(_), None) => {
+                let mut waiting: Vec<usize> = (from..starts.len()).collect();
+                loop {
+                    let mut failed = Vec::new();
+                    let mut later = Vec::new();
+                    for &at in &waiting {
+                        match run(at..at + 1) {
+                            (Ok(()), _) => {}
+                            (Err(error), Some(_)) => problems.push(told(at, &error)),
+                            (Err(error), None) => {
+                                later.push(at);
+                                failed.push(told(at, &error));
+                            }
+                        }
+                    }
+                    if later.len() == waiting.len() || later.is_empty() {
+                        problems.extend(failed);
+                        break;
+                    }
+                    waiting = later;
+                }
+                break;
+            }
+        }
+    }
+    problems.extend(unread);
+    problems
+}
+
+/// The start of a line, to say which form is meant.
+fn shown(line: &str) -> &str {
+    let line = line.trim();
+    &line[..line.floor_char_boundary(60)]
 }
 
 /// Evaluates code as a call: with `cx` standing for its context, and its last value

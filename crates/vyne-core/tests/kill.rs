@@ -255,7 +255,7 @@ fn unfit() -> [ScriptOutcome; 5] {
                 pieces: vec!["lost".to_owned()],
                 join: Join::New,
             },
-            Action::Disconnect,
+            Action::Disconnect(Leave::Asking),
         ],
         ..outcome
     };

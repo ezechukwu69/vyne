@@ -39,7 +39,9 @@ save. If the server crashes or the machine stops, at most the last few seconds a
 
 When you open such a file again, Vyne says that it has unsaved changes from an earlier
 run, which includes one that ended because its [last client left](running.md#coming-back).
-Nothing changes until you choose:
+Files that are opened by themselves, because a [workspace](workspaces.md) had them open,
+are told of when you attach: by name if there is one, and how many there are if more
+(`C-x b` goes to each). Nothing changes until you choose:
 
 | To | Press, or `run` in the command-line client |
 |---|---|
@@ -47,8 +49,9 @@ Nothing changes until you choose:
 | Throw them away | `C-x M-k`, `discard-recovery-data` |
 
 Putting them back is an ordinary change: undo reverses it, and the copy is removed once
-you save. If you save without recovering, the copy is kept and offered again after the
-server's next start.
+you save. If you save without recovering, Vyne says that the copy is still kept, and offers
+it again after the server's next start. If several runs left changes of one file, only the
+newest is offered; once it is recovered and saved, the one before it is offered next.
 
 Copies are kept in `~/.local/state/vyne/recovery`, which only you can read; set
 `VYNE_STATE_DIR` or `XDG_STATE_HOME` before starting the server to keep them elsewhere.
@@ -57,7 +60,8 @@ They are plain files with your file's name, so you can also look at them yoursel
 Limits:
 
 - The `*scratch*` buffer is not copied.
-- Nothing lists which files have copies. You are told when you open one.
+- Nothing lists which files have copies. You are told when you open one, or when you
+  attach for those a workspace opens.
 - The offer does not say how old the copy is. If the file may have changed since, look
   at the result before saving, or undo.
 - If you run two servers at once, each may offer the other's copies. Do not discard them.

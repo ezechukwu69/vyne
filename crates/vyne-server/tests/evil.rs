@@ -4,12 +4,13 @@
 use crate::common;
 
 use std::fs;
+use std::time::Duration;
 
 use common::*;
 use vyne_protocol::{
     Attach, BELOW, Capabilities, DIVIDE, Element, FLOAT, Node, RIGHT, Request, SPLIT, Value,
 };
-use vyne_server::Options;
+use vyne_server::{Options, Recovery};
 
 /// What a text holds, the keys pressed with the cursor at its start, and what it
 /// holds then, with `|` where the cursor is.
@@ -460,15 +461,56 @@ fn writing_and_quitting_waits_for_the_file() {
     client.run("x : s p RET : q ! RET x : s p RET : w q RET");
     client.hear("Wrote ");
     assert_eq!(fs::read_to_string(&file).unwrap(), "c");
-    // The last window is not left while another buffer has changes.
-    client.show(&d.file("second", "abc"));
-    client.run("x");
-    client.show(&file);
-    client.run("Z Z");
-    client.hear("Other buffers have unsaved changes");
-    client.run(": q RET");
-    client.hear("No write since last change");
     server.stop().unwrap();
+}
+
+#[test]
+fn every_vim_way_out_saves_first_asks_or_is_forced() {
+    let d = Directory::new();
+    let paths = [d.file("first", "abc"), d.file("second", "abc")];
+    let left = |keys: &str, answer: Option<&str>| {
+        let options = Options {
+            quit_when_alone: true,
+            scheme: Some("(set-setting! 'evil #t)".to_owned()),
+            // Without copies a server stays rather than lose the text.
+            recovery: Some(Recovery {
+                directory: d.path("recovery").into(),
+                every: Duration::from_secs(3600),
+            }),
+            ..Options::default()
+        };
+        let server = common::isolated(options).unwrap();
+        let mut client = TestClient::new(&server);
+        for path in &paths {
+            fs::write(path, "abc").unwrap();
+            client.show(path);
+            client.run("x");
+        }
+        client.press(keys);
+        if let Some(answer) = answer {
+            client.until(|client| {
+                let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+                prompt.is_some_and(|prompt| prompt.label.contains("unsaved changes"))
+            });
+            client.press(answer);
+        }
+        client.ends();
+        server.wait().unwrap();
+        paths
+            .each_ref()
+            .map(|path| fs::read_to_string(path).unwrap())
+    };
+    // Both are saved before the server goes.
+    assert_eq!(left(": w q a RET", None), ["bc", "bc"]);
+    for forced in [": q a ! RET", ": q ! RET", "Z Q"] {
+        assert_eq!(left(forced, None), ["abc", "abc"], "{forced}");
+    }
+    // The others ask first; after ZZ only about the file it did not write.
+    for asks in [": q RET", ": q a RET"] {
+        let kept = left(asks, Some("w i t h o u t RET"));
+        assert_eq!(kept, ["abc", "abc"], "{asks}");
+    }
+    assert_eq!(left("Z Z", Some("w i t h o u t RET")), ["abc", "bc"]);
 }
 
 #[test]

@@ -3528,21 +3528,17 @@
 (define (%evil-last-window? cx) (null? (cdr (window-ids cx))))
 
 (define (%evil-quit cx forced)
-  (define here (buffer-id cx (buffer-name cx)))
   (cond
     [(not (%evil-last-window? cx)) (delete-window! cx)]
-    [(and (not forced) (pair? (%evil-unsaved cx)))
-     (message! cx "No write since last change (add ! to override)")]
+    [forced (disconnect-anyway! cx)]
+    ;; Asks first where leaving would end the server with files unsaved.
     [else (disconnect! cx)]))
 
 ;; Closes the window of a buffer that is saved, or being left as it is.
 (define (%evil-close-saved cx)
-  (define id (buffer-id cx (buffer-name cx)))
-  (cond
-    [(not (%evil-last-window? cx)) (delete-window! cx)]
-    [(pair? (filter (lambda (other) (not (equal? other id))) (%evil-unsaved cx)))
-     (message! cx "Other buffers have unsaved changes (:wqa saves them)")]
-    [else (disconnect! cx)]))
+  (if (%evil-last-window? cx)
+      (disconnect! cx)
+      (delete-window! cx)))
 
 ;; The buffer whose window closes once it is written: (list buffer keys-typed).
 (define %evil-closing #f)
@@ -4011,10 +4007,8 @@
          (%evil-write-quit cx)
          (%evil-write cx argument forced))]
     [(or (equal? name "wqall") (equal? name "xall"))
-     ;; shortcut: leaves without waiting for the writes. One that fails leaves its
-     ;; buffer unsaved in the server; wait for them if that proves to be missed.
      (for-each (lambda (id) (save-buffer-by-id! cx id)) (%evil-unsaved cx))
-     (disconnect! cx)]
+     (disconnect-saved! cx)]
     [(equal? name "wall")
      (for-each (lambda (id) (save-buffer-by-id! cx id)) (%evil-unsaved cx))]
     [(equal? name "update")
@@ -4036,9 +4030,7 @@
          (message! cx "Nothing has been compiled"))]
     [(equal? name "quit") (%evil-quit cx forced)]
     [(equal? name "qall")
-     (if (and (not forced) (pair? (%evil-unsaved cx)))
-         (message! cx "No write since last change (add ! to override)")
-         (disconnect! cx))]
+     (if forced (disconnect-anyway! cx) (disconnect! cx))]
     [(equal? name "edit")
      (cond
        [(not (equal? argument "")) (%evil-ex-open cx argument #f)]

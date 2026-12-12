@@ -17,6 +17,9 @@ pub struct Model {
     pub error: Option<String>,
     /// Why there is no connection any more.
     pub closed: Option<String>,
+    /// Whether the server kept the session when it closed the connection, so that
+    /// a client can attach to it again.
+    pub resumable: bool,
 }
 
 impl Model {
@@ -41,6 +44,7 @@ impl Model {
             }
             ServerMessage::Error { text, .. } => self.error = Some(text),
             ServerMessage::Closed { reason } => {
+                self.resumable = matches!(reason, CloseReason::Detached | CloseReason::Replaced);
                 self.closed = Some(match reason {
                     CloseReason::Detached => "detached".to_owned(),
                     CloseReason::Replaced => "another client took the session".to_owned(),

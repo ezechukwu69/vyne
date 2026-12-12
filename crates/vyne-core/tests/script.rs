@@ -166,7 +166,7 @@ fn a_command_overtaken_in_the_same_text_does_nothing() {
     let outcome = ScriptOutcome {
         changes: ChangeSet::replace(0..3, "ABC").unwrap(),
         messages: vec!["upcased".to_owned()],
-        actions: vec![Action::Disconnect],
+        actions: vec![Action::Disconnect(Leave::Asking)],
         ..ScriptOutcome::default()
     };
     let effects = done(&mut e, call.ticket, outcome);
@@ -302,13 +302,13 @@ fn actions_act_on_the_buffer_the_command_was_given() {
     assert_eq!(buffer_of(&e, A).name(), "slow");
     let outcome = ScriptOutcome {
         messages: vec!["saving".to_owned()],
-        actions: vec![Action::Save, Action::Disconnect],
+        actions: vec![Action::Save, Action::Disconnect(Leave::Asking)],
         ..ScriptOutcome::default()
     };
     let effects = done(&mut e, call.ticket, outcome);
     assert_eq!(write_of(&effects).1, "text");
     assert!(said(&effects, A, "saving"));
-    let left = |effect: &Effect| matches!(effect, Effect::Disconnect { session: A });
+    let left = |effect: &Effect| matches!(effect, Effect::Disconnect { session: A, .. });
     assert!(effects.iter().any(left), "{effects:?}");
 
     // In an empty buffer there is nothing of this user's to undo.

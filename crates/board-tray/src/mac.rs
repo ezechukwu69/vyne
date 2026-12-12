@@ -70,6 +70,9 @@ pub fn run(mut actions: Actions) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     let icon = icon()?;
     let mut tray = None;
+    // What the menu and the number were last made to say. Setting the title wakes the
+    // loop, so setting it on every pass would never let the loop sleep.
+    let mut shown: Option<Option<Status>> = None;
 
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::WaitUntil(Instant::now() + REFRESH);
@@ -92,15 +95,18 @@ pub fn run(mut actions: Actions) -> Result<(), String> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let (first, second) = summary(status.as_ref());
-        sessions.set_text(first);
-        needs_you.set_text(second);
-        if let Some(status) = &status {
-            pause.set_checked(status.paused);
-            if let Some(tray) = &tray {
-                // The number beside the icon is the sessions; nothing when there are none.
-                tray.set_title((status.sessions > 0).then(|| status.sessions.to_string()));
+        if shown.as_ref() != Some(&status) {
+            let (first, second) = summary(status.as_ref());
+            sessions.set_text(first);
+            needs_you.set_text(second);
+            if let Some(status) = &status {
+                pause.set_checked(status.paused);
+                if let Some(tray) = &tray {
+                    // The number beside the icon is the sessions; nothing when there are none.
+                    tray.set_title((status.sessions > 0).then(|| status.sessions.to_string()));
+                }
             }
+            shown = Some(status);
         }
         while let Ok(clicked) = MenuEvent::receiver().try_recv() {
             if clicked.id == open.id() {
@@ -108,6 +114,8 @@ pub fn run(mut actions: Actions) -> Result<(), String> {
             } else if clicked.id == pause.id() {
                 // The check box has already flipped itself.
                 (actions.pause)(pause.is_checked());
+                // What the engine says goes back over it, changed or not.
+                shown = None;
             } else if clicked.id == quit.id() {
                 (actions.quit)();
                 *flow = ControlFlow::Exit;

@@ -16,7 +16,7 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
+    Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
     Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
     SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
     WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in, fold_lines,
@@ -2579,11 +2579,13 @@ impl Context {
     pub(crate) fn buffer_directory(self) -> Result<String, String> {
         self.with(|run| {
             let directory = run.call.path.as_deref().and_then(Path::parent);
-            // A buffer of no file is in the workspace's directory, if it has one.
+            // A buffer of no file is in the workspace's directory, if it has one,
+            // and otherwise where the session's client was started.
             let directory = directory.or_else(|| {
                 let mut spaces = run.call.workspaces.iter();
                 spaces.find(|space| space.current)?.directory.as_deref()
             });
+            let directory = directory.or(run.call.folder.as_deref());
             let mut directory = directory.map_or_else(String::new, |directory| {
                 directory.to_string_lossy().into_owned()
             });
@@ -2618,7 +2620,15 @@ impl Context {
     }
 
     pub(crate) fn disconnect(self) -> Result<(), String> {
-        self.act(Action::Disconnect)
+        self.act(Action::Disconnect(Leave::Asking))
+    }
+
+    pub(crate) fn disconnect_saved(self) -> Result<(), String> {
+        self.act(Action::Disconnect(Leave::Saved))
+    }
+
+    pub(crate) fn disconnect_anyway(self) -> Result<(), String> {
+        self.act(Action::Disconnect(Leave::Anyway))
     }
 }
 

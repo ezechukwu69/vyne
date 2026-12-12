@@ -315,7 +315,7 @@ fn a_script_given_a_killed_buffer_does_nothing_and_says_so() {
         ticket: slow.ticket,
         result: Ok(ScriptOutcome {
             changes: ChangeSet::insert(0, "!"),
-            actions: vec![Action::Save, Action::Disconnect],
+            actions: vec![Action::Save, Action::Disconnect(Leave::Asking)],
             ..ScriptOutcome::default()
         }),
     });

@@ -654,7 +654,7 @@ fn seen(editor: &Editor, effects: &[Effect]) -> String {
             Effect::WriteFile {
                 snapshot, expect, ..
             } => Some(format!("write {:?} {expect:?}", snapshot.text)),
-            Effect::Disconnect { session } => Some(format!("leave {session:?}")),
+            Effect::Disconnect { session, .. } => Some(format!("leave {session:?}")),
             _ => None,
         })
         .collect();

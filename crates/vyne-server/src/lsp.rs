@@ -23,6 +23,7 @@ mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use vyne_core::{
     Answer, Applied, BufferId, Diagnostic, DocumentJob, Event, LanguageServer, Location,
-    ProjectSymbol, Query, RequestId, SessionId, Severity, Text, Version, markdown,
+    ProjectSymbol, Query, RequestId, SessionId, Severity, Text, Unopened, Version, markdown,
 };
 
 use crate::pool::Pool;
@@ -62,6 +63,8 @@ const LISTING: Duration = Duration::from_secs(3);
 /// The most of what a server says is wrong in a document that is kept to ask it
 /// about.
 const WRONG: usize = 1000;
+/// The most files with no buffer whose diagnostics a server's are kept for.
+const UNOPENED: usize = 500;
 /// The most of the other places a diagnostic is about that are written out.
 const RELATED: usize = 5;
 /// The tag of a diagnostic of what nothing uses.
@@ -461,6 +464,8 @@ struct Client {
     /// None until it has answered `initialize`.
     abilities: Option<Abilities>,
     documents: BTreeMap<BufferId, Told>,
+    /// What the server says of files no buffer is open for, as it said it.
+    unopened: BTreeMap<PathBuf, Vec<Value>>,
     /// How often it has stopped in a row.
     failures: usize,
     /// When to start it again.
@@ -618,12 +623,14 @@ impl Client {
         self.typing.clear();
     }
 
-    fn open(&mut self, buffer: BufferId, document: &Document) {
+    /// Opens a document, and gives its buffer what the server had said of its file
+    /// while no buffer was open for it.
+    fn open(&mut self, buffer: BufferId, document: &Document) -> Vec<Out> {
         let (Some(link), Some(abilities)) = (&mut self.link, self.abilities) else {
-            return;
+            return Vec::new();
         };
         let Some(told) = self.documents.get_mut(&buffer) else {
-            return;
+            return Vec::new();
         };
         told.number += 1;
         if abilities.opening {
@@ -640,6 +647,71 @@ impl Client {
         told.pull.soon();
         told.tokens.soon();
         told.hints.soon();
+        let Some(said) = self.unopened.remove(&document.path) else {
+            return Vec::new();
+        };
+        // What no longer fits the text is left out.
+        let diagnostics = said
+            .iter()
+            .filter_map(|one| diagnostic(one, &document.text, abilities.utf8))
+            .collect();
+        told.wrong = said;
+        let found = Event::Diagnostics {
+            buffer,
+            server: self.server.name.clone(),
+            version: document.version,
+            diagnostics,
+        };
+        vec![Out::Event(found), self.unopened_says(document.path.clone())]
+    }
+
+    /// Keeps what the server says of a file no buffer is open for, or forgets it
+    /// once it says that nothing is wrong there.
+    fn keep(&mut self, path: PathBuf, said: &[Value]) -> Option<Out> {
+        if said.is_empty() {
+            self.unopened.remove(&path)?;
+        } else if self.unopened.len() < UNOPENED || self.unopened.contains_key(&path) {
+            let said = said.iter().take(WRONG).cloned().collect();
+            self.unopened.insert(path.clone(), said);
+        } else {
+            return None;
+        }
+        Some(self.unopened_says(path))
+    }
+
+    /// All that is now kept of a file with no buffer, for the list of diagnostics.
+    fn unopened_says(&self, path: PathBuf) -> Out {
+        let said = self.unopened.get(&path).into_iter().flatten();
+        let found = said
+            .filter_map(|one| {
+                let at = &one["range"]["start"];
+                let number = |name: &str| usize::try_from(at[name].as_u64()?).ok();
+                let (line, column) = (number("line")?, number("character")?);
+                let one = said_of(one, 0..0);
+                Some(Unopened {
+                    line,
+                    // shortcut: the server counts characters, in UTF-16 units unless
+                    // it agreed on bytes, and without the text they stand for bytes.
+                    // Read the file when a column of this list has to be exact.
+                    column,
+                    severity: one.severity,
+                    message: one.message,
+                    source: one.source,
+                })
+            })
+            .collect();
+        Out::Event(Event::UnopenedDiagnostics {
+            server: self.server.name.clone(),
+            path,
+            found,
+        })
+    }
+
+    /// Forgets all that was kept of files with no buffer, as the server that would
+    /// say when it stops being so no longer runs.
+    fn forget_unopened(&mut self) -> Vec<Out> {
+        let paths = std::mem::take(&mut self.unopened).into_keys();
+        paths.map(|path| self.unopened_says(path)).collect()
     }
 
     /// Sends the new text of a document to a server that has the one before, as
@@ -853,10 +925,14 @@ impl Client {
         }
         let utf8 = self.abilities?.utf8;
         let path = text::path(params["uri"].as_str()?)?;
-        let (&buffer, told) = self.documents.iter().find(|(buffer, _)| {
+        let found = self.documents.iter().find(|(buffer, _)| {
             let document = documents.get(buffer);
             document.is_some_and(|document| document.path == path)
-        })?;
+        });
+        let Some((&buffer, told)) = found else {
+            let said = params["diagnostics"].as_array()?;
+            return (!asked).then(|| self.keep(path, said)).flatten();
+        };
         // Positions are in the text it names, or in the last it was sent.
         let (_, version, text) = match params["version"].as_i64() {
             Some(number) => told.texts.iter().find(|(sent, ..)| *sent == number)?,
@@ -889,6 +965,11 @@ impl Client {
 fn diagnostic(said: &Value, text: &Text, utf8: bool) -> Option<Diagnostic> {
     let start = text::offset(text, &said["range"]["start"], utf8)?;
     let end = text::offset(text, &said["range"]["end"], utf8)?;
+    Some(said_of(said, start..end.max(start)))
+}
+
+/// What a diagnostic says, of a range of a text.
+fn said_of(said: &Value, range: Range<usize>) -> Diagnostic {
     let word = |value: &Value| match value {
         Value::String(text) => text.clone(),
         Value::Number(number) => number.to_string(),
@@ -916,8 +997,8 @@ fn diagnostic(said: &Value, text: &Text, utf8: bool) -> Option<Diagnostic> {
     }
     let tags = said["tags"].as_array();
     let tagged = |one: u64| tags.is_some_and(|tags| tags.iter().any(|tag| *tag == one));
-    Some(Diagnostic {
-        range: start..end.max(start),
+    Diagnostic {
+        range,
         unused: tagged(UNNECESSARY),
         deprecated: tagged(DEPRECATED),
         severity: match said["severity"].as_u64() {
@@ -929,7 +1010,7 @@ fn diagnostic(said: &Value, text: &Text, utf8: bool) -> Option<Diagnostic> {
         message,
         source: word(&said["source"]),
         code: word(&said["code"]),
-    })
+    }
 }
 
 /// Puts what is set over other settings into them, going into the objects both have.
@@ -1245,10 +1326,7 @@ impl Servers {
                 self.saved(buffer);
                 Vec::new()
             }
-            DocumentJob::Close { buffer } => {
-                self.closed(buffer);
-                Vec::new()
-            }
+            DocumentJob::Close { buffer } => self.closed(buffer),
             DocumentJob::Ask {
                 request,
                 buffer,
@@ -1455,6 +1533,7 @@ impl Servers {
                     client.refused.clear();
                     client.suspect = None;
                     out.extend(client.abandon());
+                    out.extend(client.forget_unopened());
                     self.last += 1;
                     out.extend(client.start(self.last, &*self.spawn, &self.hear));
                 }
@@ -1876,7 +1955,8 @@ impl Servers {
         }
         let before = document.text.clone();
         if next != version + 1 || applied.changes.apply(&mut document.text).is_err() {
-            self.closed(buffer);
+            // It is opened again at once, and given back what this keeps.
+            let _ = self.closed(buffer);
             return false;
         }
         document.version = applied.version;
@@ -1910,13 +1990,20 @@ impl Servers {
         }
     }
 
-    pub(crate) fn closed(&mut self, buffer: BufferId) {
+    /// Closes the documents of a buffer. What was wrong in its file stays so until
+    /// a server says otherwise, and is kept as that of a file with no buffer.
+    pub(crate) fn closed(&mut self, buffer: BufferId) -> Vec<Out> {
         self.hinted.remove(&buffer);
+        let mut out = Vec::new();
         if let Some(document) = self.documents.remove(&buffer) {
             for client in &mut self.clients {
+                let told = client.documents.get(&buffer);
+                let wrong = told.map(|told| told.wrong.clone()).unwrap_or_default();
                 client.close(buffer, &document.path);
+                out.extend(client.keep(document.path.clone(), &wrong));
             }
         }
+        out
     }
 
     pub(crate) fn heard(&mut self, heard: Heard) -> Vec<Out> {
@@ -2043,6 +2130,7 @@ impl Servers {
                     link: None,
                     abilities: None,
                     documents: BTreeMap::new(),
+                    unopened: BTreeMap::new(),
                     failures: 0,
                     retry: None,
                     leave: None,
@@ -2082,7 +2170,7 @@ impl Servers {
                 ..Told::default()
             };
             client.documents.insert(buffer, told);
-            client.open(buffer, document);
+            out.extend(client.open(buffer, document));
         }
         out
     }
@@ -2129,7 +2217,7 @@ impl Servers {
         let waiting: Vec<_> = client.documents.keys().copied().collect();
         for buffer in waiting {
             if let Some(document) = self.documents.get(&buffer) {
-                client.open(buffer, document);
+                said.extend(client.open(buffer, document));
             }
         }
         said
@@ -2165,7 +2253,7 @@ impl Servers {
         client.refused.extend(&without);
         client.forget();
         // What it said is no longer so.
-        let mut out = Vec::new();
+        let mut out = client.forget_unopened();
         for &buffer in client.documents.keys() {
             let Some(version) = self.documents.get(&buffer).map(|one| one.version) else {
                 continue;
@@ -2279,6 +2367,7 @@ impl Servers {
             let leaving = reached(client.leave) && client.documents.is_empty();
             if leaving {
                 out.extend(client.progress_ended());
+                out.extend(client.forget_unopened());
                 if let Some(link) = client.link.take() {
                     link.leave();
                 }

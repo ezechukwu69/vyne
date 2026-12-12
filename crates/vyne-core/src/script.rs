@@ -104,6 +104,8 @@ pub struct ScriptCall {
     pub locals: Vec<(String, Setting)>,
     /// The workspaces, in order.
     pub workspaces: Vec<WorkspaceState>,
+    /// The folder the session's client was started in.
+    pub folder: Option<PathBuf>,
     /// What language servers say of the buffer, in the order of its text.
     pub diagnostics: Vec<Diagnostic>,
     /// What they offer beside its lines, in the order of its text.
@@ -213,6 +215,17 @@ pub struct ScriptOutcome {
     pub edit_read_only: bool,
 }
 
+/// How a client that asks to leave is let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// If unsaved changes would end with the server, its user is asked first.
+    Asking,
+    /// Once every save is done, and not at all while something is unsaved.
+    Saved,
+    /// Whatever is unsaved.
+    Anyway,
+}
+
 /// Something a command asks of the core, which needs the editor as it is by then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -241,7 +254,7 @@ pub enum Action {
     /// Redo the change the user last undid in the buffer.
     Redo,
     /// End the session's connection.
-    Disconnect,
+    Disconnect(Leave),
     /// Ask for a Vyne Board window, on a project if one is named.
     OpenBoard(Option<String>),
     /// Show the buffer of this name in the session's window.

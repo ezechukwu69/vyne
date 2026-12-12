@@ -37,6 +37,8 @@ delete-window!
 diagnostics
 discard-buffer!
 disconnect!
+disconnect-anyway!
+disconnect-saved!
 display-buffer
 display-rule!
 enclosing-pair

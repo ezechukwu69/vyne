@@ -106,7 +106,7 @@ Example:
 (ask-all-diagnostics! cx command)
 ```
 
-After the command ends, run the command with the command-data "diagnostics" and then, for each thing said to be wrong in the open buffers, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.
+After the command ends, run the command with the command-data "diagnostics" and then, for each thing said to be wrong, in the open buffers and in files a language server reports that are not open, six strings: its file or else buffer name, the line from one, the bytes into the line, the severity, the message and what found it.
 
 Example:
 
