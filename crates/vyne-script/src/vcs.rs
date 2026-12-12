@@ -1367,7 +1367,7 @@ fn run_there(root: &Name, script: &str) -> Result<remote::Output, String> {
         return Err(format!("there is no connection to {} yet", root.host));
     }
     let cancelled = || !crate::tasks::wanted();
-    let out = remote::run(root, script, Vec::new(), &cancelled, remote::PATIENCE)?;
+    let out = remote::run(root, script, Vec::new(), &cancelled, repository::PATIENCE)?;
     match out.code {
         0 => Ok(out),
         _ => Err(out.problem()),

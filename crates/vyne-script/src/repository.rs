@@ -14,7 +14,7 @@ use vyne_core::remote::{self, Name};
 use vyne_core::{COMPARED_BYTES, GitFile, GitState, decode};
 
 /// The longest one question may take, after which Git is ended.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The most of a repository's settings, or of what has changed in it, that is read.
 const LISTED: usize = 4 << 20;
