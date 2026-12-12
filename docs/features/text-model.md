@@ -42,6 +42,26 @@ A transaction can also place the selection of a second view, `Transaction::mark`
 the text after its changes. It is checked and moved like the first, stays before text
 inserted at it, and undo does not restore it. [Marks](killing.md) use this.
 
+## Several cursors
+
+A command acts at every range of the selection and makes one `ChangeSet`, so it is one
+undo step and the history needs to know nothing of cursors. Undo restores the selection
+from before the change, all of it.
+
+- The core's own commands (`commands.rs`: typing, deleting, moving, new lines) work on all
+  ranges at once. `add-cursor-below` and the like are there too.
+- Scheme commands get lists: `selections`, `kill-ring-ref`, `mark`. The commands that find
+  matches are `cursors.scm`, over `text-matches` and `word-at` (`search.rs`).
+- A command written for one cursor, as [Evil's](evil.md) are, is run once for each.
+  `%split-cursors` gives a context for each cursor, all reading the text as it was;
+  `%join-cursors!` makes one change of their edits and moves each cursor by what the
+  others did before it (`vyne-script/src/split.rs`). Edits two of them share are made
+  once; where two would change the same text differently the first does. What was killed
+  becomes a piece for each cursor, and any other effect is the main cursor's.
+
+The clients draw the primary range's cursor as the cursor and the others apart from it.
+`TextWindow::selected` counts all of them, those out of sight too, for the status line.
+
 ## Undo
 
 The rules are in [decision 0007](../decisions/0007-per-author-undo.md).

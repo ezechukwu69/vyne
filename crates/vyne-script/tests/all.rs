@@ -10,6 +10,7 @@ mod bindings;
 mod buffers;
 mod built_ins;
 mod commands;
+mod cursors;
 mod dired;
 mod display;
 mod explorer;

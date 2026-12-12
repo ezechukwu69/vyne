@@ -371,6 +371,106 @@ fn the_script_of_edits_leaves_what_vim_would() {
     server.stop().unwrap();
 }
 
+/// As [`SCRIPT`], with a `|` at each of several cursors.
+const SEVERAL: &[(&str, &str, &str)] = &[
+    // Motions, each cursor keeping to its own column.
+    ("one two\none two", "C-M-n w", "one |two\none |two"),
+    (
+        "one two\nx\none two",
+        "C-M-n C-M-n $ j",
+        "one two\n|x\n|one tw|o",
+    ),
+    ("a b c\na b c", "C-M-n f c", "a b |c\na b |c"),
+    ("a b c\na b c", "C-M-n 2 l ESC", "a b c\na |b c"),
+    // Operators, with motions and objects.
+    ("one two\none two", "C-M-n d w", "|two\n|two"),
+    ("a\nb\nc\nd", "C-M-n d d", "|c\nd"),
+    ("a\nb\nc\nd", "j C-M-n J", "a\nb| c| d"),
+    ("x (a)\nx (bc)", "f a C-M-n d i (", "x (|)\nx (|)"),
+    ("one\ntwo", "C-M-n x", "|ne\n|wo"),
+    ("one\ntwo", "C-M-n r z", "|zne\n|zwo"),
+    ("a1\na7", "C-M-n C-a", "a|2\na|8"),
+    ("a\nb", "C-M-n > >", "    |a\n    |b"),
+    ("One\nTwo", "C-M-n g U i w", "|ONE\n|TWO"),
+    // Typing, to the one undo step that a command and it are.
+    ("one\ntwo", "C-M-n A ! ? ESC", "one!|?\ntwo!|?"),
+    ("one\ntwo", "C-M-n 3 i a ESC", "aa|aone\naa|atwo"),
+    ("one\ntwo", "C-M-n o x y ESC", "one\nx|y\ntwo\nx|y"),
+    ("one\ntwo", "C-M-n O x ESC", "|x\none\n|x\ntwo"),
+    ("one\ntwo", "C-M-n c w a b ESC u", "|one\n|two"),
+    (
+        "one two\none two",
+        "C-M-n i a b c C-w ESC",
+        "|one two\n|one two",
+    ),
+    // Each gets its own piece back, and one cursor alone gets them all.
+    ("one 1\ntwo 2", "C-M-n d i w $ p", " 1on|e\n 2tw|o"),
+    (
+        "one 1\ntwo 2",
+        "C-M-n \" a d i w $ \" a p",
+        " 1on|e\n 2tw|o",
+    ),
+    ("a\nb\nc", "C-M-n y y ESC G p", "a\nb\nc\n|a\nb"),
+    // Visual state.
+    ("one two\none two", "C-M-n v e d", "| two\n| two"),
+    ("one two\none two", "C-M-n v e o ESC", "|one two\n|one two"),
+    ("a\nb\nc\nd\ne", "C-M-n V d", "|c\nd\ne"),
+    ("id x id y id", "M-n M-n c n e w ESC", "ne|w x ne|w y ne|w"),
+    ("id x id y id", "M-n M-N d", "| x id y| "),
+    ("id x id y id", "C-x c a A s ESC", "id|s x id|s y id|s"),
+    ("a b a", "M-n d", "| b| "),
+    ("a b a", "M-n c x ESC u", "|a b |a"),
+    ("ab\ncd\nef", "l V j j C-x c l x", "|a\n|c\n|e"),
+    // Again, macros, and back to one cursor.
+    ("abc\nabc", "x C-M-n .", "|c\n|bc"),
+    ("a b\na b", "q a x q C-M-n @ a", "|b\n| b"),
+    ("a\nb", "C-M-n ESC", "a\n|b"),
+    ("a\nb\nc", "C-M-n R x ESC", "a\n|x\nc"),
+];
+
+#[test]
+fn evils_commands_act_at_every_cursor() {
+    let d = Directory::new();
+    let server = common::isolated(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    let mut wrong = Vec::new();
+    for (number, (text, keys, expected)) in SEVERAL.iter().enumerate() {
+        client.show(&d.file(&format!("case{number}"), text));
+        client.said.clear();
+        client.run(keys);
+        let window = client.window();
+        let lines = client.text();
+        let start = |line: u64| {
+            let before = lines.split_inclusive('\n').take(line as usize);
+            before.map(str::len).sum::<usize>()
+        };
+        let heads = window.selections.iter().map(|one| one.head);
+        let heads = heads.map(|head| start(head.line) + head.column as usize);
+        let mut found = lines.clone();
+        let mut heads: Vec<usize> = heads.collect();
+        heads.sort_unstable();
+        heads.iter().rev().for_each(|&at| found.insert(at, '|'));
+        if found != *expected || !in_state(&client, "Normal") {
+            wrong.push(format!(
+                "{number}: {text:?} {keys:?}\n  expected {expected:?}\n  found    {found:?} {:?} {:?}",
+                client.window().modes,
+                client.said,
+            ));
+        }
+        client.run("ESC");
+        client.run("ESC");
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    server.stop().unwrap();
+}
+
 #[test]
 fn lines_go_through_commands_and_the_argument_list_opens_files() {
     let d = Directory::new();

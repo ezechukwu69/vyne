@@ -26,7 +26,7 @@ pub const SOURCE: &str = include_str!("commands.rs");
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 54] = [
+const HELPERS: [(&str, CommandFn); 57] = [
     ("apply-server-changes", apply_changes),
     ("discard-server-changes", discard_changes),
     ("complete", complete),
@@ -58,6 +58,9 @@ const HELPERS: [(&str, CommandFn); 54] = [
     ("scroll-up-command", page_down),
     ("scroll-down-command", page_up),
     ("insert-tab", insert_tab),
+    ("add-cursor-below", add_cursor_below),
+    ("add-cursor-above", add_cursor_above),
+    ("add-cursor-on-each-line", add_cursor_on_each_line),
     ("save-buffer", save),
     ("save-buffer-anyway", save_anyway),
     ("keyboard-quit", quit),
@@ -797,8 +800,10 @@ fn revert(context: &mut Context<'_>, which: Revert) -> Result<(), CommandError> 
     };
     match result {
         Ok(Some(applied)) => {
-            // Where the earlier selection could not be restored, go to the change.
-            if context.selection() == before.map(&applied.changes, Assoc::After)
+            // Where the earlier selection could not be restored, go to the change. The
+            // several cursors a change was made at are at it as they are.
+            if context.selection().ranges().len() == 1
+                && context.selection() == before.map(&applied.changes, Assoc::After)
                 && let Some(at) = end_of_change(&applied)
             {
                 context.select(Selection::cursor(at))?;
@@ -1283,6 +1288,82 @@ fn next_line(context: &mut Context<'_>) -> Result<(), CommandError> {
 
 fn previous_line(context: &mut Context<'_>) -> Result<(), CommandError> {
     vertical(context, false)
+}
+
+/// Adds a cursor on as many lines as the argument asks for past the last one, or the
+/// first, each at the column the cursors are in. The furthest is the main one.
+fn add_cursors(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
+    let count = times(context);
+    let down = down == (count >= 0);
+    let hidden = context.hidden.clone();
+    let selection = context.selection();
+    let mut heads: Vec<usize> = selection.ranges().iter().map(|range| range.head).collect();
+    let furthest = if down { heads.last() } else { heads.first() };
+    let mut furthest = *furthest.expect("at least one range");
+    let text = context.buffer().text();
+    let mut across = column(text, furthest);
+    // On a line too short for the column the others are in, theirs counts.
+    if furthest == text.line_range(text.line_of(furthest)).end {
+        let others = heads.iter().map(|&head| column(text, head));
+        across = others.max().expect("at least one range").max(across);
+    }
+    for _ in 0..count.unsigned_abs() {
+        let line = text.line_of(furthest);
+        let target = line_from(text, &hidden, line, if down { 1 } else { -1 });
+        if target == line {
+            break;
+        }
+        furthest = at_column(text, target, across);
+        heads.push(furthest);
+    }
+    if heads.len() == selection.ranges().len() && count != 0 {
+        let edge = if down {
+            "End of buffer"
+        } else {
+            "Beginning of buffer"
+        };
+        return Err(CommandError(edge.to_owned()));
+    }
+    let main = heads.len() - 1;
+    select_cursors(context, heads, main)
+}
+
+/// Leaves only a cursor at each place, none of them selecting.
+fn select_cursors(
+    context: &mut Context<'_>,
+    heads: Vec<usize>,
+    main: usize,
+) -> Result<(), CommandError> {
+    context.window.mark_active = false;
+    let cursors = heads.into_iter().map(SelectionRange::cursor).collect();
+    context.select(Selection::new(cursors, main).expect("the main one is among them"))
+}
+
+fn add_cursor_below(context: &mut Context<'_>) -> Result<(), CommandError> {
+    add_cursors(context, true)
+}
+
+fn add_cursor_above(context: &mut Context<'_>) -> Result<(), CommandError> {
+    add_cursors(context, false)
+}
+
+/// Puts a cursor on every line of the region, at the main cursor's column.
+fn add_cursor_on_each_line(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let (lines, region) = chosen_lines(context);
+    if !region {
+        return Err(CommandError("Select the lines first".to_owned()));
+    }
+    let head = context.selection().primary().head;
+    let text = context.buffer().text();
+    let across = column(text, head);
+    let heads: Vec<usize> = lines
+        .iter()
+        .map(|&line| at_column(text, line, across))
+        .collect();
+    let here = text.line_of(head);
+    let main = lines.iter().take_while(|&&line| line < here).count();
+    let main = main.min(heads.len() - 1);
+    select_cursors(context, heads, main)
 }
 
 fn accept(context: &mut Context<'_>) -> Result<(), CommandError> {

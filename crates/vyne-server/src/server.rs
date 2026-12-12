@@ -1193,11 +1193,13 @@ impl Core {
                 window,
                 line,
                 column,
+                add,
             } => Ok(Event::Click {
                 session,
                 window: WindowId(window),
                 line,
                 column,
+                add,
             }),
             Request::Mouse {
                 window,

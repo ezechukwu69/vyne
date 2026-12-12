@@ -283,6 +283,7 @@ impl Mouse {
                             window: *window,
                             line: *line,
                             column,
+                            add: false,
                         }],
                         None => vec![Event::Focus(*window)],
                     }
@@ -298,6 +299,7 @@ impl Mouse {
                         window,
                         line: (y - top + lift) as u64,
                         column: (x - left) as u64,
+                        add: false,
                     }]
                 }
                 Some(Action::Choose { number, text }) => {
@@ -455,7 +457,8 @@ mod tests {
             [Event::Click {
                 window: 7,
                 line: 3,
-                column: 3
+                column: 3,
+                add: false
             }]
         ));
         let dragged = mouse.handle(&shared, Pointer::Drag, 30, 16);

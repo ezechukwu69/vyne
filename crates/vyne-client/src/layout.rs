@@ -896,6 +896,7 @@ mod tests {
             lines: lines.iter().map(|text| line(text)).collect(),
             cursor,
             selections: Vec::new(),
+            selected: 0,
             focused: true,
             offset: 0,
             highlights: Vec::new(),

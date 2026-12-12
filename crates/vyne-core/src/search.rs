@@ -94,6 +94,62 @@ pub fn find_in(
     }
 }
 
+/// Whether a character is part of a word, as names in programs are written.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The word at a place or ending there, as names in programs are written.
+pub fn word_around(text: &Text, at: usize) -> Option<Range<usize>> {
+    let line = text.line_range(text.line_of(at));
+    let before = text.slice(line.start..at)?;
+    let after = text.slice(at..line.end)?;
+    let start = before.trim_end_matches(in_word).len();
+    let end = after.len() - after.trim_start_matches(in_word).len();
+    let word = line.start + start..at + end;
+    (!word.is_empty()).then_some(word)
+}
+
+/// The stretches of `range` that hold `pattern` as it is written, at most `limit` of
+/// them, none over another: the first ones in order, or with `last` the last ones, from
+/// the end. Where `pattern` is a word and `words` is set, those inside a longer word
+/// are left out.
+///
+/// shortcut: copies the range, search in pieces if files of gigabytes are to be quick.
+pub fn occurrences(
+    text: &Text,
+    pattern: &str,
+    range: Range<usize>,
+    words: bool,
+    last: bool,
+    limit: usize,
+) -> Vec<Range<usize>> {
+    let Some(held) = text.slice(range.clone()).filter(|_| !pattern.is_empty()) else {
+        return Vec::new();
+    };
+    let words = words && pattern.chars().all(in_word);
+    let whole = |found: &Range<usize>| {
+        let before = text.prev_grapheme_boundary(found.start)..found.start;
+        let after = found.end..text.next_grapheme_boundary(found.end);
+        let part = |beside| {
+            text.slice(beside)
+                .is_some_and(|c| c.chars().all(in_word) && !c.is_empty())
+        };
+        !words || !(part(before) || part(after))
+    };
+    let placed = |(at, _)| range.start + at..range.start + at + pattern.len();
+    match last {
+        false => {
+            let found = held.match_indices(pattern).map(placed);
+            found.filter(whole).take(limit).collect()
+        }
+        true => {
+            let found = held.rmatch_indices(pattern).map(placed);
+            found.filter(whole).take(limit).collect()
+        }
+    }
+}
+
 /// A search command, as the editor is asked to carry it out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SearchOp {
@@ -402,5 +458,27 @@ impl SearchJob {
             }
         }
         Some(marked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_is_found_whole_and_other_text_anywhere() {
+        let text = Text::from("id ids id\nid_1 (id)");
+        let found = |pattern, words, last, limit| -> Vec<usize> {
+            let found = occurrences(&text, pattern, 0..text.len(), words, last, limit);
+            found.into_iter().map(|range| range.start).collect()
+        };
+        assert_eq!(found("id", true, false, 9), [0, 7, 16]);
+        assert_eq!(found("id", true, true, 1), [16]);
+        assert_eq!(found("id", false, false, 3), [0, 3, 7]);
+        // One that runs over the end of a line is found too.
+        assert_eq!(found("id\nid", false, false, 9), [7]);
+        assert_eq!(found("", false, false, 9), [0_usize; 0]);
+        assert_eq!(word_around(&text, 14), Some(10..14));
+        assert_eq!(word_around(&text, 15), None);
     }
 }

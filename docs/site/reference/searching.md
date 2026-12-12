@@ -141,3 +141,17 @@ Example:
 ```scheme
 (search-text cx (buffer-id cx (buffer-name cx)) "TODO" 0)
 ```
+
+## `text-matches`
+
+```scheme
+(text-matches cx text start end words limit)
+```
+
+Return where a text is between two positions of the buffer, each place as a list of its start and end, none over another. Capitals count, and a text may run over the ends of lines. With words true, a text that is a word is not found inside a longer one. There are at most as many as the limit, the first ones in order; with a negative limit, the last ones, from the end.
+
+Example:
+
+```scheme
+(text-matches cx "TODO" 0 (buffer-size cx) #t 100)
+```

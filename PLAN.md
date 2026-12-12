@@ -1001,6 +1001,12 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] Reverting a buffer: read its file again in place of its text, asking before
       unsaved changes are replaced (asked for by the owner on 2026-11-29) (done
       2026-11-29: [`C-x x g`](docs/site/editing.md#reverting))
+- [x] Several cursors made and used from the keyboard and the mouse (problem 8 of the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md); the
+      owner asked on 2026-12-12 for all ten to be fixed) (done 2026-12-12: [next,
+      previous, skipped and every match, lines above and below, the lines of the region,
+      Alt-click](docs/site/editing.md#several-cursors); every editing command acts at all
+      of them as one undo step, Evil's too; completion and renaming work at one)
 
 **Done when:** every function can be found and described from `C-h`, and one without a
 description or without an example that runs fails CI; choosing an entry of a help list,

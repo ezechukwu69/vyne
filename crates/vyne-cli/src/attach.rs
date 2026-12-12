@@ -562,6 +562,7 @@ mod tests {
                 }],
                 cursor: Position::default(),
                 selections: Vec::new(),
+                selected: 0,
                 focused: false,
                 offset: 0,
                 highlights: Vec::new(),

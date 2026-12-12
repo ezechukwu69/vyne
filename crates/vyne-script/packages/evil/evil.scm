@@ -50,7 +50,7 @@
 (define %evil-pending #f)       ; the operator waiting: (list name count keys-before)
 (define %evil-visual (hash))    ; buffer -> (list anchor linewise cursor), 'block after for a block
 (define %evil-register #f)      ; the register named for what comes next
-(define %evil-registers (hash)) ; name -> text
+(define %evil-registers (hash)) ; name -> text, or a list of what each cursor took
 (define %evil-macros (hash))    ; name -> keys
 (define %evil-recording #f)     ; (list name keys-before)
 (define %evil-last-macro #f)
@@ -84,6 +84,9 @@
 (define %evil-args (list))      ; the argument list: full paths
 (define %evil-arg 0)            ; where in it the file opened last is
 (define %evil-block-held #f)    ; the text a block gave last, which pastes as a block
+(define %evil-nth #f)           ; (list cursor cursors) while a command runs at each
+(define %evil-goals (list))     ; %evil-goal of each cursor
+(define %evil-on-block #f)      ; whether typing began on the lines of a block
 
 ;;; States
 
@@ -152,6 +155,115 @@
                 "wdired-mode-hook" "dired-mode-hook" "explorer-mode-hook" "help-mode-hook"
                 "server-changes-mode-hook" "git-change-mode-hook" "bookmark-list-mode-hook"
                 "evil-command-window-mode-hook" "diagnostics-mode-hook" "agenda-mode-hook"))
+
+;;; Several cursors
+
+;; What a command may leave changed, which each cursor's run is to find as it was.
+(define (%evil-held)
+  (list %evil-pending %evil-visual %evil-register %evil-registers %evil-then %evil-dot
+        %evil-inserting %evil-find %evil-goal %evil-jumps %evil-forward %evil-jump-number
+        %evil-line-before %evil-line-kept %evil-changes %evil-changed-at %evil-insert-from
+        %evil-insert-times %evil-once %evil-block-held))
+
+(define (%evil-hold! held)
+  (define (nth at) (list-ref held at))
+  (set! %evil-pending (nth 0))
+  (set! %evil-visual (nth 1))
+  (set! %evil-register (nth 2))
+  (set! %evil-registers (nth 3))
+  (set! %evil-then (nth 4))
+  (set! %evil-dot (nth 5))
+  (set! %evil-inserting (nth 6))
+  (set! %evil-find (nth 7))
+  (set! %evil-goal (nth 8))
+  (set! %evil-jumps (nth 9))
+  (set! %evil-forward (nth 10))
+  (set! %evil-jump-number (nth 11))
+  (set! %evil-line-before (nth 12))
+  (set! %evil-line-kept (nth 13))
+  (set! %evil-changes (nth 14))
+  (set! %evil-changed-at (nth 15))
+  (set! %evil-insert-from (nth 16))
+  (set! %evil-insert-times (nth 17))
+  (set! %evil-once (nth 18))
+  (set! %evil-block-held (nth 19)))
+
+(define (%evil-several? cx) (pair? (cdr (selections cx))))
+
+;; Runs the procedure of a command once for each cursor, as if it were the only one,
+;; and makes one change of what they all did. The main cursor's comes last, so what is
+;; kept for later commands is its, but that each has its own registers and columns.
+(define (%evil-each cx procedure)
+  (set! %evil-nth #f)
+  (if (or (not (%evil-several? cx)) (%evil-block cx))
+      (procedure cx)
+      (%evil-at-each cx procedure)))
+
+(define (%evil-at-each cx procedure)
+  (define held (%evil-held))
+  (define goals %evil-goals)
+  (define buffer (%evil-buffer cx))
+  (define main (primary-selection cx))
+  (define ranges (selections cx))
+  (define parts (%split-cursors cx))
+  (define visual
+    (and (equal? (%evil-state cx) "evil-visual-mode") (hash-try-get %evil-visual buffer)))
+  ;; What it left of its own: its registers, its column and where it began typing.
+  (define (run nth)
+    (define range (list-ref ranges nth))
+    (%evil-hold! held)
+    (set! %evil-nth (list nth (length parts)))
+    (when (and visual (not (= nth main)))
+      (set! %evil-visual
+            (hash-insert %evil-visual buffer (list (car range) (cadr visual) (cadr range)))))
+    (define kept (filter (lambda (goal) (and goal (equal? (cadr goal) (cadr range)))) goals))
+    (when (pair? kept) (set! %evil-goal (car kept)))
+    (procedure (list-ref parts nth))
+    (list nth %evil-registers %evil-goal %evil-insert-from))
+  (define others
+    (map run (filter (lambda (nth) (not (= nth main))) (%evil-numbers 0 (- (length parts) 1)))))
+  (define all
+    (sort (cons (run main) others) (lambda (one other) (< (car one) (car other)))))
+  (set! %evil-nth #f)
+  (set! %evil-registers (%evil-pieces (list-ref held 3) (map cadr all)))
+  (set! %evil-goals (map (lambda (one) (list-ref one 2)) all))
+  ;; What is typed is told by the first cursor, which no other moves.
+  (set! %evil-insert-from (list-ref (car all) 3))
+  (%join-cursors! cx parts))
+
+;; The registers after each cursor has had its own: one that any changed has a list of
+;; what each put there.
+(define (%evil-pieces before after)
+  (define (changed? key)
+    (pair? (filter (lambda (registers)
+                     (not (equal? (hash-try-get registers key) (hash-try-get before key))))
+                   after)))
+  (let loop ([keys (filter changed? (hash-keys->list (car (reverse after))))] [made before])
+    (if (null? keys)
+        made
+        (loop (cdr keys)
+              (hash-insert made (car keys)
+                           (map (lambda (registers)
+                                  (%evil-register-text (hash-try-get registers (car keys))))
+                                after))))))
+
+;; What a register holds for the cursor a command runs at: its own piece, if as many
+;; cursors took them, and otherwise all of them, a line each.
+(define (%evil-register-text held)
+  (cond
+    [(not (pair? held)) (or held "")]
+    [(and %evil-nth (= (cadr %evil-nth) (length held))) (list-ref held (car %evil-nth))]
+    [else
+     (let loop ([left (cdr held)] [text (car held)])
+       (if (null? left)
+           text
+           (loop (cdr left)
+                 (string-append text (if (ends-with? text "\n") "" "\n") (car left)))))]))
+
+;; Defines a command that acts at every cursor.
+(define (%evil-command name description example procedure)
+  (define-command name "evil" description example
+    (lambda (cx) (%evil-each cx procedure))))
 
 ;;; Places in the text
 
@@ -269,7 +381,7 @@
       (set! %evil-registers (hash-insert %evil-registers "0" text)))
     (when (and name (not (member name (list "+" "*" "\""))))
       (define key (string-downcase name))
-      (define before (or (hash-try-get %evil-registers key) ""))
+      (define before (%evil-register-text (hash-try-get %evil-registers key)))
       ;; A capital adds to the register.
       (set! %evil-registers
             (hash-insert %evil-registers key
@@ -280,7 +392,8 @@
   (define name %evil-register)
   (set! %evil-register #f)
   (if (and name (not (member name (list "+" "*" "\""))))
-      (hash-try-get %evil-registers (string-downcase name))
+      (let ([held (hash-try-get %evil-registers (string-downcase name))])
+        (and held (%evil-register-text held)))
       (let ([pieces (kill-ring-ref cx 0)])
         (and pieces (string-join pieces "\n")))))
 
@@ -389,7 +502,8 @@
 
 ;; Types on every line of a block at once.
 (define (%evil-block-insert cx positions)
-  (%evil-insert-each cx (if (null? positions) (list (%evil-point cx)) positions) #f))
+  (%evil-insert-each cx (if (null? positions) (list (%evil-point cx)) positions) #f)
+  (set! %evil-on-block #t))
 
 (define (%evil-block-apply cx operator)
   (define ranges (%evil-block-ranges cx))
@@ -480,6 +594,10 @@
      (%evil-block-insert
       cx
       (map (lambda (range) (if after (cadr range) (car range))) (%evil-block-ranges cx)))]
+    ;; Or where each of several selections is.
+    [(%evil-several? cx)
+     (define ranges (%evil-match-ranges cx))
+     (%evil-insert-each cx (map (if after cadr car) ranges) #f)]
     [else (message! cx "Select a block with C-v first")]))
 
 (define-command "evil-block-insert" "evil" "Type before the block on each of its lines."
@@ -599,11 +717,11 @@
      (when found (%evil-move cx (car found)))]))
 
 (define (%evil-motion name description example motion)
-  (define-command name "evil" description example (lambda (cx) (%evil-go cx motion))))
+  (%evil-command name description example (lambda (cx) (%evil-go cx motion))))
 
 ;; A motion that C-o comes back from.
 (define (%evil-jump-motion name description example motion)
-  (define-command name "evil" description example
+  (%evil-command name description example
     (lambda (cx)
       (unless (equal? (%evil-state cx) "evil-operator-mode") (%evil-leaving cx))
       (%evil-go cx motion))))
@@ -725,7 +843,7 @@
        %evil-pending
        (equal? (car %evil-pending) operator)))
 
-(define-command "evil-forward-word" "evil" "Move to the start of the next word." "w"
+(%evil-command "evil-forward-word" "Move to the start of the next word." "w"
   (lambda (cx)
     ;; The second w of gww takes the line.
     (if (%evil-pending? cx "format-keep")
@@ -880,13 +998,13 @@
             (lambda (cx point total given)
               (motion cx point (* total (or count 1)) given))))
 
-(define-command "evil-find-char" "evil" "Move to a character further along the line." "f x"
+(%evil-command "evil-find-char" "Move to a character further along the line." "f x"
   (lambda (cx) (%evil-ask-find cx "f")))
-(define-command "evil-till-char" "evil" "Move to just before a character further along the line." "t x"
+(%evil-command "evil-till-char" "Move to just before a character further along the line." "t x"
   (lambda (cx) (%evil-ask-find cx "t")))
-(define-command "evil-find-char-backward" "evil" "Move back to a character on the line." "F x"
+(%evil-command "evil-find-char-backward" "Move back to a character on the line." "F x"
   (lambda (cx) (%evil-ask-find cx "F")))
-(define-command "evil-till-char-backward" "evil" "Move back to just after a character on the line." "T x"
+(%evil-command "evil-till-char-backward" "Move back to just after a character on the line." "T x"
   (lambda (cx) (%evil-ask-find cx "T")))
 
 (define (%evil-reversed kind)
@@ -1372,7 +1490,7 @@
      (%evil-enter cx "evil-operator-mode")]))
 
 (define (%evil-operator-command name operator keys example description)
-  (define-command name "evil" description example
+  (%evil-command name description example
     (lambda (cx) (%evil-operator cx operator keys))))
 
 (%evil-operator-command "evil-delete" "delete" 1 "d d"
@@ -1404,7 +1522,7 @@
 (%evil-operator-command "evil-filter" "filter" 1 "! ! C-g"
                         "Ask for a command and put what it prints in place of the lines the motion after it covers.")
 
-(define-command "evil-format-again" "evil" "Fill the line, as the second q of g q q." "g q q"
+(%evil-command "evil-format-again" "Fill the line, as the second q of g q q." "g q q"
   (lambda (cx)
     (if (%evil-pending? cx "format")
         (%evil-operator cx "format" 1)
@@ -1547,10 +1665,10 @@
         (%evil-select cx start (list-ref found 2) (max start last))]
        [else void]))))
 
-(define-command "evil-inner-object" "evil"
+(%evil-command "evil-inner-object"
   "Take what is within the word, quotes, brackets, paragraph, function or class named next." "d i w"
   (lambda (cx) (%evil-take-object cx #f)))
-(define-command "evil-outer-object" "evil"
+(%evil-command "evil-outer-object"
   "Take the whole of the word, quotes, brackets, paragraph, function or class named next." "d a w"
   (lambda (cx) (%evil-take-object cx #t)))
 
@@ -1568,12 +1686,13 @@
     (join-undo! cx #t)
     (set! %evil-inserting (and (not (replaying-keys? cx)) before)))
   (set! %evil-once #f)
+  (set! %evil-on-block #f)
   (set! %evil-insert-from (list (%evil-buffer cx) position))
   (set! %evil-insert-times #f)
   (%evil-enter cx "evil-insert-mode"))
 
 (define (%evil-insert-command name description example place)
-  (define-command name "evil" description example
+  (%evil-command name description example
     (lambda (cx)
       (define before (%evil-before cx 1))
       (%evil-insert cx (place cx (%evil-point cx)) before)
@@ -1592,7 +1711,7 @@
 (define (%evil-indentation cx line)
   (buffer-substring cx (line-start cx line) (%evil-first-nonblank cx line)))
 
-(define-command "evil-open-below" "evil" "Start a line below this one and type on it." "o ESC"
+(%evil-command "evil-open-below" "Start a line below this one and type on it." "o ESC"
   (lambda (cx)
     (define before (%evil-before cx 1))
     (define line (line-at cx (%evil-point cx)))
@@ -1603,7 +1722,7 @@
     (%evil-insert cx at before)
     (set! %evil-insert-times (list (%evil-count cx) #t))))
 
-(define-command "evil-open-above" "evil" "Start a line above this one and type on it." "O ESC"
+(%evil-command "evil-open-above" "Start a line above this one and type on it." "O ESC"
   (lambda (cx)
     (define before (%evil-before cx 1))
     (define line (line-at cx (%evil-point cx)))
@@ -1618,7 +1737,7 @@
   (define end (%evil-eol cx point))
   (%evil-times count (lambda (at) (if (< at end) (next-grapheme cx at) at)) point))
 
-(define-command "evil-substitute" "evil" "Delete the character at the cursor and type in its place."
+(%evil-command "evil-substitute" "Delete the character at the cursor and type in its place."
   "s ESC"
   (lambda (cx)
     (define point (%evil-point cx))
@@ -1626,7 +1745,7 @@
         (%evil-operator cx "change" 1)
         (%evil-change cx point (%evil-ahead cx point (%evil-count cx)) #f (%evil-before cx 1)))))
 
-(define-command "evil-substitute-line" "evil" "Delete the line's text and type in its place." "S ESC"
+(%evil-command "evil-substitute-line" "Delete the line's text and type in its place." "S ESC"
   (lambda (cx) (%evil-on-lines cx "change" (%evil-count cx) (%evil-before cx 1))))
 
 (define (%evil-to-end cx operator)
@@ -1634,16 +1753,16 @@
   (define line (%evil-line-within cx (+ (line-at cx point) (- (%evil-count cx) 1))))
   (%evil-apply cx operator point (line-end cx line) #f (%evil-before cx 1)))
 
-(define-command "evil-delete-to-end" "evil" "Delete to the end of the line." "D"
+(%evil-command "evil-delete-to-end" "Delete to the end of the line." "D"
   (lambda (cx) (%evil-to-end cx "delete")))
-(define-command "evil-change-to-end" "evil" "Delete to the end of the line and type there." "C ESC"
+(%evil-command "evil-change-to-end" "Delete to the end of the line and type there." "C ESC"
   (lambda (cx) (%evil-to-end cx "change")))
-(define-command "evil-yank-line" "evil" "Copy the line." "M-x e v i l - y a n k - l i n e RET"
+(%evil-command "evil-yank-line" "Copy the line." "M-x e v i l - y a n k - l i n e RET"
   (lambda (cx) (%evil-on-lines cx "yank" (%evil-count cx) #f)))
-(define-command "evil-yank-to-end" "evil" "Copy to the end of the line." "Y"
+(%evil-command "evil-yank-to-end" "Copy to the end of the line." "Y"
   (lambda (cx) (%evil-to-end cx "yank")))
 
-(define-command "evil-delete-char" "evil" "Delete the character at the cursor." "x"
+(%evil-command "evil-delete-char" "Delete the character at the cursor." "x"
   (lambda (cx)
     (define point (%evil-point cx))
     (cond
@@ -1653,7 +1772,7 @@
        (%evil-delete cx point (%evil-ahead cx point (%evil-count cx)) #f)
        (%evil-keep cx before)])))
 
-(define-command "evil-delete-char-backward" "evil" "Delete the character before the cursor." "X"
+(%evil-command "evil-delete-char-backward" "Delete the character before the cursor." "X"
   (lambda (cx)
     (define point (%evil-point cx))
     (define start (%evil-bol cx point))
@@ -1668,7 +1787,7 @@
       (%evil-go-to cx from)
       (%evil-keep cx before))))
 
-(define-command "evil-replace-char" "evil" "Put the character typed next in place of the one at the cursor."
+(%evil-command "evil-replace-char" "Put the character typed next in place of the one at the cursor."
   "r x"
   (lambda (cx)
     (define count (%evil-count cx))
@@ -1689,7 +1808,7 @@
          (%evil-go-to cx at)
          (%evil-keep cx before))))))
 
-(define-command "evil-invert-char" "evil" "Change the case of the character at the cursor and move on." "~"
+(%evil-command "evil-invert-char" "Change the case of the character at the cursor and move on." "~"
   (lambda (cx)
     (define point (%evil-point cx))
     (cond
@@ -1744,9 +1863,9 @@
      (define last (%evil-line-within cx (+ line (max 1 (- (%evil-count cx) 1)))))
      (%evil-join-lines cx line last spaced (%evil-before cx (if spaced 1 2)))]))
 
-(define-command "evil-join" "evil" "Join the line below onto this one, with one space between." "J"
+(%evil-command "evil-join" "Join the line below onto this one, with one space between." "J"
   (lambda (cx) (%evil-join cx #t)))
-(define-command "evil-join-bare" "evil" "Join the line below onto this one as it is." "g J"
+(%evil-command "evil-join-bare" "Join the line below onto this one as it is." "g J"
   (lambda (cx) (%evil-join cx #f)))
 
 ;;; Pasting
@@ -1828,16 +1947,16 @@
            (put size size inserted (+ size 1 (blanks text)))])
         (%evil-keep cx before)])]))
 
-(define-command "evil-paste-after" "evil" "Put in what was last deleted or copied, after the cursor."
+(%evil-command "evil-paste-after" "Put in what was last deleted or copied, after the cursor."
   "y y p"
   (lambda (cx) (%evil-paste cx #t #f)))
-(define-command "evil-paste-before" "evil" "Put in what was last deleted or copied, before the cursor."
+(%evil-command "evil-paste-before" "Put in what was last deleted or copied, before the cursor."
   "y y P"
   (lambda (cx) (%evil-paste cx #f #f)))
-(define-command "evil-paste-after-past" "evil"
+(%evil-command "evil-paste-after-past"
   "Put in what was last deleted or copied after the cursor, which goes after it." "y y g p"
   (lambda (cx) (%evil-paste cx #t #t)))
-(define-command "evil-paste-before-past" "evil"
+(%evil-command "evil-paste-before-past"
   "Put in what was last deleted or copied before the cursor, which goes after it." "y y g P"
   (lambda (cx) (%evil-paste cx #f #t)))
 (command-reads-clipboard! "evil-paste-after-past")
@@ -1938,7 +2057,7 @@
                                             (string-append macro " "))))]
       [else (message! cx "No macro has been recorded")])))
 
-(define-command "evil-take-key" "evil"
+(%evil-command "evil-take-key"
   "Take the key a command of Evil's asked for." "M-x e v i l - t a k e - k e y RET"
   (lambda (cx)
     (define data (command-data cx))
@@ -1962,12 +2081,12 @@
      (%evil-leave cx)]
     [else (%evil-select cx (if visual (car visual) point) linewise point)]))
 
-(define-command "evil-visual" "evil" "Select character by character, or stop selecting." "v ESC"
+(%evil-command "evil-visual" "Select character by character, or stop selecting." "v ESC"
   (lambda (cx) (%evil-visual-key cx #f)))
-(define-command "evil-visual-line" "evil" "Select whole lines, or stop selecting." "V ESC"
+(%evil-command "evil-visual-line" "Select whole lines, or stop selecting." "V ESC"
   (lambda (cx) (%evil-visual-key cx #t)))
 
-(define-command "evil-exchange-ends" "evil" "Move the cursor to the other end of what is selected."
+(%evil-command "evil-exchange-ends" "Move the cursor to the other end of what is selected."
   "v o ESC"
   (lambda (cx)
     (define buffer (%evil-buffer cx))
@@ -1980,14 +2099,18 @@
   (%evil-go-to cx (%evil-clamp cx (%evil-cursor cx)))
   (%evil-enter cx "evil-normal-mode"))
 
-(define-command "evil-escape" "evil" "Give up an operator or a selection." "ESC"
+(define-command "evil-escape" "evil"
+  "Give up an operator or a selection, and with nothing to give up leave only the main one of several cursors."
+  "ESC"
   (lambda (cx)
     (define state (%evil-state cx))
     (set! %evil-then #f)
     (cond
       [(equal? state "evil-operator-mode") (%evil-abandon cx)]
-      [(equal? state "evil-visual-mode") (%evil-leave cx)]
-      [else (set! %evil-register #f)])))
+      [(equal? state "evil-visual-mode") (%evil-each cx %evil-leave)]
+      [else
+       (set! %evil-register #f)
+       (when (%evil-several? cx) (%evil-go-to cx (%evil-point cx)))])))
 
 ;; What has been typed since typing began, up to the cursor.
 (define (%evil-typed-since cx point)
@@ -2011,30 +2134,74 @@
 
 (define-command "evil-leave-insert" "evil" "Leave insert state for normal state." "i ESC"
   (lambda (cx)
-    (define point (%evil-point cx))
-    (define typed (%evil-typed-since cx point))
+    ;; Every cursor has typed the same, and the first one's place is sure. One cursor is
+    ;; left after typing on the lines of a block.
+    (define typed (%evil-typed-since cx (cadr (car (selections cx)))))
     (define more (%evil-copies cx typed))
-    (define end (+ point (text-size cx more)))
-    (unless (equal? typed "") (set! %evil-inserted typed))
-    (set-marker! cx "evil-mark-^" end)
-    (cond
-      [(not (equal? more ""))
-       (define length (string-length more))
-       (set! %evil-changed-at (- end (text-size cx (substring more (- length 1) length))))
-       (replace! cx point point more)
-       (%evil-go-to cx %evil-changed-at)]
-      [(> point (%evil-bol cx point))
-       (set! %evil-changed-at (previous-grapheme cx point))
-       (%evil-go-to cx %evil-changed-at)]
-      [else
-       ;; One cursor again, after typing on the lines of a block.
-       (set! %evil-changed-at point)
-       (%evil-go-to cx point)])
-    (set! %evil-insert-from #f)
-    (set! %evil-insert-times #f)
-    (join-undo! cx #f)
-    (%evil-keep cx %evil-inserting)
-    (set! %evil-inserting #f)
+    (define (leave cx) (%evil-leave-typing cx typed more))
+    (if %evil-on-block (leave cx) (%evil-each cx leave))))
+
+(define (%evil-leave-typing cx typed more)
+  (define point (%evil-point cx))
+  (define end (+ point (text-size cx more)))
+  (unless (equal? typed "") (set! %evil-inserted typed))
+  (set-marker! cx "evil-mark-^" end)
+  (cond
+    [(not (equal? more ""))
+     (define length (string-length more))
+     (set! %evil-changed-at (- end (text-size cx (substring more (- length 1) length))))
+     (replace! cx point point more)
+     (%evil-go-to cx %evil-changed-at)]
+    [(> point (%evil-bol cx point))
+     (set! %evil-changed-at (previous-grapheme cx point))
+     (%evil-go-to cx %evil-changed-at)]
+    [else
+     (set! %evil-changed-at point)
+     (%evil-go-to cx point)])
+  (set! %evil-insert-from #f)
+  (set! %evil-insert-times #f)
+  (join-undo! cx #f)
+  (%evil-keep cx %evil-inserting)
+  (set! %evil-inserting #f)
+  (%evil-enter cx "evil-normal-mode"))
+
+;; The commands that select matches work on characters, where visual state's selections
+;; take the one at the cursor too.
+(define (%evil-match-ranges cx)
+  (if (equal? (%evil-state cx) "evil-visual-mode")
+      (map (lambda (range)
+             (list (apply min range) (next-grapheme cx (apply max range))))
+           (selections cx))
+      (%selected-ranges cx)))
+
+(define (%evil-take-matches cx ranges main)
+  (define state (%evil-state cx))
+  (cond
+    [(member state (list "evil-normal-mode" "evil-visual-mode" "evil-motion-mode"))
+     (define shown
+       (map (lambda (range) (list (car range) (previous-grapheme cx (cadr range)))) ranges))
+     (define chosen (list-ref shown main))
+     (set! %evil-visual
+           (hash-insert %evil-visual (%evil-buffer cx) (list (car chosen) #f (cadr chosen))))
+     (%select-ranges cx shown main)
+     (unless (equal? state "evil-visual-mode") (%evil-enter cx "evil-visual-mode"))]
+    [else (%select-ranges cx ranges main)]))
+
+(define-command "evil-cursor-on-each-line" "evil"
+  "Put a cursor on every line that is selected, in the column of the cursor."
+  "i a RET b ESC V k C-x c l"
+  (lambda (cx)
+    (define chosen (%evil-selected cx))
+    (define point (%evil-cursor cx))
+    (define column (%evil-column cx point))
+    (define first (line-at cx (car chosen)))
+    (define lines (%evil-numbers first (line-at cx (%evil-selected-last cx chosen))))
+    (%select-ranges cx
+                    (map (lambda (line)
+                           (define at (%evil-clamp cx (%evil-at-column cx line column)))
+                           (list at at))
+                         lines)
+                    (- (line-at cx point) first))
     (%evil-enter cx "evil-normal-mode")))
 
 (define-command "evil-cancel" "evil"
@@ -2090,7 +2257,10 @@
 (add-hook! 'evil-load-hook "evil"
            (lambda (cx) (when (setting 'evil) (%evil-everywhere cx #t))))
 (add-hook! 'evil-unload-hook "evil"
-           (lambda (cx) (%evil-everywhere cx #f)))
+           (lambda (cx)
+             (%match-selecting! #f #f)
+             (%evil-everywhere cx #f)))
+(%match-selecting! %evil-match-ranges %evil-take-matches)
 
 ;;; More motions
 
@@ -2451,7 +2621,7 @@
     (define place (marker-position cx "evil-mark-^"))
     (%evil-insert cx (or place (%evil-point cx)) before)))
 
-(define-command "evil-insert-start" "evil" "Type at the very start of the line." "g I ESC"
+(%evil-command "evil-insert-start" "Type at the very start of the line." "g I ESC"
   (lambda (cx)
     (define before (%evil-before cx 2))
     (%evil-insert cx (%evil-bol cx (%evil-point cx)) before)))
@@ -2463,7 +2633,7 @@
   (%evil-apply cx operator (car chosen) (%evil-selected-last cx chosen) #t #f))
 
 (define (%evil-selected-lines name operator description example)
-  (define-command name "evil" description example
+  (%evil-command name description example
     (lambda (cx) (%evil-on-selected-lines cx operator))))
 
 (%evil-selected-lines "evil-change-lines" "change"
@@ -2479,7 +2649,7 @@
               (cons (if (equal? (%evil-char cx at) "\n") "\n" typed) made))
         (apply string-append (reverse made)))))
 
-(define-command "evil-replace-selection" "evil"
+(%evil-command "evil-replace-selection"
   "Put the character typed next in place of each that is selected." "v r x"
   (lambda (cx)
     (%evil-read
@@ -2537,13 +2707,15 @@
   (lambda (cx)
     (define before (%evil-before cx 1))
     (join-undo! cx #t)
+    ;; It types over at one cursor only.
+    (%evil-go-to cx (%evil-point cx))
     (set! %evil-replaced (list))
     (%evil-enter cx "evil-replace-mode")
     (%evil-read cx (%evil-overtype cx before))))
 
 ;;; Numbers and empty lines
 
-(define-command "evil-increment" "evil" "Add one, or as much as a number says, to the number at or after the cursor."
+(%evil-command "evil-increment" "Add one, or as much as a number says, to the number at or after the cursor."
   "i 1 ESC C-a"
   (lambda (cx)
     (define point (%evil-point cx))
@@ -2566,14 +2738,14 @@
        (%evil-keep cx before)]
       [else (message! cx "No number on the line")])))
 
-(define-command "evil-blank-below" "evil" "Put an empty line below the cursor's." "] SPC"
+(%evil-command "evil-blank-below" "Put an empty line below the cursor's." "] SPC"
   (lambda (cx)
     (define point (%evil-point cx))
     (define end (%evil-eol cx point))
     (replace! cx end end (%evil-repeated (%evil-count cx) "\n"))
     (%evil-go-to cx point)))
 
-(define-command "evil-blank-above" "evil" "Put an empty line above the cursor's." "[ SPC"
+(%evil-command "evil-blank-above" "Put an empty line above the cursor's." "[ SPC"
   (lambda (cx)
     (define point (%evil-point cx))
     (define start (%evil-bol cx point))
@@ -2690,7 +2862,7 @@
     (replace! cx to point "")
     (%evil-go-to cx to)))
 
-(define-command "evil-delete-word-before" "evil" "Delete the word before the cursor." "i C-w ESC"
+(%evil-command "evil-delete-word-before" "Delete the word before the cursor." "i C-w ESC"
   (lambda (cx)
     (define point (%evil-point cx))
     (define start (%evil-bol cx point))
@@ -2699,7 +2871,7 @@
       [(> point 0) (%evil-delete-back cx (previous-grapheme cx point))]
       [else void])))
 
-(define-command "evil-delete-line-before" "evil"
+(%evil-command "evil-delete-line-before"
   "Delete what is before the cursor on its line, its indentation last." "i C-u ESC"
   (lambda (cx)
     (define point (%evil-point cx))
@@ -2711,7 +2883,7 @@
       [(> point 0) (%evil-delete-back cx (previous-grapheme cx point))]
       [else void])))
 
-(define-command "evil-insert-indent" "evil" "Indent the line by one step as you type." "i C-t ESC"
+(%evil-command "evil-insert-indent" "Indent the line by one step as you type." "i C-t ESC"
   (lambda (cx)
     (define point (%evil-point cx))
     (define unit (buffer-setting cx 'indent-unit))
@@ -2719,7 +2891,7 @@
     (replace! cx start start unit)
     (%evil-go-to cx (+ point (text-size cx unit)))))
 
-(define-command "evil-insert-outdent" "evil" "Take a step of indentation from the line as you type."
+(%evil-command "evil-insert-outdent" "Take a step of indentation from the line as you type."
   "i C-d ESC"
   (lambda (cx)
     (define point (%evil-point cx))
@@ -2734,7 +2906,7 @@
   (replace! cx point point text)
   (%evil-go-to cx (+ point (text-size cx text))))
 
-(define-command "evil-insert-register" "evil" "Type what the register named next holds."
+(%evil-command "evil-insert-register" "Type what the register named next holds."
   "i a ESC y y i C-r \" ESC"
   (lambda (cx)
     (%evil-read cx
@@ -2756,9 +2928,9 @@
     (when (< at (line-end cx line))
       (%evil-type cx (%evil-char cx at)))))
 
-(define-command "evil-copy-above" "evil" "Type the character above the cursor." "i C-y ESC"
+(%evil-command "evil-copy-above" "Type the character above the cursor." "i C-y ESC"
   (lambda (cx) (%evil-copy-from cx -1)))
-(define-command "evil-copy-below" "evil" "Type the character below the cursor." "i C-e ESC"
+(%evil-command "evil-copy-below" "Type the character below the cursor." "i C-e ESC"
   (lambda (cx) (%evil-copy-from cx 1)))
 (command-reads-clipboard! "evil-insert-register")
 
@@ -4702,7 +4874,8 @@
                 (list "C" "evil-change-lines") (list "X" "evil-delete-lines")
                 (list "D" "evil-delete-lines") (list "Y" "evil-yank-lines")
                 (list "*" "evil-search-selection-forward")
-                (list "#" "evil-search-selection-backward") (list "@" "evil-play-macro")))
+                (list "#" "evil-search-selection-backward") (list "@" "evil-play-macro")
+                (list "C-x c l" "evil-cursor-on-each-line")))
 
 (for-each (lambda (digit)
             (%evil-bind %evil-reading digit "digit-argument"))

@@ -101,7 +101,7 @@ pub use history::Author;
 pub use ignore::{Listing, Pattern, patterns, walk};
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
-pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
+pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing, joined_pieces};
 pub use language::{
     Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Finding,
     Forward, InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated,
@@ -133,7 +133,7 @@ pub use script::{
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
-    find_in,
+    find_in, occurrences, word_around,
 };
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;

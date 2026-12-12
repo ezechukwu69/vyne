@@ -70,6 +70,12 @@ helpers! {
     Context::search_text => "search-text", "searching", "cx id text from",
         "Return where a text first is, at or after a position, in the buffer of a number as it was when the command began, as a list of its start and end, or #f if it is not found. Capitals count. For the buffer shown, give (buffer-id cx (buffer-name cx)).",
         "(search-text cx (buffer-id cx (buffer-name cx)) \"TODO\" 0)";
+    Context::text_matches => "text-matches", "searching", "cx text start end words limit",
+        "Return where a text is between two positions of the buffer, each place as a list of its start and end, none over another. Capitals count, and a text may run over the ends of lines. With words true, a text that is a word is not found inside a longer one. There are at most as many as the limit, the first ones in order; with a negative limit, the last ones, from the end.",
+        "(text-matches cx \"TODO\" 0 (buffer-size cx) #t 100)";
+    Context::word_at => "word-at", "buffers", "cx position",
+        "Return the start and end of the word at a position or ending there, or #f if there is none. A word is letters, digits and _, as names in programs are.",
+        "(word-at cx 0)";
     Context::search_regexp => "search-regexp", "searching", "cx id pattern from",
         "As search-text, for the first stretch that a regular expression matches. A pattern that cannot be read is an error.",
         "(search-regexp cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 0)";
@@ -460,6 +466,12 @@ helpers! {
     Context::select_window_beside => "select-window-beside!", "windows", "cx side",
         "Give the keyboard, after the command ends, to the window on a side of the one that has it: \"left\", \"right\", \"above\" or \"below\". With none there, nothing happens.",
         "(select-window-beside! cx \"left\")";
+    Context::split_cursors => "%split-cursors", "internal", "cx",
+        "Return a context for each selection, in order, in which it is the only one: for running a command written for one cursor at every cursor. %join-cursors! does what was done in them.",
+        "(length (%split-cursors cx))";
+    Context::join_cursors => "%join-cursors!", "internal", "cx contexts",
+        "Do what was done in the contexts %split-cursors gave: every edit, as one change, with every selection, what was killed as a piece each, and of the rest what was done in the main selection's. Where two would change the same text, the first does.",
+        "(%join-cursors! cx (%split-cursors cx))";
     Context::set_marker => "set-marker!", "selections", "cx name position",
         "Keep a position of the buffer by a name, given in the text as it is after the command's edits. It moves as the text before it changes, until the buffer is closed or the name is given another. A buffer keeps at most 1024.",
         "(set-marker! cx \"here\" 0)";

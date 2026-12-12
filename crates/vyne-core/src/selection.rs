@@ -115,6 +115,27 @@ impl Selection {
         self.primary
     }
 
+    /// With one more cursor, the primary one, at `at`, or without the range that holds
+    /// that place if it is not the only one.
+    pub(crate) fn toggled(&self, at: usize) -> Self {
+        let mut ranges = self.ranges.clone();
+        let held = ranges.iter().position(|r| r.start() <= at && at <= r.end());
+        match held {
+            Some(held) if ranges.len() > 1 => {
+                ranges.remove(held);
+                let primary = self.primary - usize::from(self.primary > held);
+                let primary = primary.min(ranges.len() - 1);
+                Self { ranges, primary }
+            }
+            Some(_) => self.clone(),
+            None => {
+                ranges.push(SelectionRange::cursor(at));
+                let last = ranges.len() - 1;
+                Self::new(ranges, last).expect("the last is one of them")
+            }
+        }
+    }
+
     /// Whether every end is within `text` and between characters.
     pub fn fits(&self, text: &Text) -> bool {
         self.ranges
@@ -127,5 +148,21 @@ impl Selection {
     pub fn map(&self, changes: &ChangeSet, assoc: Assoc) -> Self {
         let ranges = self.ranges.iter().map(|r| r.map(changes, assoc)).collect();
         Self::new(ranges, self.primary).expect("mapping keeps every range")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_given_a_cursor_or_loses_the_one_on_it() {
+        let one = Selection::cursor(5);
+        let two = one.toggled(2);
+        assert_eq!((two.ranges().len(), two.primary().head), (2, 2));
+        // The only one stays, and the primary one is never lost track of.
+        assert_eq!(two.toggled(2).primary().head, 5);
+        assert_eq!(two.toggled(5).primary().head, 2);
+        assert_eq!(two.toggled(5).toggled(2).ranges().len(), 1);
     }
 }

@@ -14,6 +14,18 @@ pub const KILL_BYTES: usize = 16 * 1024 * 1024;
 /// One kill: a piece for each cursor that killed, in buffer order.
 pub type Kill = Arc<[String]>;
 
+/// The pieces as one text, each beginning a line.
+pub fn joined_pieces(pieces: &[String]) -> String {
+    let mut text = String::new();
+    for (at, piece) in pieces.iter().enumerate() {
+        if at > 0 && !pieces[at - 1].ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(piece);
+    }
+    text
+}
+
 /// How killed text joins the newest entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Join {

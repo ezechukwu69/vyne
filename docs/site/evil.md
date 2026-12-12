@@ -177,6 +177,22 @@ of a line that ends inside the block. Columns count characters, so tabs and wide
 characters put a block out of line on screen. There is no block to the lines' ends
 (`$`).
 
+## Several cursors
+
+`M-n` `M-p` `M-N` `C-x c a` `C-x c r` `C-M-n` `C-M-p` `C-x c l` and Alt-click make
+[several cursors](editing.md#several-cursors) in every state. Those that select matches
+go to visual state, so `M-n M-n c` and the new name changes three places. With several
+selections `I` and `A` type before or after each.
+
+Motions, operators, text objects, `x r ~ J p P s S C D Y o O v V`, the insert commands,
+`.` and macros act at every cursor, as one change. Each cursor keeps its own part of what
+a register holds, and pastes it if as many cursors paste; otherwise all the parts are
+pasted, a line each.
+
+`ESC` in insert or visual state keeps the cursors, and in normal state leaves the main
+one. `R`, `:`, `/` and jumps to a mark or a line work at the main one, or leave one
+cursor, and so does typing on the lines of a [block](#blocks) once it is over.
+
 ## Insert and replace state
 
 | Keys | Does |

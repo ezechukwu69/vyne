@@ -2033,6 +2033,7 @@ fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
         window,
         line: 0,
         column: 1,
+        add: false,
     });
     a.settle();
     assert!(a.view.as_ref().unwrap().prompt.is_none());
@@ -2040,6 +2041,7 @@ fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
         window,
         line: 0,
         column: 8,
+        add: false,
     });
     let prompt = prompted(&mut a);
     assert!(

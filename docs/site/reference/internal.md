@@ -2125,6 +2125,20 @@ Example:
 (%install-wanted-grammars cx)
 ```
 
+## `%join-cursors!`
+
+```scheme
+(%join-cursors! cx contexts)
+```
+
+Do what was done in the contexts %split-cursors gave: every edit, as one change, with every selection, what was killed as a piece each, and of the rest what was done in the main selection's. Where two would change the same text, the first does.
+
+Example:
+
+```scheme
+(%join-cursors! cx (%split-cursors cx))
+```
+
 ## `%joined`
 
 ```scheme
@@ -4784,6 +4798,20 @@ Example:
 
 ```scheme
 (%spell-suggest "en_US" "quik")
+```
+
+## `%split-cursors`
+
+```scheme
+(%split-cursors cx)
+```
+
+Return a context for each selection, in order, in which it is the only one: for running a command written for one cursor at every cursor. %join-cursors! does what was done in them.
+
+Example:
+
+```scheme
+(length (%split-cursors cx))
 ```
 
 ## `%stretches`

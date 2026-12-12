@@ -506,12 +506,13 @@ pub enum Event {
         line: u64,
     },
     /// A session clicked in the text of one of its windows, at a line counted from
-    /// zero and a column in bytes of it.
+    /// zero and a column in bytes of it, perhaps to have a cursor more there.
     Click {
         session: SessionId,
         window: WindowId,
         line: u64,
         column: u64,
+        add: bool,
     },
     /// What the mouse did over a terminal window after a click in it.
     TerminalMouse {
@@ -1271,8 +1272,9 @@ pub(crate) enum Input {
     Workspace(WorkspaceId),
     /// What is offered beside a line of a window clicked: the window and the line.
     Lens(WindowId, u64),
-    /// A place in the text of a window clicked: the window, the line and the column.
-    Click(WindowId, u64, u64),
+    /// A place in the text of a window clicked: the window, the line and the column,
+    /// and whether it is to have a cursor beside those there are.
+    Click(WindowId, u64, u64, bool),
     /// An element of a surface used: the window, the surface, the element, what
     /// happened and the key of the row it happened to.
     Ui(WindowId, u64, u64, String, String),
@@ -2628,7 +2630,8 @@ impl Editor {
                 window,
                 line,
                 column,
-            } => self.input(session, Input::Click(window, line, column), effects),
+                add,
+            } => self.input(session, Input::Click(window, line, column, add), effects),
             Event::TerminalMouse {
                 session,
                 window,
@@ -3325,13 +3328,16 @@ impl Editor {
                 let line = [line.to_string()];
                 self.run(session, RUN_LENS, Asked::About(&line), effects);
             }
-            Input::Click(window, line, column) => {
+            Input::Click(window, line, column, add) => {
                 self.focus_window(session, window);
                 // In a terminal the place is a row and a column of cells.
                 if self.terminal_click(session, line, column, effects) {
                     return;
                 }
-                self.click_text(session, window, line, column);
+                self.click_text(session, window, (line, column), add);
+                if add {
+                    return;
+                }
                 let shown = self
                     .sessions
                     .get(&session)

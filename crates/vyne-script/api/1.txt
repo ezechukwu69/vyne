@@ -1,6 +1,11 @@
 # What version 1 of Vyne's Scheme interface keeps. Names are only added.
 # See docs/decisions/0012-api-stability.md.
 command ada-mode
+command add-cursor-above
+command add-cursor-below
+command add-cursor-on-each-line
+command add-next-match
+command add-previous-match
 command adl-mode
 command agda-mode
 command agenda
@@ -322,6 +327,7 @@ command evil-command-window-run
 command evil-comment
 command evil-copy-above
 command evil-copy-below
+command evil-cursor-on-each-line
 command evil-delete
 command evil-delete-char
 command evil-delete-char-backward
@@ -945,6 +951,7 @@ command scheme-mode
 command scroll-down-command
 command scroll-up-command
 command scss-mode
+command select-all-matches
 command select-around
 command select-around-class
 command select-around-comment
@@ -954,6 +961,7 @@ command select-inner-class
 command select-inner-comment
 command select-inner-function
 command select-linked-names
+command select-matches-in-region
 command self-insert-command
 command server-changes-mode
 command set-mark-command
@@ -965,6 +973,7 @@ command show-change
 command show-moniker
 command shrink-window-horizontally
 command signature-help
+command skip-match
 command slang-mode
 command slint-mode
 command slisp-mode
@@ -2130,6 +2139,7 @@ function (syntax-query! grammar kind query)
 function (take-file-changes)
 function (tell-servers-of-files! cx changes)
 function (text content . options)
+function (text-matches cx text start end words limit)
 function (text-size cx text)
 function (theme-names)
 function (toggle-minor-mode! cx name)
@@ -2285,6 +2295,7 @@ function (window-height cx window)
 function (window-ids cx)
 function (window-lines cx)
 function (window-width cx window)
+function (word-at cx position)
 function (word-boundary cx position motion big)
 function (workspace-buffers cx name)
 function (workspace-directory cx name)

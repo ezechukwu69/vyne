@@ -151,6 +151,22 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `yank-from-kill-ring` |  | Choose among the kills, the latest first, and insert the one chosen at every cursor. |
 | `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does. |
 
+## Several cursors
+
+[Several cursors](editing.md#several-cursors) explains how these work together. A click
+with Alt (Option) held adds a cursor where it lands, or takes away the one there.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `add-cursor-above` | `C-M-p` | Add a cursor on the line above the first one, in the same column. An argument adds as many. |
+| `add-cursor-below` | `C-M-n` | Add a cursor on the line below the last one, in the same column. An argument adds as many. |
+| `add-cursor-on-each-line` | `C-x c l` | Put a cursor on every line of the region, in the column of the cursor. |
+| `add-next-match` | `M-n` | Select the next place that has the selected text too, or with nothing selected the word at the cursor and the next place that has it. What you type then goes to all of them. Whole words are looked for when a whole word is selected, and capitals count. |
+| `add-previous-match` | `M-p` | Select the place before that has the selected text too, as add-next-match does the next. |
+| `select-all-matches` | `C-x c a` | Select every place in the buffer that has the selected text or, with nothing selected, the word at the cursor, as add-next-match does one at a time. |
+| `select-matches-in-region` | `C-x c r` | Ask for a text and select every place in the region that has it, or in the buffer without a region. |
+| `skip-match` | `M-N` | Leave the match last selected out, and select the next one in its place. |
+
 ## Comments
 
 A mode says [how its comments are written](syntax.md#comments).
@@ -1626,6 +1642,7 @@ names. `evil-mode` turns it on and off.
 | `evil-command-window-mode` |  | Run again a command line or a search entered before, with RET. |
 | `evil-command-window-run` | `RET` | Run the line of the command-line window in the buffer shown before. |
 | `evil-comment` | `g c` | Make the lines the motion after it covers comments, or take their comments off. |
+| `evil-cursor-on-each-line` | `C-x c l` | Put a cursor on every line that is selected, in the column of the cursor. |
 | `evil-copy-above` | `C-y` | Type the character above the cursor. |
 | `evil-copy-below` | `C-e` | Type the character below the cursor. |
 | `evil-delete` | `d` | Delete what the motion after it covers, or the line if pressed again. |
@@ -1636,7 +1653,7 @@ names. `evil-mode` turns it on and off.
 | `evil-delete-to-end` | `D` | Delete to the end of the line. |
 | `evil-delete-word-before` | `C-w` | Delete the word before the cursor. |
 | `evil-emacs-mode` |  | Emacs's keys until C-z. |
-| `evil-escape` | `C-g`, `C-k`, `C-l`, `ESC` | Give up an operator or a selection. |
+| `evil-escape` | `C-g`, `C-k`, `C-l`, `ESC` | Give up an operator or a selection, and with nothing to give up leave only the main one of several cursors. |
 | `evil-ex` | `:` | Type a command line, as after : in Vim, with what it may be offered as you type. |
 | `evil-ex-again` |  | Run the last command line again. |
 | `evil-ex-clear` | `C-u` | Empty the command line. |
@@ -1886,7 +1903,8 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
   what typing runs.
 - An unfinished sequence such as `C-x` waits for the next key. `C-g` gets out of it.
 - A sequence with no command is reported as undefined and does nothing else.
-- Commands act at every cursor.
+- Commands act at [every cursor](editing.md#several-cursors), as one undo step. Completion
+  and renaming work at one.
 - Moving up and down keeps the column you started from across shorter lines. Columns
   count characters, so lines with wide characters or tabs do not line up exactly.
 - Typing is undone up to 20 characters at a time. Pasted text is undone on its own.

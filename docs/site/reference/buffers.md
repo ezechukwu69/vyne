@@ -608,6 +608,20 @@ Example:
 (text-size cx "é")
 ```
 
+## `word-at`
+
+```scheme
+(word-at cx position)
+```
+
+Return the start and end of the word at a position or ending there, or #f if there is none. A word is letters, digits and \_, as names in programs are.
+
+Example:
+
+```scheme
+(word-at cx 0)
+```
+
 ## `word-boundary`
 
 ```scheme

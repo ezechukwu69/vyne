@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 48] = [
+const KEY_PRESS: [&str; 51] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -56,6 +56,9 @@ const KEY_PRESS: [&str; 48] = [
     "snippet-previous-place",
     "apply-server-changes",
     "discard-server-changes",
+    "add-cursor-below",
+    "add-cursor-above",
+    "add-cursor-on-each-line",
 ];
 
 #[test]

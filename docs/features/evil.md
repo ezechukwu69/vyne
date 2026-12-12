@@ -69,6 +69,17 @@ commands. A new command is a row and a clause of `%evil-ex-do`.
 up, so that the numbers of the lines above stay true. `:g` finds its lines with
 `regexp-lines` and edits them in one command.
 
+## Several cursors
+
+`%evil-command` defines a command that runs at every cursor: `%evil-each` runs its
+procedure once for each with the contexts `%split-cursors` gives, the main cursor's last,
+and joins them ([how](text-model.md#several-cursors)). Evil keeps state between keys in
+globals, so `%evil-held` lists those a command may change and each run starts from them
+as they were; a global added later that a command sets belongs in that list. After the
+runs the registers hold a list, a piece for each cursor, and `%evil-goals` each one's
+column. A block is one selection to Evil and is not run so. What was typed in insert state
+is read at the first cursor, whose place the others' typing does not move.
+
 ## Blocks
 
 What visual state keeps for a buffer is `(list anchor linewise cursor)`, with `'block`

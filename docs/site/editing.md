@@ -66,7 +66,34 @@ Limits:
 
 A window can have several selections at once. Selections that overlap are merged, and
 all of them move correctly when text changes elsewhere, including changes made by other
-people.
+people. The status line says how many there are (`3 sel`). The main one, which the window
+follows, is drawn solid and the others hollow or fainter.
+
+To change a name in three places: put the cursor on it, press `M-n` twice, and type the
+new one.
+
+| Keys | Does |
+|---|---|
+| `M-n` | Select the word at the cursor and the next place that has it; again for one more |
+| `M-p` | The same, going back |
+| `M-N` | Leave out the one selected last, and take the next |
+| `C-x c a` | Every place in the buffer that has it |
+| `C-x c r` | Ask for a text, and select it everywhere in the region, or in the buffer |
+| `C-M-n` `C-M-p` | Add a cursor on the line below, or above, in the same column |
+| `C-x c l` | A cursor on every line of the region |
+| Alt-click | Add a cursor, or take away the one there |
+| `C-g` | Back to the main cursor alone |
+
+With something selected, `M-n`, `M-p` and `C-x c a` look for that text. A whole word is
+found only as a whole word, and capitals count. The search goes round the end of the
+buffer. At most 10,000 places are selected at once.
+
+Typing, deleting, new lines, indentation, pairs, comments, killing, yanking, changing
+case and moving all act at every cursor, and one undo takes back what they did
+everywhere. Cursors that come to the same place become one. Moving to a place that is
+the same for all of them, such as the start of the buffer, a searched match or a line
+number, leaves one cursor. Completion and renaming work at one cursor only; asked for
+with several, completion says so.
 
 Each cursor has its own mark, and keeps its own piece of what is killed: see
 [killing and yanking](killing.md).

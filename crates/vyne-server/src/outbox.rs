@@ -155,6 +155,7 @@ mod tests {
             lines: Vec::new(),
             cursor: Position::default(),
             selections: Vec::new(),
+            selected: 0,
             focused: true,
             offset: 0,
             highlights: Vec::new(),

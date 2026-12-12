@@ -257,6 +257,7 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
         window: id,
         line: row,
         column: col,
+        add: false,
     });
     a.until(|c| c.view.as_ref().is_some_and(|view| view.prompt.is_some()));
     a.press("C-g");
@@ -299,6 +300,7 @@ fn an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link() {
         window: id,
         line: row as u64,
         column: 1,
+        add: false,
     });
     a.until(|c| {
         c.view

@@ -134,6 +134,7 @@ fn messages() -> Vec<ServerMessage> {
             head: at(4, 6),
             primary: true,
         }],
+        selected: 1,
         focused: true,
         offset: u16::MAX,
         modes: vec!["Scheme".into()],
