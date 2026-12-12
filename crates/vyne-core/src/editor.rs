@@ -2207,6 +2207,14 @@ impl Editor {
         &self.segments
     }
 
+    /// Each language server declared, as `language-servers` gives them to Scheme, and
+    /// what is said of the choice within each group.
+    #[must_use]
+    pub fn language_server_choice(&self) -> (Arc<Vec<Vec<String>>>, Arc<Vec<String>>) {
+        let choice = self.languages.choice();
+        (Arc::clone(&choice.servers), Arc::clone(&choice.lines))
+    }
+
     /// The themes and settings clients are to draw with.
     /// The modes scripts have declared.
     pub fn modes(&self) -> &Modes {

@@ -8,6 +8,7 @@
             "(define-language-server! \"zls\" (list \"zls\") (list (list \"zig-mode\" \"zig\")) (list \"build.zig\"))")
 
 (define (define-language-server! name command modes roots . rest)
+  (%note-origin! "server" name)
   (%declare-language-server!
    name
    command
@@ -581,57 +582,6 @@
               "\n"))))
     (display-buffer cx "*language-servers*")))
 
-;; Like hx --health: each language, its grammar, and its servers and whether each is
-;; installed.
-(define (%pad text width)
-  (if (< (string-length text) width)
-      (string-append text (make-string (- width (string-length text)) #\space))
-      (string-append text " ")))
-
-(define (%language-health-line mode servers grammars)
-  (define name (car mode))
-  (define grammar (caddr mode))
-  (define serving
-    (filter (lambda (row) (member name (cdr (cddr row)))) servers))
-  (define (server-state row)
-    (string-append (car row)
-                   (cond [(not (program-on-path? (cadr row))) " (not installed)"]
-                         [(equal? (caddr row) "alternative") " (installed, not chosen)"]
-                         [else " (installed)"])))
-  (string-append
-   (%pad (cadr mode) 26)
-   (%pad (cond [(equal? grammar "") "-"]
-               [(member grammar grammars) (string-append grammar " (yes)")]
-               [(%grammar-source grammar)
-                (string-append grammar " (built when first opened)")]
-               [else (string-append grammar " (not there)")])
-         34)
-   (if (null? serving)
-       "-"
-       (let loop ([rows (cdr serving)] [text (server-state (car serving))])
-         (if (null? rows)
-             text
-             (loop (cdr rows) (string-append text ", " (server-state (car rows)))))))
-   "\n"))
-
-(define-command "language-health" "languages"
-  "List each language with its Tree-sitter grammar and whether it is there, then its language servers and whether each program is installed, as hx --health does."
-  "M-x l a n g u a g e - h e a l t h RET"
-  (lambda (cx)
-    (define servers (language-servers cx))
-    (define grammars (grammar-names))
-    (define modes
-      (sort %language-modes (lambda (a b) (string<? (cadr a) (cadr b)))))
-    (define shown (filter (lambda (mode) (not (equal? (car mode) "server-changes-mode"))) modes))
-    (set-buffer-text! cx "*language-health*"
-      (string-append
-        (%pad "Language" 26) (%pad "Tree-sitter" 34) "Language servers\n\n"
-        (apply string-append
-               (map (lambda (mode) (%language-health-line mode servers grammars)) shown))
-        "\nA grammar is fetched and built the first time a file of its language is opened,\nor by M-x install-grammar. Of a group of servers, the\n"
-        "first installed runs: M-x list-language-servers says which and why.\n"))
-    (display-buffer cx "*language-health*")))
-
 (define-command "lsp-restart" "languages"
   "Stop the language servers of this buffer and start them again, as after one has been left stopped."
   "M-x l s p - r e s t a r t RET"
@@ -656,3 +606,6 @@
 (bind-key "C-c c n" "select-linked-names")
 (bind-key "C-c c g" "view-language-server-log")
 (bind-key "C-c c R" "lsp-restart")
+
+;; What the next file declares comes from Helix (see %origin in prelude.scm).
+(set! %origin "helix")

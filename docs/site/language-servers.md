@@ -487,10 +487,39 @@ A command that is empty takes a server away:
 
 ## Which languages are ready
 
-`M-x language-health` lists every language, as `hx --health` does: its Tree-sitter
-grammar, and whether it is there or still to be built with `M-x install-grammar`, then
-each of its language servers and whether that program is installed. Of a group of
-servers, one that is installed but not the one picked says so.
+`vyne health` lists every language in a terminal, as `hx --health` does: its
+Tree-sitter grammar (built in, built, fetched when a file is first opened, or none),
+then its language servers and debuggers and whether each program is installed.
+
+```bash
+vyne health
+```
+
+`✓` is installed, `✗` is not, and `–` is a server of a group that is installed but not
+the one picked. What your `init.scm` or a package declares, or declares over something
+of Vyne's, is marked `*`, and those languages come first; then Vyne's own, then those
+from Helix.
+
+`vyne health rust` shows one language in full: its files, where each program is, which
+server of a group runs and why, and what is missing. It takes a mode's name with or
+without `-mode`, a title or a grammar, and a name it does not know is an error that
+suggests close ones.
+
+```bash
+vyne health rust
+```
+
+It needs no running editor and does not touch one. It loads your packages and
+`init.scm` in a process of its own, with no socket, so nothing is restored or saved,
+and no language server, debugger, agent or grammar fetch is started. The rest of your
+init file does run, as it does when the editor starts: whatever else it does at the top
+level, such as running a program with Steel's own functions, it does here too.
+`VYNE_NO_INIT` and `VYNE_SAFE` leave it out. To know whether Python's debug adapter is
+there it asks `python3` whether it can find `debugpy`, and on macOS it asks `xcrun`
+for `lldb-dap`. Programs are looked for on the terminal's `PATH`, which a window
+started from the Dock may not share.
+
+In the editor, `M-x language-health` shows the same list.
 
 ## Several servers for one language
 

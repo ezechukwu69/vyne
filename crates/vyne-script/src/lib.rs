@@ -12,6 +12,7 @@ mod documentation;
 mod forge;
 mod forgejo;
 mod gitlab;
+pub mod health;
 mod helpers;
 mod host;
 mod http;

@@ -119,7 +119,13 @@
             "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
+;; The grammar of each major mode that has one, which vyne health reads.
+(define %mode-grammars (hash))
+
 (define (set-setting-for! where name value)
+  (when (and (equal? (%name name) "grammar") (equal? (%name (%local-kind where)) "mode"))
+    (set! %mode-grammars
+          (hash-insert %mode-grammars (%name (%local-value where)) (%name value))))
   (%set-local-setting! (%local-kind where) (%local-value where) name value))
 
 (%document! "unset-setting-for!"

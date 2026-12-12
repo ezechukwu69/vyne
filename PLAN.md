@@ -4088,6 +4088,10 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       saying whether each grammar is there and each server's program is installed, as
       `hx --health` does (asked for by the owner on 2026-12-06; `M-x language-health`,
       and `language-servers` for scripts)
+- [x] `vyne health` in the terminal: every language with its grammar, language servers
+      and debuggers, or one of them in full, those a user's init file or packages add
+      marked as theirs, without a server running and without touching one (asked for by
+      the owner on 2026-12-12; `M-x language-health` lists debuggers too)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

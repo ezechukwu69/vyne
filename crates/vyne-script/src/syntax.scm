@@ -51,6 +51,7 @@
             "(lambda () (load-grammar! \"zig\" \"~/grammars/zig.dylib\" \"~/grammars/zig/queries\"))")
 
 (define (load-grammar! name library queries . symbol)
+  (%note-origin! "grammar" (%name name))
   (%load-grammar! (%name name) library queries (if (null? symbol) "" (car symbol))))
 
 ;; Where the grammars declared come from, by name: a list of the directory or address,
@@ -66,6 +67,7 @@
 
 (define (grammar-source! name from . more)
   (define written (%name name))
+  (%note-origin! "grammar" written)
   (define source
     (list from
           (if (null? more) "" (car more))

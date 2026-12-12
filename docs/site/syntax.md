@@ -62,8 +62,9 @@ earlier of two patterns for one part counts, as Helix has it. Their capture name
 coloured by the same faces as the built-in grammars'. Helix's indents and symbols are
 not used, so these languages are not indented by their syntax and list no symbols.
 
-`M-x language-health` lists every language with its grammar and whether it is built,
-and its language servers and whether each is installed. Mint and bovex have no
+`vyne health`, and `M-x language-health` in the editor, list every language with its
+grammar and whether it is built, and its language servers and debuggers and whether
+each is installed: see [which languages are ready](language-servers.md#which-languages-are-ready). Mint and bovex have no
 grammar anywhere, so their modes only name their files.
 
 ## Choosing a buffer's grammar

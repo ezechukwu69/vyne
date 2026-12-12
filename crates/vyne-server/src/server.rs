@@ -458,7 +458,7 @@ fn finished(
 
 /// Loads the packages the lockfile names, each after those it requires, and says what
 /// went wrong, if anything. One that fails keeps back only those that require it.
-fn load_packages(runtime: &mut Runtime, packages: &Packages) -> Option<String> {
+pub(crate) fn load_packages(runtime: &mut Runtime, packages: &Packages) -> Option<String> {
     if packages.safe {
         return Some(
             "safe start: no packages and no init file were loaded. M-x package-disable turns \
@@ -501,7 +501,7 @@ fn load_packages(runtime: &mut Runtime, packages: &Packages) -> Option<String> {
 }
 
 /// Evaluates the init file, if there is one, and says what went wrong, if anything.
-fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
+pub(crate) fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
     let failed = |why: &str| {
         let why = one_line(why);
         // What went wrong first, since a long path may not all be in sight.

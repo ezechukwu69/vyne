@@ -14,7 +14,7 @@ use tree_sitter::{InputEdit, Node, ParseOptions, Parser, Point, QueryCursor};
 
 pub use catalogue::{catalogue, catalogued};
 pub use indent::{Indent, Line};
-pub use languages::{Kind, Language, add_query, language, load, names};
+pub use languages::{Kind, Language, add_query, built_in, language, load, names};
 pub use symbols::Symbol;
 /// Fetching and compiling grammars to [`load`].
 pub use vyne_grammar_loader::{Installed, Source, install, installed, watch_builds};

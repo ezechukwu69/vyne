@@ -32,7 +32,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 40] = [
+const SOURCES: [(&str, &str); 41] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -72,6 +72,7 @@ const SOURCES: [(&str, &str); 40] = [
     ("outside.scm", include_str!("outside.scm")),
     ("git.scm", include_str!("git.scm")),
     ("debug.scm", include_str!("debug.scm")),
+    ("health.scm", include_str!("health.scm")),
     ("internal.scm", include_str!("internal.scm")),
 ];
 
@@ -798,6 +799,7 @@ fn engine(
     crate::outside::register(&mut engine);
     crate::tools::register(&mut engine);
     crate::syntax::register(&mut engine);
+    crate::health::register(&mut engine);
     crate::packages::register(&mut engine, packages.cloned(), declared);
 
     extend(&mut engine);
