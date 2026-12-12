@@ -557,7 +557,7 @@ impl Client {
                 let program = self.server.command.first().map_or("", String::as_str);
                 let why = match error.kind() {
                     io::ErrorKind::NotFound if self.root.is_dir() => {
-                        format!("{program} is not installed, or not on the PATH")
+                        format!("{program} is not on the PATH")
                     }
                     _ => error.to_string(),
                 };
