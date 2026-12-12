@@ -553,13 +553,13 @@
 (%document! "vc-git-hooks"
             "git"
             "root"
-            "Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named *.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run."
+            "Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named *.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory; then, as \"hook.NAME\", each hook the settings give a command (hook.NAME.command). Nothing is run."
             "(lambda () (vc-git-hooks \"/work/vyne\"))")
 
 (%document! "vc-git-hook-text"
             "git"
             "root path"
-            "Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error."
+            "Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it: the file's, or for \"hook.NAME\" its settings. Any other path is an error."
             "(lambda () (vc-git-hook-text \"/work/vyne\" (car (vc-git-hooks \"/work/vyne\"))))")
 
 (%document! "vc-git-write-message"

@@ -73,14 +73,38 @@ that no change falls between.
 
 ## What Git may run
 
-Every call sets `core.fsmonitor=false` and `core.hooksPath=/dev/null`, takes no
-optional locks, so that the index is not written, and allows no protocol, so that
-nothing missing is fetched. Reading a file uses `rev-parse`, `symbolic-ref`,
-`cat-file`, `ls-files` and `check-ignore`, none of which filters what it reads.
-`status` does, so the filters named in the repository's and the working tree's settings
-are set to nothing for it, through `GIT_CONFIG_KEY_n`, and submodules are left out.
-`tests/git.rs` of the server sets up a repository that names programs there and checks
-that none runs.
+`board_core::git::guard` is the one place that decides, for every crate. Each command
+gets `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `log.showSignature=false` and
+`diff.submodule=short` through `GIT_CONFIG_KEY_n`; `diff`, `log`, `show` and `blame` get
+`--no-textconv` (and `--no-ext-diff`), `status` and `diff` `--ignore-submodules=dirty`. A
+command that may fire a hook also turns off each `hook.NAME` of the settings, which
+`core.hooksPath` does not reach. A command that reads files (`status`, `diff`, `blame`
+and any verb not in `PLUMBING` or `WRITES`) blanks the filters of the repository's and
+the working tree's settings; `lfs` gets Vyne's own `process` filter instead, as Git
+passes `clean` by when a `process` is set, even an empty one.
+
+`repository::git` adds: no pager, no optional locks, no protocol, so that nothing missing
+is fetched, and no prompt. `diff` writes the index's times even so, which is why hooks
+are turned off by name.
+
+Who starts Git, and what of the repository's can run:
+
+| Where | Commands | Runs |
+| --- | --- | --- |
+| `vyne-script` `repository::{query, run, ask}`: marks, listings, status, diffs, log, blame, projects, the server's Git threads, on this machine or over SSH | reading | nothing |
+| The same, from `vcs.rs`, `topics.rs` | `add`, `restore`, `apply`, `switch` | filters |
+| `vcbranch.rs`, `vclog.rs`, `vcremote.rs`, `vctodo.rs`, `vcmerge.rs` | checkout, merge, rebase, reset, stash, worktree add, conflicts, fetch, push | nothing: refused when the settings name a filter or a merge driver (push and fetch: a way of reaching the other end) |
+| `vc.scm` commit | the user's own `git commit` | filters, fsmonitor, signing, and hooks unless answered `n` |
+| `packages.rs` | fetch and read in the store's own bare repositories | nothing |
+| `vyne-grammar-loader` | clone, fetch, checkout into its own new directory | nothing: the repository's settings do not come with a clone |
+| `board-git` | worktree add, diff, log | filters on `worktree add` only |
+| `board-import` | rev-parse, log, ls-files, worktree; write-back commits | filters on write-back and `worktree add` |
+| `vyne-acp` carry | read-tree, add, commit-tree, bundle | filters on `add` |
+
+`gh`, `glab` and `tea` are asked only for a token. Jujutsu runs no Git filter or hook.
+Tests: `looking_at_a_repository_runs_nothing_it_names` in `vyne-script/tests/vc.rs` and
+`a_repository_runs_nothing_of_its_own` in `vyne-server/tests/git.rs` set a trap for each
+setting.
 
 ## Limits
 

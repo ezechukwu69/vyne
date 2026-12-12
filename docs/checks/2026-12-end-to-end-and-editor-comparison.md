@@ -134,6 +134,10 @@ Would rank between 3 and 4: rare, but it runs somebody else's program, against a
 - A plain `git clone` does not bring such a configuration along. A folder copied or unpacked with its `.git` does.
 - **Suspect:** the change marks blank the filters (`crates/vyne-script/src/repository.rs:624`), but `git_status` in `crates/vyne-script/src/vcs.rs:315` does not.
 
+**Since then** (2026-12-12): fixed, and in more places than this: blame, the status buffer's diffs and recent commits also
+ran programs the repository named (filters, text conversion, hooks set in the settings, the signature checker), as did the
+Board's Git. What runs and when is in `docs/site/git.md`.
+
 ### 12. Renaming in Go is refused unless every file it changes is open
 
 Would rank next to it, before 4: an everyday command fails for a whole language.

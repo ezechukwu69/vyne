@@ -8207,13 +8207,19 @@
        (append
         (list "/usr/bin/env" "-u" "GIT_DIR" "-u" "GIT_WORK_TREE" "-u" "GIT_INDEX_FILE"
               "-u" "GIT_COMMON_DIR" "-u" "GIT_OBJECT_DIRECTORY" "-u" "GIT_NAMESPACE"
-              "GIT_EDITOR=true" "GIT_TERMINAL_PROMPT=0" "git" "-C" root)
-        (if (and (pair? hooks) (equal? known "n")) (list "-c" "core.hooksPath=/dev/null") (list))
+              "GIT_EDITOR=true" "GIT_TERMINAL_PROMPT=0" "VYNE_OFF=false" "git" "-C" root)
+        ;; core.hooksPath for the hooks that are files, and one more for each the settings
+        ;; give, which takes a name with = in it as -c does not.
+        (if (and (pair? hooks) (equal? known "n"))
+            (append (list "-c" "core.hooksPath=/dev/null")
+                    (map (lambda (hook) (string-append "--config-env=" hook ".enabled=VYNE_OFF"))
+                         (filter (lambda (hook) (starts-with? hook "hook.")) hooks)))
+            (list))
         (list "commit" "--cleanup=strip")
         (if file (list "-F" file) (list))
         (vc-kind-flags kind)
         args))
-     (set-buffer-text! cx "*vc-process*" (string-append "$ " (string-join (drop command 15) " ") "\n\n"))
+     (set-buffer-text! cx "*vc-process*" (string-append "$ " (string-join (drop command 16) " ") "\n\n"))
      (start-process! cx "*vc-process*" command root "vc-commit-ended" #f)
      (message! cx "Committing...")]))
 

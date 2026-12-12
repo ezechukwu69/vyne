@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 mod acp;
 mod card;
 mod deliverable;
+pub mod git;
 mod model;
 mod orchestrator;
 mod remote;

@@ -933,6 +933,7 @@ fn apply_there(root: &Path, patch: &str, flags: &[&str], check: bool) -> Result<
         git.arg("--check");
     }
     git.arg("-");
+    let git = repository::guard(git)?;
     let (machine, script) = repository::there(&git).ok_or("not on another machine")?;
     // Off a task, no login is waited for.
     if !crate::tasks::on_task() && !remote::connected(&machine) {
@@ -1006,6 +1007,13 @@ fn apply_hunk(
         ("unstage", false) => return Err("That hunk is not staged".to_owned()),
         _ => return Err(format!("{action} is not stage, unstage or discard")),
     };
+    // A hunk read from the working tree is not what the filter would store: the whole
+    // file goes through it.
+    if !from_index && repository::filtered(root, path)? {
+        return Err(format!(
+            "{path} goes through a filter, so a part of it would be stored wrong: act on the whole file"
+        ));
+    }
     // An untracked file is made known first, with no content (`git add -N`): its lines
     // are then staged as the lines of any file are.
     if action == "stage" && !staged && is_untracked(root, path)? {
@@ -1318,7 +1326,31 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
         .filter_map(|entry| entry.path().to_str().map(str::to_owned))
         .collect();
     found.sort();
+    // And those the settings give, which are no files and `core.hooksPath` does not reach.
+    let listing = repository::settings(root, &crate::tasks::wanted)?;
+    found.extend(
+        board_core::git::set_hooks(&listing)
+            .into_iter()
+            .filter(|name| {
+                setting_lines(&listing, &format!("hook.{name}.command"))
+                    .next()
+                    .is_some()
+            })
+            .map(|name| format!("hook.{name}")),
+    );
     Ok(found)
+}
+
+/// The lines, as `name = value`, of the settings listed whose name starts so.
+fn setting_lines<'a>(listing: &'a [u8], start: &'a str) -> impl Iterator<Item = String> + 'a {
+    // A scope and then a name with its value, turn about.
+    listing
+        .split(|&byte| byte == 0)
+        .skip(1)
+        .step_by(2)
+        .map(String::from_utf8_lossy)
+        .filter(move |setting| setting.starts_with(start))
+        .map(|setting| setting.replacen('\n', " = ", 1))
 }
 
 /// Writes a message into the repository's own directory, where Git keeps its own, and
@@ -1939,6 +1971,11 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-hook-text", |root: String, path: String| {
         if !git_hooks(full(&root)?)?.contains(&path) {
             return Err(format!("{path} is not a hook of the repository"));
+        }
+        if path.starts_with("hook.") {
+            let listing = repository::settings(full(&root)?, &crate::tasks::wanted)?;
+            let said: Vec<String> = setting_lines(&listing, &format!("{path}.")).collect();
+            return Ok(said.join("\n"));
         }
         std::fs::read(&path)
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())

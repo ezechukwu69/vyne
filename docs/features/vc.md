@@ -8,7 +8,7 @@ The `vc` package, [for users](../site/vc.md). The plan is in
 | File | Holds |
 |---|---|
 | `vyne-script/src/vcs.rs` | `vc-root`, `vc-git-status` and `vc-git-file-hunks`, and G2's `vc-git-apply-hunk`, `-stage-files`, `-unstage-files`, `-discard-files`, `-delete-untracked`; the parsers of `git status --porcelain=v2 -z --branch` and of unified diffs, which are functions of bytes and are tested alone |
-| `vyne-script/src/repository.rs` | `git()` (hooks, filters and the network off) and `query`, which runs it within `PATIENCE` and `LISTED` |
+| `vyne-script/src/repository.rs` | `git()` (the network off) and `query`, which runs it within `PATIENCE` and `LISTED`, guarded by `board_core::git` ([what Git may run](git.md#what-git-may-run)) |
 | `vyne-script/src/git.scm` | The documentation of the functions |
 | `vyne-script/packages/vc/` | The manifest and `vc.scm`: `vc-status`, its mode, folds, keys and colours |
 | `vyne-script/src/packages.rs` | Compiles the package into Vyne |
@@ -86,7 +86,8 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   anything else it shows `*vc-process*` and keeps the message.
 - Hooks (decision 2): `vc-git-hooks` lists the executable files, not `*.sample`, of
   `core.hooksPath` (read with `--local` and `--global`, as the hardened Git's command line
-  says `/dev/null`) or the common git directory's `hooks`. Before the first commit that would
+  says `/dev/null`) or the common git directory's `hooks`, then `hook.NAME` for each hook the
+  settings give; `n` turns those off with `--config-env`. Before the first commit that would
   run any, with no `--no-verify`, `y`, `n` or `v` is asked: `n` passes `-c core.hooksPath=/dev/null`,
   `v` shows the hooks in `*vc-hooks*` (`vc-git-hook-text`) and asks again. The answer is kept
   as an answer to a prompt, under the name `vc-hooks`, as `n <root>` or `y <root>`, so it

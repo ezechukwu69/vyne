@@ -547,7 +547,7 @@ The message opens as `COMMIT_EDITMSG` with the staged changes beside it. Lines t
 and `M-p` puts in the message of an earlier commit. Git runs as a process whose output is in `*vc-process*`;
 if the commit fails, that is shown and the message is kept.
 
-The first time you commit in a repository that has hooks, Vyne asks whether to run them: `y` runs
+The first time you commit in a repository that has hooks (files, or `hook.NAME.command` settings), Vyne asks whether to run them: `y` runs
 them as Git would, `n` commits without hooks and keeps them off for that repository, and `v` shows them
 first. The answer is kept for the repository in Vyne's data directory (the setting `project-state-directory`, as bookmarks are),
 whatever `save-history` says, so it is asked once and remembered between runs. `- n` skips them for one commit. In the message

@@ -67,12 +67,41 @@ of more than four megabytes and files kept in Git's large file storage.
 
 ## Repositories you do not trust
 
-A repository's configuration can name programs for Git to run. Vyne runs Git with its
-file system monitor, hooks, filters and the fetching of anything missing switched off,
-so that opening a file runs nothing the repository names. Filters that your own
-settings name, outside any repository, still run. One difference follows: a file that
-only a repository's own filter would make the same as the commit's is listed as
-modified.
+A repository's configuration can name programs for Git to run. A `git clone` does not
+bring such a configuration along; a folder copied or unpacked with its `.git` does.
+
+**Looking runs none of them.** Opening a file, the marks in listings, the status buffer,
+its diffs, the log, blame and the Board's view of a card's changes run Git with the
+repository's file system monitor, hooks (files and `hook.NAME.command` settings),
+filters, text conversion, external diff, pager, signature check and the fetching of
+anything missing switched off. Filters that your own settings name, outside any
+repository, still run, and so does your own `git-lfs`.
+
+Three things look different because of that:
+
+- A file that only a repository's own filter would make the same as the commit's is
+  listed as modified.
+- Large file storage set up in the repository's own settings (`git lfs install --local`)
+  is the exception: Vyne works out what `git-lfs` would store (the SHA-256 and the size,
+  with `perl`), so only files that did change are listed. It does the same, instead of
+  running your `git-lfs`, when the repository names an `lfs.extension` program.
+- Changes inside a submodule that are not committed there are not listed: Git would read
+  them with the submodule's own settings. A submodule at another commit is listed.
+
+**What writes runs what Git needs to store files rightly**, when you ask for it:
+
+| You | The repository's programs that run |
+| --- | --- |
+| Stage, unstage or discard a file; revert one from a listing | Its filters (`clean`, `smudge`, `process`) |
+| Check out a pull request; the Board making a card's worktree or writing back to the roadmap; an agent carrying your work to another machine | Its filters |
+| Commit (`c c`) | It is your own Git: filters, the file system monitor, signing as the settings say, and hooks, which Vyne asks about the first time (`n` turns off both kinds) |
+| Check out, merge, pull, rebase, cherry-pick, revert, stash, hard reset, a new worktree or settling a merge conflict, from Vyne's Git views | None: they are refused when the repository's settings name a filter or a merge driver |
+
+No other hook runs, nor any text conversion, external diff or pager. A part of a file (a
+hunk or some lines) that goes through large file storage or a filter of the repository's
+is not staged or discarded, because Vyne read it without the filter: act on the whole
+file. In a repository you do not trust, look, and do the writing in a terminal once you
+have read `.git/config`.
 
 ## Turning it off
 
