@@ -868,10 +868,15 @@ impl Core {
                 // A formatter that has ended has sent its result already, so that is
                 // taken before anyone is let go.
                 let formatting = self.runtime.tasks_busy("format");
-                while !formatting && let Ok(next) = inputs.try_recv() {
+                while !formatting
+                    && !self.stopping
+                    && let Ok(next) = inputs.try_recv()
+                {
                     self.take(next);
                 }
-                self.let_go(formatting || self.languages.formatting());
+                if !self.stopping {
+                    self.let_go(formatting || self.languages.formatting());
+                }
             }
             // After the whole batch, so that a client taking another's place counts.
             if self.left && !self.stopping {
@@ -1903,6 +1908,8 @@ impl Core {
 
     /// How long a formatter may take, which is as long as leaving waits for one.
     fn tool_time(&self) -> Duration {
+        // shortcut: the global setting, and any formatter anywhere holds every leaving
+        // client (quitting without saving too); ask per session and buffer if that is felt.
         match self.editor.style().setting("tool-seconds") {
             Some(&Setting::Integer(seconds)) => Duration::from_secs(seconds.max(0) as u64),
             _ => Duration::ZERO,
