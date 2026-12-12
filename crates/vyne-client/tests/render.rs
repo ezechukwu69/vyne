@@ -197,7 +197,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     send.send(key("g", true, false)).unwrap();
     // What can follow a prefix comes after the delay, with nothing more happening.
     send.send(key("x", true, false)).unwrap();
-    seen(&screens, "hint 2");
+    seen(&screens, "hint C-c");
     send.send(key("c", true, false)).unwrap();
     drop(send);
     let why = running.join().unwrap();

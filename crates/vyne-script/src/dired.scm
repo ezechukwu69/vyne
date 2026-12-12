@@ -162,6 +162,11 @@
                        (substring line 2 (string-length line)))
                       done))))))
 
+;; Whether a listing of a number can still be read: newer readings of its directory
+;; push the oldest out.
+(define (%dired-held? number)
+  (with-handler (lambda (failure) #f) (listing-entry number 0) #t))
+
 ;; Git has said what has changed of a listing's files. The letters are written
 ;; unless another listing has replaced it or its names are being edited.
 (define (%dired-marked! cx name number found)
@@ -171,6 +176,7 @@
   (when (and state
              (member name (buffer-names cx))
              (equal? (car state) number)
+             (%dired-held? number)
              (not (list-ref state 2)))
     (define text (%dired-lettered number (cadr state) states))
     (unless (equal? text (cadr state))
@@ -240,6 +246,7 @@
     [(list-ref state 2)
      (%forget-listing new)
      (message! cx (string-append name " was not listed again: its names are being edited"))]
+    [(not (%dired-held? new)) (%dired-list! cx name)]
     [else
      (define marked (%dired-with-marks name new text))
      (%dired-keep! name new marked #f)
@@ -251,15 +258,18 @@
          (refresh-buffer-text! cx name marked))
      (%dired-ask-git! cx name new)]))
 
-;; The disk has changed: list again, or once what is under way has ended. Names being
+;; Lists a directory's buffer again, or once what is under way has ended. Names being
 ;; edited are left alone.
-(define (%dired-on-change! cx)
-  (define name (car (hook-data cx)))
+(define (%dired-again! cx name)
   (define state (hash-try-get %dired name))
   (when (and state (not (list-ref state 2)))
     (if (hash-contains? %dired-listing name)
         (%dired-listing! name #t)
         (%dired-list! cx name))))
+
+;; The disk has changed.
+(define (%dired-on-change! cx)
+  (%dired-again! cx (car (hook-data cx))))
 (add-hook! "directory-changed-hook" "dired" %dired-on-change!)
 
 ;; The state of the command's listing, or #f after saying why it cannot be used.
@@ -271,6 +281,10 @@
      (message! cx "Editing the names: finish with C-c C-c, or give up with C-c C-k")
      #f]
     [(equal? (car state) 0) (message! cx "Not listed yet: g lists again") #f]
+    [(not (%dired-held? (car state)))
+     (%dired-again! cx (buffer-name cx))
+     (message! cx "The directory is being read again: try once more")
+     #f]
     [else state]))
 
 ;; As %dired-ready, for asking about changes: not while a new listing is on its way,
@@ -624,8 +638,34 @@
 (define (%project-state)
   (define chosen (setting 'project-state-directory))
   (if (equal? chosen "") (%default-state-directory) chosen))
+
+;; The folder a path with no / at its end is in.
+(define (%explorer-parent path)
+  (define parts (split-many path "/"))
+  (string-append (string-join (take parts (- (length parts) 1)) "/") "/"))
+
+(define (%explorer-base path)
+  (car (reverse (split-many path "/"))))
+
+;; Set by the explorer, which is read later: it reads its folders again if it is in use.
+(define %explorer-reread (lambda (cx) #f))
+
+;; Lists again, at once, each open listing of a folder that something was made,
+;; renamed or deleted in: a watcher tells only of what a window shows.
+(define (%dired-relist! cx changes)
+  (define folders
+    (map %explorer-parent
+         (filter (lambda (path) (not (equal? path "")))
+                 (append (map car changes) (map cadr changes)))))
+  (define open (buffer-names cx))
+  (for-each (lambda (name)
+              (when (and (member name folders) (member name open))
+                (%dired-again! cx name)))
+            (hash-keys->list %dired)))
+
 ;; Tells whoever keeps paths what has been done to files.
 (define (%files-changed! cx changes)
+  (%dired-relist! cx changes)
   (tell-servers-of-files! cx changes)
   (with-handler
    (lambda (failure) (message! cx (to-string failure)))
@@ -633,7 +673,17 @@
 
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)
-  (%files-changed! cx (take-file-changes))
+  (define changes (take-file-changes))
+  (%files-changed! cx changes)
+  ;; The cursor goes to what was made or renamed, where it is in this directory.
+  (for-each (lambda (change)
+              (define path (cadr change))
+              (when (equal? (and (not (equal? path "")) (%explorer-parent path))
+                            (list-ref data 2))
+                (set! %dired-wanted
+                      (hash-insert %dired-wanted (list-ref data 2) (%explorer-base path)))))
+            changes)
+  (%explorer-reread cx)
   (define done (list-ref data 1))
   (define outcomes (%dired-cut (drop data 5) 2))
   (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))

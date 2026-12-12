@@ -98,6 +98,9 @@ keep their numbers, and each says where it would rank. "2 of 2" is how often it 
   Suspect: `quit_window` in `crates/vyne-core/src/editor/windows.rs:1327`.
 - **`C-x g` in the log says "Not in a repository"** (2 of 2). Suspect: the same `vc.scm`, line 421.
 
+**Since then** (2026-12-12): fixed. A rebase from the status buffer takes a branch or any commit typed, and says when it is none.
+`q` no longer goes back to what was just quit, so it leads out. `C-x g` works in Vyne's Git buffers, the log and a diff among them.
+
 ### 8. No editing in several places at once, and no way back to a lost undo branch
 
 - The core can hold several cursors, but no command adds one. There are also no rectangles, keyboard macros or registers outside Evil,
@@ -116,12 +119,18 @@ back text that was undone and typed over, and `C-x U` lists every state. The tab
   Suspect: `crates/vyne-client/src/menu.rs:115`.
 - In the terminal, `RET` on something with no match does nothing you can see; the words go only to `*messages*`.
 
+**Since then** (2026-12-12): fixed. `M-x` offers no `%` command and lists those of an off Evil last, every shipped prefix has a
+name in the key hints, which show letters first, and the terminal says `[No match]` beside the prompt.
+
 ### 10. A new file does not show up where you made it
 
 - **Steps:** have a folder open in dired and in the explorer; press `a` in the explorer and name a file.
 - **Actual:** "1 file created", but it is in neither list until you press `g` (2 of 2). Once the message was a raw error:
   `dired-revert: Error: Generic: "the listing is out of date…"`.
 - **Suspect:** `crates/vyne-script/src/explorer.scm` and `dired.scm`.
+
+**Since then** (2026-12-12): fixed. What is made, renamed or deleted shows at once in every explorer and listing of its folder,
+and two views of a folder no longer put each other's listing out of date.
 
 ### 11. `C-x g` runs a program the repository names
 

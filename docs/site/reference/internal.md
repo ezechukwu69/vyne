@@ -852,7 +852,7 @@ Example:
 (%command-menu cx)
 ```
 
-Return the candidates M-x offers: the commands chosen lately first.
+Return the candidates M-x offers: the commands chosen lately first, those of what is off last.
 
 Example:
 
@@ -1567,7 +1567,7 @@ Example:
 (%files-changed! cx changes)
 ```
 
-After files were changed, tell the language servers of it and have bookmarks follow those renamed.
+After files were changed, list again the open listings of their folders, tell the language servers of it and have bookmarks follow those renamed.
 
 Example:
 
@@ -3145,6 +3145,20 @@ Example:
 
 ```scheme
 (%notes-watch! "/home/ada/notes")
+```
+
+## `%off?`
+
+```scheme
+(%off? cx command)
+```
+
+Return whether a command, given as command-list gives it, is of a way of editing that is off.
+
+Example:
+
+```scheme
+(%off? cx (list "evil-comment" "Comment."))
 ```
 
 ## `%offer-candidate`

@@ -1024,6 +1024,13 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       order it was made, and `C-x U` lists them with a preview](docs/site/editing.md#text-you-typed-over);
       Evil has `g-`, `g+`, `:undolist`, `:earlier` and `:later`;
       [0036](docs/decisions/0036-undo-branches.md))
+- [x] Finding a command (problem 9 of the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (done
+      2026-12-12: `M-x` offers no internal `%` command and lists an off Evil's last,
+      [every shipped prefix has a name](docs/site/which-key.md#naming-a-prefix) in the key
+      hints, which show letters first, and the terminal says when nothing matches)
+- [x] No dead ends in the Git screens, and what is made in a folder shows at once in every
+      view of it (problems 7 and 10 of the same test) (done 2026-12-12)
 
 - [x] Editing commands that only Evil had, or none (the rest of problem 8, asked for on
       2026-12-12) (done 2026-12-12: [rectangles and registers](docs/site/killing.md#rectangles),

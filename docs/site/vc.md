@@ -2,6 +2,7 @@
 
 `C-x g` shows what has changed in the repository of the buffer you are in, in a buffer
 named `*vc: <repository>*`. `s`, `u` and `k` change it, by hunk, by file or by section.
+It works in Vyne's own Git buffers too, such as the log and a commit's diff.
 
 It begins with the head: `Head:` the branch and the subject of the last commit, then, if the branch has
 an upstream, `Upstream:` with how far ahead (`↑`) and behind (`↓`) it is. There are no line numbers. Then come the sections that are not empty: untracked files, unstaged
@@ -249,7 +250,7 @@ fails saying it needed one). No URL's user or password is shown. A file in confl
 ## Interactive rebase
 
 `r i` rebases interactively. In a log (or a commit's diff) the commit at point is the base, the commits after it being the ones rebased; elsewhere it asks
-for a branch or a commit. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does, unless `- m` is on, below):
+for a branch or a commit: choose a branch, or type any commit, such as `HEAD~2`. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does, unless `- m` is on, below):
 
 ```
 # Rebase 5 commits of m9-git-jj onto main · oldest first · edit the words or use the keys

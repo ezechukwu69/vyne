@@ -248,7 +248,9 @@ order. File prompts set the kind, and as the note what the server's `FileStore` 
 file's size and how long ago it was changed, or the latter alone for a directory. The
 core keeps no clock, so the age is worked out when the directory is listed. `M-x` gives
 each command's first key, and its category and description, and
-offers those chosen lately first (the last 20, forgotten when the server stops);
+offers those chosen lately first (the last 20, forgotten when the server stops) and,
+while Evil is off, its commands last. A command whose name begins with `%` is internal:
+`run-command!` runs it, and no list or completion offers it;
 `switch-to-buffer` gives each buffer's file, marked `●` if it has unsaved changes.
 
 ## Limits

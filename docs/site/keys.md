@@ -1042,7 +1042,7 @@ The [list of completions](completion.md) at the cursor. Its keys apply while it 
 
 | Command | Keys | What it does |
 |---|---|---|
-| `execute-extended-command` | `M-x`, `SPC :` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
+| `execute-extended-command` | `M-x`, `SPC :` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last. |
 | `find-file` | `C-x C-f`, `SPC f f` | Show a file chosen by its path, creating it when first saved if it is not there. |
 | `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
 | `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |

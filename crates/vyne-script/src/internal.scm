@@ -1223,8 +1223,14 @@
 (%document! "%command-menu"
             "internal"
             "cx"
-            "Return the candidates M-x offers: the commands chosen lately first."
+            "Return the candidates M-x offers: the commands chosen lately first, those of what is off last."
             "(%command-menu cx)")
+
+(%document! "%off?"
+            "internal"
+            "cx command"
+            "Return whether a command, given as command-list gives it, is of a way of editing that is off."
+            "(%off? cx (list \"evil-comment\" \"Comment.\"))")
 
 (%document! "%scale-text!"
             "internal"
@@ -1637,7 +1643,7 @@
 (%document! "%files-changed!"
             "internal"
             "cx changes"
-            "After files were changed, tell the language servers of it and have bookmarks follow those renamed."
+            "After files were changed, list again the open listings of their folders, tell the language servers of it and have bookmarks follow those renamed."
             "(%files-changed! cx (take-file-changes))")
 
 (%document! "%rename-bookmark!"

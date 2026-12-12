@@ -434,6 +434,56 @@ fn label_and_input(s: &Server) -> Option<(String, String)> {
 }
 
 #[test]
+fn internal_commands_are_run_by_code_and_offered_to_nobody() {
+    let mut s = Server::new();
+    s.command("%probe-inside", "C-c I", "(message! cx \"inside\")");
+    s.command(
+        "probe-call-it",
+        "C-c J",
+        "(run-command! cx \"%probe-inside\")",
+    );
+    s.run("C-c J");
+    assert_eq!(s.heard(), ["inside"]);
+    s.run("M-x");
+    assert!(
+        !names(&s).iter().any(|name| name.starts_with('%')),
+        "{:?}",
+        names(&s)
+    );
+    s.enter(A, "%probe");
+    s.settle();
+    assert!(
+        !names(&s).iter().any(|name| name.starts_with('%')),
+        "{:?}",
+        names(&s)
+    );
+}
+
+#[test]
+fn a_macro_does_not_take_an_internal_name() {
+    let mut s = Server::new();
+    s.run("C-x ( a C-x )");
+    s.run("C-x C-k n");
+    s.run("% m i n e RET");
+    assert_eq!(
+        s.heard().last().map(String::as_str),
+        Some("Names beginning with % are Vyne's own")
+    );
+}
+
+#[test]
+fn what_an_off_evil_does_is_offered_after_the_rest() {
+    let mut s = Server::new();
+    s.run("M-x");
+    s.enter(A, "comment");
+    s.settle();
+    let names = names(&s);
+    let place = |wanted: &str| names.iter().position(|name| name == wanted);
+    let (plain, evil) = (place("toggle-comment"), place("evil-comment"));
+    assert!(plain.is_some() && plain < evil, "{names:?}");
+}
+
+#[test]
 fn any_command_offered_to_users_is_run_by_name() {
     let mut s = Server::new();
     s.enter(A, "ab");

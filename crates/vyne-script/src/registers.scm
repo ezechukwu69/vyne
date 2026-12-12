@@ -256,6 +256,8 @@
       [(not name) (prompt-text! cx "Name for the last macro: " "name-last-kbd-macro" "")]
       [(or (equal? (trim name) "") (> (length (split-many name " ")) 1))
        (message! cx "The name of a command is one word")]
+      ;; command-names leaves these out, so they are not found below.
+      [(starts-with? name "%") (message! cx "Names beginning with % are Vyne's own")]
       [(and (member name (command-names cx)) (not (hash-contains? %macros (string-append "M-x " name))))
        (message! cx (string-append "There is a command called " name " already"))]
       [else

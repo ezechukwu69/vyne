@@ -108,20 +108,32 @@ pub struct Grid<'a> {
 const FOUR: usize = 4;
 /// The least a label is given in a column of the design's four.
 const LEAST_LABEL: usize = 12;
+/// The longest label that widens the columns: a longer one is cut, so that one long
+/// name does not leave a small screen with a single column.
+const WIDEST_LABEL: usize = 24;
 
-/// What a hint says its key does: the command's name read as words, or that more keys follow.
+/// Whether more keys follow a hint's key.
+pub fn prefix(hint: &KeyHint) -> bool {
+    hint.command
+        .as_deref()
+        .is_none_or(|command| command.starts_with('+'))
+}
+
+/// What a hint says its key does: the command's name read as words, the prefix's
+/// name after a `+`, or for a prefix with no name, that more keys follow.
 pub fn label(hint: &KeyHint) -> String {
-    hint.command.as_ref().map_or_else(
-        || "more keys…".to_owned(),
-        |command| command.replace('-', " "),
-    )
+    match hint.command.as_deref() {
+        None => "more keys…".to_owned(),
+        Some(name) if prefix(hint) => name.to_owned(),
+        Some(command) => command.replace('-', " "),
+    }
 }
 
 /// Sets out `hints` in a width of `width` columns of text and at most `rows` rows.
 pub fn grid(hints: &[KeyHint], width: usize, rows: usize) -> Grid<'_> {
     let longest = |of: &dyn Fn(&KeyHint) -> usize| hints.iter().map(of).max().unwrap_or(0);
     let keys = longest(&|hint| hint.key.chars().count());
-    let names = longest(&|hint| label(hint).chars().count());
+    let names = longest(&|hint| label(hint).chars().count()).min(WIDEST_LABEL);
     // A key in its cap, a space, a label, and space before the next column.
     let natural = keys + 3 + names + 3;
     let (across, wide) = if width >= FOUR * (keys + 3 + LEAST_LABEL + 3) {
@@ -193,6 +205,16 @@ mod tests {
             command: None,
         };
         assert_eq!(label(&prefix), "more keys…");
+        let named = KeyHint {
+            key: "p".to_owned(),
+            command: Some("+mouse-and-keys".to_owned()),
+        };
+        assert_eq!(label(&named), "+mouse-and-keys");
+        assert!(super::prefix(&named) && super::prefix(&prefix) && !super::prefix(&hints[0]));
+        // One long name does not cost the others their columns.
+        let mut long = vec![hints[0].clone(); 4];
+        long[0].command = Some("x".repeat(60));
+        assert_eq!(grid(&long, 70, 8).columns.len(), 2);
         let find = KeyHint {
             key: "f".to_owned(),
             command: Some("find-file".to_owned()),

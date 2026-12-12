@@ -215,7 +215,10 @@ impl Painter<'_> {
             self.hints(hints, message, above);
         }
         match &frame.prompt {
-            Some(prompt) => self.prompt(prompt, message, above),
+            Some(prompt) => {
+                let said = frame.messages.as_deref().unwrap_or_default();
+                self.prompt(prompt, said, message, above)
+            }
             None => match frame.messages.as_deref() {
                 Some(words) if !words.is_empty() => self.messages(words, message),
                 _ => self.keys(frame.keys, message),
@@ -1613,10 +1616,10 @@ impl Painter<'_> {
                 let (x, y) = (1 + index * wide, panel.y + line);
                 let key = format!(" {:^keys$} ", one_line(&hint.key), keys = hints.keys);
                 self.grid.put(x, y, &key, cap, 0, self.width);
-                let colour = if hint.command.is_some() {
-                    self.palette.text()
-                } else {
+                let colour = if vyne_client::menu::prefix(hint) {
                     self.palette.foreground("keyword")
+                } else {
+                    self.palette.text()
                 };
                 let style = Style {
                     foreground: Some(colour),
@@ -1630,7 +1633,7 @@ impl Painter<'_> {
         }
     }
 
-    fn prompt(&mut self, prompt: &PromptPanel<'_>, message: usize, above: usize) {
+    fn prompt(&mut self, prompt: &PromptPanel<'_>, said: &[Words], message: usize, above: usize) {
         let list = prompt.preview.as_ref().map_or(self.width, |preview| {
             (self.width as f32 * preview.list) as usize
         });
@@ -1673,9 +1676,15 @@ impl Painter<'_> {
                 ..style
             });
         }
+        // The row is the prompt's: what there is to say, such as that nothing
+        // matches, follows the input.
+        let mut end = end + 2;
+        for said in said {
+            let text = format!("[{}]", one_line(&said.text));
+            end = self.grid.put(end, message, &text, muted, 0, self.width) + 1;
+        }
         let at = input.cursor.start.min(input.text.len());
         let column = x + width(&input.text[..at]);
-        let _ = end;
         self.cursor = Some(Cursor {
             x: column.min(self.width.saturating_sub(1)),
             y: message,
