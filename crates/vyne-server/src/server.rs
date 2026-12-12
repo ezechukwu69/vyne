@@ -807,7 +807,10 @@ impl Core {
             let git = self.git_look.filter(|_| !self.git_looking);
             let ticks = self.editor.surface_due();
             // When a client held for a formatter is let go whether it has answered or not.
-            let held = self.departing.iter().map(|&(_, _, asked)| asked + self.tool_time());
+            let held = self
+                .departing
+                .iter()
+                .map(|&(_, _, asked)| asked + self.tool_time());
             let held = held.filter(|&at| at > Instant::now()).min();
             let wakes = [due, pause, watch, look, told, git, ticks, held];
             let first = match wakes.into_iter().flatten().min() {
