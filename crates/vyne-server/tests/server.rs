@@ -1867,6 +1867,13 @@ fn unsaved_changes_of_restored_files_are_told_of_to_whoever_attaches() {
         let server = common::isolated(options()).unwrap();
         let mut a = TestClient::new(&server);
         a.hear(what);
+        // A client asks for the start screen next, which is not the user going on.
+        a.send(Request::Command {
+            name: "start-screen-at-start".to_owned(),
+        });
+        a.settle();
+        let shown = a.view.as_ref().unwrap().message.clone().unwrap_or_default();
+        assert!(shown.starts_with(what), "{shown:?}");
         a.send(Request::Shutdown { force: true });
         a.ends();
         server.wait().unwrap();

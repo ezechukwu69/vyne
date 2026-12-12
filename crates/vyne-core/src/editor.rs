@@ -1411,6 +1411,9 @@ pub struct Session {
     reading: Option<(String, bool)>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
+    /// The last thing it was told because it attached, which what its client does
+    /// on starting leaves in the message area.
+    greeting: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
     pub(crate) prompt: Option<Prompt>,
     /// The text it has killed.
@@ -2452,7 +2455,7 @@ impl Editor {
             Event::SessionStarted { session, user } => {
                 self.start(session, user, effects);
                 if let Some(text) = self.notice.clone() {
-                    effects.push(Effect::Message { session, text });
+                    self.greet(session, text, effects);
                 }
             }
             Event::SessionEnded { session } => self.end(session, effects),
@@ -3047,11 +3050,9 @@ impl Editor {
             } => self.searched(session, request, report, effects),
             Event::ProjectSearched { id, report } => self.project_found(id, report, effects),
             Event::Notice { text } => {
-                for &session in self.sessions.keys() {
-                    effects.push(Effect::Message {
-                        session,
-                        text: text.clone(),
-                    });
+                let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+                for session in sessions {
+                    self.greet(session, text.clone(), effects);
                 }
                 self.notice = Some(text);
             }
@@ -3264,10 +3265,14 @@ impl Editor {
         };
         // What was said is over once the user goes on. A command still to run for an
         // earlier one is not the user going on, nor is a client opening the file it
-        // was started with, which would hide what every new session is told.
+        // was started with or showing the start screen, which would hide what a
+        // session is told on attaching.
         let kept = match &input {
             Input::Next(..) | Input::Evaluate(..) | Input::Places(_) | Input::Question(..) => true,
-            Input::OpenFile(_) => state.echo == self.notice,
+            Input::OpenFile(_) => state.echo == state.greeting,
+            Input::Invoke(command) if command == "start-screen-at-start" => {
+                state.echo == state.greeting
+            }
             Input::Key(_)
             | Input::Fed(_)
             | Input::Text(_)
@@ -4796,6 +4801,7 @@ impl Editor {
                 menu: None,
                 reading: None,
                 echo: None,
+                greeting: None,
                 prompt: None,
                 kills: KillRing::default(),
                 last: None,
@@ -6415,9 +6421,19 @@ impl Editor {
             }
         };
         for session in attached {
-            let text = text.clone();
-            effects.push(Effect::Message { session, text });
+            self.greet(session, text.clone(), effects);
         }
+    }
+
+    /// Tells a session something because it has just attached.
+    fn greet(&mut self, session: SessionId, text: String, effects: &mut Vec<Effect>) {
+        if let Some(state) = self.sessions.get_mut(&session) {
+            // As the message area will have it.
+            let mut shown = text.clone();
+            shown.truncate(shown.floor_char_boundary(MESSAGE_BYTES));
+            state.greeting = Some(shown);
+        }
+        effects.push(Effect::Message { session, text });
     }
 
     fn take_read(
