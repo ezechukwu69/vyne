@@ -276,7 +276,8 @@ would. Clicking a directory goes into it.
 
 ## Files
 
-`C-x C-f` starts in the directory of the file you are looking at, or in `/`. Choosing a
+`C-x C-f` starts in the directory of the file you are looking at; in a buffer with no
+file, in the workspace's directory or else the one you started Vyne in. Choosing a
 directory goes into it. Right after a `/`, `DEL` (Backspace) removes the whole directory
 name before it, which goes up one; anywhere else it deletes one character, so a name you
 are typing can be corrected. This is so in every prompt for a file. Type a dot to see
@@ -288,7 +289,12 @@ Type `~` to start from your home directory: it replaces everything in the prompt
 that directory's full path, wherever the cursor is. You can go on with `/` as usual, since a
 `/` typed right after the home directory is not doubled. `C-/` takes it back, along with
 any typing just before it.
-This works in `C-x C-w` too. Pasted text goes home only if it is `~` or begins with `~/`;
+
+A `/` typed right after a `/` starts again from the root, so a whole path can be typed or
+pasted without clearing the prompt first. (Right after the home directory, only a pasted
+path does so.)
+
+Both work in `C-x C-w` too. Pasted text goes home only if it is `~` or begins with `~/`;
 `~name`, for another user's directory, is not understood.
 
 To type a `~` itself, as in the name `notes~`, press `M-1` and then `~`. Existing files with

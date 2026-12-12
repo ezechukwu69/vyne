@@ -440,6 +440,14 @@ fn self_insert(context: &mut Context<'_>) -> Result<(), CommandError> {
         if text == "/" && before == home && context.selection() == end {
             return Ok(());
         }
+        // A whole path typed or pasted after the directory offered is meant by itself.
+        if text.starts_with('/')
+            && before.ends_with('/')
+            && context.selection() == end
+            && crate::remote::Name::parse(&before).is_none()
+        {
+            return replace(context, std::iter::once(0..length).collect(), 0, &text);
+        }
     }
     let mut characters = text.chars();
     let one = characters.next().filter(|_| characters.next().is_none());
