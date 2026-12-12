@@ -8,7 +8,7 @@ use board_core::{CardId, Section, Status};
 use gpui::{
     AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Render, ScrollHandle, Stateful,
-    Subscription, TitlebarOptions, WeakEntity, Window, WindowAppearance, WindowBounds,
+    Subscription, Task, TitlebarOptions, WeakEntity, Window, WindowAppearance, WindowBounds,
     WindowOptions, div, point, prelude::*, px, rgb, size,
 };
 
@@ -50,7 +50,7 @@ fn now_ms() -> u64 {
 
 /// Opens a Board window, on a project and a card if they are named, and starts watching
 /// the engine for cards that need the user.
-pub fn open(cx: &mut App, options: Options) -> Result<(), String> {
+pub fn open(cx: &mut App, options: Options) -> Task<Result<(), String>> {
     crate::notify::watch(options.engine.clone());
     let bounds = Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let window = WindowOptions {
@@ -62,15 +62,17 @@ pub fn open(cx: &mut App, options: Options) -> Result<(), String> {
         }),
         ..Default::default()
     };
-    cx.open_window(window, |window, cx| {
+    let opening = cx.open_window(window, |window, cx| {
         let board = cx.new(|cx| Board::new(options, None, cx));
         let focus = board.read(cx).focus.clone();
         window.focus(&focus, cx);
         board
+    });
+    cx.spawn(async move |cx| {
+        opening.await.map_err(|error| error.to_string())?;
+        cx.update(|cx| cx.activate(true));
+        Ok(())
     })
-    .map_err(|error| error.to_string())?;
-    cx.activate(true);
-    Ok(())
 }
 
 /// The panels of the Board that can be docked in Vyne's main window (M39): the lanes, the

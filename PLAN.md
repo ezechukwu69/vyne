@@ -173,8 +173,8 @@ longer run concurrently.
 ### 1.6 GPUI dependency — Decided in M0
 
 [Decision 0002](docs/decisions/0002-gpui.md): official GPUI from the `main` branch of
-<https://github.com/zed-industries/zed>, with the commit recorded in `Cargo.lock`. It
-needs Rust 1.100 or newer. `gpui-component` and `gpui-wry` build on a third-party
+<https://github.com/zed-industries/gpui>, its own repository since December 2026, with the
+commit recorded in `Cargo.lock`. It needs Rust 1.100 or newer. `gpui-component` and `gpui-wry` build on a third-party
 package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types inside
 `vyne-gui`. One exception, decided by the owner on 2026-12-02: Vyne Board's `board-ui` uses GPUI
 directly, the same GPUI that Vyne's lock pins, never a pin of its own.

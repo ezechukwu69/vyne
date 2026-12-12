@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "board")]
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -91,10 +92,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
         watch_board(&socket);
     }
     application.run(move |cx: &mut App| {
-        if let Err(why) = open(cx, connection, incoming, capture, socket) {
-            eprintln!("vyne: cannot open a window: {why}");
-            std::process::exit(1);
-        }
+        open(cx, connection, incoming, capture, socket);
     });
     Ok(())
 }
@@ -170,13 +168,21 @@ fn start_screen(connection: &mut Connection) {
     });
 }
 
+/// Says why a window was not opened, and leaves if there is no other to stay for.
+fn unopened(cx: &App, why: &str) {
+    eprintln!("vyne: cannot open a window: {why}");
+    if cx.windows().is_empty() {
+        std::process::exit(1);
+    }
+}
+
 fn open(
     cx: &mut App,
     connection: Connection,
     incoming: UnboundedReceiver<Incoming>,
     capture: Option<Capture>,
     socket: PathBuf,
-) -> Result<(), String> {
+) {
     let (width, height) = capture
         .as_ref()
         .map_or(SIZE, |capture| (capture.width, capture.height));
@@ -196,15 +202,13 @@ fn open(
         ..Default::default()
     };
     let dark = capture.as_ref().and_then(|capture| capture.dark);
-    let window = cx
-        .open_window(options, |window, cx| {
-            let editor =
-                cx.new(|cx| Editor::new(connection, incoming, dark, !seen, socket, window, cx));
-            let focus = editor.read(cx).focus.clone();
-            window.focus(&focus, cx);
-            editor
-        })
-        .map_err(|error| error.to_string())?;
+    let opening = cx.open_window(options, move |window, cx| {
+        let editor =
+            cx.new(|cx| Editor::new(connection, incoming, dark, !seen, socket, window, cx));
+        let focus = editor.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        editor
+    });
     // The process stays while any window is open, and leaves with the last.
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
@@ -212,16 +216,18 @@ fn open(
         }
     })
     .detach();
-    match capture {
-        None => cx.activate(true),
-        #[cfg(feature = "capture")]
-        Some(capture) => capture::start(cx, window, capture),
-        #[cfg(not(feature = "capture"))]
-        Some(_) => {
-            let _ = window;
-        }
-    }
-    Ok(())
+    cx.spawn(async move |cx| {
+        let opened = opening.await;
+        cx.update(|cx| match (opened, capture) {
+            (Err(error), _) => unopened(cx, &error.to_string()),
+            (Ok(_), None) => cx.activate(true),
+            #[cfg(feature = "capture")]
+            (Ok(window), Some(capture)) => capture::start(cx, window, capture),
+            #[cfg(not(feature = "capture"))]
+            (Ok(_), Some(_)) => {}
+        });
+    })
+    .detach();
 }
 
 /// Opens the window the server asked this process for.
@@ -229,11 +235,11 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
     let opened = match asked.kind {
         WindowKind::Editor => {
             let greet = asked.session.is_none() && asked.file.is_none();
-            connect(&socket, asked.session, asked.file).and_then(|(mut connection, incoming)| {
+            connect(&socket, asked.session, asked.file).map(|(mut connection, incoming)| {
                 if greet {
                     start_screen(&mut connection);
                 }
-                open(cx, connection, incoming, None, socket)
+                open(cx, connection, incoming, None, socket);
             })
         }
         WindowKind::Board { project, card } => open_board(cx, project, card, &socket),
@@ -340,7 +346,14 @@ fn open_board(
     card: Option<String>,
     socket: &Path,
 ) -> Result<(), String> {
-    board_ui::open(cx, board_options(project, card, socket))
+    let opening = board_ui::open(cx, board_options(project, card, socket));
+    cx.spawn(async move |cx| {
+        if let Err(why) = opening.await {
+            cx.update(|cx| unopened(cx, &why));
+        }
+    })
+    .detach();
+    Ok(())
 }
 
 /// Docks or takes away a panel of the Board in an editor window: the active one, else the
@@ -1111,7 +1124,10 @@ fn one_line(text: &str) -> SharedString {
 
 fn editor_font(metrics: &Metrics, family: &str) -> Font {
     let mut font = font(SharedString::from(family.to_owned()));
-    font.features = FontFeatures(Arc::new(metrics.features.clone()));
+    // Those read from the settings are tags already: none is left out here.
+    let features = metrics.features.iter();
+    let features = features.filter_map(|(tag, value)| Some((tag.parse().ok()?, *value)));
+    font.features = FontFeatures::new(features);
     font.weight = FontWeight(metrics.weight);
     if metrics.italic {
         font.style = FontStyle::Italic;
