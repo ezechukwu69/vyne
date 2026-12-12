@@ -857,6 +857,8 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] An init form that fails is named with its line, and the other forms still run; there
       is room for 128 status segments, so Vyne's own leave yours (2026-12-12, from the
       [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md))
+- [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
+      saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Async tasks and cancellation from Scheme ([how](docs/features/tasks.md): three
       threads of the one engine, whose results go to a command; needed a [fifth patch to
       Steel](docs/decisions/0011-tasks.md#a-panic-on-a-task-thread); progress reports and

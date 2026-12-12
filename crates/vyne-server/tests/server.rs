@@ -1800,7 +1800,8 @@ fn a_stopping_server_copies_what_is_unsaved_for_the_next() {
     assert_eq!(kept(&copies), ["first old\n", "second old\n"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), "old\n");
 
-    // The newest is offered, and both go once it is recovered and saved.
+    // The newest is offered. Recovered and saved, it goes; the older one, which
+    // holds what the newer does not, is offered next.
     let server = keeping(&copies, hour);
     let mut a = TestClient::new(&server);
     a.show(&path);
@@ -1811,8 +1812,59 @@ fn a_stopping_server_copies_what_is_unsaved_for_the_next() {
     a.run("C-x M-r");
     assert_eq!(a.text(), "second old\n");
     a.run("C-x C-s");
-    eventually("both discarded", || kept(&copies).is_empty());
+    eventually("the offered one discarded", || kept(&copies) == ["first old\n"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), "second old\n");
+    server.stop().unwrap();
+
+    // Saving without it keeps it, and says so.
+    let server = keeping(&copies, hour);
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.hear("notes has unsaved changes from an earlier run");
+    a.run("z C-x C-s");
+    a.hear("changes from an earlier run are still kept");
+    server.stop().unwrap();
+    assert_eq!(kept(&copies), ["first old\n"]);
+}
+
+#[test]
+fn unsaved_changes_of_restored_files_are_told_of_to_whoever_attaches() {
+    let d = Directory::new();
+    let copies = PathBuf::from(d.path("recovery"));
+    let workspaces = PathBuf::from(d.path("state/workspaces"));
+    let paths = [d.file("one", "1\n"), d.file("two", "2\n")];
+    let options = || Options {
+        recovery: Some(Recovery {
+            directory: copies.clone(),
+            every: Duration::from_millis(10),
+        }),
+        workspaces: Some(workspaces.clone()),
+        ..Options::default()
+    };
+    let lost = |changed: usize| {
+        let server = common::isolated(options()).unwrap();
+        let mut a = TestClient::new(&server);
+        for path in &paths[..changed] {
+            a.show(path);
+            a.run("x");
+        }
+        a.settle();
+        a.send(Request::Shutdown { force: true });
+        a.ends();
+        server.wait().unwrap();
+    };
+    let told = |what: &str| {
+        let server = common::isolated(options()).unwrap();
+        let mut a = TestClient::new(&server);
+        a.hear(what);
+        a.send(Request::Shutdown { force: true });
+        a.ends();
+        server.wait().unwrap();
+    };
+    lost(1);
+    told("one has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back");
+    lost(2);
+    told("2 files have unsaved changes from an earlier run (one, two): go to each with C-x b");
 }
 
 #[test]

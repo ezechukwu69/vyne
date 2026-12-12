@@ -2020,10 +2020,14 @@ impl Core {
                 path,
                 contents,
             } => self.copy(request, path, contents),
-            Effect::DiscardRecovery { path } => {
+            Effect::DiscardRecovery { path, every } => {
                 if let Some(copies) = self.copies.clone() {
                     self.copiers.submit(move || {
-                        if let Err(error) = copies.discard(&path) {
+                        let gone = match every {
+                            true => copies.discard(&path),
+                            false => copies.discard_newest(&path),
+                        };
+                        if let Err(error) = gone {
                             let path = path.display();
                             eprintln!("vyne: cannot discard the recovery copy of {path}: {error}");
                         }

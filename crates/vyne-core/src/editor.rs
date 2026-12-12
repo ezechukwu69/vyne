@@ -771,7 +771,11 @@ pub enum Effect {
         contents: Option<(Snapshot, FileFormat)>,
     },
     /// Remove what earlier runs kept for the file at `path`.
-    DiscardRecovery { path: PathBuf },
+    DiscardRecovery {
+        path: PathBuf,
+        /// Every earlier run's copy, and not only the newest, which was offered.
+        every: bool,
+    },
     /// List the directory at `path`, then send [`Event::DirectoryListed`]. One that
     /// does not exist has no entries.
     ListDirectory { request: RequestId, path: PathBuf },
@@ -909,6 +913,8 @@ pub struct OpenBuffer {
     recovery: Option<Text>,
     /// Whether it has been put back, so that the next save is the end of it.
     recovered: bool,
+    /// Whether nobody has been told of the recovery text yet.
+    untold: bool,
     /// The copy this run keeps of the unsaved text.
     copy: RecoveryCopy,
     /// Whether it is not one of the editor's buffers, such as a prompt's input, whose
@@ -1285,6 +1291,9 @@ pub(crate) enum Input {
 }
 
 pub struct Session {
+    /// Whether a client has said what it draws, so that somebody is looking: not
+    /// so of a session made for one call from outside.
+    attached: bool,
     user: u64,
     /// The window with the focus, which commands act on.
     pub(crate) window: Window,
@@ -2011,6 +2020,8 @@ pub struct Editor {
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
+    /// Those of `reads` asked for to restore the workspaces of an earlier run.
+    restoring: Vec<RequestId>,
     /// The files being read to revert buffers.
     reverting: BTreeMap<RequestId, revert::Reverting>,
     writes: BTreeMap<RequestId, Write>,
@@ -2089,6 +2100,7 @@ impl Editor {
             key_press: Default::default(),
             reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
+            restoring: Vec::new(),
             writes: BTreeMap::new(),
             scratch: BufferId(0),
             messages: BufferId(0),
@@ -2845,6 +2857,7 @@ impl Editor {
                 clipboard,
             } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
+                    state.attached = true;
                     state.clipboard = clipboard;
                     state.one_window = !splits;
                     state.floats = floats;
@@ -2857,6 +2870,7 @@ impl Editor {
                         self.arrange(session);
                     }
                 }
+                self.tell_recovered(effects);
             }
             Event::Scaled { session, scaled } => {
                 if let Some(state) = self.sessions.get_mut(&session)
@@ -4696,6 +4710,7 @@ impl Editor {
         self.sessions.insert(
             session,
             Session {
+                attached: false,
                 user,
                 layout: Layout::Window(window.id),
                 workspace: self.last_workspace,
@@ -4871,6 +4886,7 @@ impl Editor {
                 parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
+                untold: false,
                 copy: RecoveryCopy::default(),
                 private: true,
                 modes: BufferModes::default(),
@@ -6325,6 +6341,48 @@ impl Editor {
         result: Result<Loaded, String>,
         effects: &mut Vec<Effect>,
     ) {
+        self.take_read(request, result, effects);
+        self.tell_recovered(effects);
+    }
+
+    /// Tells of recovered text that nobody has been told of, once somebody is there
+    /// and every file of an earlier run has been read, so that all are told of at once.
+    fn tell_recovered(&mut self, effects: &mut Vec<Effect>) {
+        let attached = self.sessions.iter().filter(|(_, state)| state.attached);
+        let attached: Vec<SessionId> = attached.map(|(&session, _)| session).collect();
+        if attached.is_empty() || self.restoring.iter().any(|one| self.reads.contains_key(one)) {
+            return;
+        }
+        let mut names = Vec::new();
+        for open in self.buffers.values_mut() {
+            if std::mem::take(&mut open.untold) && open.recovery.is_some() && !open.recovered {
+                names.push(open.name.clone());
+            }
+        }
+        let text = match names.as_slice() {
+            [] => return,
+            [name] => recovery_of(name),
+            all => {
+                let more = if all.len() > 3 { ", …" } else { "" };
+                let some = all[..all.len().min(3)].join(", ");
+                format!(
+                    "{} files have unsaved changes from an earlier run ({some}{more}): go to each with C-x b, then recover-this-file (C-x M-r)",
+                    all.len()
+                )
+            }
+        };
+        for session in attached {
+            let text = text.clone();
+            effects.push(Effect::Message { session, text });
+        }
+    }
+
+    fn take_read(
+        &mut self,
+        request: RequestId,
+        result: Result<Loaded, String>,
+        effects: &mut Vec<Effect>,
+    ) {
         if let Some(reverting) = self.reverting.remove(&request) {
             return self.reverted(reverting, result, effects);
         }
@@ -6377,6 +6435,12 @@ impl Editor {
         }
         let (id, notes) = self.add_loaded(loaded, effects);
         self.file_arrived(&read.path);
+        // Whoever asked for the file is told with it.
+        if !read.waiting.is_empty()
+            && let Some(open) = self.buffers.get_mut(&id)
+        {
+            open.untold = false;
+        }
         for session in read.waiting {
             self.display_opened(session, id, effects);
             for text in notes.clone() {
@@ -6403,17 +6467,15 @@ impl Editor {
         // A copy with nothing the file lacks is of no use.
         let stale = recovery.as_ref() == Some(&text);
         if stale {
-            effects.push(Effect::DiscardRecovery { path: path.clone() });
+            let path = path.clone();
+            effects.push(Effect::DiscardRecovery { path, every: false });
         }
         let recovery = recovery.filter(|_| !stale);
-        let found = recovery.is_some().then(|| {
-            format!(
-                "{name} has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
-            )
-        });
+        let found = recovery.is_some().then(|| recovery_of(&name));
         let id = self.add_buffer(&name, Some(path), text, format);
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
+        open.untold = recovery.is_some();
         open.recovery = recovery;
         open.file_settings = settings.into();
         open.owe(FILE_OPENED_HOOK.to_owned());
@@ -6466,9 +6528,17 @@ impl Editor {
                 if open.recovered && !moved {
                     open.recovered = false;
                     open.recovery = None;
-                    effects.push(Effect::DiscardRecovery { path: path.clone() });
+                    let path = path.clone();
+                    effects.push(Effect::DiscardRecovery { path, every: false });
                 }
-                format!("Wrote {}", path.display())
+                match open.recovery.is_some() && !moved {
+                    // Saved without it: it stays, and whoever saved is to know.
+                    true => format!(
+                        "Wrote {}; changes from an earlier run are still kept: C-x M-r puts them back, C-x M-k drops them",
+                        path.display()
+                    ),
+                    false => format!("Wrote {}", path.display()),
+                }
             }
             Err(WriteError::Changed) if write.to.is_some() => format!(
                 "{} has appeared on disk, so it was not written; write-file again to overwrite it",
@@ -6761,6 +6831,7 @@ impl Editor {
                 parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
+                untold: false,
                 copy: RecoveryCopy::default(),
                 private: false,
                 modes: BufferModes::default(),
@@ -7195,6 +7266,13 @@ fn report(buffer: BufferId, applied: Applied, effects: &mut Vec<Effect>) {
     }
 }
 
+/// What is said of a file for which an earlier run kept unsaved text.
+fn recovery_of(name: &str) -> String {
+    format!(
+        "{name} has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
+    )
+}
+
 /// Saves the buffer of a command's context, replacing a file changed by others only
 /// to `overwrite` it. One write per buffer is under way at a time, so that an older
 /// one can never finish after a newer one.
@@ -7219,7 +7297,8 @@ fn discard_recovery(context: &mut Context<'_>) -> Result<(), CommandError> {
     context.open.recovered = false;
     let path = context.open.path.clone();
     let path = path.expect("only a file has recovered text");
-    context.effects.push(Effect::DiscardRecovery { path });
+    let every = true;
+    context.effects.push(Effect::DiscardRecovery { path, every });
     context.message("Discarded the recovered text");
     Ok(())
 }
