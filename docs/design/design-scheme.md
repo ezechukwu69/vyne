@@ -138,6 +138,34 @@ A language server's code actions are listed under headings, each with an icon fo
 kind (proposed, not in the owner's design): a bulb in `warning` for a quick fix, two
 arrows in `keyword` for a refactoring and sliders in `type` for a source action.
 
+The owner asked on 2026-12-12 for the parts of a row to be told apart by colour. These
+are the icons and faces added for that (proposed, not in the owner's design):
+
+| Kind | Icon | Colour |
+|---|---|---|
+| A place in a file (a search result, a reference) | As its file's | As its file's |
+| Function, method, macro | ƒ | `function` |
+| Struct, class, enum, trait, type | A diamond | `type` |
+| Variable, constant, field, key | A circle | `number` |
+| Module, namespace, heading | A boxed list | `keyword` |
+| Branch, remote | A branch | `success` |
+| Commit, stash | A commit | `number` |
+| Error, warning | A cross, a triangle | `error`, `warning` |
+
+| Part of a row | Face |
+|---|---|
+| The directory of a path, and what a symbol is within | `muted` |
+| A line and column; the number of a numbered choice | `number` |
+| A line of code | The colours of its file's grammar |
+| A name that reports an error, warning or note | `error`, `warning`, `info` |
+| A note's `●`, or a Git state it begins with | `warning` for unsaved and modified, `success` for added and untracked, `error` for conflicted |
+| What matches the input | `accent` and bold, over any of the above |
+
+In the terminal each row has a character for its kind after the mark of the one chosen,
+in the icon's colour. Where a theme's colour would hardly show behind a row, it is taken
+toward the theme's plain text until it has 3:1, or three quarters of what that text has.
+Vyne Night and Vyne Day need none of this.
+
 ## Type and spacing
 
 | Setting | Default |

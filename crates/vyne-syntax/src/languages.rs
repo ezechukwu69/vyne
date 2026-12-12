@@ -418,6 +418,11 @@ fn compile(grammar: &tree_sitter::Language, source: &str) -> Result<Highlights, 
     })
 }
 
+/// Whether the grammar of this name is compiled into Vyne, rather than loaded.
+pub fn built_in(name: &str) -> bool {
+    BUILT.iter().any(|built| built.name == name)
+}
+
 /// The names of the languages there are.
 pub fn names() -> Vec<&'static str> {
     let loaded = LOADED.read().unwrap_or_else(PoisonError::into_inner);

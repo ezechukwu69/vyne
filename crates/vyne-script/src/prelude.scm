@@ -323,8 +323,21 @@
             "Define a major mode, or replace the one of its name, with the command of its name that edits a buffer in it, which is returned. A buffer has one major mode. The title is what the status line shows. The files are patterns: a file's whole name, * and an ending, or * for whatever nothing else matches; buffers that match get the mode. Keys bound in the keymap of the mode's name apply in its buffers."
             "(define-major-mode 'ini-mode \"INI\" \"Edit this buffer as an INI file.\" (list \"*.ini\"))")
 
+;; Who declared each language, server, debugger and grammar, for vyne health: "vyne",
+;; "helix" while its catalogue loads, and "yours" for what is loaded after Vyne.
+(define %origin "vyne")
+(define %origins (hash))
+(define (%note-origin! kind name)
+  (set! %origins (hash-insert %origins (string-append kind " " name) %origin)))
+;; Each major mode, newest first: its name, title and patterns of files.
+(define %major-modes (list))
+
 (define (define-major-mode given title description files)
   (define name (%name given))
+  (%note-origin! "mode" name)
+  (set! %major-modes
+        (cons (list name title files)
+              (filter (lambda (mode) (not (equal? (car mode) name))) %major-modes)))
   (%define-mode name title description #t)
   (for-each (lambda (pattern) (%declare-mode-files! pattern name)) files)
   (define-command name "modes" description (%typed-command name)

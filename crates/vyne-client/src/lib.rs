@@ -23,7 +23,7 @@ pub mod surface;
 pub mod term;
 
 pub use frame::{
-    CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine,
+    CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Run, Space, StatusLine,
     TabLine, TextArea,
 };
 pub use frontend::{Clipboard, Event, Frontend, PASTE, Window};

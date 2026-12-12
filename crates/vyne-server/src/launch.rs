@@ -322,7 +322,7 @@ fn directory(variable: &str) -> Option<PathBuf> {
 /// The user's init file: `init.scm` in `VYNE_CONFIG_DIR`, else in `vyne` under
 /// `XDG_CONFIG_HOME`, else under `~/.config`. None if `VYNE_NO_INIT` is set to
 /// anything, the way to start when the file leaves the editor unusable.
-fn init_file() -> Option<PathBuf> {
+pub(crate) fn init_file() -> Option<PathBuf> {
     if set("VYNE_NO_INIT") {
         return None;
     }
@@ -348,7 +348,7 @@ fn safe_start() -> bool {
 }
 
 /// The lockfile beside the init file, and the store among the user's data.
-fn packages() -> Option<Packages> {
+pub(crate) fn packages() -> Option<Packages> {
     Some(Packages {
         lock: config_directory()?.join("packages.lock"),
         store: data_directory()?.join("packages"),

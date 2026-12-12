@@ -675,6 +675,10 @@ pub struct Candidate {
     /// without.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// Stretches of `text` in faces that tell its parts apart: a directory, a line's
+    /// number, code. A client draws the letters that match over them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<Stretch>,
 }
 
 /// A part of the interface. Clients draw elements and decide nothing about which

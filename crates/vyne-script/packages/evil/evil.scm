@@ -4013,7 +4013,7 @@
      (set! %evil-tag-asked name)
      (prompt-with-data!
       cx "Tag: " "evil-tag-choose"
-      (map (lambda (place) (%place-label cx place)) places)
+      (map (lambda (place) (list (%place-label cx place) "" "location")) places)
       (let loop ([left places])
         (if (null? left)
             (list)

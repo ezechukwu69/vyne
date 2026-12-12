@@ -102,6 +102,17 @@ never waits for it:
   candidates it was given, each once, the prompt says so and goes on matching by `words`.
 - It shares the three threads of tasks, so three long tasks hold it up.
 
+## Colours in a list
+
+Each row begins with a mark for its kind: a command, a file, a folder, a buffer, a
+function, a branch and so on. In a path the directory is dimmer than the name. Line and
+column numbers have a colour of their own, a line of code is coloured as it is in its
+file, and a note that begins with `●` or a Git state has that in its colour. The letters
+that match what you typed are bold, in the accent colour.
+
+A theme's colour that would be hard to read on a row is drawn closer to the plain text
+colour.
+
 ## Narrowing to a kind
 
 In a list with headings, type a heading's first letter and a space to keep only what is

@@ -1774,7 +1774,7 @@
      (lambda (failure) (list))
      (filter (lambda (candidate) (vc-g7-matches? (car candidate) input))
              (append extra
-                     (map (lambda (cells) (list (list-ref cells 1) (list-ref cells 6)))
+                     (map (lambda (cells) (list (list-ref cells 1) (list-ref cells 6) "branch"))
                           (filter (lambda (cells) (equal? (car cells) kind)) (vc-git-branches root))))))))
 
 ;; A source is asked for what matches, not for everything: what has the input in it.
@@ -3008,7 +3008,7 @@
   (lambda (input)
     (with-handler
      (lambda (failure) (list))
-     (map (lambda (name) (list name "remote"))
+     (map (lambda (name) (list name "remote" "remote"))
           (filter (lambda (name) (vc-g7-matches? name input)) (vc-git-remotes root))))))
 
 ;; The branches to merge or rebase onto, or any other commit, typed as Git takes it.
@@ -4272,7 +4272,7 @@
   (lambda (input)
     (with-handler
      (lambda (failure) (list))
-     (map (lambda (row) (list (list-ref row 1) (list-ref row 2)))
+     (map (lambda (row) (list (list-ref row 1) (list-ref row 2) "stash"))
           (filter (lambda (row) (or (equal? input "") (string-contains? (list-ref row 1) input) (string-contains? (list-ref row 2) input)))
                   (vc-git-stashes root))))))
 

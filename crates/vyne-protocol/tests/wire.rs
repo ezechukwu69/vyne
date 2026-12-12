@@ -215,6 +215,7 @@ fn messages() -> Vec<ServerMessage> {
                     kind: "file".to_owned(),
                     key: "C-x".to_owned(),
                     group: String::new(),
+                    faces: Vec::new(),
                 }],
                 first: 0,
                 selected: Some(0),
@@ -893,4 +894,20 @@ fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
         decode::<ServerMessage>(&old).unwrap(),
         ServerMessage::Welcome { accepts, .. } if accepts.is_empty()
     ));
+}
+
+#[test]
+fn a_candidate_without_faces_is_written_as_it_always_was() {
+    // So a client or server of before reads it, and one of before is read.
+    let plain = Candidate {
+        text: "undo".into(),
+        note: String::new(),
+        kind: String::new(),
+        key: String::new(),
+        group: String::new(),
+        faces: Vec::new(),
+    };
+    let written = rmp_serde::to_vec_named(&plain).unwrap();
+    assert!(!written.windows(5).any(|key| key == b"faces"));
+    assert_eq!(rmp_serde::from_slice::<Candidate>(&written).unwrap(), plain);
 }

@@ -8,7 +8,7 @@ mod launchers;
 mod mergetool;
 mod outside;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -19,6 +19,7 @@ use vyne_server::{connect, default_socket};
 const USAGE: &str = "\
 usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
+       vyne health [LANGUAGE]
        vyne server [--socket PATH] [--no-keep]
        vyne board [--socket PATH] [--project ID]
        vyne mcp [--project ID] [--http PORT] [--rotate-token]
@@ -49,6 +50,12 @@ it is under review: build with `--features board` to have it.
 (none)  Open the window, or ask the running one to open another. `vyne --list-fonts`
         lists the fonts installed. Built with the `gui` feature, which is on by default.
 tui     Open the editor in this terminal: `vyne tui --help`.
+health  List each language with its grammar, language servers and debuggers, and whether each
+        is installed; with a language, say where each program is, which server of a group
+        runs and what is missing. It loads your packages and init.scm in a process of its
+        own, with no socket, and starts no server, debugger or grammar fetch: a server
+        that is running is not touched. Colour is left out when NO_COLOR is set or the
+        output is not a terminal.
 server  Run the editor's server in this terminal until it is stopped. It stays when the
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is off for now.
@@ -170,6 +177,10 @@ enum Asked {
         project: Option<String>,
     },
     Launchers,
+    /// What is there for each language, or for one.
+    Health {
+        language: Option<String>,
+    },
     Attach {
         session: Option<u64>,
         file: Option<PathBuf>,
@@ -229,6 +240,14 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             }
         }
         return Some((Asked::EditorMcp { agent }, socket));
+    }
+    if verb == "health" {
+        let language = match rest {
+            [] => None,
+            [one] if !one.starts_with('-') => Some(one.clone()),
+            _ => return None,
+        };
+        return Some((Asked::Health { language }, None));
     }
     if verb == "api" {
         let (options, words): (Vec<&String>, Vec<&String>) =
@@ -353,6 +372,7 @@ fn is_subcommand(first: Option<&str>) -> bool {
                     | "diffedit"
                     | "askpass"
                     | "api"
+                    | "health"
                     | "call"
                     | "board"
                     | "launchers"
@@ -461,6 +481,15 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::EditorMcp { agent } => outside::mcp(&socket()?, agent)?,
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
+        Asked::Health { language } => {
+            let colour = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+            let asked = vyne_server::HealthAsked {
+                language: language.as_deref(),
+                colour,
+            };
+            let said = vyne_server::health(&asked).map_err(|error| error.to_string())??;
+            say(said.trim_end().to_owned())?;
+        }
         Asked::Server { keep } => serve(&socket()?, keep)?,
         Asked::Board { project, card } => board(Some(socket()?), project, card)?,
         Asked::Launchers => say(launchers::repair()?)?,
@@ -558,6 +587,14 @@ mod tests {
             ("--version", Asked::Version, None),
             ("--help", Asked::Help, None),
             ("server", Asked::Server { keep: true }, None),
+            ("health", Asked::Health { language: None }, None),
+            (
+                "health rust",
+                Asked::Health {
+                    language: Some("rust".to_owned()),
+                },
+                None,
+            ),
             (
                 "server --socket s",
                 Asked::Server { keep: true },

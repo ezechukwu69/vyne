@@ -126,21 +126,6 @@ fn resolved(
     }
 }
 
-/// Where Xcode keeps `lldb-dap`, asked once.
-fn xcrun_lldb_dap() -> Option<String> {
-    static FOUND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            let run = Command::new("xcrun")
-                .args(["-f", "lldb-dap"])
-                .output()
-                .ok()?;
-            let found = String::from_utf8(run.stdout).ok()?;
-            (run.status.success() && !found.trim().is_empty()).then(|| found.trim().to_owned())
-        })
-        .clone()
-}
-
 /// Runs the programs of this machine.
 pub struct LocalSpawn;
 
@@ -150,7 +135,7 @@ impl Spawn for LocalSpawn {
         let none = || io::Error::other("it has no command");
         let (program, arguments) = command.split_first().ok_or_else(none)?;
         let path = std::env::var_os("PATH").unwrap_or_default();
-        let program = resolved(program, &path, xcrun_lldb_dap);
+        let program = resolved(program, &path, vyne_script::health::xcrun_lldb_dap);
         let mut child = Command::new(program)
             .args(arguments)
             .current_dir(directory)

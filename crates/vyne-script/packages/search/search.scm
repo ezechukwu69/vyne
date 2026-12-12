@@ -67,7 +67,7 @@
     (define asked (search-parse input))
     (if (< (string-length (car asked)) 2)
         (list)
-        (map search-candidate
+        (map (lambda (hit) (list (search-candidate hit) "" "location"))
              (with-handler
               (lambda (failure) (list))
               (%project-grep root (car asked) (cadr asked) 200))))))

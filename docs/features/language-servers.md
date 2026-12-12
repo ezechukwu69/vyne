@@ -546,3 +546,25 @@ tried in a window. Those for Python, shell, HTML and CSS have not been run.
 ```bash
 cargo test -p vyne-server --test all language::the_servers_installed_here -- --ignored --nocapture
 ```
+
+## Health
+
+`vyne health` and `M-x language-health` are written from the same rows:
+`%health-facts` (`health.scm`) says what is declared and by whom, and `health.rs` in
+vyne-script looks for each program and writes the text. Nothing is loaded, fetched or
+started while it looks.
+
+Who declared a thing is `%origin` (`prelude.scm`) at the time: `vyne`, `helix` while
+`catalogue.scm` loads, and `yours` once the engine has loaded what comes with Vyne.
+Each declaration of a mode, server, debug adapter or grammar notes it, so one declared
+again is the user's, in the editor as in the command. A package that comes with Vyne
+and is turned on later counts as the user's.
+
+The command's side is `health.rs` in vyne-server. As `vyne api` does, it starts a
+`Runtime` with no server, and hands what it reports to an `Editor` that nothing runs,
+which gives the choice within each group of servers. Before the user's files load, the
+functions of Vyne's that write, send or start something and need no command to run them
+(agents, Git and forge actions, HTTP, project and bookmark files, grammar and package
+fetches) are replaced by ones that refuse. The init file is otherwise run as at startup:
+Steel's own file and process functions work in it, and a grammar built before is loaded
+by `grammar-source!`, as `load-grammar!` loads its library.

@@ -1899,6 +1899,48 @@ Example:
 (%heads cx)
 ```
 
+## `%health-facts`
+
+```scheme
+(%health-facts servers choices)
+```
+
+Return the rows that vyne health and language-health are written from, given what language-servers and language-server-choices say.
+
+Example:
+
+```scheme
+(%health-facts (list) (list))
+```
+
+## `%health-grammar-names`
+
+```scheme
+(%health-grammar-names asked declared)
+```
+
+Return the names of the grammars the modes ask for and of those declared, each once.
+
+Example:
+
+```scheme
+(%health-grammar-names (list "c") (list "zig"))
+```
+
+## `%health-report`
+
+```scheme
+(%health-report rows)
+```
+
+Return the text of language-health for the rows %health-facts gives, looking for each program.
+
+Example:
+
+```scheme
+(%health-report (list))
+```
+
 ## `%help-candidate`
 
 ```scheme
@@ -2925,6 +2967,20 @@ Example:
 (%no-symbols (list "failed" "no language server is running"))
 ```
 
+## `%note-origin!`
+
+```scheme
+(%note-origin! kind name)
+```
+
+Keep who declared a mode, server, debugger or grammar: vyne, helix or yours, as %origin then says.
+
+Example:
+
+```scheme
+(%note-origin! "server" "zls")
+```
+
 ## `%notes-backlinks`
 
 ```scheme
@@ -3555,6 +3611,20 @@ Example:
 (%place-label cx (list "/etc/hosts" 1 0 "x"))
 ```
 
+## `%place-labels`
+
+```scheme
+(%place-labels cx places)
+```
+
+Return what each place is offered as when one of several is to be gone to: where it is, then what it reads there, the lines begun at one column.
+
+Example:
+
+```scheme
+(%place-labels cx (list (list "/etc/hosts" 1 0 "x")))
+```
+
 ## `%place-of`
 
 ```scheme
@@ -3567,6 +3637,20 @@ Example:
 
 ```scheme
 (%place-of "b" (list "a" "b"))
+```
+
+## `%place-where`
+
+```scheme
+(%place-where cx place)
+```
+
+Return where a place is, from the project's root if it is under that, with its line and column.
+
+Example:
+
+```scheme
+(%place-where cx (list "/etc/hosts" 1 0 "x"))
 ```
 
 ## `%places`

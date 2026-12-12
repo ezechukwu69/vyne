@@ -85,6 +85,7 @@
 (define (define-debug-adapter! name command modes . options)
   (define pattern (if (pair? options) (car options) ""))
   (define defaults (if (and (pair? options) (pair? (cdr options))) (cadr options) "{}"))
+  (%note-origin! "debugger" name)
   (set! %debug-adapters (hash-insert %debug-adapters name (list command modes pattern defaults))))
 
 (%document! "debug-adapters"

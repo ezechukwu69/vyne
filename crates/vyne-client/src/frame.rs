@@ -256,9 +256,69 @@ pub struct CandidateRow<'a> {
     pub name: String,
     /// The bytes of `name` that the input matches.
     pub found: Vec<Range<usize>>,
+    /// Stretches of `name` in a face, later ones over earlier ones.
+    faces: Vec<(Range<usize>, &'a str)>,
+    /// The mark its note begins with, such as a Git state: its bytes and its face.
+    pub marked: Option<(usize, &'static str)>,
     pub chosen: bool,
     /// Whether there is room for its description.
     pub noted: bool,
+}
+
+/// A stretch of a candidate's name that is drawn one way.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Run<'a> {
+    pub range: Range<usize>,
+    /// The faces to lay over each other. What matches the input is in "accent",
+    /// over whatever else it is in.
+    pub faces: Vec<&'a str>,
+    /// Whether the input matches it.
+    pub found: bool,
+}
+
+impl CandidateRow<'_> {
+    /// The name cut wherever its faces or what the input matches change, in order.
+    pub fn runs(&self) -> Vec<Run<'_>> {
+        let mut cuts = vec![0, self.name.len()];
+        let ranges = self.faces.iter().map(|(range, _)| range);
+        let ranges = ranges.chain(&self.found);
+        cuts.extend(ranges.flat_map(|range| [range.start, range.end]));
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2)
+            .map(|pair| {
+                let found = self.found.iter().any(|range| range.contains(&pair[0]));
+                let under = self.faces.iter();
+                let under = under.filter(|(range, _)| range.contains(&pair[0]));
+                let faces = under.map(|&(_, face)| face);
+                Run {
+                    range: pair[0]..pair[1],
+                    faces: faces.chain(found.then_some("accent")).collect(),
+                    found,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The marks a note may begin with, each with its face: a change that is not saved,
+/// and what Git says of a file.
+const MARKS: [(&str, &str); 5] = [
+    ("● ", "warning"),
+    ("modified", "warning"),
+    ("untracked", "success"),
+    ("added", "success"),
+    ("conflicted", "error"),
+];
+
+/// The mark a note begins with, if it does: its length and its face. A word is a mark
+/// only when it stands alone, or two spaces part it from the rest.
+fn mark(note: &str) -> Option<(usize, &'static str)> {
+    MARKS.iter().find_map(|&(mark, face)| {
+        let after = note.strip_prefix(mark)?;
+        let alone = mark.ends_with(' ') || after.is_empty() || after.starts_with("  ");
+        alone.then_some((mark.len(), face))
+    })
 }
 
 /// What there is to say of the selected candidate, beside the list.
@@ -358,7 +418,18 @@ fn prompt<'a>(prompt: &'a Prompt, composing: &str, space: Space) -> PromptPanel<
             let heading = (begins && !above.is_empty()).then(|| one_line(above));
             let name = one_line(&candidate.text);
             let files = matches!(candidate.kind.as_str(), "file" | "directory");
+            let place = |at: u64| {
+                let at = usize::try_from(at).unwrap_or(usize::MAX);
+                name.floor_char_boundary(at)
+            };
+            let faces = candidate.faces.iter();
+            let faces = faces
+                .map(|found| (place(found.start)..place(found.end), found.face.as_str()))
+                .collect();
+            let marked = mark(&candidate.note);
             CandidateRow {
+                faces,
+                marked,
                 heading,
                 candidate,
                 number,
@@ -625,6 +696,51 @@ mod tests {
     use vyne_protocol::{Position, TextWindow};
 
     use super::*;
+
+    #[test]
+    fn a_note_is_marked_by_the_state_it_begins_with() {
+        assert_eq!(mark("modified"), Some((8, "warning")));
+        assert_eq!(mark("added  Open a file"), Some((5, "success")));
+        assert_eq!(mark("● /a/b"), Some(("● ".len(), "warning")));
+        assert_eq!(mark("added by the user"), None);
+    }
+
+    #[test]
+    fn what_matches_is_laid_over_the_faces_of_a_name() {
+        let candidate = Candidate {
+            text: "src/lib.rs".into(),
+            note: String::new(),
+            kind: "file".into(),
+            key: String::new(),
+            group: String::new(),
+            faces: Vec::new(),
+        };
+        let row = CandidateRow {
+            heading: None,
+            candidate: &candidate,
+            number: 0,
+            name: candidate.text.clone(),
+            found: std::iter::once(2..6).collect(),
+            faces: vec![(0..4, "muted")],
+            marked: None,
+            chosen: false,
+            noted: true,
+        };
+        let told: Vec<_> = row
+            .runs()
+            .into_iter()
+            .map(|run| (&candidate.text[run.range], run.faces, run.found))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("sr", vec!["muted"], false),
+                ("c/", vec!["muted", "accent"], true),
+                ("li", vec!["accent"], true),
+                ("b.rs", vec![], false),
+            ]
+        );
+    }
 
     #[test]
     fn a_preview_is_cut_where_its_faces_change() {

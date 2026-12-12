@@ -41,6 +41,7 @@ pub mod project;
 mod project_search;
 mod prompt;
 pub mod remote;
+mod row;
 mod scan;
 mod script;
 mod search;

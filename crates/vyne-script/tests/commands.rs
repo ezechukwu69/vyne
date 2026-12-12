@@ -695,3 +695,21 @@ fn rex_sessions_are_read_from_its_listing() {
     }
     assert!(!heard[0].contains("LABEL"), "{}", heard[0]);
 }
+
+#[test]
+fn language_health_lists_debuggers_and_grammars() {
+    let mut s = Server::new();
+    s.enter(A, "");
+    s.run("M-x l a n g u a g e - h e a l t h RET");
+    let said = s.text();
+    let row = |name: &str| {
+        said.lines()
+            .find(|line| line.starts_with(&format!("{name} ")))
+            .unwrap_or_else(|| panic!("no {name}: {said}"))
+    };
+    assert!(row("rust").contains("built in"), "{said}");
+    assert!(row("rust").contains("rust-analyzer"), "{said}");
+    assert!(row("rust").contains("debug: "), "{said}");
+    // The tests do not fetch grammars.
+    assert!(row("zig").contains("not built"), "{said}");
+}

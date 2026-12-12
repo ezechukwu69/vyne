@@ -1412,6 +1412,30 @@
             "Define the major mode of a language, with its grammar, how its comments are written and the names of its files."
             "(%language-mode \"sql-mode\" \"SQL\" \"\" \"-- %s\" (list \"*.sql\"))")
 
+(%document! "%note-origin!"
+            "internal"
+            "kind name"
+            "Keep who declared a mode, server, debugger or grammar: vyne, helix or yours, as %origin then says."
+            "(%note-origin! \"server\" \"zls\")")
+
+(%document! "%health-facts"
+            "internal"
+            "servers choices"
+            "Return the rows that vyne health and language-health are written from, given what language-servers and language-server-choices say."
+            "(%health-facts (list) (list))")
+
+(%document! "%health-grammar-names"
+            "internal"
+            "asked declared"
+            "Return the names of the grammars the modes ask for and of those declared, each once."
+            "(%health-grammar-names (list \"c\") (list \"zig\"))")
+
+(%document! "%health-report"
+            "internal"
+            "rows"
+            "Return the text of language-health for the rows %health-facts gives, looking for each program."
+            "(%health-report (list))")
+
 (%document! "%grammar-directory"
             "internal"
             ""
@@ -2119,6 +2143,18 @@
             "cx place"
             "Return what a place is offered as."
             "(%place-label cx (list \"/etc/hosts\" 1 0 \"x\"))")
+
+(%document! "%place-where"
+            "internal"
+            "cx place"
+            "Return where a place is, from the project's root if it is under that, with its line and column."
+            "(%place-where cx (list \"/etc/hosts\" 1 0 \"x\"))")
+
+(%document! "%place-labels"
+            "internal"
+            "cx places"
+            "Return what each place is offered as when one of several is to be gone to: where it is, then what it reads there, the lines begun at one column."
+            "(%place-labels cx (list (list \"/etc/hosts\" 1 0 \"x\")))")
 
 (%document! "%going"
             "internal"

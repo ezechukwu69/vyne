@@ -8,6 +8,7 @@ mod dap;
 mod files;
 #[cfg(feature = "ghostty")]
 mod ghostty;
+mod health;
 mod history;
 #[cfg(feature = "board")]
 mod host;
@@ -31,6 +32,7 @@ mod workspaces;
 
 pub use api::describe;
 pub use files::{Cancel, DirectoryStamp, FileStore, LocalFiles, canonical};
+pub use health::{Asked as HealthAsked, health};
 pub use history::{default_defaults_file, default_history_file};
 pub use launch::{
     TAKEN, agent_args, connect_or_start, request_agent_terminal, request_terminal, request_window,

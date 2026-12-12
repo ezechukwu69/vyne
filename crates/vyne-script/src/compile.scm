@@ -2,6 +2,9 @@
 ;; it names to go to. The running, the colours and the keeping up with output are
 ;; Rust's: see docs/features/processes.md.
 
+;; What Helix's catalogue declared is past (see %origin in prelude.scm).
+(set! %origin "vyne")
+
 (define %compile-buffer "*compilation*")
 
 ;; *compilation*, and *2 compilation* and so on, which end the same way.
