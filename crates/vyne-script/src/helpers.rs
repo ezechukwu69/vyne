@@ -169,6 +169,15 @@ helpers! {
     Context::redo => "redo!", "editing", "cx",
         "Redo the change the user last undid in the buffer, after the command's own edits.",
         "(redo! cx)";
+    Context::undo_to => "undo-to!", "editing", "cx how amount",
+        "After the command's own edits, take the buffer's text to another state that the user's changes have brought it through, those undone and then typed over among them: with \"steps\", so many states later in the order they were made, or earlier if negative; with \"seconds\", the state it was in so many seconds after the present one was made, or before; with \"state\", the one of a number from undo-states!. What others have changed stays. If one of their changes is in the way, the text is left as it is and that is said.",
+        "(undo-to! cx \"steps\" -1)";
+    Context::undo_states => "undo-states!", "editing", "cx buffer command",
+        "After the command ends, run another with the command-data \"undo-states\", the number of the buffer asked about (see buffer-id), and six strings for each state the user's changes have brought its text through, up to the newest 1000, the newest first: the state's number, when it was made in seconds since 1970 (\"\" for the text before any change), \"now\" for the present one, \"undo 2\" or \"redo 1\" for one so many undos or redoes away and \"\" for one on another branch, \"1\" if it is as the file was saved, and the beginnings of the text its change put in and took out.",
+        "(undo-states! cx (buffer-id cx \"*scratch*\") \"undo-history-read\")";
+    Context::undo_text => "undo-text!", "editing", "cx buffer state command",
+        "After the command ends, run another with the command-data \"undo-text\", the number of a state of a buffer's text, as undo-states! gives it, the number of a line from one, and up to 80 lines of the text in that state from there, about what its change did: each led by a space, by + if the change put it in or by - if the change took it out. If a change of someone else's is in the way of showing it, \"blocked\" and who come after the number instead.",
+        "(undo-text! cx (buffer-id cx \"*scratch*\") 0 \"undo-history-read\")";
     Context::save => "save!", "files", "cx",
         "Save the buffer to its file, after the command's own edits.",
         "(save! cx)";

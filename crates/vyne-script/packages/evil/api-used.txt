@@ -124,6 +124,7 @@ text-size
 theme-names
 unbind-key-in
 undo!
+undo-to!
 use-other-window!
 window-buffer
 window-first-line

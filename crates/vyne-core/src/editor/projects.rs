@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
+use crate::diff;
+use crate::history::Reach as UndoReach;
 use crate::project_search::{
     Grammars, Hit, LineEdit, ProjectAction, ProjectJob, ProjectQuery, ProjectReport,
     plan_replacement,
@@ -17,6 +19,9 @@ use crate::scan::Matcher;
 
 /// The command that changes buffers for a replacement, which undoing looks for.
 const REPLACE_COMMAND: &str = "project-replace";
+
+/// How many states of a text a script is told of.
+const LISTED_STATES: usize = 1000;
 
 /// A search, from its start until a script is done with it.
 pub(super) struct Run {
@@ -122,11 +127,68 @@ impl Editor {
                 ProjectAction::Diagnostics { then } => {
                     self.list_diagnostics(session, &then, effects);
                 }
+                ProjectAction::UndoStates { buffer, then } => {
+                    let Some(data) = self.undo_states(session, buffer) else {
+                        continue;
+                    };
+                    self.tell_project(session, &then, data, effects);
+                }
+                ProjectAction::UndoText {
+                    buffer,
+                    state,
+                    then,
+                } => {
+                    let Some(data) = self.undo_text(session, buffer, state) else {
+                        continue;
+                    };
+                    self.tell_project(session, &then, data, effects);
+                }
                 ProjectAction::AgentUndo { agent, group, then } => {
                     self.agent_undo(session, (agent, group), then, effects);
                 }
             }
         }
+    }
+
+    fn undo_states(&self, session: SessionId, buffer: BufferId) -> Option<Vec<String>> {
+        let author = Author::User(self.sessions.get(&session)?.user);
+        let states = self.buffers.get(&buffer)?.buffer.undo_states(&author);
+        let mut data = vec!["undo-states".to_owned(), buffer.0.to_string()];
+        // shortcut: the newest of them, until the list reads them as it is scrolled.
+        for state in states.into_iter().rev().take(LISTED_STATES) {
+            data.extend([
+                state.id.to_string(),
+                state.time.map_or_else(String::new, |time| time.to_string()),
+                match state.reach {
+                    UndoReach::Undo(0) => "now".to_owned(),
+                    UndoReach::Undo(times) => format!("undo {times}"),
+                    UndoReach::Redo(times) => format!("redo {times}"),
+                    UndoReach::Branch => String::new(),
+                },
+                if state.saved { "1" } else { "" }.to_owned(),
+                state.inserted,
+                state.removed,
+            ]);
+        }
+        Some(data)
+    }
+
+    fn undo_text(&self, session: SessionId, buffer: BufferId, state: u64) -> Option<Vec<String>> {
+        let author = Author::User(self.sessions.get(&session)?.user);
+        let mut data = vec!["undo-text".to_owned(), state.to_string()];
+        match self.buffers.get(&buffer)?.buffer.undo_texts(&author, state) {
+            Ok(Some([before, after])) => {
+                let (first, lines) = diff::about(&before.to_string(), &after.to_string());
+                data.push((first + 1).to_string());
+                data.extend(lines);
+            }
+            Ok(None) => return None,
+            Err(ApplyError::Blocked { by }) => {
+                data.extend(["blocked".to_owned(), crate::commands::name_of(&by)]);
+            }
+            Err(error) => data.extend(["blocked".to_owned(), error.to_string()]),
+        }
+        Some(data)
     }
 
     fn agent_undo(

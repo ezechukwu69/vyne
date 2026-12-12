@@ -97,7 +97,7 @@ pub use git::{
     line_changes, lines_bytes,
 };
 pub use hints::{HINT_SETTING, Hint};
-pub use history::Author;
+pub use history::{Author, Reach as UndoReach, UndoState, UndoTarget};
 pub use ignore::{Listing, Pattern, patterns, walk};
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};

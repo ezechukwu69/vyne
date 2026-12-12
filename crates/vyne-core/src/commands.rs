@@ -10,7 +10,7 @@ use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, CommandFn};
 use crate::editor::{self, Chosen, CompletionOp, Context, Effect, SELF_INSERT, Snippet, Then};
-use crate::history::Author;
+use crate::history::{Author, Reach as UndoReach, UndoTarget};
 use crate::key::KeyCode;
 use crate::pairs;
 use crate::prompt;
@@ -786,19 +786,26 @@ fn delete_forward(context: &mut Context<'_>) -> Result<(), CommandError> {
     delete(context, true)
 }
 
-enum Revert {
+/// What of the author's history to go to.
+#[derive(Clone, Copy)]
+pub(crate) enum Revert {
     Undo,
     Redo,
+    To(UndoTarget),
 }
 
 fn revert(context: &mut Context<'_>, which: Revert) -> Result<(), CommandError> {
     let before = context.selection();
-    let result = context.revert(matches!(which, Revert::Redo));
-    let word = match which {
-        Revert::Undo => "undo",
-        Revert::Redo => "redo",
+    let (cannot, nothing) = match which {
+        Revert::Undo => ("undo", "No further undo information"),
+        Revert::Redo => ("redo", "No further redo information"),
+        Revert::To(UndoTarget::State(_)) => ("go there", "The text is as it was then"),
+        Revert::To(UndoTarget::Steps(by) | UndoTarget::Seconds(by)) if by < 0 => {
+            ("go back", "No earlier state of the text")
+        }
+        Revert::To(_) => ("go on", "No later state of the text"),
     };
-    match result {
+    match context.revert(which) {
         Ok(Some(applied)) => {
             // Where the earlier selection could not be restored, go to the change. The
             // several cursors a change was made at are at it as they are.
@@ -810,13 +817,25 @@ fn revert(context: &mut Context<'_>, which: Revert) -> Result<(), CommandError> 
             }
             Ok(())
         }
-        Ok(None) => Err(CommandError(format!("No further {word} information"))),
+        Ok(None) => Err(CommandError(nothing.to_owned())),
         Err(ApplyError::Blocked { by }) => Err(CommandError(format!(
-            "Cannot {word}: changes by {} are in the way",
+            "Cannot {cannot}: changes by {} are in the way",
             name_of(&by)
         ))),
         Err(error) => Err(CommandError(error.to_string())),
     }
+}
+
+/// Goes to a state the author's changes have brought the text through, and says which.
+pub(crate) fn undo_to(context: &mut Context<'_>, target: UndoTarget) -> Result<(), CommandError> {
+    revert(context, Revert::To(target))?;
+    let states = context.buffer().undo_states(&context.author);
+    let now = states
+        .iter()
+        .position(|state| state.reach == UndoReach::Undo(0))
+        .map_or(0, |at| at + 1);
+    context.message(format!("State {now} of {}", states.len()));
+    Ok(())
 }
 
 /// Where the last edit of a change ends, in the text after it.
@@ -827,7 +846,7 @@ fn end_of_change(applied: &Applied) -> Option<usize> {
     Some(last.start + added - removed + last.text.len())
 }
 
-fn name_of(author: &Author) -> String {
+pub(crate) fn name_of(author: &Author) -> String {
     match author {
         Author::User(id) => format!("user {id}"),
         Author::Agent(name) => format!("agent {name}"),

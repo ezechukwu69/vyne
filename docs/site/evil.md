@@ -127,6 +127,7 @@ awaited, give it up with `ESC`.
 | `&` `g&` | Make the last `:s` again on this line, or on every line |
 | `.` | Make the last change again; a number first replaces its number |
 | `u` `C-r` | Undo and redo. A change and what you typed for it undo as one step |
+| `g-` `g+` | Go to the [state of the text](editing.md#text-you-typed-over) made before this one, or after, even what was undone and typed over; a number first goes so many. `:undolist` lists them |
 | `U` | Put the line changed last back as it was; again undoes that |
 
 A number before `i` `a` `I` `A` types what you type that many times, and before `o` `O`
@@ -224,6 +225,9 @@ every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` give
 | `:write [file]` | `:w` | Save, or write to a file and edit that one from then on |
 | `:update` `:saveas file` | `:up` `:sav` | Save if changed; write to another file |
 | `:wall` | `:wa` | Save every changed file |
+| `:undolist` | `:undol` | List the [states of the text](editing.md#text-you-typed-over), to go to one |
+| `:earlier 3` | `:ea` | Go back so many states, or so long: `:earlier 10s`, `5m`, `2h`, `1d` |
+| `:later 3` | `:lat` | Go on so many states, or so long |
 | `:quit` | `:q` | Close the window, or leave from the last one |
 | `:wq` `:xit` | `:x` | Save and close; `:x` saves only if changed |
 | `:qall` `:wqall` `:xall` | `:qa` `:wqa` `:xa` | Leave, saving first with the last two |

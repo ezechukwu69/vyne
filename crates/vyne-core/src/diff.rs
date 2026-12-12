@@ -432,6 +432,42 @@ pub fn line_changes(old: &str, new: &str) -> Vec<crate::Change> {
     compare::changes(old, new, &|| false).unwrap_or_default()
 }
 
+/// How many lines [`about`] gives at most, and how many of them are before the change.
+const ABOUT: usize = 80;
+const ABOVE: usize = 8;
+
+/// `new` about the first place where it differs from `old`, or from its beginning if it does
+/// not: the first line given, from zero, and the lines, each led by ` `, by `+` if `old`
+/// lacks it, or by `-` if it is one of `old`'s that went from there.
+pub(crate) fn about(old: &str, new: &str) -> (usize, Vec<String>) {
+    let changes = line_changes(old, new);
+    let first = changes.first().map_or(0, |change| change.new.start);
+    let first = first.saturating_sub(ABOVE);
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let mut lines = Vec::new();
+    let mut changes = changes.iter().peekable();
+    let mut at = first;
+    while lines.len() < ABOUT {
+        if let Some(change) = changes.next_if(|change| change.new.start <= at) {
+            let gone = old[change.old.clone()]
+                .iter()
+                .map(|line| format!("-{line}"));
+            let come = new[change.new.clone()]
+                .iter()
+                .map(|line| format!("+{line}"));
+            lines.extend(gone.chain(come));
+            at = change.new.end;
+        } else if let Some(line) = new.get(at) {
+            lines.push(format!(" {line}"));
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    lines.truncate(ABOUT);
+    (first, lines)
+}
+
 /// The changes of whole lines that make `old` into `new`, keeping the most lines.
 fn line_edits(old: &str, new: &str) -> Vec<Edit> {
     let lines: Vec<&str> = new.split_inclusive('\n').collect();

@@ -455,6 +455,20 @@ pub enum ProjectAction {
     },
     /// Tell `diagnostics` and everything said to be wrong in the open buffers.
     Diagnostics { then: String },
+    /// Tell `undo-states`, the buffer's number, then for each of the newest states the user's
+    /// changes have brought its text through, the newest first: its number, when it was made
+    /// (seconds of Unix time, or nothing), how undo reaches it (`now`, `undo 2`, `redo 1` or
+    /// nothing), `1` if it is as saved, and the beginnings of what the change put in and took
+    /// out.
+    UndoStates { buffer: BufferId, then: String },
+    /// Tell `undo-text`, the number of a state, the line the lines told begin at, from one,
+    /// and the lines about what brought the text to that state, each led by ` `, `+` or `-`.
+    /// Where someone's later change is in the way, only their name, as `blocked`.
+    UndoText {
+        buffer: BufferId,
+        state: u64,
+        then: String,
+    },
     /// Undo what the named agent's changes of one `group` did, in every buffer, or in none
     /// if one cannot be. Tells `agent-undone`, then `done` and how many buffers changed,
     /// or `blocked` and the name of the buffer in the way.

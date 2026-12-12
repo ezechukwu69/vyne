@@ -306,6 +306,13 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     ("abc\ndef", "C-v j ESC g v d", "|bc\nef"),
     ("abc\ndef\ng", "C-v j V d", "|g"),
     ("abc\ndef", "C-v j v d", "|ef"),
+    // States typed over after an undo are gone back to in the order they were made.
+    ("a b c d", "x u $ x g -", "| b c d"),
+    ("a b c d", "x u $ x 2 g -", "a b c |d"),
+    ("a b c d", "x u $ x g - g - g +", "| b c d"),
+    ("a b c d", "x u $ x : e a r l i e r SPC 2 RET", "a b c |d"),
+    ("a b c d", "x x u : l a t e r RET", "|b c d"),
+    ("a b c d", "x x : e a r l i e r SPC 1 h RET", "|a b c d"),
 ];
 
 /// The text of the window, with `|` where the cursor is.

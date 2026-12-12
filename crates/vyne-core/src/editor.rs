@@ -19,7 +19,7 @@ use crate::buffer::{
 };
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{Command, CommandError, RegisterError, Registry, Run};
-use crate::commands;
+use crate::commands::{self, Revert};
 use crate::compare::Change;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
@@ -1742,16 +1742,16 @@ impl Context<'_> {
 
     /// Reverses the author's latest change to the buffer, or makes the one last
     /// undone again. Returns what changed, or `None` if there was nothing to do.
-    pub(crate) fn revert(&mut self, redo: bool) -> Result<Option<Applied>, ApplyError> {
+    pub(crate) fn revert(&mut self, which: Revert) -> Result<Option<Applied>, ApplyError> {
         if self.open.read_only {
             return Err(ApplyError::ReadOnly);
         }
         let view = Some(self.window.view);
         let buffer = &mut self.open.buffer;
-        let applied = if redo {
-            buffer.redo(&self.author, view)?
-        } else {
-            buffer.undo(&self.author, view)?
+        let applied = match which {
+            Revert::Undo => buffer.undo(&self.author, view)?,
+            Revert::Redo => buffer.redo(&self.author, view)?,
+            Revert::To(target) => buffer.undo_to(&self.author, view, target)?,
         };
         if let Some(applied) = &applied {
             self.window.mark_active = false;
@@ -4208,6 +4208,7 @@ impl Editor {
                 Action::Overwrite => save(&mut context, true),
                 Action::Undo => commands::undo(&mut context),
                 Action::Redo => commands::redo(&mut context),
+                Action::UndoTo(target) => commands::undo_to(&mut context, target),
                 Action::Disconnect => {
                     context.effects.push(Effect::Disconnect { session });
                     Ok(())

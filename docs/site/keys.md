@@ -96,6 +96,14 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
 | `undo-redo` | `C-M-_`, `C-r` | Redo the change you last undid in this buffer. |
+| `undo-later` | `M-+`, `g +` | Go to the state of the text made after this one, as undo-earlier goes to the one made before. An argument goes on as many states. |
+| `undo-history-taken` |  | Take the text to the state chosen, once its buffer is shown again. |
+| `undo-history-take` | `RET` | Take the text to the state at the cursor of the list, and close the list. |
+| `undo-history-show` |  | Show what the state of the text that the cursor moved to looked like. |
+| `undo-history-read` |  | Show the states of a text that undo-states! has told of, or what one of them looked like. |
+| `undo-history-mode` |  | Show this buffer as a list of the states of a text. |
+| `undo-history` | `C-x U`, `g` | List the states your changes have brought this buffer's text through, the newest first, with how undo reaches each, and show what the one at the cursor looked like beside them, with what its change did. Those you undid and then typed over are on another branch, and are there too. RET takes the text to the state at the cursor, g reads the list again, and q leaves the text as it is. |
+| `undo-earlier` | `M-_`, `g -` | Go to the state the text was in before this one was made, whether or not undo reaches it: what you undid and then typed over comes back. An argument goes back as many states. |
 | `insert-tab` |  | Insert a tab at every cursor. |
 | `indent-for-tab` | `TAB` | Indent the lines of the cursors, or of the region, by the syntax; a cursor in its line's indentation goes to the end of it. Where the syntax says nothing of the line, insert one step of indentation. In a buffer without rules of indentation, insert a tab, or where a step of indent-unit is spaces, spaces up to the next step. With an argument, this is insert-tab. |
 | `snippet-next-place` | `TAB` | Select the next place of the snippet being filled in; at the last one it is done with. A snippet comes with a completion, and is left once the cursor goes out of it. |

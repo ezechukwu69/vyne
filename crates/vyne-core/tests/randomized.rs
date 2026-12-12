@@ -719,10 +719,15 @@ fn undo_touches_only_the_authors_text_and_keeps_its_order() {
             let who = rng.below(3);
             let author = Author::User(who as u64);
             let before = buffer.text().to_string();
-            let action = rng.below(7);
+            let action = rng.below(8);
             match action {
-                0 | 1 => {
-                    let result = if action == 0 {
+                0 | 1 | 7 => {
+                    let result = if action == 7 {
+                        // Any other state of theirs, on whichever branch.
+                        let states = buffer.undo_states(&author);
+                        let to = UndoTarget::State(states[rng.below(states.len())].id);
+                        buffer.undo_to(&author, None, to)
+                    } else if action == 0 {
                         buffer.undo(&author, None)
                     } else {
                         buffer.redo(&author, None)
@@ -774,10 +779,15 @@ fn undo_touches_only_the_authors_text_and_keeps_its_order() {
             let was: HashSet<char> = before.chars().collect();
             let is: HashSet<char> = after.chars().collect();
             assert_eq!(after.chars().count(), is.len(), "repeated text, {context}");
+            let touched = deleters.clone();
+            let own = |c: char| {
+                writer.get(&c) == Some(&who) || touched.get(&c).is_some_and(|by| by.contains(&who))
+            };
             for &gone in was.difference(&is) {
                 match action {
                     0 => assert_eq!(writer.get(&gone), Some(&who), "undo removed, {context}"),
                     1 => assert!(deleters[&gone].contains(&who), "redo removed, {context}"),
+                    7 => assert!(own(gone), "going to a state removed, {context}"),
                     _ => {
                         deleters.entry(gone).or_default().insert(who);
                     }
@@ -787,6 +797,7 @@ fn undo_touches_only_the_authors_text_and_keeps_its_order() {
                 match action {
                     0 => assert!(deleters[&back].contains(&who), "undo restored, {context}"),
                     1 => assert_eq!(writer.get(&back), Some(&who), "redo restored, {context}"),
+                    7 => assert!(own(back), "going to a state restored, {context}"),
                     _ => assert_eq!(writer.get(&back), Some(&who), "edit added, {context}"),
                 }
             }

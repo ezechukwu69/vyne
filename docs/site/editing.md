@@ -145,8 +145,31 @@ can undo yours. Changes in other places never get in the way.
 
 Redo works the same way: it is refused if someone has since changed the same place.
 
+### Text you typed over
+
+When you undo and then type something else, `undo-redo` can no longer bring back what you
+undid. Vyne keeps it all the same, as another branch of your history.
+
+- `M-_` goes to the state the text was in before this one was made, and `M-+` on again.
+  They follow the order you made the states in, whichever branch each is on, so pressing
+  `M-_` goes through everything the text has been. A number first goes so many states.
+- `C-x U` lists the states, the newest first: when each was made, what its change took out
+  and put in, and how undo reaches it (`undo 2`, `redo 1`, `other branch`). The one you
+  are in is marked `●`, and one that is as the file was saved says so. Beside the list is
+  the text about the change of the state at the cursor. `RET` takes the text there, `g`
+  reads the list again, and `q` leaves the text as it is.
+
+Plain undo and redo work as before from wherever you go: undo goes back along that branch,
+and redo forward along it. A state that is what was saved leaves the buffer unmodified, on
+every branch.
+
+Only your own changes go back and forth. What others have done stays, and if a change of
+theirs is in the way, the text stays where it is and you are told whose.
+
 Limits:
 
 - Undo does not skip a refused change to reach your older ones.
-- Each author's history holds 10,000 changes.
+- Each author's history holds 10,000 changes, and beside them 10,000 on branches that undo
+  does not reach. Beyond that the oldest branch is forgotten, but never the one left last.
+- The history lasts until the buffer is closed. The list shows the newest 1,000 states.
 - An agent's changes are undone only on request, separately from yours.

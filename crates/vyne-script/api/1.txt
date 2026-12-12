@@ -1088,6 +1088,14 @@ command typespec-mode
 command typst-mode
 command ui-event
 command undo
+command undo-earlier
+command undo-history
+command undo-history-mode
+command undo-history-read
+command undo-history-show
+command undo-history-take
+command undo-history-taken
+command undo-later
 command undo-outside-edits
 command undo-redo
 command unfold-all
@@ -2188,6 +2196,9 @@ function (ui-update! cx name procedure)
 function (unbind-key-in keymap keys)
 function (undecorate! cx buffer . key)
 function (undo! cx)
+function (undo-states! cx buffer command)
+function (undo-text! cx buffer state command)
+function (undo-to! cx how amount)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
@@ -2667,6 +2678,7 @@ mode twig-mode major
 mode typescript-mode major
 mode typespec-mode major
 mode typst-mode major
+mode undo-history-mode major
 mode ungrammar-mode major
 mode unison-mode major
 mode universal-argument input

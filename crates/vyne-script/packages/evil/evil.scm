@@ -44,7 +44,7 @@
         "evil-command-window-mode" "vc-status-mode" "vc-diff-mode"))
 ;; Those whose keys are Vim's already, or whose letters are all their own (the agenda's f
 ;; and b are its weeks), which are given no state.
-(define %evil-stateless-modes (list "explorer-mode" "agenda-mode"))
+(define %evil-stateless-modes (list "explorer-mode" "agenda-mode" "undo-history-mode"))
 
 ;; What is kept between keys.
 (define %evil-pending #f)       ; the operator waiting: (list name count keys-before)
@@ -154,7 +154,8 @@
           (list "session-started-hook" "buffer-switched-hook" "file-opened-hook"
                 "wdired-mode-hook" "dired-mode-hook" "explorer-mode-hook" "help-mode-hook"
                 "server-changes-mode-hook" "git-change-mode-hook" "bookmark-list-mode-hook"
-                "evil-command-window-mode-hook" "diagnostics-mode-hook" "agenda-mode-hook"))
+                "evil-command-window-mode-hook" "diagnostics-mode-hook" "agenda-mode-hook"
+                "undo-history-mode-hook"))
 
 ;;; Several cursors
 
@@ -3464,6 +3465,9 @@
         (list "join" "j" #f "Join lines.")
         (list "undo" "u" #f "Undo the last change.")
         (list "redo" "red" #f "Make again what was undone.")
+        (list "undolist" "undol" #f "List the states of the text, those typed over after an undo too.")
+        (list "earlier" "ea" #f "Go back so many states of the text, or so long: :earlier 5m.")
+        (list "later" "lat" #f "Go on so many states of the text, or so long: :later 10s.")
         (list "set" "se" "setting" "Change a setting.")
         (list "colorscheme" "colo" "theme" "Draw with a theme.")
         (list "help" "h" "command" "Describe a command.")
@@ -4174,6 +4178,19 @@
   (list "lopen" "lclose" "lnext" "lprevious" "lfirst" "llast" "ll" "lgrep" "lvimgrep" "lbuffer"
         "ldiagnostics" "tag" "tselect" "tags" "tnext" "tprevious" "tfirst" "tlast" "pop"))
 
+;; :earlier and :later: so many states, or with s, m, h or d after the number so long.
+(define (%evil-ex-time cx argument way)
+  (define said (trim argument))
+  (define last (if (equal? said "") "" (substring said (- (string-length said) 1) (string-length said))))
+  (define unit (assoc last (list (list "s" 1) (list "m" 60) (list "h" 3600) (list "d" 86400))))
+  (define number
+    (string->number (if unit (substring said 0 (- (string-length said) 1)) (if (equal? said "") "1" said))))
+  (cond
+    [(not (and number (integer? number) (exact? number)))
+     (message! cx "Give a number of states, or a time such as 10s, 5m, 2h or 1d")]
+    [unit (undo-to! cx "seconds" (* way number (cadr unit)))]
+    [else (undo-to! cx "steps" (* way number))]))
+
 (define (%evil-ex-do cx name range forced argument)
   (define (lines) (%evil-ex-lines cx range (%evil-here-lines cx)))
   (cond
@@ -4242,6 +4259,9 @@
                        #t #f)]
     [(equal? name "undo") (undo! cx)]
     [(equal? name "redo") (redo! cx)]
+    [(equal? name "undolist") (run-command! cx "undo-history")]
+    [(equal? name "earlier") (%evil-ex-time cx argument -1)]
+    [(equal? name "later") (%evil-ex-time cx argument 1)]
     [(equal? name "set")
      (if (equal? argument "")
          (message! cx "Give the setting's name, as in :set nonumber")
@@ -4827,7 +4847,8 @@
        (list "C-i" "evil-jump-newer") (list "TAB" "evil-jump-newer")
        (list "C-^" "evil-last-buffer")
        (list "u" "undo") (list "C-r" "undo-redo") (list "U" "evil-undo-line")
-       (list "g ;" "evil-older-change") (list "g ," "evil-newer-change")))
+       (list "g ;" "evil-older-change") (list "g ," "evil-newer-change")
+       (list "g -" "undo-earlier") (list "g +" "undo-later")))
 
 (%evil-bind-all
  %evil-windowing

@@ -1008,6 +1008,12 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       Alt-click](docs/site/editing.md#several-cursors); every editing command acts at all
       of them as one undo step, Evil's too; completion and renaming work at one)
 
+- [x] Text undone and then typed over can be had back (the other half of problem 8, asked
+      for on 2026-12-12) (done 2026-12-12: [`M-_` and `M-+` go through every state in the
+      order it was made, and `C-x U` lists them with a preview](docs/site/editing.md#text-you-typed-over);
+      Evil has `g-`, `g+`, `:undolist`, `:earlier` and `:later`;
+      [0036](docs/decisions/0036-undo-branches.md))
+
 **Done when:** every function can be found and described from `C-h`, and one without a
 description or without an example that runs fails CI; choosing an entry of a help list,
 by key or by click, opens its help; the command menu lists exactly the functions marked interactive,

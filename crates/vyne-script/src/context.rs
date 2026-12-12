@@ -24,7 +24,7 @@ use vyne_core::{
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
+use vyne_core::{ProjectAction, ProjectQuery, Query, Severity, UndoTarget};
 use vyne_syntax::Tree;
 
 use crate::split::Joined;
@@ -1092,6 +1092,35 @@ impl Context {
 
     pub(crate) fn redo(self) -> Result<(), String> {
         self.act(Action::Redo)
+    }
+
+    /// Goes to a state of the text: a state's number, so many states on or back, or so many
+    /// seconds.
+    pub(crate) fn undo_to(self, how: String, amount: isize) -> Result<(), String> {
+        let target = match how.as_str() {
+            "state" => UndoTarget::State(unsigned(amount)? as u64),
+            "steps" => UndoTarget::Steps(amount as i64),
+            "seconds" => UndoTarget::Seconds(amount as i64),
+            _ => return Err(format!("{how} is not \"state\", \"steps\" or \"seconds\"")),
+        };
+        self.act(Action::UndoTo(target))
+    }
+
+    pub(crate) fn undo_states(self, id: isize, then: String) -> Result<(), String> {
+        self.act_on(id, |buffer| {
+            Action::Project(ProjectAction::UndoStates { buffer, then })
+        })
+    }
+
+    pub(crate) fn undo_text(self, id: isize, state: isize, then: String) -> Result<(), String> {
+        let state = unsigned(state)? as u64;
+        self.act_on(id, |buffer| {
+            Action::Project(ProjectAction::UndoText {
+                buffer,
+                state,
+                then,
+            })
+        })
     }
 
     pub(crate) fn recover(self) -> Result<(), String> {

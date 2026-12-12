@@ -39,6 +39,7 @@ mod syntax;
 mod tasks;
 mod typing_hooks;
 mod ui;
+mod undo;
 mod vc;
 mod vc_jj;
 mod windows;

@@ -266,6 +266,8 @@ fn run_example(command: &Command) {
             "Recording @",
             "Recorded @",
             "Recovered.",
+            // Which state of the text going through the undo history came to.
+            "State ",
             "Discarded ",
             "Text s",
             // What toggle-relative-line-numbers says it did.
