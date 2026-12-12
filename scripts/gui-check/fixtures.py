@@ -584,7 +584,31 @@ def nofile(base):
     return fx
 
 
-FIXTURES = {"scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
+def themed(base):
+    """The project with a built-in theme that is not Vyne's own, one for each appearance."""
+    fx = project(base)
+    fx["init"] = "(set-setting! 'theme-dark 'catppuccin-mocha)\n(set-setting! 'theme-light 'solarized-light)\n"
+    return fx
+
+
+def long_lines(wrap):
+    """A file whose second line is far wider than the window, with the marks of blanks and indentation on."""
+    def make(base):
+        d = base / "long"
+        d.mkdir(parents=True)
+        path = d / "long.rs"
+        items = ", ".join(f"\"item {n}\"" for n in range(1, 41))
+        write(path, f"fn items() -> Vec<&'static str> {{\n    let all = vec![{items}];\n"
+              "    if all.is_empty() {\n        for item in &all {\n            println!(\"{item}\");\n        }\n    }\n"
+              "    all\n}\n")
+        init = ("(set-setting! 'wrap #t)\n(set-setting! 'line-numbers 'relative)\n"
+                "(set-setting! 'show-whitespace #t)\n(set-setting! 'indent-guides 4)\n" if wrap else "")
+        return {"file": path, "cwd": d, "init": init}
+    return make
+
+
+FIXTURES = {"themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
+            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,

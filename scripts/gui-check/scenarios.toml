@@ -646,6 +646,63 @@ fixture = "board-hosts"
 size = "1000x760"
 keys = "wait:2500 ctrl-c b d wait:1500 ctrl-x p p wait:500 type(vyne) enter wait:800 n wait:500 j j j j enter wait:600 down down down down down down down down down down down wait:400"
 
+[[scenario]]
+name = "tabs"
+about = "A window's tab line: one tab with unsaved changes, and the explorer's preview tab in italics"
+fixture = "project"
+size = "1100x500"
+keys = "wait:2500 ctrl-x ctrl-f type(../Cargo.toml) enter wait-for:edition type(# unsaved) ctrl-x ctrl-j wait-for:PLAN.md wait:400 n n n n enter wait-for:Source+of+requirements wait:600"
+
+[[scenario]]
+name = "workspaces"
+about = "The bar of workspaces once there are three, the last made the current one"
+fixture = "project"
+size = "900x500"
+keys = "wait:2500 ctrl-x t 2 type(review) enter wait:600 ctrl-x t 2 type(release notes) enter wait:1000"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "theme-built-in"
+about = "Built-in themes other than Vyne's: Catppuccin Mocha (dark) and Solarized Light, with two windows, a selection and M-x open"
+fixture = "themed"
+keys = "wait:2500 ctrl-x 3 down down ctrl-space down down alt-x type(split-window) wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "long-line"
+about = "C-e on a line wider than the window without wrapping: the text moves sideways to keep the cursor in sight"
+fixture = "long-line"
+size = "720x400"
+keys = "wait-for:fn+items wait:2000 ctrl-n ctrl-e wait:800"
+
+[[scenario]]
+name = "long-line-wrapped"
+about = "The line wrapped, with relative line numbers, marked blanks and guides through indentation; the cursor below it"
+fixture = "long-line-wrapped"
+size = "720x480"
+keys = "wait-for:fn+items wait:2000 ctrl-n ctrl-n ctrl-n wait:800"
+
+[[scenario]]
+name = "folding"
+about = "Every outermost part folded away, then the one under the cursor opened"
+fixture = "project"
+size = "900x500"
+keys = "wait:2500 ctrl-c @ ctrl-alt-h wait:500 alt-g g type(14) enter wait:500 ctrl-c @ ctrl-c wait-for:let+mut+seen wait:600"
+
+[[scenario]]
+name = "query-replace"
+about = "M-% answered y twice, then q: the two lines changed have their bars in the gutter, the tab its dot"
+fixture = "project"
+size = "900x600"
+keys = "wait:2500 alt-% type(editor) enter type(app) enter wait-for:Query+replacing y wait:200 y wait:200 q wait-for:Replaced+2+occurrences wait:800"
+
+[[scenario]]
+name = "narrow-window"
+about = "A window of 640x480 split side by side, with M-x open: tabs, status lines and the list in little room"
+fixture = "git-changes"
+size = "640x480"
+keys = "wait:2500 ctrl-x ctrl-f type(hunks) enter wait-for:pub+fn+hunks ctrl-x 3 wait:800 alt-x type(split-window) wait:800"
+
 # The terminal UI: `vyne tui` in a pseudo-terminal, read through an emulator. Keys are in Emacs
 # notation here. Compared as text.
 [[scenario]]
