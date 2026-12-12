@@ -554,8 +554,15 @@ impl Client {
             }
             Err(error) => {
                 let name = &self.server.name;
+                let program = self.server.command.first().map_or("", String::as_str);
+                let why = match error.kind() {
+                    io::ErrorKind::NotFound if self.root.is_dir() => {
+                        format!("{program} is not installed, or not on the PATH")
+                    }
+                    _ => error.to_string(),
+                };
                 Some(Out::Say(format!(
-                    "cannot start the language server {name}: {error}"
+                    "cannot start the language server {name}: {why}"
                 )))
             }
         }

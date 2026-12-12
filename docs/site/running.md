@@ -25,6 +25,18 @@ Where a buffer has no file, as `*scratch*` and the start screen have not, and it
 [project](projects.md) and [Git](git.md) commands work on it. The window opened from the
 Finder starts in your home folder.
 
+## The programs Vyne finds
+
+Language servers, debuggers, agents and other programs are looked for on your `PATH`. Started
+from a terminal, Vyne has the terminal's. Opened from the Finder, the Dock or a menu, it has
+only the system's, so before it starts its server it runs your login shell (`$SHELL -l -i`)
+once and takes the variables your profile sets, `PATH` among them. That adds the time your
+shell takes to start, to the first window only. A shell that takes longer than 10 seconds is
+given up, which the server's log says (`server.log` beside its socket).
+
+The variables are read when the server starts: after changing your profile, run `vyne stop`
+and open Vyne again.
+
 ## Attaching
 
 ```sh

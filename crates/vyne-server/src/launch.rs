@@ -413,8 +413,16 @@ pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, Str
             options.create(true).append(true).mode(0o600);
             options.open(&log).ok()
         });
+    // The server runs the user's programs, so it needs what their shell sets up.
+    let environment = crate::shell::environment().unwrap_or_else(|why| {
+        if let Some(mut log) = log_file.as_ref() {
+            let _ = writeln!(log, "vyne: {why}");
+        }
+        Vec::new()
+    });
     let start = || {
         Command::new(program)
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .arg("server")
             .arg("--socket")
             .arg(socket)

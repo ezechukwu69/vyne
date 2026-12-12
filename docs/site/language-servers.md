@@ -27,7 +27,9 @@ Install the server so that the command below is on your `PATH`.
 | Vue | `vue-language-server --stdio` | `vue` |
 | | `typescript-language-server --stdio` | `typescript-vue` |
 
-If a command is missing, a message says so the first time.
+If a command is missing, a message says so the first time. Vyne looks where your shell does,
+also when it is [opened as an app](running.md#the-programs-vyne-finds); after installing a
+server, open the file again, and if your `PATH` changed, stop Vyne with `vyne stop` first.
 
 Python's (Pyright 1.1.414), shell's (bash-language-server), HTML's and CSS's (the
 `vscode-*-language-server` programs) were run for real on small projects, as were

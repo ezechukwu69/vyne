@@ -25,6 +25,7 @@ mod recovery;
 mod remote_board;
 mod remote_files;
 mod server;
+mod shell;
 mod socket;
 mod surfaces;
 mod view;
