@@ -1177,7 +1177,8 @@ fn what_a_server_changes_is_made_in_every_file_or_in_none() {
         let mut snippet = edit(0, 4, 7, "");
         snippet["snippet"] = json!({ "kind": "snippet", "value": "${1:two}$0" });
         snippet.as_object_mut().unwrap().remove("newText");
-        let b = json!({ "textDocument": { "uri": elsewhere, "version": null },
+        // 0, as `gopls` says of a file it was sent no text of.
+        let b = json!({ "textDocument": { "uri": elsewhere, "version": 0 },
             "edits": [snippet] });
         json!({ "documentChanges": [a, b] })
     };
@@ -1231,22 +1232,25 @@ fn what_a_server_changes_is_made_in_every_file_or_in_none() {
     fake.say(json!({ "id": wanted["id"], "result": [edit(0, 0, 2, "")] }));
     a.until(|client| client.text() == "let xytwo = 1;\n");
 
-    // Nor is an edit that names the number of a text sent before.
-    a.run("C-c c r");
-    let wanted = fake.expect_request("textDocument/prepareRename");
-    let found = json!({ "start": { "line": 0, "character": 4 },
-        "end": { "line": 0, "character": 9 } });
-    fake.say(json!({ "id": wanted["id"], "result": found }));
-    a.until(|client| {
-        client
-            .view
-            .as_ref()
-            .is_some_and(|view| view.prompt.is_some())
-    });
-    a.run("RET");
-    let wanted = fake.expect_request("textDocument/rename");
-    fake.say(json!({ "id": wanted["id"], "result": renamed(1) }));
-    a.hear("it was worked out from an earlier text");
+    // Nor is an edit that names the number of a text sent before, or 0 for a file
+    // that is open.
+    for number in [1, 0] {
+        a.run("C-c c r");
+        let wanted = fake.expect_request("textDocument/prepareRename");
+        let found = json!({ "start": { "line": 0, "character": 4 },
+            "end": { "line": 0, "character": 9 } });
+        fake.say(json!({ "id": wanted["id"], "result": found }));
+        a.until(|client| {
+            client
+                .view
+                .as_ref()
+                .is_some_and(|view| view.prompt.is_some())
+        });
+        a.run("RET");
+        let wanted = fake.expect_request("textDocument/rename");
+        fake.say(json!({ "id": wanted["id"], "result": renamed(number) }));
+        a.hear("it was worked out from an earlier text");
+    }
 
     // The file that was not open is now, with the change unsaved.
     a.run("C-x b b . r s RET");

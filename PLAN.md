@@ -860,6 +860,8 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] Looking at a repository runs none of the programs its settings name (problem 11 of the
       [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (done
       2026-12-12: [what runs and when](docs/site/git.md#repositories-you-do-not-trust))
+- [x] A rename changes files that are not open where the server numbers them 0, as gopls
+      does (problem 12 of the [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
 - [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
       saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Leaving as the last client with unsaved files asks first: save and quit, quit without

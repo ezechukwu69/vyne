@@ -867,7 +867,7 @@ impl Client {
         let mut files = Vec::new();
         for (path, number, edits) in listed {
             let version = match number {
-                Some(number) => Some(self.numbered(&path, number, documents)?),
+                Some(number) => self.numbered(&path, number, documents)?,
                 None => versions.get(&path).copied(),
             };
             let edits = edits.as_array().ok_or("it lists no changes for a file")?;
@@ -940,20 +940,24 @@ impl Client {
     }
 
     /// The buffer's version of the text of a number, which is to be the last the
-    /// server was sent.
+    /// server was sent. A file it was sent no text of has none, and `gopls` says 0 of
+    /// such a one: the editor then changes it only if it has no unsaved changes.
     fn numbered(
         &self,
         path: &Path,
         number: i64,
         documents: &BTreeMap<BufferId, Document>,
-    ) -> Result<Version, String> {
+    ) -> Result<Option<Version>, String> {
         let told = self.documents.iter().find(|(buffer, _)| {
             let document = documents.get(buffer);
             document.is_some_and(|document| document.path == path)
         });
+        if told.is_none() && number == 0 {
+            return Ok(None);
+        }
         let sent = told.and_then(|(_, told)| told.texts.back());
         let current = sent.filter(|(sent, ..)| *sent == number);
-        let version = current.map(|&(_, version, _)| version);
+        let version = current.map(|&(_, version, _)| Some(version));
         version.ok_or_else(|| "it was worked out from an earlier text".to_owned())
     }
 }

@@ -148,6 +148,9 @@ Would rank next to it, before 4: an everyday command fails for a whole language.
 - **Suspect:** `gopls` says version `0` for a file that is not open (seen by asking it directly). `numbered` in
   `crates/vyne-server/src/lsp/edit.rs:938` takes that for an old version. Other servers were not checked for this, only that rust-analyzer's rename works.
 
+**Since then** (2026-12-12): fixed. A file that is not open is changed where the server numbers it 0; the number of an
+open file is checked as before. Seen with `gopls` 0.23.0 on the steps above, refused before and "3 changes in 2 buffers" after.
+
 ### 13. The process monitor cannot stop anything
 
 Would rank after 7.
