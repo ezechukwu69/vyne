@@ -49,7 +49,8 @@ buffer is left unshown and a message names it.
 
 A window made by a rule records the buffer it was made for and the window that had the
 focus. `quit-window!` closes it if it still shows that buffer; otherwise it shows the
-window's earlier buffer. Killing the buffer closes it too.
+window's earlier buffer, and forgets the one quit, so that the next quit does not go back
+to it. Killing the buffer closes it too.
 
 ## Panels
 

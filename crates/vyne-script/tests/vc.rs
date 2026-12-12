@@ -3593,8 +3593,11 @@ fn a_conflict_that_is_not_text_opens_the_conflicts_buffer_and_not_the_merge_edit
         // The key bar's tick (here, asked for by hand) shows the conflicts buffer.
         s.command("probe-ready", "C-c R", "(vc-mg-ready! cx)");
         s.run("C-c R");
+        // The status screen's RET starts the merge editor, which steps aside once it
+        // has read a file that has no text to merge.
         until(&mut s, |s| {
-            named_text(s, &buffer).is_some_and(|text| text.contains(name))
+            named_text(s, &editor).is_none()
+                && named_text(s, &buffer).is_some_and(|text| text.contains(name))
         });
         s.settle();
         assert!(
@@ -5425,4 +5428,75 @@ fn the_log_s_commit_pane_never_takes_back_a_window_shown_since() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(shown(&s).contains(&bisect), "{:?}", shown(&s));
+}
+
+/// Types into A's prompt, and waits until the text is offered as it is.
+fn typed(s: &mut Server, text: &str) {
+    let keys: Vec<String> = text.chars().map(String::from).collect();
+    s.run(&keys.join(" "));
+    until(s, |s| {
+        let prompt = s.editor.session(A).unwrap().prompt();
+        prompt.is_some_and(|prompt| prompt.candidates_from(0).any(|c| c.text == text))
+    });
+}
+
+#[test]
+fn an_interactive_rebase_from_the_status_takes_a_revision_that_is_typed() {
+    let (r, mut s) = five("vc-dead-end-rebase");
+    let short = r.0.file_name().unwrap().to_str().unwrap().to_owned();
+    s.run("C-x g");
+    wait_for(&mut s, &format!("*vc: {short}*"), "five");
+
+    // A revision that is none says so.
+    s.run("r i");
+    typed(&mut s, "nonsense");
+    s.run("RET");
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, said)| said.starts_with("nonsense is not a commit"))
+    });
+    s.run("C-g");
+
+    s.run("r i");
+    typed(&mut s, "HEAD~2");
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "git-rebase-todo" && {
+                let text = open.buffer().text().to_string();
+                text.contains(" four") && text.contains(" five")
+            }
+        })
+    });
+}
+
+#[test]
+fn c_x_g_in_a_git_buffer_opens_the_status_of_its_repository() {
+    let (r, mut s) = five("vc-dead-end-status");
+    let short = r.0.file_name().unwrap().to_str().unwrap().to_owned();
+    let status = format!("*vc: {short}*");
+    s.run("C-x g");
+    wait_for(&mut s, &status, "five");
+    // The log, then the commit's diff beside it: neither has a folder of its own.
+    s.run("l l");
+    log_text(&mut s, "five");
+    s.run("C-x g");
+    s.settle();
+    assert!(
+        !s.heard()
+            .iter()
+            .any(|said| said.contains("Not in a repository"))
+    );
+    let buffer = s.editor.session(A).unwrap().window().buffer;
+    assert_eq!(s.editor.buffer(buffer).unwrap().name(), status);
+
+    s.run("l l");
+    log_text(&mut s, "five");
+    s.run("RET");
+    s.settle();
+    s.run("C-x g");
+    s.settle();
+    let buffer = s.editor.session(A).unwrap().window().buffer;
+    assert_eq!(s.editor.buffer(buffer).unwrap().name(), status);
 }

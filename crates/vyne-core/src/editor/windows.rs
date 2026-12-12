@@ -1349,6 +1349,13 @@ impl Editor {
             }
         } else {
             self.show_previous(session);
+            // What was quit is not what the next quit goes back to, or two buffers
+            // that replaced each other would take turns for ever.
+            if let Some(state) = self.sessions.get_mut(&session)
+                && state.window.buffer != shown
+            {
+                state.window.previous.retain(|&earlier| earlier != shown);
+            }
         }
     }
 

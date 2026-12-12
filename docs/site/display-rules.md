@@ -234,7 +234,7 @@ in.
 
 `q` in help, and `C-x 4 q` anywhere, close a window that a rule made for the buffer in it,
 and put the keyboard back where it was. In any other window they show what it showed
-before. Killing the buffer also closes a window made for it. A window that is emptied by
+before, and never go back to what you have just quit: pressing `q` again leads further out. Killing the buffer also closes a window made for it. A window that is emptied by
 a kill is not given a buffer that a rule never shows in "this-window".
 
 ## From a task

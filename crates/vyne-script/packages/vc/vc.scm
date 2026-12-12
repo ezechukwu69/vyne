@@ -402,16 +402,32 @@
      (display-buffer cx name)
      (vc-status-ask! cx name)]))
 
+;; The repository of any Git buffer, or #f: those vc-root-of knows, and the others that
+;; keep one, so that C-x g works in each wherever the client was started.
+(define (vc-home cx)
+  (define name (buffer-name cx))
+  (define (of view) (and view (hash-try-get view "root")))
+  (define checks (hash-try-get vc-checks name))
+  (define review (cond [checks (hash-ref checks "review")]
+                       [(equal? name vc-commits-pane-name) vc-commits-review]
+                       [else (or (hash-try-get vc-review-submits name) name)]))
+  (define surface (ui-state name))
+  (or (vc-root-of cx)
+      (of (vc-process-view name))
+      (of (vc-fh-view name))
+      (let ([merge (vc-mg-name cx)]) (and merge (of (vc-mg-view merge))))
+      (of (hash-try-get vc-reviews review))
+      (of (vc-de-view name))
+      (of (hash-try-get vc-forges name))
+      (of (hash-try-get vc-topics name))
+      (and (member name (list "*vc-process*" "*vc-hooks*")) (vc-commit-get "root"))
+      (and surface (hash-try-get surface 'root))))
+
 (define-command "vc-status" "vc"
   "Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves."
   "C-x g"
   (lambda (cx)
-    (define view (vc-view (buffer-name cx)))
-    (define start (cond [view (hash-ref view "root")]
-                        [(vc-jj-view (buffer-name cx)) (hash-ref (vc-jj-view (buffer-name cx)) "root")]
-                        [(hash-try-get vc-jj-lists (buffer-name cx)) (hash-ref (hash-try-get vc-jj-lists (buffer-name cx)) "root")]
-                        [(or (vc-blame-view (buffer-name cx)) (vc-bisect-view (buffer-name cx))) (vc-root-of cx)]
-                        [else (default-directory cx)]))
+    (define start (or (vc-home cx) (default-directory cx)))
     (define found (with-handler (lambda (failure) #f) (vc-root start)))
     (if found
         (vc-open! cx (car found) (cadr found))
@@ -1730,8 +1746,17 @@
   (and key (not (equal? key "")) (not (starts-with? key "head:"))
        (list (car (split-many key ":")) (vc-g7-after-colon key))))
 
-(define (vc-g7-plain failure)
+;; What an error says, without the wrapping Steel gives it.
+(define (vc-review-plain failure)
   (define text (to-string failure))
+  (define (cut text start end)
+    (define rest (if (starts-with? text start) (substring text (string-length start) (string-length text)) text))
+    (if (ends-with? rest end) (substring rest 0 (- (string-length rest) (string-length end))) rest))
+  ;; A failure that was said once already comes back with its quotes escaped.
+  (cut (cut text "Error: Generic: \\\"" "\\\"") "Error: Generic: \"" "\""))
+
+(define (vc-g7-plain failure)
+  (define text (vc-review-plain failure))
   (define parts (split-many text "Git failed: "))
   (if (and (string-contains? text "Git failed: ") (pair? (cdr parts))) (list-ref parts 1) text))
 
@@ -2055,7 +2080,7 @@
     [(equal? verb "reset")
      (set! vc-g7-pending (hash "root" root "name" name))
      (prompt-with-data! cx (string-append "Reset " name " to (a branch, tag or commit): ") "vc-g7-reset-to"
-                        (vc-g7-source root "local" (list)) (list root name))]
+                        (vc-typed-too (vc-g7-source root "local" (list))) (list root name))]
     [(equal? verb "upstream")
      (prompt-with-data! cx (string-append "Upstream of " name ": ") "vc-g7-upstream-chosen"
                         (vc-g7-source root "remote" (list (list "none" "stop following a branch")))
@@ -2984,9 +3009,20 @@
      (map (lambda (name) (list name "remote"))
           (filter (lambda (name) (vc-g7-matches? name input)) (vc-git-remotes root))))))
 
+;; The branches to merge or rebase onto, or any other commit, typed as Git takes it.
 (define (vc-g8-branch-source root)
+  (define local (vc-g7-source root "local" (list)))
+  (define remote (vc-g7-source root "remote" (list)))
+  (vc-typed-too (lambda (input) (append (local input) (remote input)))))
+
+;; What a source finds, then the input itself unless that is among it. Git says so if it
+;; is no commit.
+(define (vc-typed-too source)
   (lambda (input)
-    (append ((vc-g7-source root "local" (list)) input) ((vc-g7-source root "remote" (list)) input))))
+    (define found (source input))
+    (if (or (equal? input "") (assoc input found))
+        found
+        (append found (list (list input "this revision, as typed"))))))
 
 ;; A remote is asked for, then for pull and push a branch of it.
 (define (vc-g8-ask-remote! cx root verb options)
@@ -5899,6 +5935,8 @@
 ;; The commits beside the changes of one of them: a panel to the left, newest first, with the one
 ;; shown marked. It stays when the whole pull request is shown again, marking "All changes".
 (define vc-commits-pane-name "*vc-commits*")
+;; The review whose commits the pane lists.
+(define vc-commits-review "")
 (define-major-mode "vc-commits-mode" "Commits"
   "The commits of a pull request, beside the changes of the one the review shows."
   (list))
@@ -5927,6 +5965,7 @@
 (define (vc-review-commits-draw! cx name)
   (define view (hash-ref vc-reviews name))
   (when (or (equal? (hash-ref view "mode") "commit") (buffer-id cx vc-commits-pane-name))
+    (set! vc-commits-review name)
     (define text (vc-review-commits-text view))
     (%declare-mode-files! vc-commits-pane-name "vc-commits-mode")
     (if (buffer-id cx vc-commits-pane-name)
@@ -6907,15 +6946,6 @@
         ;; The reading lands later: the cursor stays where it is then, not where the action began.
         (vc-review-put! name "follow" #t)
         (vc-review-read! cx name)))))
-
-;; What an error says, without the wrapping Steel gives it.
-(define (vc-review-plain failure)
-  (define text (to-string failure))
-  (define (cut text start end)
-    (define rest (if (starts-with? text start) (substring text (string-length start) (string-length text)) text))
-    (if (ends-with? rest end) (substring rest 0 (- (string-length rest) (string-length end))) rest))
-  ;; A failure that was said once already comes back with its quotes escaped.
-  (cut (cut text "Error: Generic: \\\"" "\\\"") "Error: Generic: \"" "\""))
 
 (define (vc-review-act! cx name label work)
   (start-task! cx label "vc-review-acted"

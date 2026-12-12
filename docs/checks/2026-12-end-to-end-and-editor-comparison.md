@@ -98,6 +98,9 @@ keep their numbers, and each says where it would rank. "2 of 2" is how often it 
   Suspect: `quit_window` in `crates/vyne-core/src/editor/windows.rs:1327`.
 - **`C-x g` in the log says "Not in a repository"** (2 of 2). Suspect: the same `vc.scm`, line 421.
 
+**Since then** (2026-12-12): fixed. A rebase from the status buffer takes a branch or any commit typed, and says when it is none.
+`q` no longer goes back to what was just quit, so it leads out. `C-x g` works in Vyne's Git buffers, the log and a diff among them.
+
 ### 8. No editing in several places at once, and no way back to a lost undo branch
 
 - The core can hold several cursors, but no command adds one. There are also no rectangles, keyboard macros or registers outside Evil,

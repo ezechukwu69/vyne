@@ -373,3 +373,30 @@ fn a_window_keeps_the_lines_asked_for_around_the_cursor() {
     });
     assert_eq!(first(&s), 10);
 }
+
+#[test]
+fn quitting_leads_out_of_two_buffers_that_replaced_each_other() {
+    let mut s = Server::new();
+    for (name, key) in [("*a*", "C-c A"), ("*b*", "C-c B")] {
+        s.command(
+            &format!("probe-{key}").replace(' ', "-"),
+            key,
+            &format!(
+                "(begin (refresh-buffer-text-faced-at! cx \"{name}\" \"x\" 0 (list)) (display-buffer cx \"{name}\"))"
+            ),
+        );
+    }
+    let shown = |s: &Server| {
+        let buffer = s.editor.session(A).unwrap().window().buffer;
+        s.editor.buffer(buffer).unwrap().name().to_owned()
+    };
+    let first = shown(&s);
+    for key in ["C-c A", "C-c B", "C-c A"] {
+        s.run(key);
+    }
+    assert_eq!(shown(&s), "*a*");
+    s.run("C-x 4 q");
+    assert_eq!(shown(&s), "*b*");
+    s.run("C-x 4 q");
+    assert_eq!(shown(&s), first);
+}
