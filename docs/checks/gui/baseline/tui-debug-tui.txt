@@ -9,7 +9,7 @@
         Run | Debug                                                  │  _HomeState.onTap  main.rs:1
      7  fn main() {                                                  │  GestureRecognizer.invoke  main.rs:1
 ✖    8      let editor = Editor::new();    editor = Editor  mismatche│
-     9      editor.open("PLAN.md", 42);    editor = Editor           │──────────────────────────────────────────
+●    9      editor.open("PLAN.md", 42);    editor = Editor           │──────────────────────────────────────────
     10      // the server keeps running                              │▾ Variables
     11      run(editor);                                             │▸ Locals
     12  }                                                            │
@@ -20,7 +20,7 @@
     16      for line in editor.lines() {                             │──────────────────────────────────────────
 ▲   17          *seen.entry(line.to_string()).or_default() += 1;  red│▾ Watches
     18      }                                                        │Expression    Value
-    19      println!("{} distinct lines", seen.len());  prefer const │(empty)
+●   19      println!("{} distinct lines", seen.len());  prefer const │(empty)
     20  }                                                            │
     21                                                               │
                                                                      │──────────────────────────────────────────
@@ -32,5 +32,5 @@
                                                                      │
                                                                      │
                                                                      │
- main.rs  vyne   main  9:1   ✖ 1  ▲ 2   Rust  rust-analyzer  UTF-8 … │ *debug: vyne*  1:1  Fundamental  UTF-8 …
+ main.rs  vyne   main  9:1   ✖ 1  ▲ 2   Rust  rust-analyzer  UTF-8 … │ *debug: vyne*  vyne     1:1  Fundamental
  Stopped: breakpoint
