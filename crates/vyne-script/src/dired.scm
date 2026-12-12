@@ -674,7 +674,11 @@
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)
   (define changes (take-file-changes))
+  (define again (hash-try-get %dired-listing (list-ref data 2)))
   (%files-changed! cx changes)
+  ;; This directory was listed after the changes: they are no reason to list it again,
+  ;; which would refuse the next change until it is done.
+  (%dired-listing! (list-ref data 2) again)
   ;; The cursor goes to what was made or renamed, where it is in this directory.
   (for-each (lambda (change)
               (define path (cadr change))
