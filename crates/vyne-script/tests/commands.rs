@@ -460,6 +460,18 @@ fn internal_commands_are_run_by_code_and_offered_to_nobody() {
 }
 
 #[test]
+fn a_macro_does_not_take_an_internal_name() {
+    let mut s = Server::new();
+    s.run("C-x ( a C-x )");
+    s.run("C-x C-k n");
+    s.run("% m i n e RET");
+    assert_eq!(
+        s.heard().last().map(String::as_str),
+        Some("Names beginning with % are Vyne's own")
+    );
+}
+
+#[test]
 fn what_an_off_evil_does_is_offered_after_the_rest() {
     let mut s = Server::new();
     s.run("M-x");
@@ -467,7 +479,8 @@ fn what_an_off_evil_does_is_offered_after_the_rest() {
     s.settle();
     let names = names(&s);
     let place = |wanted: &str| names.iter().position(|name| name == wanted);
-    assert!(place("toggle-comment") < place("evil-comment"), "{names:?}");
+    let (plain, evil) = (place("toggle-comment"), place("evil-comment"));
+    assert!(plain.is_some() && plain < evil, "{names:?}");
 }
 
 #[test]

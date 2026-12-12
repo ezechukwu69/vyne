@@ -894,6 +894,10 @@ fn unnamed_prefixes(s: &Server) -> Vec<String> {
 #[test]
 fn every_prefix_that_ships_has_a_name() {
     let mut s = Server::new();
+    // The packages that come with Vyne are among what is checked.
+    for mode in ["vc-status-mode", "evil-normal-mode"] {
+        assert!(s.editor.keymaps().any(|(name, _)| name == mode), "{mode}");
+    }
     assert_eq!(unnamed_prefixes(&s), [""; 0]);
     s.run("M-x e v i l - m o d e RET");
     assert_eq!(unnamed_prefixes(&s), [""; 0]);
