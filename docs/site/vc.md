@@ -204,7 +204,7 @@ and while a rebase, a merge, a cherry-pick or a revert is going on, a line says 
 |---|---|---|
 | `f` Fetch | `- p` `--prune` | `u` the upstream's remote, `e` another remote, `a` all remotes |
 | `F` Pull | `- r` `--rebase`, `- f` `--ff-only`, `- a` `--autostash` | `u` the upstream, `e` a remote and branch |
-| `P` Push | `- u` `--set-upstream` | `u` the upstream (a branch with none asks for a remote and sets it: the first push), `e` a remote and branch, `f` force with lease |
+| `P` Push | `- u` `--set-upstream`, `- h` run the pre-push hook | `u` the upstream (a branch with none asks for a remote and sets it: the first push), `e` a remote and branch, `f` force with lease |
 | `m` Merge | `- n` `--no-ff`, `- f` `--ff-only`, `- a` `--autostash` | `m` a branch, `c` continue, `a` abort |
 | `r` Rebase | `- a` `--autostash`, `- m` `--rebase-merges`, `- u` `--update-refs` | `r` onto a branch, `u` onto the upstream, `i` interactively, `c` continue, `s` skip, `a` abort |
 
@@ -230,9 +230,27 @@ keeps things as they are); when the branch on the remote has commits that are no
 A push sends `HEAD` to the branch named, so a branch pushed under another name does not push the local branch of that name, and a branch
 name with a leading `+` (which would force) is refused.
 
+### Hooks of a push
+
+A repository with a `pre-push` hook (the file, or a `hook.NAME` setting with `event = pre-push`) asks before its first push whether its
+hooks run, with the question and the answers of a [commit](#committing): `y`, `n`, or `v` to read them first. One answer is kept
+for commits and pushes. An answer given to a commit counts for a push only if the `pre-push` hook was among the hooks that question
+named; otherwise a push asks again, and its answer holds for commits too. With `y` the push is as Git would make it and the hook's
+output is in `*vc-process*`; a hook that fails stops the push, and the run says what the hook said last. This holds for a push to the
+upstream, to another remote, forced with lease, after a pull, to a repository on another machine, and for deleting a branch of a remote,
+which runs `pre-push` as `git push --delete` does. `- h` runs the hook for one push, whatever was answered. Vyne pushes no tags, and
+creating a pull request pushes nothing.
+
+With `n`, or whenever the hooks are off, a push of a repository that has a `pre-push` hook is stopped, with nothing sent, if the commits
+going out add files of Git LFS: only that hook sends their contents. Push with `P - h`, or `git push` in a terminal. The files are known
+by the pointer lines that the commits of `HEAD` add beyond the branches last fetched from the remote, so it cannot tell that an earlier
+push left contents behind (`git lfs push --all <remote>` sends them), a branch the remote has that you have not fetched is counted as new,
+and a pointer quoted in a file of your own looks like one. Nothing runs `git-lfs` for you. If the hook is Git LFS's and `git-lfs` is not
+installed, `y` stops the push with the hook's own words.
+
 How Git is run: the remote commands (fetch, pull, push) get `-c protocol.allow=never` and then `https`, `ssh`, `git` and `file` allowed one by
 one (`ext::` stays off), no terminal prompt (`GIT_TERMINAL_PROMPT=0`; the askpass below stands for it), no editor
-(`GIT_EDITOR=true`), no signing, no hook and no submodule or upkeep run, and `--end-of-options` before a remote or branch name; a name that
+(`GIT_EDITOR=true`), no signing, no hook (except those of a push you have said to run, which also keeps your signing settings) and no submodule or upkeep run, and `--end-of-options` before a remote or branch name; a name that
 starts with a dash, has a line break, NUL or `..`, or a remote that `git remote` does not list, is refused. A remote command is refused,
 saying why, when the repository's own settings name `core.sshCommand`, `core.gitProxy`, a `credential.helper`, a remote's `uploadpack`,
 `receivepack` or `vcs`, or a `url.….insteadOf` that leads to `ext::`, whether set in the repository's config or in a file it includes; your own
@@ -475,7 +493,7 @@ file made since the last snapshot is untracked until a snapshot (`g`) takes it i
 | `r` | Rebase (`jj rebase`): a menu whose switches choose what moves (`- s` the change and its descendants, `- b` its whole branch; the change alone by default, `-r`) and where (`- A` after, `- B` before; onto the destination, `-d`, by default); `r` then asks for the destination, chosen from the log, and asks once more before it runs as a visible process (`u` undoes it) |
 | `b` | Bookmarks: `c` create at the change at point, `m` move one to it (backwards too: `u` undoes), `d` delete (asks), `t` follow a remote one, `u` stop following |
 | `f` | `jj git fetch`: the one remote, or the one chosen, or all |
-| `P` | `jj git push`: choose the remote and the bookmarks (what jj pushes by itself, all, or one); the question lists every bookmark that moves and how (add, forward, backward, sideways, delete) and a push that replaces commits on the remote is asked about again. A repository whose own settings name a program to reach a remote is refused, as for Git |
+| `P` | `jj git push`: choose the remote and the bookmarks (what jj pushes by itself, all, or one); the question lists every bookmark that moves and how (add, forward, backward, sideways, delete) and a push that replaces commits on the remote is asked about again. A repository whose own settings name a program to reach a remote is refused, as for Git. Jujutsu runs no Git hook, so nothing here asks about `pre-push` and no file of Git LFS is uploaded |
 | `u`, `o` | Undo the last operation, after asking what it was; show the operation log (one line each, a commit id in a description cut to 12 digits): there `u` undoes the last and `r` restores the repository to the state after the operation at point, each after a question, and `g`, `n`, `p`, `s` and `q` read again, move, go to the status and leave |
 | `w` | The workspaces: `a` adds one in a folder, `k` forgets the one at point (asks); the folder is left as it is |
 | `?` | A menu of all of these |
@@ -550,7 +568,7 @@ if the commit fails, that is shown and the message is kept.
 
 The first time you commit in a repository that has hooks (files, or `hook.NAME.command` settings), Vyne asks whether to run them: `y` runs
 them as Git would, `n` commits without hooks and keeps them off for that repository, and `v` shows them
-first. The answer is kept for the repository in Vyne's data directory (the setting `project-state-directory`, as bookmarks are),
+first. A push [asks the same](#hooks-of-a-push) and shares the answer. The answer is kept for the repository in Vyne's data directory (the setting `project-state-directory`, as bookmarks are),
 whatever `save-history` says, so it is asked once and remembered between runs. `- n` skips them for one commit. In the message
 the status line counts the summary line out of 72, and the key bar names `C-c C-c`, `C-c C-k` and `M-p`.
 

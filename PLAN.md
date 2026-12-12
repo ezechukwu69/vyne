@@ -3764,6 +3764,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       Not possible: overwriting the Scheme string and the protocol frame the answer passes through; a program path with a space
       or shell character keeps the old no-prompt behaviour. Rust (`vcremote.rs`) checks names and the repository's own
       settings, builds the line (protocols limited to https, ssh, git and file, no prompt, `--end-of-options`,
+      (fixed 2026-12-12: a push asks about hooks as a commit does and runs `pre-push` when told to; with
+      hooks off one that would send Git LFS pointers without their files is stopped)
       `--force-with-lease` only, a push sent as `HEAD:refs/heads/<branch>`), and reads the summary, the
       operation in progress and the conflicted files. Left for G8b: the interactive rebase's todo
       buffer (room left as an `i` entry in the `r` menu), the `z` stash menu and stash list. Later:

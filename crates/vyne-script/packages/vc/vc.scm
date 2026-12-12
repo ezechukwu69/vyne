@@ -2844,9 +2844,28 @@
                        (if (equal? branch "") (list) (list branch)))
                " "))
 
-;; Starts Git for a verb: Rust builds the line (on a task, as it asks Git a few short
-;; things), and the process writes into a buffer of its own.
+;; The push that waits for the answer about hooks: what vc-run! was given but the context.
+(define vc-push-waiting #f)
+
+;; Starts Git for a verb. A push runs the pre-push hook only as the user has said, and is
+;; asked the first time, as a commit is.
 (define (vc-run! cx root verb options remote branch after)
+  (define asked-of (and (member verb (list "push" "push-delete")) (not (member "--verify" options))))
+  ;; A listing that fails asks nothing: the line is then refused for the same reason.
+  (define hooks (if asked-of (with-handler (lambda (failure) (list)) (vc-git-hooks root)) (list)))
+  (define runs (with-handler (lambda (failure) #f) (vc-pushes-run? root hooks)))
+  (define known (and runs (vc-push-answer root)))
+  (cond
+    [(and runs (not known))
+     (set! vc-push-waiting (list root verb options remote branch after))
+     (vc-ask-hooks! cx root hooks "vc-push-hooks")]
+    [else
+     (vc-run-start! cx root verb (if (equal? known "y") (append options (list "--verify")) options)
+                    remote branch after)]))
+
+;; Rust builds the line (on a task, as it asks Git a few short things), and the process
+;; writes into a buffer of its own.
+(define (vc-run-start! cx root verb options remote branch after)
   (set! vc-run-count (+ vc-run-count 1))
   (define id (number->string vc-run-count))
   (vc-run-put! root
@@ -3121,7 +3140,8 @@
 (define-menu 'vc-push-menu "Push" "Send the commits of this branch to a remote."
   (list
    (list "Arguments"
-         (menu-switch "- u" "make the remote branch this one's upstream" "--set-upstream"))
+         (menu-switch "- u" "make the remote branch this one's upstream" "--set-upstream")
+         (menu-switch "- h" "run the pre-push hook" "--verify"))
    (list "Push to"
          (menu-action "u" "the upstream (the first push sets it)"
                       (lambda (cx arguments)
@@ -3138,7 +3158,8 @@
                         (define upstream (and root (vc-g8-upstream root)))
                         (cond
                           [(not root) #f]
-                          [upstream (vc-g8-force! cx root (car upstream) (cadr upstream))]
+                          [upstream (vc-g8-force! cx root (car upstream) (cadr upstream)
+                                                  (filter (lambda (option) (equal? option "--verify")) arguments))]
                           [else (message! cx "This branch has no upstream to replace commits on")])))))))
 
 (define-menu 'vc-merge-menu "Merge" "Bring another branch into this one, or go on with a merge that stopped."
@@ -3229,10 +3250,10 @@
 
 ;; Force push: a question that says what it does, and a second if the remote has commits
 ;; this branch has not.
-(define (vc-g8-force! cx root remote branch)
+(define (vc-g8-force! cx root remote branch options)
   (vc-g8-ask! cx (string-append "Force push " (vc-g8-branch root) " to " remote "/" branch
                                 "? This replaces the commits there with yours; Git refuses if it moved since you last fetched. ")
-              (list "force" root remote branch)))
+              (append (list "force" root remote branch) options)))
 
 (define-command "vc-g8-confirm" "vc"
   "Do what was asked of Git, once the answer is yes."
@@ -3251,10 +3272,10 @@
            (vc-g8-ask! cx (string-append (caddr data) "/" (cadddr data) " has " (number->string behind)
                                          (if (= behind 1) " commit" " commits")
                                          " that are not here. Forcing deletes them from the remote. Really? ")
-                       (list "force-go" (cadr data) (caddr data) (cadddr data)))
-           (vc-run! cx (cadr data) "push" (list "--force-with-lease") (caddr data) (cadddr data) ""))]
+                       (cons "force-go" (cdr data)))
+           (vc-run! cx (cadr data) "push" (cons "--force-with-lease" (list-tail data 4)) (caddr data) (cadddr data) ""))]
       [(equal? (car data) "force-go")
-       (vc-run! cx (cadr data) "push" (list "--force-with-lease") (caddr data) (cadddr data) "")]
+       (vc-run! cx (cadr data) "push" (cons "--force-with-lease" (list-tail data 4)) (caddr data) (cadddr data) "")]
       [else (message! cx "Nothing done")])))
 
 ;;; Passwords and passphrases (G8a): `vyne askpass`
@@ -3404,7 +3425,7 @@
   (lambda (cx)
     (define run (vc-g8-rejected cx))
     (if run
-        (vc-g8-force! cx (hash-ref run "root") (hash-ref run "remote") (hash-ref run "branch"))
+        (vc-g8-force! cx (hash-ref run "root") (hash-ref run "remote") (hash-ref run "branch") (list))
         (message! cx "Not on a rejected push"))))
 
 (for-each
@@ -8193,14 +8214,51 @@
      (display-buffer cx "*vc-diff: staged*")
      (open-file! cx path)]))
 
-(define (vc-commit-ask-hooks! cx root hooks)
+;; A hook a push runs: the file pre-push, or one the settings give for that event.
+(define (vc-pre-push? root hook)
+  (if (starts-with? hook "hook.")
+      (string-contains? (vc-git-hook-text root hook) "event = pre-push")
+      (ends-with? hook "/pre-push")))
+
+(define (vc-pushes-run? root hooks)
+  (pair? (filter (lambda (hook) (vc-pre-push? root hook)) hooks)))
+
+;; The answer counts for a push only if the pre-push hook was among those it was given of.
+(define (vc-push-answer root)
+  (and (equal? (with-handler (lambda (failure) #f) (project-data root "vc-hooks-push")) "shown")
+       (vc-hooks-answer root)))
+
+(define (vc-ask-hooks! cx root hooks command)
   (prompt!
    cx (string-append "Run this repository's hooks? " (string-join (map vc-base-name hooks) ", ")
                      " · asked once for " (vc-repo-name root) " ")
-   "vc-commit-hooks"
+   command
    (list (list "y" "Yes, run them: as plain git would")
-         (list "n" "Commit without hooks: hooks off for this repository")
+         (list "n" "Without hooks: hooks off for this repository")
          (list "v" "Show the hooks: open them read-only first"))))
+
+;; What y, n and v do, for a commit and for a push: v shows the hooks and asks again, and
+;; y and n are kept, with whether pre-push was among them, before going on.
+(define (vc-take-hooks-answer! cx root command go)
+  (define answer (prompt-answer cx))
+  (cond
+    [(equal? answer "v")
+     (define hooks (vc-git-hooks root))
+     (set-buffer-text!
+      cx "*vc-hooks*"
+      (string-join (map (lambda (path) (string-append "### " path "\n\n" (vc-git-hook-text root path)))
+                        hooks)
+                   "\n\n"))
+     (display-buffer cx "*vc-hooks*")
+     (vc-ask-hooks! cx root hooks command)]
+    [(member answer (list "y" "n"))
+     (with-handler (lambda (failure) (message! cx (string-append "The answer is not kept: " (to-string failure))))
+                   (project-data-set! root "vc-hooks" answer)
+                   (project-data-set! root "vc-hooks-push"
+                                      (if (vc-pushes-run? root (vc-git-hooks root)) "shown" "not shown")))
+     (prompt-history-add! cx "vc-hooks" (string-append answer " " root))
+     (go)]
+    [else (message! cx "Answer y, n or v")]))
 
 (define (vc-commit-text cx)
   (define id (buffer-id cx "COMMIT_EDITMSG"))
@@ -8234,7 +8292,7 @@
     [(not root) (message! cx "No commit is being written: c in the status buffer starts one")]
     [(and writes (not text)) (message! cx "The message buffer is gone: c starts again")]
     [(and writes (vc-message-empty? text)) (message! cx "Nothing to commit with: the message is empty")]
-    [(and (pair? hooks) (not known)) (vc-commit-ask-hooks! cx root hooks)]
+    [(and (pair? hooks) (not known)) (vc-ask-hooks! cx root hooks "vc-commit-hooks")]
     [else
      (define file (and writes (vc-git-write-message root "VYNE_COMMIT_MSG" text)))
      (define command
@@ -8266,25 +8324,22 @@
   "Take the answer to whether this repository's hooks run when it is committed to: y, n (and keep them off) or v to see them."
   "M-x v c - c o m m i t - h o o k s RET"
   (lambda (cx)
-    (define answer (prompt-answer cx))
     (define root (vc-commit-get "root"))
-    (cond
-      [(not (and answer root)) (message! cx "No commit is waiting")]
-      [(equal? answer "v")
-       (define hooks (vc-git-hooks root))
-       (set-buffer-text!
-        cx "*vc-hooks*"
-        (string-join (map (lambda (path) (string-append "### " path "\n\n" (vc-git-hook-text root path)))
-                          hooks)
-                     "\n\n"))
-       (display-buffer cx "*vc-hooks*")
-       (vc-commit-ask-hooks! cx root hooks)]
-      [(member answer (list "y" "n"))
-       (with-handler (lambda (failure) (message! cx (string-append "The answer is not kept: " (to-string failure))))
-                     (project-data-set! root "vc-hooks" answer))
-       (prompt-history-add! cx "vc-hooks" (string-append answer " " root))
-       (vc-commit-go! cx)]
-      [else (message! cx "Answer y, n or v")])))
+    (if (and (prompt-answer cx) root)
+        (vc-take-hooks-answer! cx root "vc-commit-hooks" (lambda () (vc-commit-go! cx)))
+        (message! cx "No commit is waiting"))))
+
+(define-command "vc-push-hooks" "vc"
+  "Take the answer to whether this repository's hooks run when it is pushed from: y, n (and keep them off) or v to see them."
+  "M-x v c - p u s h - h o o k s RET"
+  (lambda (cx)
+    (define waiting vc-push-waiting)
+    (if (and (prompt-answer cx) waiting)
+        (vc-take-hooks-answer! cx (car waiting) "vc-push-hooks"
+                               (lambda ()
+                                 (set! vc-push-waiting #f)
+                                 (apply vc-run! (cons cx waiting))))
+        (message! cx "No push is waiting"))))
 
 (define (vc-commit-done! cx)
   (define status (vc-commit-get "status"))

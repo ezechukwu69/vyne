@@ -1418,6 +1418,7 @@ command vc-process-status
 command vc-process-stop
 command vc-process-visit
 command vc-pull-menu
+command vc-push-hooks
 command vc-push-menu
 command vc-rebase-based
 command vc-rebase-down

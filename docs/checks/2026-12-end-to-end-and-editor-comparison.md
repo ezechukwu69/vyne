@@ -187,6 +187,14 @@ Would rank after 13.
 The two Git questions that invite a commit to be typed (resetting a branch, rebasing interactively) had the same fault and
 take what is typed now.
 
+**Found while fixing these, and fixed** (2026-12-12):
+
+- What the server said on its own, such as a language server's messages and questions, reached no window's message area. It is
+  shown there now and kept in `*messages*`; the same words again within a minute are only logged.
+- A push from Vyne ran with hooks off, so `git-lfs`'s `pre-push` uploaded nothing and the remote got pointers to files it did not
+  have, and any other `pre-push` check was skipped. A push asks about hooks as a commit does; with hooks off, one that would send
+  such pointers is stopped. `jj git push` runs no hook (Jujutsu 0.44), which the version control page says.
+
 ## Smaller problems
 
 **Wrong or confusing**

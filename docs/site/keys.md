@@ -763,6 +763,7 @@ list that `C-x r l` shows.
 | `vc-process-stop` | `C-c C-c` | End the run at point, if it is still going, after asking; on a run that stopped on a conflict, continue it. |
 | `vc-process-visit` | `RET` | Open the merge editor for the file in conflict at point; on a run, fold it. |
 | `vc-pull-menu` | `F` | Fetch, then merge or rebase what came into this branch. |
+| `vc-push-hooks` |  | Take the answer to whether this repository's hooks run when it is pushed from: y, n (and keep them off) or v to see them. |
 | `vc-push-menu` | `P` | Send the commits of this branch to a remote. |
 | `vc-rebase-based` |  | Start an interactive rebase onto the branch or commit that was chosen. |
 | `vc-rebase-down` | `M-n` | Move the commit on this line below the one after it. |

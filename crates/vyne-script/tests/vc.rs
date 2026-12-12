@@ -5771,3 +5771,213 @@ fn a_commit_can_be_typed_where_a_branch_or_a_commit_is_asked_for() {
         said.extend(s.heard());
     }
 }
+
+/// A repository one commit ahead of the bare remote it follows, its status open, with a
+/// `pre-push` hook that says `words`, leaves a mark and ends with `code`.
+fn pushing(
+    test: &str,
+    words: &str,
+    code: i32,
+) -> (Directory, Directory, Server, std::path::PathBuf) {
+    let remote = Directory::with(&format!("{test}-remote"), &[]);
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    let me = repository(test, &[("f.txt", b"one\n")]);
+    identity(&me);
+    let url = remote.0.display().to_string();
+    git(&me, &["remote", "add", "origin", &url]);
+    git(&me, &["push", "-q", "-u", "origin", "main"]);
+    commit_file(&me, "f.txt", "two\n", "second");
+    let marker = me.0.join(".git/pushed-through-the-hook");
+    hook(
+        &me,
+        "pre-push",
+        &format!(
+            "echo '{words}' >&2\ntouch '{}'\nexit {code}",
+            marker.display()
+        ),
+    );
+    let mut s = server_in(&me, "f.txt");
+    // The answer about hooks is kept in the data directory: a temporary one here.
+    std::fs::create_dir_all(me.0.join(".git/vyne-state")).unwrap();
+    s.eval(&format!(
+        "(set-setting! 'project-state-directory \"{}\")",
+        me.0.join(".git/vyne-state").display()
+    ))
+    .unwrap();
+    s.run("C-x g");
+    s.settle();
+    (remote, me, s, marker)
+}
+
+fn hook(r: &Directory, name: &str, script: &str) {
+    let path = r.0.join(".git/hooks").join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+/// Runs the push that was asked for and waits for what the runs buffer says of it.
+fn push_ran(s: &mut Server, me: &Directory, wanted: &str) -> (Vec<String>, String) {
+    until(s, started);
+    let command = run_git_process(s);
+    let name = format!(
+        "*vc-process: {}*",
+        me.0.file_name().unwrap().to_str().unwrap()
+    );
+    wait_for(s, &name, wanted);
+    (command, buffer_text(s, &name))
+}
+
+fn pushed(me: &Directory) -> bool {
+    git_text(me, &["ls-remote", "origin", "main"])
+        .contains(git_text(me, &["rev-parse", "HEAD"]).trim())
+}
+
+#[test]
+fn a_push_asks_about_hooks_as_a_commit_does_and_y_runs_them_for_both() {
+    let (_remote, me, mut s, marker) = pushing("vc-push-yes", "checked", 0);
+    s.run("P u");
+    let asked = question(&s).expect("asked about hooks");
+    assert!(
+        asked.contains("Run this repository's hooks? pre-push"),
+        "{asked}"
+    );
+    assert!(!started(&s) && !pushed(&me));
+    s.run("y RET");
+    let (command, _) = push_ran(&mut s, &me, "✓ git push");
+    assert!(command.iter().any(|one| one == "--verify"), "{command:?}");
+    assert!(
+        !command.iter().any(|one| one.contains("hooksPath")),
+        "{command:?}"
+    );
+    assert!(marker.exists() && pushed(&me));
+    // Kept, and for the commits too: neither is asked again.
+    let root = quoted(&me.0.display().to_string());
+    assert_eq!(value(&mut s, &format!("(vc-hooks-answer {root})")), "y");
+    commit_file(&me, "f.txt", "three\n", "third");
+    std::fs::remove_file(&marker).unwrap();
+    s.run("g P u");
+    assert_eq!(question(&s), None);
+    push_ran(&mut s, &me, "✓ git push");
+    assert!(marker.exists() && pushed(&me));
+}
+
+#[test]
+fn a_hook_that_stops_a_push_is_quoted_and_n_pushes_without_it() {
+    let (_remote, me, mut s, marker) = pushing("vc-push-stopped", "git-lfs was not found", 2);
+    s.run("P u");
+    s.run("y RET");
+    let (_, runs) = push_ran(&mut s, &me, "✗ git push");
+    assert!(
+        runs.contains("the pre-push hook stopped it: git-lfs was not found"),
+        "{runs}"
+    );
+    assert!(marker.exists() && !pushed(&me));
+    // Answering n turns the hooks off, and the push goes.
+    let root = quoted(&me.0.display().to_string());
+    value(
+        &mut s,
+        &format!("(project-data-set! {root} \"vc-hooks\" \"n\")"),
+    );
+    std::fs::remove_file(&marker).unwrap();
+    s.run("g P u");
+    let (command, _) = push_ran(&mut s, &me, "✓ git push");
+    assert!(
+        command
+            .iter()
+            .any(|one| one.contains("core.hooksPath") || one == "GIT_CONFIG_KEY_1=core.hooksPath"),
+        "{command:?}"
+    );
+    assert!(!marker.exists() && pushed(&me));
+}
+
+#[test]
+fn a_commits_answer_does_not_count_for_a_push_unless_it_was_given_of_the_push_hook() {
+    let (_remote, me, mut s, marker) = pushing("vc-push-unseen", "checked", 0);
+    let root = quoted(&me.0.display().to_string());
+    // As an answer to a commit's question leaves it, when no push hook was among them.
+    value(
+        &mut s,
+        &format!("(project-data-set! {root} \"vc-hooks\" \"y\")"),
+    );
+    s.run("P u");
+    assert!(question(&s).expect("asked again").contains("pre-push"));
+    s.run("v RET");
+    let shown = named_text(&s, "*vc-hooks*").unwrap();
+    assert!(shown.contains("echo 'checked'"), "{shown}");
+    assert!(question(&s).expect("asked once more").contains("pre-push"));
+    s.run("C-g");
+    assert!(!started(&s) && !marker.exists() && !pushed(&me));
+}
+
+#[test]
+fn without_the_push_hook_nothing_of_git_lfs_is_sent_without_its_contents() {
+    let (_remote, me, mut s, marker) = pushing("vc-push-lfs", "uploaded", 0);
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 3\n",
+        "a".repeat(64)
+    );
+    commit_file(&me, "big.bin", &pointer, "large");
+    s.run("g P u");
+    s.run("n RET");
+    let name = format!(
+        "*vc-process: {}*",
+        me.0.file_name().unwrap().to_str().unwrap()
+    );
+    wait_for(&mut s, &name, "big.bin is in Git LFS");
+    assert!(!started(&s) && !pushed(&me) && !marker.exists());
+    // The menu's switch runs the hook for one push, whatever was answered.
+    s.run("P - h u");
+    push_ran(&mut s, &me, "✓ git push");
+    assert!(marker.exists() && pushed(&me));
+}
+
+#[test]
+fn the_hooks_of_a_project_on_another_machine_are_found_and_run_when_asked_for() {
+    vyne_core::remote::add_test_method();
+    let (_remote, me, mut s, marker) = pushing("vc-push-there", "there", 0);
+    let there = format!("/fake:box:{}", me.0.canonicalize().unwrap().display());
+    let root = quoted(&there);
+    let hooks = value(&mut s, &format!("(vc-git-hooks {root})"));
+    assert!(
+        hooks.contains("/fake:box:") && hooks.contains(".git/hooks/pre-push"),
+        "{hooks}"
+    );
+    assert_eq!(
+        value(
+            &mut s,
+            &format!("(vc-pushes-run? {root} (vc-git-hooks {root}))")
+        ),
+        "#true"
+    );
+    let shown = value(
+        &mut s,
+        &format!("(vc-git-hook-text {root} (car (vc-git-hooks {root})))"),
+    );
+    assert!(shown.contains("echo 'there'"), "{shown}");
+    let line = built(&mut s, &there, "push", &["--verify"], "origin", "main").unwrap();
+    let (said, code) = ran(&me.0.display().to_string(), &line);
+    assert_eq!(code, 0, "{said}");
+    assert!(marker.exists() && pushed(&me), "{said}");
+}
+
+#[test]
+fn a_hook_given_by_the_settings_is_asked_about_before_deleting_a_branch_too() {
+    let (_remote, me, mut s, marker) = pushing("vc-push-set", "unused", 0);
+    std::fs::remove_file(me.0.join(".git/hooks/pre-push")).unwrap();
+    let root = quoted(&me.0.display().to_string());
+    let runs = format!("(vc-pushes-run? {root} (vc-git-hooks {root}))");
+    assert_eq!(value(&mut s, &runs), "#false");
+    git(&me, &["config", "hook.check.event", "pre-push"]);
+    let command = format!("touch '{}'", marker.display());
+    git(&me, &["config", "hook.check.command", &command]);
+    assert_eq!(value(&mut s, &runs), "#true");
+    git(&me, &["push", "-q", "origin", "HEAD:refs/heads/old"]);
+    std::fs::remove_file(&marker).ok();
+    let root = me.0.display().to_string();
+    let line = built(&mut s, &root, "push-delete", &[], "origin", "old").unwrap();
+    assert!(line.join(" ").contains("hook.check.enabled"), "{line:?}");
+    let line = built(&mut s, &root, "push-delete", &["--verify"], "origin", "old").unwrap();
+    let (said, code) = ran(&root, &line);
+    assert_eq!(code, 0, "{said}");
+    assert!(marker.exists(), "{said}");
+}
