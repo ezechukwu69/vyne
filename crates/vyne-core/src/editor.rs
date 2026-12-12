@@ -6400,6 +6400,8 @@ impl Editor {
                 names.push(open.name.clone());
             }
         }
+        // The reads end in no set order.
+        names.sort();
         let text = match names.as_slice() {
             [] => return,
             [name] => recovery_of(name),
