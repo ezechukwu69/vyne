@@ -7870,6 +7870,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "vyne-client",
+ "vyne-core",
  "vyne-protocol",
  "vyne-script",
  "vyne-server",

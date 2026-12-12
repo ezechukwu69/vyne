@@ -3,7 +3,7 @@
 use std::fs;
 use std::sync::Arc;
 
-use vyne_server::Options;
+use vyne_server::{Options, Recovery};
 
 use super::common::{self, Directory, Silent, TestClient};
 
@@ -105,6 +105,38 @@ fn tools_format_and_lint_beside_typing_once_the_project_is_trusted() {
     assert!(client.text().contains('k'));
     client.hear("took longer");
     server.stop().unwrap();
+}
+
+#[test]
+fn save_and_quit_waits_for_the_formatter() {
+    let d = Directory::new();
+    let init = d.file("init.scm", TOOLS);
+    let server = common::isolated(Options {
+        spawn: Arc::new(Silent),
+        init: Some(init.into()),
+        quit_when_alone: true,
+        recovery: Some(Recovery {
+            directory: d.path("recovery").into(),
+            every: std::time::Duration::from_secs(3600),
+        }),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    let file = d.file("a.sh", "one\n");
+    client.show(&file);
+    client.run(TRUST);
+    client.hear("Tools may run");
+    client.run("x C-x C-c");
+    client.until(|client| {
+        let view = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+        view.is_some_and(|prompt| prompt.label == "a.sh has unsaved changes: ")
+    });
+    client.press("s a v e RET");
+    client.ends();
+    // Read at once: the formatter sleeps for two seconds before the second write.
+    assert_eq!(fs::read_to_string(&file).unwrap(), "XONE\n");
+    server.wait().unwrap();
 }
 
 #[test]

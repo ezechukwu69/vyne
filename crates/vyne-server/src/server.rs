@@ -708,7 +708,7 @@ struct Core {
     /// Whether a client with a session has left since this was last looked at.
     left: bool,
     /// The sessions that have asked to leave and not yet been let go.
-    departing: Vec<(SessionId, Leave)>,
+    departing: Vec<(SessionId, Leave, Instant)>,
     /// Whether a client has said something since this was last looked at.
     heard: bool,
     stopping: bool,
@@ -806,7 +806,13 @@ impl Core {
             let told = self.languages.deadline();
             let git = self.git_look.filter(|_| !self.git_looking);
             let ticks = self.editor.surface_due();
-            let wakes = [due, pause, watch, look, told, git, ticks];
+            // When a client held for a formatter is let go whether it has answered or not.
+            let held = self
+                .departing
+                .iter()
+                .map(|&(_, _, asked)| asked + self.tool_time());
+            let held = held.filter(|&at| at > Instant::now()).min();
+            let wakes = [due, pause, watch, look, told, git, ticks, held];
             let first = match wakes.into_iter().flatten().min() {
                 Some(wake) => inputs.recv_timeout(wake.saturating_duration_since(Instant::now())),
                 None => inputs.recv().map_err(RecvTimeoutError::from),
@@ -858,8 +864,19 @@ impl Core {
             }
             self.runtime.stop_overdue(OVERRUN);
             // Before the look for a last client, which one let go here may be.
-            if !self.stopping {
-                self.let_go();
+            if !self.stopping && !self.departing.is_empty() {
+                // A formatter that has ended has sent its result already, so that is
+                // taken before anyone is let go.
+                let formatting = self.runtime.tasks_busy("format");
+                while !formatting
+                    && !self.stopping
+                    && let Ok(next) = inputs.try_recv()
+                {
+                    self.take(next);
+                }
+                if !self.stopping {
+                    self.let_go(formatting || self.languages.formatting());
+                }
             }
             // After the whole batch, so that a client taking another's place counts.
             if self.left && !self.stopping {
@@ -1889,12 +1906,23 @@ impl Core {
         }
     }
 
+    /// How long a formatter may take, which is as long as leaving waits for one.
+    fn tool_time(&self) -> Duration {
+        // shortcut: the global setting, and any formatter anywhere holds every leaving
+        // client (quitting without saving too); ask per session and buffer if that is felt.
+        match self.editor.style().setting("tool-seconds") {
+            Some(&Setting::Integer(seconds)) => Duration::from_secs(seconds.max(0) as u64),
+            _ => Duration::ZERO,
+        }
+    }
+
     /// Lets go of the clients that asked to leave, once nothing they wait on is under
     /// way. One whose leaving would end the server with files unsaved is asked first.
-    fn let_go(&mut self) {
-        for (session, leave) in std::mem::take(&mut self.departing) {
-            if self.editor.is_saving(session) {
-                self.departing.push((session, leave));
+    fn let_go(&mut self, formatting: bool) {
+        for (session, leave, asked) in std::mem::take(&mut self.departing) {
+            let held = formatting && asked.elapsed() < self.tool_time();
+            if held || self.editor.is_saving(session) {
+                self.departing.push((session, leave, asked));
                 continue;
             }
             let Some(id) = self.connection_of(session.0) else {
@@ -2110,7 +2138,7 @@ impl Core {
                     self.close(id, Some(CloseReason::Detached));
                 }
                 // Looked at once what was asked to be saved is written.
-                Some(_) => self.departing.push((session, leave)),
+                Some(_) => self.departing.push((session, leave, Instant::now())),
                 None => {}
             },
             Effect::OpenBoard { session, project } => self.open_board(session.0, project),
