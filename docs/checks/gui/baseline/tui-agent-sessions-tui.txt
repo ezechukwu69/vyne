@@ -4,12 +4,12 @@
  Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
- │State          Agent    Kind    Project    Files    Running    Waiting for     Card    Actions              │
- │ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop │
- │ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test  ▭ link   RET  open   k  stop │
- │ ● running     fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop │
- │ ○ idle        fake     ACP v1  vyne       0        9 s                        ▭ link   RET  open   k  stop │
- │ ✕ ended       fake     ACP v1  vyne       0        ended      end of output   ▭ link   RET  open   x  close│
+ │State          Agent    Kind    Project    Files    Running    Waiting for         Actions                  │
+ │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
+ │ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test       RET  open   k  stop     │
+ │ ● running     fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
+ │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
+ │ ✕ ended       fake     ACP v1  vyne       0        ended      end of output        RET  open   x  close    │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
@@ -32,5 +32,5 @@
 
 
 
- *agents*                                                           1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you
+ *agents*  vyne                                            1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you  C-c a a
   RET  open             s  start another      k  stop…              x  close              TAB  next control
