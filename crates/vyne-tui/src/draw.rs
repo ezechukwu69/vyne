@@ -1743,7 +1743,7 @@ impl Painter<'_> {
             );
             let icon = Icon::of(&row.candidate.kind, &row.candidate.text);
             let kind = Style {
-                foreground: Some(self.palette.foreground(icon.face())),
+                foreground: Some(self.palette.row_look([icon.face()], row.chosen).foreground),
                 ..line
             };
             self.grid.put(2, y, icon.glyph(), kind, 0, list);

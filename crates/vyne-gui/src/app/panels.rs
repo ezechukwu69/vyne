@@ -997,7 +997,7 @@ impl Drawing<'_> {
                     .flex_none()
                     .size(px(self.icon()))
                     .mr(px(2. * self.metrics.spacing))
-                    .text_color(rgb(palette.foreground(icon.face()))),
+                    .text_color(rgb(palette.row_look([icon.face()], row.chosen).foreground)),
             )
             .child(
                 div()

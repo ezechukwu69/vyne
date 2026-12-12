@@ -99,7 +99,9 @@ impl Icon {
             // What a language server offers to do.
             "fix" => Icon::Fix,
             "refactor" => Icon::Refactor,
-            "source" => Icon::Config,
+            "source" | "setting" => Icon::Config,
+            "workspace" => Icon::Directory,
+            "text" => Icon::Text,
             "file" => Self::of_file(name),
             // A place in a file, written as its path and line.
             "location" => Self::of_file(name.split(':').next().unwrap_or_default()),

@@ -334,6 +334,34 @@ fn a_server_is_asked_and_its_answers_are_acted_on_unless_overtaken() {
     a.run("M-,");
     a.until(|client| client.window().cursor == Position { line: 0, column: 0 });
 
+    // Of several places, each is listed from the project's root with its line's code,
+    // and the one chosen is gone to.
+    a.run("M-.");
+    let question = fake.next();
+    let place =
+        |line, character| json!({ "uri": format!("file://{other}"), "range": at(line, character) });
+    fake.say(json!({ "id": question["id"], "result": [place(0, 0), place(1, 9)] }));
+    a.until(|client| {
+        let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+        prompt.is_some_and(|prompt| prompt.candidates.len() == 2)
+    });
+    let listed = &a.view.as_ref().unwrap().prompt.as_ref().unwrap().candidates;
+    // The second place is a column longer, so the first is padded to meet it.
+    assert_eq!(listed[0].text, "b.rs:1:1   // 😀");
+    assert_eq!(listed[1].kind, "location");
+    assert!(listed[1].text.starts_with("b.rs:2:"), "{}", listed[1].text);
+    assert!(listed[1].faces.iter().any(|one| one.face == "number"));
+    a.run("C-n RET");
+    a.until(|client| {
+        client.window().cursor
+            == Position {
+                line: 1,
+                column: 10,
+            }
+    });
+    a.run("M-,");
+    a.until(|client| client.window().cursor == Position { line: 0, column: 0 });
+
     a.run("C-h .");
     let question = fake.next();
     assert_eq!(question["method"], "textDocument/hover", "{question}");
