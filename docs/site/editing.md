@@ -188,8 +188,8 @@ undid. Vyne keeps it all the same, as another branch of your history.
 - `M-_` goes to the state the text was in before this one was made, and `M-+` on again.
   They follow the order you made the states in, whichever branch each is on, so pressing
   `M-_` goes through everything the text has been. A number first goes so many states.
-- `C-x U` lists the states, the newest first: when each was made, what its change took out
-  and put in, and how undo reaches it (`undo 2`, `redo 1`, `other branch`). The one you
+- `C-x U` lists the states, the newest first: when each was made, how undo reaches it
+  (`undo 2`, `redo 1`, `other branch`), and what its change took out and put in. The one you
   are in is marked `●`, and one that is as the file was saved says so. Beside the list is
   the text about the change of the state at the cursor. `RET` takes the text there, `g`
   reads the list again, and `q` leaves the text as it is.

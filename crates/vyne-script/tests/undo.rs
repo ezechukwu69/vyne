@@ -44,9 +44,9 @@ fn the_history_lists_the_states_shows_one_and_takes_it() {
     assert_eq!(
         rows(&s),
         [
-            "●|+ two|now",
-            " |+ one|other branch",
-            " |the text as it was|undo 1  saved",
+            "●|now|+ two",
+            " |other branch|+ one",
+            " |undo 1  saved|the text as it was",
         ]
     );
     let pane = |s: &Server| {

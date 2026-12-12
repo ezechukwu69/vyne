@@ -307,6 +307,22 @@ fn a_click_in_the_text_puts_the_cursor_there() {
     terminal.leave();
 }
 
+#[test]
+fn what_is_selected_shows_on_the_cursor_s_line() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    let hello = Event::Text("hello world".to_owned());
+    terminal.send.send(hello).unwrap();
+    terminal.seen("hello world");
+    terminal.key("x", true, false);
+    terminal.key("h", false, false);
+    // The background of the theme's selection, under the text on the only line.
+    while !String::from_utf8_lossy(&terminal.written.0.lock().unwrap()).contains("48;2;34;64;58") {
+        terminal.seen("hello world");
+    }
+    terminal.leave();
+}
+
 const SURFACE_INIT: &str = r#"
 (define-component "demo"
   (lambda (state)

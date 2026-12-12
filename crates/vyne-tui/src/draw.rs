@@ -665,7 +665,12 @@ impl Painter<'_> {
                     .copied()
                     .filter(|face| *face != CURSOR)
                     .collect();
-                let mut style = wash(self.style(&faces));
+                // What is selected shows on the cursor's line too.
+                let mut style = if faces.contains(&layout::SELECTION) {
+                    self.style(&faces)
+                } else {
+                    wash(self.style(&faces))
+                };
                 style.reverse = under;
                 let spelled = if metrics.whitespace {
                     self.blanks(row, byte - segment.len, piece)

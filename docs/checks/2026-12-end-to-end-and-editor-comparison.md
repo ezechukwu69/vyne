@@ -103,6 +103,10 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
 - Undo works past a save, but after undoing and typing something new, the text you undid is unreachable. Emacs, Neovim
   and Helix could all get it back.
 
+**Since then** (2026-12-12): all of this is there, described under "Editing" and "Killing" in the guide. Task 9 done again with real
+cursors takes **13 (4)**: `C-s count RET M-n M-n size`, or 6 (2) with the cursor already on the word. Task 10 takes **1, 1, 1**: `M-_` brings
+back text that was undone and typed over, and `C-x U` lists every state. The tables below are as they were measured.
+
 ### 9. Finding a command is harder than it should be
 
 - `M-x` opens on internals: 1,540 commands, the first of them `%agenda-dated`. `evil-comment` ranks above `toggle-comment` with Evil off.

@@ -811,3 +811,45 @@ about = "TUI: M-$ on a misspelled word, with the list of corrections"
 fixture = "spelling"
 size = "20x80"
 keys = "wait:1500 C-n C-n M-x type(spell-correct) RET wait:1000"
+
+[[scenario]]
+name = "cursors-matches"
+about = "Several cursors: M-n twice selects the word in three places; the main one is solid, the others fainter, and the status line counts them"
+fixture = "names"
+keys = "wait:1500 down alt-f alt-f alt-n alt-n wait:600"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "cursors-lines"
+about = "Several cursors: C-M-n twice, with no text selected: the main cursor is solid and the others hollow"
+fixture = "names"
+keys = "wait:1500 ctrl-s type(red) enter ctrl-alt-n ctrl-alt-n wait:600"
+
+[[scenario]]
+name = "undo-history"
+about = "C-x U after an undo typed over: every state, the branch among them, beside what the one at the cursor looked like"
+fixture = "names"
+keys = "wait:1500 type(a) down type(b) ctrl-/ type(c) ctrl-x shift-u wait:800 down wait:600"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "occur"
+about = "M-s o: the lines of the buffer that match, in the other window"
+fixture = "names"
+keys = "wait:1500 alt-s o type(count) enter wait:800"
+
+[[scenario]]
+name = "tui-cursors"
+kind = "tui"
+about = "TUI: three matches selected with M-n, the main one told from the others"
+fixture = "names"
+size = "20x80"
+keys = "C-n M-f M-f M-b M-n M-n"
+
+[[scenario]]
+name = "tui-undo-history"
+kind = "tui"
+about = "TUI: the undo history, with a branch"
+fixture = "names"
+size = "24x100"
+keys = "a C-n b C-_ c C-x U C-n wait:500"

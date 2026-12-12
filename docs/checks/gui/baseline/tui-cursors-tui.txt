@@ -1,0 +1,20 @@
+ *scratch* ×   order.rs ×
+────────────────────────────────────────────────────────────────────────────────
+     1  fn order() {
+     2      let count = first();
+     3      let total = count * 2;
+     4      show(count, total);
+     5  }
+     6
+     7  fn table() {
+     8      let red   = 1;
+     9      let green = 2;
+    10      let blue  = 3;
+    11  }
+    12
+
+
+
+
+ order.rs                            4:15  3 sel  Rust  rust-analyzer  UTF-8 LF
+

@@ -52,6 +52,10 @@
              "before"
              (vc-blame-age now (string->number (list-ref one 1))))
          'ui-muted)
+   ;; Before the change, which is what a narrow window may cut short.
+   (list (string-append (if (equal? reach "") "other branch" reach)
+                        (if (equal? (list-ref one 3) "1") "  saved" ""))
+         (if here 'ui-text 'ui-muted))
    (cond
      [(equal? (list-ref one 1) "") (list "the text as it was" 'ui-muted)]
      [else
@@ -60,10 +64,7 @@
                   (list (list (string-append "− " (%undo-line removed) "  ") 'error)))
               (if (equal? inserted "")
                   (list)
-                  (list (list (string-append "+ " (%undo-line inserted)) 'success))))])
-   (list (string-append (if (equal? reach "") "other branch" reach)
-                        (if (equal? (list-ref one 3) "1") "  saved" ""))
-         (if here 'ui-text 'ui-muted))))
+                  (list (list (string-append "+ " (%undo-line inserted)) 'success))))])))
 
 (define (%undo-count)
   (define count (length %undo-states))
@@ -90,7 +91,7 @@
                   (text " Undo history" 'face 'ui-heading)
                   (text (string-append (car %undo-of) "  ·  " (%undo-count)) 'face 'ui-muted)))
      (ui-split
-      'row 88
+      'row (hash-ref state 'divide)
       (framed (list 'border 'none 'padding 1 'grow #t)
               (row (list 'grow #t)
                    (spacer 1)
@@ -117,7 +118,7 @@
                            (text (string-append " " (%undo-count) " ") 'face 'chip-muted)
                            (text "Undo history " 'face 'ui-muted)))))))
   (lambda (state event) state)
-  (hash 'lines (list)))
+  (hash 'lines (list) 'divide 88))
 
 (define-command "undo-history" "editing"
   "List the states your changes have brought this buffer's text through, the newest first, with how undo reaches each, and show what the one at the cursor looked like beside them, with what its change did. Those you undid and then typed over are on another branch, and are there too. RET takes the text to the state at the cursor, g reads the list again, and q leaves the text as it is."
@@ -153,7 +154,10 @@
          (if (equal? (caddr data) "blocked")
              (list (string-append " Changes by " (cadddr data) " are in the way"))
              (cdddr data)))
-       (ui-set-state! cx %undo-name (hash 'lines lines))]
+       (define width (or (window-width cx (current-window cx)) 150))
+       ;; The states need about 50 columns; the text has what a narrow window leaves.
+       (ui-set-state! cx %undo-name
+                      (hash 'lines lines 'divide (max 50 (min 88 (quotient (* width 55) 100)))))]
       [else void])))
 
 (define (%undo-show! cx state)
