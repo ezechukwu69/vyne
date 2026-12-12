@@ -169,3 +169,72 @@ fn a_pause_in_typing_lints_when_asked_to() {
     client.hear("idle");
     server.stop().unwrap();
 }
+
+/// A server that ends with its last client, and a saved file whose formatter, which
+/// takes `seconds`, has just started.
+fn formatting_in(d: &Directory, seconds: u32) -> (vyne_server::Server, TestClient) {
+    let tools = TOOLS.replace("sleep 2", &format!("sleep {seconds}"))
+        + r#"(define-command "t-force" "user" "Leave." "C-c z q" (lambda (cx) (disconnect-anyway! cx)))
+(bind-key "C-c z q" "t-force")
+"#;
+    let init = d.file("init.scm", &tools);
+    let server = common::isolated(Options {
+        spawn: Arc::new(Silent),
+        init: Some(init.into()),
+        quit_when_alone: true,
+        recovery: Some(Recovery {
+            directory: d.path("recovery").into(),
+            every: std::time::Duration::from_secs(3600),
+        }),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    let file = d.file("a.sh", "one\n");
+    client.show(&file);
+    client.run(TRUST);
+    client.hear("Tools may run");
+    client.run("x C-x C-s");
+    let deadline = std::time::Instant::now() + common::LIMIT;
+    while !fs::exists(d.path("STARTED")).unwrap() {
+        assert!(std::time::Instant::now() < deadline, "no formatter started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    (server, client)
+}
+
+#[test]
+fn leaving_says_it_waits_for_a_formatter_and_c_g_calls_it_off() {
+    let d = Directory::new();
+    let (server, mut client) = formatting_in(&d, 4);
+    client.run("C-x C-c");
+    client.hear("Waiting for a formatter before leaving");
+    client.run("C-g");
+    client.hear("Not leaving");
+    // The formatter ends, and the client it no longer holds stays.
+    client.until(|client| client.text().starts_with("XONE"));
+    client.run("y");
+    client.until(|client| client.text().starts_with("yXONE"));
+    assert!(client.closed.is_none(), "it left after all");
+    // Left alone this time: it goes once the formatter is done.
+    client.run("C-x C-s");
+    client.press("C-x C-c");
+    client.ends();
+    server.wait().unwrap();
+    assert_eq!(fs::read_to_string(d.path("a.sh")).unwrap(), "YXONE\n");
+}
+
+#[test]
+fn a_forced_leave_never_waits_for_a_formatter() {
+    let d = Directory::new();
+    let (server, mut client) = formatting_in(&d, 20);
+    let asked = std::time::Instant::now();
+    client.press("C-c z q");
+    client.ends();
+    server.wait().unwrap();
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        asked.elapsed()
+    );
+}

@@ -708,7 +708,8 @@ struct Core {
     /// Whether a client with a session has left since this was last looked at.
     left: bool,
     /// The sessions that have asked to leave and not yet been let go.
-    departing: Vec<(SessionId, Leave, Instant)>,
+    /// Each with when it asked, and whether it was told that it waits.
+    departing: Vec<(SessionId, Leave, Instant, bool)>,
     /// Whether a client has said something since this was last looked at.
     heard: bool,
     stopping: bool,
@@ -810,7 +811,7 @@ impl Core {
             let held = self
                 .departing
                 .iter()
-                .map(|&(_, _, asked)| asked + self.tool_time());
+                .map(|&(_, _, asked, _)| asked + self.tool_time());
             let held = held.filter(|&at| at > Instant::now()).min();
             let wakes = [due, pause, watch, look, told, git, ticks, held];
             let first = match wakes.into_iter().flatten().min() {
@@ -1039,6 +1040,19 @@ impl Core {
             return;
         };
         connection.seen = connection.seen.max(seq);
+        // C-g calls off a leaving that still waits, for which the client is still here.
+        if let Request::Key { key }
+        | Request::TerminalKey {
+            key, event: 1 | 2, ..
+        } = &request
+            && key == "C-g"
+            && self.departing.iter().any(|one| one.0 == SessionId(session))
+        {
+            self.departing.retain(|one| one.0 != SessionId(session));
+            let text = "Not leaving".to_owned();
+            connection.outbox.push(ServerMessage::Message { text });
+            return;
+        }
         match request {
             Request::Hello(_) => self.refuse(id, Some(seq), "already greeted".to_owned()),
             Request::Detach => self.close(id, Some(CloseReason::Detached)),
@@ -1908,8 +1922,9 @@ impl Core {
 
     /// How long a formatter may take, which is as long as leaving waits for one.
     fn tool_time(&self) -> Duration {
-        // shortcut: the global setting, and any formatter anywhere holds every leaving
-        // client (quitting without saving too); ask per session and buffer if that is felt.
+        // shortcut: the global setting, and any formatter anywhere holds every client that
+        // leaves the asking way, though not one that forces it; ask per session and buffer
+        // if that is felt.
         match self.editor.style().setting("tool-seconds") {
             Some(&Setting::Integer(seconds)) => Duration::from_secs(seconds.max(0) as u64),
             _ => Duration::ZERO,
@@ -1919,10 +1934,20 @@ impl Core {
     /// Lets go of the clients that asked to leave, once nothing they wait on is under
     /// way. One whose leaving would end the server with files unsaved is asked first.
     fn let_go(&mut self, formatting: bool) {
-        for (session, leave, asked) in std::mem::take(&mut self.departing) {
+        for (session, leave, asked, mut told) in std::mem::take(&mut self.departing) {
             let held = formatting && asked.elapsed() < self.tool_time();
             if held || self.editor.is_saving(session) {
-                self.departing.push((session, leave, asked));
+                if held
+                    && !told
+                    && let Some(id) = self.connection_of(session.0)
+                {
+                    let text = "Waiting for a formatter before leaving; C-g to stay".to_owned();
+                    self.connections[&id]
+                        .outbox
+                        .push(ServerMessage::Message { text });
+                    told = true;
+                }
+                self.departing.push((session, leave, asked, told));
                 continue;
             }
             let Some(id) = self.connection_of(session.0) else {
@@ -2138,7 +2163,7 @@ impl Core {
                     self.close(id, Some(CloseReason::Detached));
                 }
                 // Looked at once what was asked to be saved is written.
-                Some(_) => self.departing.push((session, leave, Instant::now())),
+                Some(_) => self.departing.push((session, leave, Instant::now(), false)),
                 None => {}
             },
             Effect::OpenBoard { session, project } => self.open_board(session.0, project),
