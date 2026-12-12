@@ -5666,3 +5666,34 @@ fn looking_at_a_repository_runs_nothing_it_names() {
         assert!(said.lines().any(|line| line == name), "{name}: {said}");
     }
 }
+
+#[test]
+fn a_commit_can_be_typed_where_a_branch_or_a_commit_is_asked_for() {
+    let r = repository("vc-typed-commit", &[("a.txt", b"one\n")]);
+    std::fs::write(r.0.join("a.txt"), "two\n").unwrap();
+    git(&r, &["commit", "-qam", "second"]);
+    git(&r, &["tag", "older", "HEAD~1"]);
+    let mut s = server_in(&r, "a.txt");
+    s.command("ask", "C-c 8", "(vc-rebase-ask! cx (list))");
+    s.run("C-x g");
+    s.settle();
+    s.run("C-c 8");
+    s.settle();
+    assert!(question(&s).is_some(), "{:?}", s.heard());
+    s.run("o l d e r RET");
+    s.settle();
+    assert_eq!(question(&s), None, "{:?}", s.heard());
+    // The commits are read on a task, and said once they are.
+    let mut said = Vec::new();
+    while !said
+        .iter()
+        .any(|said: &String| said.contains("Rebase of 1"))
+    {
+        let report = s
+            .reports
+            .recv_timeout(common::LIMIT)
+            .expect("the todo is read");
+        s.send(report);
+        said.extend(s.heard());
+    }
+}

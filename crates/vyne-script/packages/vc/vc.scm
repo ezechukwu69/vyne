@@ -2055,7 +2055,9 @@
     [(equal? verb "reset")
      (set! vc-g7-pending (hash "root" root "name" name))
      (prompt-with-data! cx (string-append "Reset " name " to (a branch, tag or commit): ") "vc-g7-reset-to"
-                        (vc-g7-source root "local" (list)) (list root name))]
+                        (vc-g7-source root "local" (list)) (list root name))
+     ;; A tag or a commit is typed, and is none of the branches listed.
+     (accept-any-input! cx)]
     [(equal? verb "upstream")
      (prompt-with-data! cx (string-append "Upstream of " name ": ") "vc-g7-upstream-chosen"
                         (vc-g7-source root "remote" (list (list "none" "stop following a branch")))
@@ -3605,8 +3607,10 @@
     (define at (vc-commit-at cx))
     (if (and at (equal? (car at) root))
         (vc-rebase-start! cx root (cadr at) arguments)
-        (prompt-with-data! cx "Rebase interactively onto (a branch or a commit): " "vc-rebase-based"
-                           (vc-g8-branch-source root) (list root (vc-g8-words arguments))))))
+        (begin
+          (prompt-with-data! cx "Rebase interactively onto (a branch or a commit): " "vc-rebase-based"
+                             (vc-g8-branch-source root) (list root (vc-g8-words arguments)))
+          (accept-any-input! cx)))))
 
 (define-command "vc-rebase-based" "vc" "Start an interactive rebase onto the branch or commit that was chosen."
   "M-x v c - r e b a s e - b a s e d RET"
