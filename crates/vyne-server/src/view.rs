@@ -813,6 +813,8 @@ fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) ->
             });
         }
     }
+    // Clients find a line's sign by binary search.
+    signs.sort_by_key(|sign| sign.line);
     signs
 }
 
