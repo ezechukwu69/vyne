@@ -2851,11 +2851,18 @@
 ;; asked the first time, as a commit is.
 (define (vc-run! cx root verb options remote branch after)
   (define asked-of (and (member verb (list "push" "push-delete")) (not (member "--verify" options))))
-  ;; A listing that fails asks nothing: the line is then refused for the same reason.
-  (define hooks (if asked-of (with-handler (lambda (failure) (list)) (vc-git-hooks root)) (list)))
-  (define runs (with-handler (lambda (failure) #f) (vc-pushes-run? root hooks)))
+  ;; The hooks, if one of them runs on a push; or why that cannot be told, as when there is
+  ;; no connection yet to the machine the repository is on. Nothing is pushed unasked then.
+  (define hooks
+    (if asked-of
+        (with-handler (lambda (failure) (vc-g7-plain failure))
+                      (let ([all (vc-git-hooks root)]) (if (vc-pushes-run? root all) all (list))))
+        (list)))
+  (define runs (pair? hooks))
   (define known (and runs (vc-push-answer root)))
   (cond
+    [(string? hooks)
+     (message! cx (string-append "Not pushed: cannot tell whether a hook would run: " hooks))]
     [(and runs (not known))
      (set! vc-push-waiting (list root verb options remote branch after))
      (vc-ask-hooks! cx root hooks "vc-push-hooks")]

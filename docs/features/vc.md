@@ -93,7 +93,8 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   with `project-data-set!` as `vc-hooks` (`y` or `n`), whatever `save-history` says; an answer of an
   older version is still read from the prompt history under the same name.
 - A push (`vc-run!`, the one way to `git push`) asks the same, only if a `pre-push` hook exists, and
-  shares the answer. `vc-hooks-push` records whether that hook was among those the question
+  shares the answer. If the hooks cannot be listed (a remote root with no connection) nothing is
+  pushed. `vc-hooks-push` records whether that hook was among those the question
   named: without it a push asks again. `y` adds `--verify` to the options of `vc-git-command`, which
   then builds the line with no `core.hooksPath`, no `hook.NAME.enabled=false`, no
   `--literal-pathspecs` and no `GIT_NO_LAZY_FETCH`, which the hook would inherit; the protocol limits

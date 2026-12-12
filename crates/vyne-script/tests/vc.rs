@@ -5868,7 +5868,7 @@ fn a_hook_that_stops_a_push_is_quoted_and_n_pushes_without_it() {
     s.run("y RET");
     let (_, runs) = push_ran(&mut s, &me, "✗ git push");
     assert!(
-        runs.contains("the pre-push hook stopped it: git-lfs was not found"),
+        runs.contains("nothing was pushed: git-lfs was not found"),
         "{runs}"
     );
     assert!(marker.exists() && !pushed(&me));
@@ -5980,4 +5980,22 @@ fn a_hook_given_by_the_settings_is_asked_about_before_deleting_a_branch_too() {
     let (said, code) = ran(&root, &line);
     assert_eq!(code, 0, "{said}");
     assert!(marker.exists(), "{said}");
+    // Git's closing words are the same when no hook had anything to do with it.
+    let said = "error: unable to delete 'old': remote ref does not exist\n\
+                error: failed to push some refs to '../r.git'\n";
+    let why = &summary(&mut s, &root, "push-delete", said, 1)[1];
+    assert!(why.contains("remote ref does not exist"), "{why}");
+    assert!(!why.contains("hook"), "{why}");
+}
+
+#[test]
+fn nothing_is_pushed_while_the_hooks_of_a_repository_elsewhere_cannot_be_listed() {
+    let (_remote, _me, mut s, marker) = pushing("vc-push-unreached", "checked", 0);
+    // No connection was opened to it, and none is for this.
+    let push = "(vc-run! cx \"/ssh:nowhere.invalid:/work/\" \"push\" (list) \"\" \"\" \"\")";
+    s.command("probe-push", "C-c t", push);
+    s.run("C-c t");
+    let said = s.heard().join("\n");
+    assert!(said.contains("Not pushed: cannot tell"), "{said}");
+    assert!(question(&s).is_none() && !started(&s) && !marker.exists());
 }

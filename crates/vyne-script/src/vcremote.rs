@@ -917,7 +917,8 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
                 };
             return done("failed", why, hint);
         }
-        // A push that Git itself gave up, with no ref rejected: the pre-push hook did.
+        // A push that Git gave up with no ref rejected, as when a pre-push hook fails: the
+        // reason is in the line before Git's closing one, which says nothing itself.
         let gave_up = lines
             .iter()
             .position(|line| line.starts_with("error: failed to push some refs"));
@@ -926,8 +927,10 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
                 .iter()
                 .rev()
                 .find(|line| !line.trim().is_empty() && !line.starts_with('$'));
-            let said = words.map_or(String::new(), |line| format!(": {}", line.trim()));
-            return done("failed", format!("the pre-push hook stopped it{said}"), "");
+            let said = words.map_or("Git gave no reason", |line| {
+                line.trim().trim_start_matches("error:").trim()
+            });
+            return done("failed", format!("nothing was pushed: {said}"), "");
         }
         let conflicted =
             find("CONFLICT") || find("Automatic merge failed") || find("could not apply");

@@ -238,7 +238,8 @@ for commits and pushes. An answer given to a commit counts for a push only if th
 named; otherwise a push asks again, and its answer holds for commits too. With `y` the push is as Git would make it and the hook's
 output is in `*vc-process*`; a hook that fails stops the push, and the run says what the hook said last. This holds for a push to the
 upstream, to another remote, forced with lease, after a pull, to a repository on another machine, and for deleting a branch of a remote,
-which runs `pre-push` as `git push --delete` does. `- h` runs the hook for one push, whatever was answered. Vyne pushes no tags, and
+which runs `pre-push` as `git push --delete` does. `- h` runs the hook for one push, whatever was answered. If the hooks of a repository on another machine cannot be listed, as
+when there is no connection to it, nothing is pushed and the message says why. Vyne pushes no tags, and
 creating a pull request pushes nothing.
 
 With `n`, or whenever the hooks are off, a push of a repository that has a `pre-push` hook is stopped, with nothing sent, if the commits
