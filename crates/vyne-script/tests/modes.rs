@@ -560,24 +560,23 @@ fn language_health_lists_each_language_with_its_grammar_and_servers() {
     )
     .unwrap();
     s.run("M-x l a n g u a g e - h e a l t h RET");
-    s.run("C-x b * l a n g u a g e - h e a l t h * RET");
+    // The programs are looked for beside the editor.
+    assert!(s.text().starts_with("Looking"), "{}", s.text());
+    until(&mut s, |s| !s.text().starts_with("Looking"));
     let text = s.text();
-    let line = |title: &str| {
-        let found = text.lines().find(|line| line.starts_with(title));
-        found
-            .unwrap_or_else(|| panic!("no line for {title} in:\n{text}"))
-            .to_owned()
+    let has = |name: &str, wanted: &str| {
+        let line = text.lines().find(|line| line.starts_with(name));
+        let line = line.unwrap_or_else(|| panic!("no {name} in:\n{text}"));
+        assert!(line.contains(wanted), "{wanted} in {line}");
     };
-    assert!(line("Rust ").contains("rust (yes)"), "{text}");
-    assert!(line("Rust ").contains("rust-analyzer"), "{text}");
-    assert!(line("Shell ").contains("fake-sh (not installed)"), "{text}");
-    assert!(
-        line("HTML ").contains("html (built when first opened)"),
-        "{text}"
-    );
-    assert!(
-        line("Zig ").contains("zig (built when first opened)"),
-        "{text}"
-    );
-    assert!(line("Python ").contains("pyright"), "{text}");
+    has("rust ", "built in");
+    has("rust ", "rust-analyzer");
+    has("rust ", "debug: ");
+    has("python ", "ty");
+    // The tests do not fetch grammars.
+    has("zig ", "not built");
+    // What is declared here is the user's, and comes first.
+    let shell = text.find("\nsh ").expect("the shell is listed");
+    assert!(shell < text.find("\nrust ").unwrap(), "{text}");
+    assert!(text.contains("✗ fake-sh*"), "{text}");
 }

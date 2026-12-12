@@ -990,6 +990,7 @@ list that `C-x r l` shows.
 | `%diagnostics-refreshed` |  | Fill the list of diagnostics again with what is wrong now. |
 | `%format-answered` |  | Put what a formatter made in its buffer. |
 | `%format-applied` |  | Say what came of formatting. |
+| `%language-health-read` |  | Show what language-health found. |
 | `%lint-answered` |  | Keep what linters found. |
 | `diagnostics-fix` | `.` | Go to the diagnostic of the row the cursor is on and choose from what the language server offers there. |
 | `diagnostics-format` | `f` | Go to the diagnostic of the row the cursor is on and format its buffer. |

@@ -46,6 +46,14 @@
   "List each language with its Tree-sitter grammar, its language servers and its debuggers, and whether each is installed, those of your own first. vyne health says the same in a terminal."
   "M-x l a n g u a g e - h e a l t h RET"
   (lambda (cx)
-    (set-buffer-text! cx "*language-health*"
-      (%health-report (%health-facts (language-servers cx) (language-server-choices cx))))
-    (display-buffer cx "*language-health*")))
+    (define facts (%health-facts (language-servers cx) (language-server-choices cx)))
+    (set-buffer-text! cx "*language-health*" "Looking for each program...\n")
+    (display-buffer cx "*language-health*")
+    ;; Beside the editor: it asks Python and Xcode, which can take seconds to answer.
+    (start-task! cx "language health" "%language-health-read" (lambda () (%health-report facts)))))
+
+(define-command "%language-health-read" "languages" "Show what language-health found."
+  "M-x % l a n g u a g e - h e a l t h - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data) (set-buffer-text! cx "*language-health*" (car data)))))
