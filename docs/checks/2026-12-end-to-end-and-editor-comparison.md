@@ -6,8 +6,8 @@ tasks were then done in Emacs, Neovim and Helix, and as many of them as a mouse 
 ## Verdict
 
 Vyne's everyday work is solid. Editing, files, search and replace, language servers, Git, Jujutsu, the terminal, the
-debugger, notes and live Scheme mostly did what their pages say. Two built-in parts are clearly ahead of the terminal editors
-tested: staging a hunk, and the three-pane merge. Its project replace is the easiest to check before you accept it.
+debugger, notes and live Scheme mostly did what their pages say. Two things stand out against the terminal
+editors tested: staging one hunk into Git's real index, and a project replace that lists every change for you to accept or leave out.
 
 It is not yet safe to recommend to a newcomer, for two reasons:
 
@@ -47,11 +47,13 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
 
 - **Steps:** change a file, press `C-x C-c`.
 - **Expected:** a question that names the file.
-- **Actual:** Vyne leaves at once and names no file. It prints "the server is stopping" and then "session 1; attach again with
-  `--session 1`", which contradict each other. Problem 1 follows.
+- **Actual:** Vyne leaves at once and names no file. The terminal then shows "the server is stopping" above "session 1; attach again with
+  `--session 1`", which contradict each other. The server does stop, and problem 1 follows.
+- **Repeated:** every time, also with default settings and none of the test variables that affect the server. With `keep-server-running` on (it is
+  off by default) the server stays, and the text with it.
 - Next to it, `vyne stop` gets this right: it refuses, and names the unsaved file.
 - **Suspect:** `leave` in `crates/vyne-core/src/commands.rs:1324` only disconnects. The second line is printed at the start
-  (`crates/vyne-tui/src/app.rs:81`) and shows again when the screen is given back.
+  (`crates/vyne-tui/src/app.rs:81`) and shows again when Vyne gives the screen back.
 
 ### 3. Errors in a file that is not open are lost
 
@@ -240,7 +242,9 @@ Memory is resident size; for Vyne it is client and server together.
 ## How it was tested
 
 - **Vyne:** a debug build. `vyne tui` was driven in a private tmux server; the window through `scripts/gui-check/run.py`, off screen. Every run had its own
-  home, configuration, state, data and socket folders. Failures were repeated at least twice unless the text says otherwise.
+  home, configuration, state, data and socket folders (`HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `VYNE_SOCKET`, `VYNE_CONFIG_DIR`,
+  `VYNE_STATE_DIR`, `VYNE_DATA_DIR`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`), and `VYNE_NO_TRAY=1` and `VYNE_NO_KEEP=1`, which matter only
+  to Board builds. Failures were repeated at least twice unless the text says otherwise.
 - **Projects:** small Rust, Go, Python and TypeScript projects and throwaway Git and Jujutsu repositories with local remotes. The only agent was the fake one; the only forge was a fake.
 - **Emacs, Neovim, Helix:** installed versions, stock settings, run for real in the terminal.
 - **Zed:** run for real with its own data folder, but the tool that drove it **may only click, not type**. Seen: opening, the error list and quick fix, staging, the conflict
