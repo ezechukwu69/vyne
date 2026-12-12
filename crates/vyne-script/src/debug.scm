@@ -744,7 +744,9 @@
            (message! cx "Give host:port, such as 127.0.0.1:4711")
            (%debug-connect! cx answer (car data) (substring answer 0 at) port
                             (project-directory cx) "attach" "{}"))]
-      [answer (prompt-with-data! cx "Host and port: " "debug-connect" (list) (list answer))]
+      [answer
+       (prompt-text! cx "Host and port: " "debug-connect" "")
+       (%prompt-keep! cx (list answer))]
       [else (prompt! cx "Adapter: " "debug-connect" (debug-adapters))])))
 
 (define (%last-colon text)

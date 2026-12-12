@@ -689,3 +689,48 @@ fn a_debug_lens_runs_a_test_under_lldb() {
     });
     println!("{}", a.text());
 }
+
+#[test]
+fn an_adapter_is_reached_at_the_host_and_port_that_are_typed() {
+    let d = Directory::new();
+    let file = d.file("main.rs", "fn main() {}\n");
+    let server = server(
+        r#"(add-hook! "debug-event-hook" "t"
+  (lambda (cx) (message! cx (string-append "event " (list-ref (hook-data cx) 1)))))"#
+            .to_owned(),
+    );
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    let connect = |a: &mut TestClient, at: &str| {
+        a.run("C-c d c");
+        for c in "lldb".chars() {
+            a.press(&c.to_string());
+        }
+        a.run("RET");
+        a.until(|client| {
+            let view = client.view.as_ref();
+            view.and_then(|view| view.prompt.as_ref())
+                .is_some_and(|prompt| prompt.label == "Host and port: ")
+        });
+        for c in at.chars() {
+            a.press(&c.to_string());
+        }
+        a.run("RET");
+    };
+
+    connect(&mut a, &format!("127.0.0.1:{}", listening()));
+    a.hear("event initialized");
+
+    // One that was listening a moment ago, and no longer is.
+    let gone = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    connect(&mut a, &gone.to_string());
+    a.hear(&format!(
+        "nothing could be reached at {gone}: Connection refused"
+    ));
+    connect(&mut a, "nowhere");
+    a.hear("Give host:port, such as 127.0.0.1:4711");
+    server.stop().unwrap();
+}

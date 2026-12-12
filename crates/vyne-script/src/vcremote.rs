@@ -640,6 +640,7 @@ pub(crate) fn command(
     }
     // As the program and arguments that `env` is given: those it unsets come first, as
     // it takes no option after a setting.
+    let git = repository::guard(git)?;
     let mut line = vec![shown.join(" "), "/usr/bin/env".to_owned()];
     let mut sets = Vec::new();
     for (name, value) in git.get_envs() {

@@ -857,11 +857,25 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] An init form that fails is named with its line, and the other forms still run; there
       is room for 128 status segments, so Vyne's own leave yours (2026-12-12, from the
       [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md))
+- [x] Looking at a repository runs none of the programs its settings name (problem 11 of the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (done
+      2026-12-12: [what runs and when](docs/site/git.md#repositories-you-do-not-trust))
+- [x] A rename changes files that are not open where the server numbers them 0, as gopls
+      does (problem 12 of the [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
+- [x] The process monitor stops the process it asks about, and forces it (problem 13 of the
+      [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
+- [x] `C-c d c` takes the host and port typed, and says in plain words when nothing answers
+      (problem 14 of the [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
+- [x] A commit or a tag can be typed where resetting a branch and rebasing interactively ask
+      for one (2026-12-12)
 - [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
       saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Leaving as the last client with unsaved files asks first: save and quit, quit without
       saving, or stay; in the window too; leaving waits for a formatter still at work on what
       was saved (2026-12-12)
+- [x] While leaving waits for a formatter it says so, and `C-g` calls it off; a forced leave
+      does not wait. That, and "Not quitting: … is not saved", now reach the message area,
+      which a message sent past the editor never did (2026-12-12)
 - [x] A session asks for file names, and finds projects and repositories, in the folder
       its client was started in, where a buffer and its workspace have none; the window
       opened from the Finder starts in the home folder (2026-12-12)

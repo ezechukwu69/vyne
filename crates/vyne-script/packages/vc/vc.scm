@@ -2080,7 +2080,9 @@
     [(equal? verb "reset")
      (set! vc-g7-pending (hash "root" root "name" name))
      (prompt-with-data! cx (string-append "Reset " name " to (a branch, tag or commit): ") "vc-g7-reset-to"
-                        (vc-typed-too (vc-g7-source root "local" (list))) (list root name))]
+                        (vc-typed-too (vc-g7-source root "local" (list))) (list root name))
+     ;; RET before the choices are there takes what is typed.
+     (accept-any-input! cx)]
     [(equal? verb "upstream")
      (prompt-with-data! cx (string-append "Upstream of " name ": ") "vc-g7-upstream-chosen"
                         (vc-g7-source root "remote" (list (list "none" "stop following a branch")))
@@ -3641,8 +3643,10 @@
     (define at (vc-commit-at cx))
     (if (and at (equal? (car at) root))
         (vc-rebase-start! cx root (cadr at) arguments)
-        (prompt-with-data! cx "Rebase interactively onto (a branch or a commit): " "vc-rebase-based"
-                           (vc-g8-branch-source root) (list root (vc-g8-words arguments))))))
+        (begin
+          (prompt-with-data! cx "Rebase interactively onto (a branch or a commit): " "vc-rebase-based"
+                             (vc-g8-branch-source root) (list root (vc-g8-words arguments)))
+          (accept-any-input! cx)))))
 
 (define-command "vc-rebase-based" "vc" "Start an interactive rebase onto the branch or commit that was chosen."
   "M-x v c - r e b a s e - b a s e d RET"
@@ -8237,13 +8241,19 @@
        (append
         (list "/usr/bin/env" "-u" "GIT_DIR" "-u" "GIT_WORK_TREE" "-u" "GIT_INDEX_FILE"
               "-u" "GIT_COMMON_DIR" "-u" "GIT_OBJECT_DIRECTORY" "-u" "GIT_NAMESPACE"
-              "GIT_EDITOR=true" "GIT_TERMINAL_PROMPT=0" "git" "-C" root)
-        (if (and (pair? hooks) (equal? known "n")) (list "-c" "core.hooksPath=/dev/null") (list))
+              "GIT_EDITOR=true" "GIT_TERMINAL_PROMPT=0" "VYNE_OFF=false" "git" "-C" root)
+        ;; core.hooksPath for the hooks that are files, and one more for each the settings
+        ;; give, which takes a name with = in it as -c does not.
+        (if (and (pair? hooks) (equal? known "n"))
+            (append (list "-c" "core.hooksPath=/dev/null")
+                    (map (lambda (hook) (string-append "--config-env=" hook ".enabled=VYNE_OFF"))
+                         (filter (lambda (hook) (starts-with? hook "hook.")) hooks)))
+            (list))
         (list "commit" "--cleanup=strip")
         (if file (list "-F" file) (list))
         (vc-kind-flags kind)
         args))
-     (set-buffer-text! cx "*vc-process*" (string-append "$ " (string-join (drop command 15) " ") "\n\n"))
+     (set-buffer-text! cx "*vc-process*" (string-append "$ " (string-join (drop command 16) " ") "\n\n"))
      (start-process! cx "*vc-process*" command root "vc-commit-ended" #f)
      (message! cx "Committing...")]))
 

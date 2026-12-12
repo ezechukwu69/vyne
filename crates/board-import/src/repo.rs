@@ -45,7 +45,10 @@ impl Repo {
 
     /// Runs `git` with `args` (already quoted) in the project; its output as text.
     pub fn git(&self, args: &str) -> Result<String> {
-        match self.run(&format!("git {args}")) {
+        // Nothing the repository names runs: no file system monitor, hook or signature
+        // check, as in the editor's own Git.
+        const SAFE: &str = "--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c log.showSignature=false";
+        match self.run(&format!("git {SAFE} {args}")) {
             Ok(out) => Ok(String::from_utf8_lossy(&out).into_owned()),
             Err(board_exec::Error::Failed { stderr, .. }) => Err(Error::Git(stderr)),
             Err(other) => Err(other.into()),

@@ -187,9 +187,8 @@
   "Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it."
   "M-x p r o c e s s - m o n i t o r - s t o p p e d RET"
   (lambda (cx)
-    (define data (command-data cx))
     (define pid (%monitor-field 'pending))
-    (when (and (pair? data) (equal? (car data) "Yes, ask it to end") (not (equal? pid "")))
+    (when (and (equal? (prompt-answer cx) "Yes, ask it to end") (not (equal? pid "")))
       (with-handler
        (lambda (failure) (%monitor-say cx failure))
        (begin
@@ -215,15 +214,15 @@
   "Force the process that did not end when asked, if the answer was yes."
   "M-x p r o c e s s - m o n i t o r - f o r c e d RET"
   (lambda (cx)
-    (define data (command-data cx))
     (define pid (%monitor-field 'asked))
-    (when (and (pair? data) (equal? (car data) "Yes, force it") (not (equal? pid "")))
+    (when (and (equal? (prompt-answer cx) "Yes, force it") (not (equal? pid "")))
       (with-handler
        (lambda (failure) (%monitor-say cx failure))
        (begin
          (process-stop! (string->number pid) #t)
          (message! cx (string-append "Forced process " pid " to end"))
-         (ui-update! cx %monitor-surface (lambda (state) (hash-insert state 'asked ""))))))))
+         (ui-update! cx %monitor-surface
+                     (lambda (state) (hash-insert (hash-insert state 'asked "") 'note ""))))))))
 
 (define-key-row! %monitor-surface
   (list (list "RET" "stop…") (list "S" "sort") (list "TAB" "next control")))

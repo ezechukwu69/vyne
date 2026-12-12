@@ -70,9 +70,21 @@ pub fn write_back(
         return Ok(None);
     }
     inside.git("add -A")?;
-    inside.git(
-        "-c user.name=Vyne -c user.email=board@vyne.invalid commit -q -m 'docs: tick the roadmap items the board completed'",
-    )?;
+    // Hooks of the settings are turned off one by one, and the commit is not signed: it
+    // is not the user's own, and a signing program may be the repository's.
+    let listing = inside.git(&board_core::git::SETTINGS.join(" "))?;
+    let off: String = board_core::git::set_hooks(listing.as_bytes())
+        .iter()
+        .map(|hook| {
+            format!(
+                "-c {} ",
+                board_exec::quote(&format!("hook.{hook}.enabled=false"))
+            )
+        })
+        .collect();
+    inside.git(&format!(
+        "{off}-c commit.gpgsign=false -c user.name=Vyne -c user.email=board@vyne.invalid commit -q -m 'docs: tick the roadmap items the board completed'"
+    ))?;
     let commit = inside.git("rev-parse --short HEAD")?.trim().to_owned();
     Ok(Some(WriteBack {
         branch,

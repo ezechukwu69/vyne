@@ -21,7 +21,21 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn run(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output()?;
+    // The repository is the user's project, which somebody else may have written: nothing
+    // it names is run, as in the editor's own Git.
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.arg("-C").arg(dir).arg("--no-pager").args(args);
+        git
+    };
+    let settings = || {
+        let said = git(&board_core::git::SETTINGS).output();
+        said.map(|said| said.stdout)
+            .map_err(|error| error.to_string())
+    };
+    let out = board_core::git::guard(git(args), settings)
+        .map_err(std::io::Error::other)?
+        .output()?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {

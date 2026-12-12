@@ -39,11 +39,20 @@ fn reference(run: &str) -> String {
 }
 
 fn git(local: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(local)
-        .args(args)
-        .envs(env.iter().copied())
+    let command = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.arg("-C").arg(local).arg("--no-pager").args(args);
+        git.envs(env.iter().copied());
+        git
+    };
+    // No hook or file system monitor of the repository's: a write here still runs its
+    // filters, so that what is carried is what a commit would hold.
+    let settings = || {
+        let said = command(&board_core::git::SETTINGS).output();
+        said.map(|said| said.stdout)
+            .map_err(|e| format!("Cannot run git: {e}"))
+    };
+    let out = board_core::git::guard(command(args), settings)?
         .output()
         .map_err(|e| format!("Cannot run git: {e}"))?;
     if out.status.success() {

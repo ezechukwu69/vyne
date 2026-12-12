@@ -216,3 +216,73 @@ fn a_script_hears_of_output_as_it_comes_and_can_signal_the_process() {
     a.run("C-c z i");
     a.hear("heard signalled 2");
 }
+
+#[test]
+fn the_process_monitor_asks_a_process_to_end_and_forces_it_when_told() {
+    let d = Directory::new();
+    // One that does not end when asked.
+    d.file(
+        "stubborn.sh",
+        "trap '' TERM\necho $$ > pid\necho up\nwhile :; do sleep 1; done\n",
+    );
+    let directory = d.0.display().to_string();
+    // `t-ask` asks as RET on the row of this test's own process does.
+    let scheme = format!(
+        r#"
+(define-command "t-start" "processes" "Start." "M-x t - s t a r t RET"
+  (lambda (cx)
+    (if (null? (command-data cx))
+        (start-process! cx "*stubborn*" (list "sh" "stubborn.sh") "{directory}" "t-start" #t)
+        (message! cx "heard output"))))
+(define-command "t-ask" "processes" "Ask." "M-x t - a s k RET"
+  (lambda (cx)
+    (define row (car (filter (lambda (cells) (string-contains? (to-string cells) "stubborn.sh"))
+                             (process-sample))))
+    (ui-update! cx %monitor-surface (lambda (state) (hash-insert state 'pending (car row))))
+    (prompt! cx "Stop it? " "process-monitor-stopped" (list "Yes, ask it to end" "No"))))
+(bind-key "C-c z s" "t-start")
+(bind-key "C-c z m" "process-monitor")
+(bind-key "C-c z a" "t-ask")
+(bind-key "C-c z f" "process-monitor-force")
+"#
+    );
+    let server = common::isolated(Options {
+        scheme: Some(scheme),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut a = TestClient::new(&server);
+    a.run("C-c z s");
+    a.hear("heard output");
+    let pid = fs::read_to_string(d.0.join("pid")).unwrap();
+    let process = Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+    let asked = |a: &mut TestClient| {
+        a.until(|client| {
+            let view = client.view.as_ref();
+            view.is_some_and(|view| view.prompt.is_some())
+        });
+    };
+
+    a.run("C-c z m");
+    a.run("C-c z a");
+    asked(&mut a);
+    a.run("C-n RET");
+    a.run("C-c z a");
+    asked(&mut a);
+    a.run("RET");
+    a.hear(&format!("Asked process {} to end", pid.trim()));
+    assert!(test_kill_process(process).is_ok(), "it ignores being asked");
+    // Forcing is refused until the process has had a few seconds to end.
+    thread::sleep(Duration::from_secs(4));
+
+    a.run("C-c z f");
+    asked(&mut a);
+    a.run("RET");
+    a.hear(&format!("Forced process {} to end", pid.trim()));
+    let until = Instant::now() + LIMIT;
+    while test_kill_process(process).is_ok() {
+        assert!(Instant::now() < until, "it is still there");
+        thread::sleep(Duration::from_millis(20));
+    }
+    server.stop().unwrap();
+}

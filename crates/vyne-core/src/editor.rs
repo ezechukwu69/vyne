@@ -688,6 +688,11 @@ pub enum Event {
     Notice {
         text: String,
     },
+    /// Something the server says of its own accord to one session.
+    Told {
+        session: SessionId,
+        text: String,
+    },
     /// What the work of an [`Effect::ProjectSearch`] came to so far.
     ProjectSearched {
         id: u64,
@@ -3071,6 +3076,7 @@ impl Editor {
                 report,
             } => self.searched(session, request, report, effects),
             Event::ProjectSearched { id, report } => self.project_found(id, report, effects),
+            Event::Told { session, text } => effects.push(Effect::Message { session, text }),
             Event::Notice { text } => {
                 let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
                 for session in sessions {

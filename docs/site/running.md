@@ -73,7 +73,9 @@ stays there. With [Evil](evil.md), `:q`, `:qa`, `ZZ` and `:wq` ask in the same w
 `:q!`, `:qa!` and `ZQ` leave without asking.
 
 While a file you saved is still being formatted ([format-on-save](formatting.md)), you
-leave once the formatter's text is written, after at most `tool-seconds`.
+leave once the formatter's text is written, after at most `tool-seconds`. The message area
+says that it is waiting, and `C-g` calls the leaving off. Leaving without asking (`quit
+without saving`, `:q!`) does not wait.
 
 To have the server stay and keep all of that, say so in your
 [init file](configuration.md):

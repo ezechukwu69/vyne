@@ -29,7 +29,7 @@ pub type Stamp = Option<(SystemTime, u64)>;
 pub(crate) fn git(directory: &Path) -> Command {
     let mut git = Command::new("git");
     git.arg("-C").arg(directory);
-    // Without the lock the index is not written, which would run a hook.
+    // Spare the index where Git allows: hooks are off whether it is written or not.
     git.args(["--no-pager", "--no-optional-locks", "--literal-pathspecs"]);
     git.args([
         "-c",
@@ -222,6 +222,43 @@ pub(crate) fn there(command: &Command) -> Option<(Name, String)> {
     Some((root, remote::login(&script)))
 }
 
+/// `git -C directory ...` set to run nothing the repository names ([`board_core::git::guard`]).
+/// What [`run`] runs is guarded already: this is for a command that is run some other way.
+pub(crate) fn guard(command: Command) -> Result<Command, String> {
+    guarded(command, &|| true)
+}
+
+fn guarded(command: Command, wanted: &dyn Fn() -> bool) -> Result<Command, String> {
+    let mut arguments = command.get_args().skip_while(|argument| *argument != "-C");
+    let Some(directory) = arguments.nth(1).map(PathBuf::from) else {
+        return Ok(command);
+    };
+    board_core::git::guard(command, || settings(&directory, wanted))
+}
+
+/// The settings Git reads in a repository, each with its scope.
+pub(crate) fn settings(directory: &Path, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+    let mut question = git(directory);
+    question.args(board_core::git::SETTINGS);
+    run_while(question, LISTED, PATIENCE, wanted)
+}
+
+/// Whether a file goes through large file storage or a filter the repository's own settings
+/// name, so that a part of it cannot be staged: Git reads such a file without the filter.
+pub(crate) fn filtered(root: &Path, path: &str) -> Result<bool, String> {
+    let said = query(root, &["check-attr", "-z", "filter", "--", path])?;
+    let filter = String::from_utf8_lossy(&said)
+        .split('\0')
+        .nth(2)
+        .unwrap_or("")
+        .to_owned();
+    if matches!(filter.as_str(), "" | "unspecified" | "unset") {
+        return Ok(false);
+    }
+    let own = board_core::git::own_filters(&settings(root, &crate::tasks::wanted)?);
+    Ok(filter == "lfs" || own.contains(&filter))
+}
+
 /// As [`run_while`], with what the command printed on its error output as well (the
 /// end of it, as Jujutsu says what it will do and what it did there).
 pub(crate) fn run_full(
@@ -230,6 +267,9 @@ pub(crate) fn run_full(
     mut patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<(Vec<u8>, String), String> {
+    if command.get_program() == "git" {
+        command = guarded(command, wanted)?;
+    }
     let said: Vec<String> = command
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
@@ -500,33 +540,6 @@ fn jj_read(
     Some((file, stamps))
 }
 
-/// Names to leave settings of the repository's own out by: the filters it names,
-/// which Git would run to see whether a file has changed.
-fn own_filters(directory: &Path, wanted: &dyn Fn() -> bool) -> Option<Vec<String>> {
-    let said = ask(
-        directory,
-        &["config", "--null", "--show-scope", "--list"],
-        LISTED,
-        wanted,
-    )?;
-    let said = String::from_utf8_lossy(&said).into_owned();
-    // A scope, then a name and its value a line apart.
-    let mut parts = said.split('\0');
-    let mut found = Vec::new();
-    while let (Some(scope), Some(setting)) = (parts.next(), parts.next()) {
-        let name = setting.split('\n').next().unwrap_or(setting);
-        let filter = name.strip_prefix("filter.");
-        let filter = filter.and_then(|rest| rest.rsplit_once('.'));
-        if let Some((filter, _)) = filter
-            && matches!(scope, "local" | "worktree")
-            && !found.iter().any(|one| one == filter)
-        {
-            found.push(filter.to_owned());
-        }
-    }
-    Some(found)
-}
-
 /// What has changed of what a directory holds since the last commit, by name:
 /// `modified`, `added`, `untracked` or `conflicted`. A directory in it is `untracked`
 /// if all of it is, and otherwise `modified` if anything in it has changed. Empty if
@@ -619,24 +632,6 @@ fn records(
         "--",
         ".",
     ]);
-    // Given by the environment, which takes any name, as `-c` does not one with =.
-    let mut given = 0;
-    for filter in own_filters(directory, wanted)? {
-        for (setting, value) in [
-            ("clean", ""),
-            ("smudge", ""),
-            ("process", ""),
-            ("required", "false"),
-        ] {
-            question.env(
-                format!("GIT_CONFIG_KEY_{given}"),
-                format!("filter.{filter}.{setting}"),
-            );
-            question.env(format!("GIT_CONFIG_VALUE_{given}"), value);
-            given += 1;
-        }
-    }
-    question.env("GIT_CONFIG_COUNT", given.to_string());
     let said = run_while(question, LISTED, patience, wanted).ok()?;
     let mut found = Vec::new();
     for record in String::from_utf8_lossy(&said).split_terminator('\0') {

@@ -86,7 +86,8 @@ that attaches again finds them.
 
 `C-c d c` (`debug-connect`) asks for an adapter's name and `host:port`, and attaches to
 an adapter already listening there, on this machine or another one: `dart
-debug_adapter` on a server, or one started inside a container. To always reach an
+debug_adapter` on a server, or one started inside a container. Where nothing answers
+there, the message names the host and port and says why. To always reach an
 adapter so, declare it with `(list "tcp" host port)` as its command (below).
 
 ## Stepping and breakpoints

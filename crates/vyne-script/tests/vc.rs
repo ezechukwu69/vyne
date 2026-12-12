@@ -5500,3 +5500,274 @@ fn c_x_g_in_a_git_buffer_opens_the_status_of_its_repository() {
     let buffer = s.editor.session(A).unwrap().window().buffer;
     assert_eq!(s.editor.buffer(buffer).unwrap().name(), status);
 }
+
+// A repository nobody can be sure of.
+
+/// Git with no settings but the repository's own and an identity.
+fn plain(directory: &std::path::Path, arguments: &[&str]) -> Vec<u8> {
+    let done = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "protocol.file.allow=always",
+        ])
+        .args(arguments)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(directory)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    done.stdout
+}
+
+/// A repository that names a program for every setting Git would run one by. Each writes
+/// its name to the file returned. `big.bin` is kept in large file storage, unchanged.
+fn trapped(test: &str) -> (Directory, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Directory::with(test, &[]);
+    let root = &r.0;
+    let outside = root
+        .join("../")
+        .join(format!("{test}-traps-{}", std::process::id()));
+    std::fs::create_dir_all(outside.join("hooks")).unwrap();
+    let ran = outside.join("ran");
+    let program = |name: &str, body: String| {
+        let path = outside.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let trap = program(
+        "trap",
+        format!("echo \"$1\" >> {ran:?}\n[ \"$1\" = fsmonitor ] || cat \"$2\" 2>/dev/null\n"),
+    );
+    let gpg = program("gpg", format!("echo gpg >> {ran:?}\n"));
+    for hook in ["post-index-change", "reference-transaction"] {
+        program(
+            &format!("hooks/{hook}"),
+            format!("echo hook-{hook} >> {ran:?}\n"),
+        );
+    }
+
+    // A submodule, whose own settings name a filter too.
+    let inner = outside.join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    plain(&inner, &["init", "-q", "-b", "main"]);
+    std::fs::write(inner.join("in.txt"), "one\n").unwrap();
+    std::fs::write(inner.join(".gitattributes"), "*.txt filter=inner\n").unwrap();
+    plain(&inner, &["add", "."]);
+    plain(&inner, &["commit", "-q", "-m", "first"]);
+
+    plain(root, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        root.join(".gitattributes"),
+        "*.txt filter=own diff=own\n*.bin filter=lfs\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    // The pointer git-lfs would commit for "big file", and then the file itself.
+    let sum = Command::new("sh")
+        .args(["-c", "printf 'big file\\n' | shasum -a 256 | cut -c1-64"])
+        .output()
+        .unwrap();
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 9\n",
+        String::from_utf8_lossy(&sum.stdout).trim()
+    );
+    std::fs::write(outside.join("pointer"), pointer).unwrap();
+    std::fs::write(root.join("big.bin"), "big file\n").unwrap();
+    // As after a checkout with git-lfs: the index has the pointer, and the size and times
+    // of the file itself.
+    let stand_in = format!(
+        "filter.lfs.clean=cat >/dev/null; cat '{}'",
+        outside.join("pointer").display()
+    );
+    plain(root, &["-c", &stand_in, "add", "."]);
+    plain(
+        root,
+        &["submodule", "add", "-q", inner.to_str().unwrap(), "sub"],
+    );
+    plain(root, &["commit", "-q", "-m", "first"]);
+    // A commit that says it is signed, for the signature check.
+    let tree = String::from_utf8(plain(root, &["write-tree"])).unwrap();
+    let parent = String::from_utf8(plain(root, &["rev-parse", "HEAD"])).unwrap();
+    let signed = format!(
+        "tree {}\nparent {}\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nsigned\n",
+        tree.trim(),
+        parent.trim()
+    );
+    std::fs::write(outside.join("signed"), signed).unwrap();
+    let object = plain(
+        root,
+        &[
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            outside.join("signed").to_str().unwrap(),
+        ],
+    );
+    std::fs::write(root.join(".git/refs/heads/main"), object).unwrap();
+
+    let set = |directory: &std::path::Path, name: &str, value: &str| {
+        plain(directory, &["config", name, value]);
+    };
+    let said = |what: &str| format!("'{trap}' {what}");
+    for (name, value) in [
+        ("core.fsmonitor", said("fsmonitor")),
+        ("core.pager", said("pager")),
+        ("diff.external", said("external")),
+        ("diff.own.textconv", said("textconv")),
+        ("diff.own.command", said("driver")),
+        ("filter.own.clean", said("clean")),
+        ("filter.own.smudge", said("smudge")),
+        ("filter.lfs.clean", said("lfs-clean")),
+        ("filter.lfs.smudge", said("lfs-smudge")),
+        ("filter.lfs.process", said("lfs-process")),
+        ("lfs.extension.x.clean", said("lfs-extension")),
+        ("filter.lfs.required", "true".to_owned()),
+        ("log.showSignature", "true".to_owned()),
+        ("gpg.program", gpg),
+        (
+            "core.hooksPath",
+            outside.join("hooks").to_str().unwrap().to_owned(),
+        ),
+    ] {
+        set(root, name, &value);
+    }
+    // Hooks of the settings, which `core.hooksPath` does not turn off.
+    for event in ["post-index-change", "reference-transaction", "pre-commit"] {
+        set(root, &format!("hook.a={event}.command"), &said("set-hook"));
+        set(root, &format!("hook.a={event}.event"), event);
+    }
+    let sub = root.join("sub");
+    set(&sub, "filter.inner.clean", &said("submodule-clean"));
+    set(&sub, "core.fsmonitor", &said("submodule-fsmonitor"));
+
+    // Changed, and files that are only newer than the index says, as in a copied folder.
+    std::fs::write(root.join("a.txt"), "two\n").unwrap();
+    std::fs::write(sub.join("in.txt"), "two\n").unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    let big = std::fs::File::options()
+        .append(true)
+        .open(root.join("big.bin"));
+    big.unwrap().set_modified(old).unwrap();
+    let _ = std::fs::remove_file(&ran);
+    (r, ran)
+}
+
+#[test]
+fn looking_at_a_repository_runs_nothing_it_names() {
+    let (r, ran) = trapped("vc-trapped");
+    let root = r.0.display().to_string();
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.settle();
+    assert!(s.text().contains("a.txt"), "{}", s.text());
+    // Kept as its pointer says, though the filter it names was not run.
+    assert!(
+        !s.text().contains("big.bin"),
+        "{}\n{:?}",
+        s.text(),
+        std::fs::read_to_string(&ran)
+    );
+    for code in [
+        format!("(vc-git-status \"{root}\")"),
+        format!("(vc-git-file-hunks \"{root}\" \"a.txt\" #f)"),
+        format!("(vc-git-file-hunks \"{root}\" \"a.txt\" #t)"),
+        format!("(vc-git-diff \"{root}\" \"worktree\" \"\" '())"),
+        format!("(vc-git-diff \"{root}\" \"unstaged\" \"\" '())"),
+        format!("(vc-git-diff \"{root}\" \"commit\" \"HEAD~1\" '())"),
+        format!("(vc-git-recent \"{root}\" 10)"),
+        format!("(vc-git-log \"{root}\" \"current\" \"\" '(\"-Sone\") 0 50 '())"),
+        format!("(vc-git-blame \"{root}\" \"a.txt\" \"\" \"\")"),
+        format!("(vc-git-blame \"{root}\" \"a.txt\" \"\" \"three\\n\")"),
+        format!("(vc-git-hooks \"{root}\")"),
+        format!("(vc-git-stashes \"{root}\")"),
+        format!("(vc-git-branches \"{root}\")"),
+    ] {
+        assert_eq!(call(&mut s, &code), "ok", "{code}");
+        assert!(!ran.exists(), "{code}: {:?}", std::fs::read_to_string(&ran));
+    }
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+    // A part of a file that goes through a filter is not staged: it would be stored as it
+    // was read, without the filter.
+    let said = call(&mut s, &hunk_call(&r, "a.txt", false, 0, "stage"));
+    assert!(said.contains("goes through a filter"), "{said}");
+
+    // Large file storage is still told apart: a change to the file is listed.
+    std::fs::write(r.0.join("big.bin"), "big fine\n").unwrap();
+    s.run("C-x g");
+    s.settle();
+    assert!(s.text().contains("big.bin"), "{}", s.text());
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+
+    // Staging the whole file does run the filter it names, or it would be stored wrong.
+    assert_eq!(
+        call(
+            &mut s,
+            &format!("(vc-git-stage-files \"{root}\" (list \"a.txt\"))")
+        ),
+        "ok"
+    );
+    let said = std::fs::read_to_string(&ran).unwrap();
+    assert!(said.lines().all(|line| line == "clean"), "{said}");
+
+    // The traps are set: Git asked as usual springs them.
+    let _ = std::fs::remove_file(&ran);
+    // The large file trap speaks no protocol, which would end Git: it is left out here.
+    plain(
+        &r.0,
+        &[
+            "-c",
+            "filter.lfs.process=",
+            "-c",
+            "filter.lfs.required=false",
+            "status",
+        ],
+    );
+    plain(&r.0, &["log", "-2"]);
+    let said = std::fs::read_to_string(&ran).unwrap();
+    for name in ["fsmonitor", "submodule-clean", "gpg", "set-hook"] {
+        assert!(said.lines().any(|line| line == name), "{name}: {said}");
+    }
+}
+
+#[test]
+fn a_commit_can_be_typed_where_a_branch_or_a_commit_is_asked_for() {
+    let r = repository("vc-typed-commit", &[("a.txt", b"one\n")]);
+    std::fs::write(r.0.join("a.txt"), "two\n").unwrap();
+    git(&r, &["commit", "-qam", "second"]);
+    git(&r, &["tag", "older", "HEAD~1"]);
+    let mut s = server_in(&r, "a.txt");
+    s.command("ask", "C-c 8", "(vc-rebase-ask! cx (list))");
+    s.run("C-x g");
+    s.settle();
+    s.run("C-c 8");
+    s.settle();
+    assert!(question(&s).is_some(), "{:?}", s.heard());
+    s.run("o l d e r RET");
+    s.settle();
+    assert_eq!(question(&s), None, "{:?}", s.heard());
+    // The commits are read on a task, and said once they are.
+    let mut said = Vec::new();
+    while !said
+        .iter()
+        .any(|said: &String| said.contains("Rebase of 1"))
+    {
+        let report = s
+            .reports
+            .recv_timeout(common::LIMIT)
+            .expect("the todo is read");
+        s.send(report);
+        said.extend(s.heard());
+    }
+}

@@ -143,6 +143,10 @@ Would rank between 3 and 4: rare, but it runs somebody else's program, against a
 - A plain `git clone` does not bring such a configuration along. A folder copied or unpacked with its `.git` does.
 - **Suspect:** the change marks blank the filters (`crates/vyne-script/src/repository.rs:624`), but `git_status` in `crates/vyne-script/src/vcs.rs:315` does not.
 
+**Since then** (2026-12-12): fixed, and in more places than this: blame, the status buffer's diffs and recent commits also
+ran programs the repository named (filters, text conversion, hooks set in the settings, the signature checker), as did the
+Board's Git. What runs and when is in `docs/site/git.md`.
+
 ### 12. Renaming in Go is refused unless every file it changes is open
 
 Would rank next to it, before 4: an everyday command fails for a whole language.
@@ -152,6 +156,9 @@ Would rank next to it, before 4: an everyday command fails for a whole language.
 - **Actual:** "Nothing was changed: it was worked out from an earlier text" (4 of 4). Nothing had been edited. With `cart.go` open too, it works.
 - **Suspect:** `gopls` says version `0` for a file that is not open (seen by asking it directly). `numbered` in
   `crates/vyne-server/src/lsp/edit.rs:938` takes that for an old version. Other servers were not checked for this, only that rust-analyzer's rename works.
+
+**Since then** (2026-12-12): fixed. A file that is not open is changed where the server numbers it 0; the number of an
+open file is checked as before. Seen with `gopls` 0.23.0 on the steps above, refused before and "3 changes in 2 buffers" after.
 
 ### 13. The process monitor cannot stop anything
 
@@ -163,6 +170,9 @@ Would rank after 7.
 - **Suspect:** `process-monitor-stopped` in `crates/vyne-script/src/monitor.scm:190` reads the answer from `command-data`, which is empty after `prompt!`;
   the answer is in `prompt-answer`. Line 218 does the same for forcing.
 
+**Since then** (2026-12-12): fixed. Both answers are read with `prompt-answer`. Seen on a script of the test's own that
+ignores being asked: asked, then forced.
+
 ### 14. `C-c d c` cannot attach to a debug adapter
 
 Would rank after 13.
@@ -172,6 +182,10 @@ Would rank after 13.
   Declaring the adapter with `(list "tcp" host port)` works.
 - **Suspect:** `crates/vyne-script/src/debug.scm:747` asks with `prompt-with-data!` and an empty list of choices. Such a prompt takes only one of its
   choices unless the command calls `accept-any-input!`, which this one does not; `prompt-text!` is made for free text.
+
+**Since then** (2026-12-12): fixed, with `prompt-text!`; a host and port where nothing listens is named in the message.
+The two Git questions that invite a commit to be typed (resetting a branch, rebasing interactively) had the same fault and
+take what is typed now.
 
 ## Smaller problems
 
