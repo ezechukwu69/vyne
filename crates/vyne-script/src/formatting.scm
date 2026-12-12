@@ -536,16 +536,25 @@
       (ui-set-state! cx %diagnostics-buffer (hash-insert state 'rows rows))
       (%diagnostics-fill! cx rows (hash-ref state 'hidden))
       (unless (null? %diagnostics-keys)
-        (define same (filter (lambda (key) (equal? (list-ref rows (string->number key)) was))
-                             %diagnostics-keys))
-        (define near (list-ref %diagnostics-keys (min at (- (length %diagnostics-keys) 1))))
+        (define same (let loop ([left rows] [number 0])
+                       (cond [(null? left) #f]
+                             [(equal? (car left) was) (number->string number)]
+                             [else (loop (cdr left) (+ number 1))])))
         (ui-model-view! cx %diagnostics-buffer %diagnostics-model
-                        (if (null? same) near (car same)) (list))))))
+                        (if (and same (member same %diagnostics-keys))
+                            same
+                            (list-ref %diagnostics-keys (min at (- (length %diagnostics-keys) 1))))
+                        (list))))))
 
-(add-hook! "diagnostics-changed-hook" "diagnostics-list"
-  (lambda (cx)
-    (when (buffer-id cx %diagnostics-buffer)
-      (ask-all-diagnostics! cx "%diagnostics-refreshed"))))
+;; Only while a window shows the list, as what is wrong changes with much typing.
+(define (%diagnostics-refresh! cx)
+  (when (member %diagnostics-buffer
+                (map (lambda (window) (window-buffer cx window)) (window-ids cx)))
+    (ask-all-diagnostics! cx "%diagnostics-refreshed")))
+
+(add-hook! "diagnostics-changed-hook" "diagnostics-list" %diagnostics-refresh!)
+;; What changed while the list was away is there when it is back.
+(add-hook! "buffer-switched-hook" "diagnostics-list" %diagnostics-refresh!)
 
 ;; The diagnostic of the row the cursor is on, or #f.
 (define (%diagnostic-chosen cx)

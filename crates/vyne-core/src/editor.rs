@@ -7085,25 +7085,28 @@ impl Editor {
         }
     }
 
-    /// Owes `diagnostics-changed-hook` to one session, once however often what is
-    /// said to be wrong changes before it is free. `told` is for what came from
-    /// outside, which no hook set off and so ends a chain of them.
+    /// Owes `diagnostics-changed-hook` to each session somebody is looking at, or
+    /// else to one, once however often what is said to be wrong changes before it is
+    /// free. `told` is for what came from outside, which no hook set off and so ends
+    /// a chain of them.
     pub(super) fn diagnostics_changed(&mut self, told: bool) {
         if !self.modes.is_hooked(DIAGNOSTICS_CHANGED_HOOK) {
             return;
         }
-        let attached = self.sessions.iter().find(|(_, state)| state.attached);
-        let session = attached.map(|(&session, _)| session);
-        let Some(session) = session.or_else(|| self.sessions.keys().next().copied()) else {
-            return;
-        };
-        let state = self.sessions.get_mut(&session).expect("it is there");
         let hook = DueHook::plain(DIAGNOSTICS_CHANGED_HOOK);
-        if !state.later.contains(&hook) {
-            if told {
-                state.hook_runs = 0;
+        let attached = self.sessions.values().any(|state| state.attached);
+        let most = if attached { usize::MAX } else { 1 };
+        let watching = self.sessions.values_mut();
+        for state in watching
+            .filter(|state| state.attached || !attached)
+            .take(most)
+        {
+            if !state.later.contains(&hook) {
+                if told {
+                    state.hook_runs = 0;
+                }
+                state.later.push(hook.clone());
             }
-            state.later.push(hook);
         }
     }
 
