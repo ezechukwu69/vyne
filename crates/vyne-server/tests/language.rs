@@ -2931,3 +2931,74 @@ fn a_server_hears_of_files_deleted_in_a_listing() {
     let uri = format!("file://{path}");
     assert_eq!(heard["params"]["files"], json!([{ "uri": uri }]));
 }
+
+#[test]
+fn what_is_wrong_in_a_file_not_open_is_listed_and_marked_once_it_is() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let main = d.file("main.rs", "fn main() {}\n");
+    let price = d.file("price.rs", "fn price() {}\n");
+    let (server, started) = faked("");
+    // The list is a surface, which only a client that says it draws one is sent.
+    let drawing = vyne_protocol::Capabilities {
+        elements: vec!["surface".to_owned()],
+        ..Default::default()
+    };
+    let mut a = TestClient::declaring(&server, vyne_protocol::Attach::New, drawing).unwrap();
+    a.show(&main);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let abilities = json!({ "textDocumentSync": { "openClose": true, "change": 2 } });
+    fake.start(abilities);
+    fake.expect("textDocument/didOpen");
+    let publish = |fake: &mut Fake, messages: &[&str]| {
+        let found = messages.iter().map(|message| {
+            let range = json!({
+                "start": { "line": 0, "character": 3 },
+                "end": { "line": 0, "character": 8 },
+            });
+            json!({ "range": range, "message": message })
+        });
+        let found: Vec<Value> = found.collect();
+        let params = json!({ "uri": format!("file://{price}"), "diagnostics": found });
+        fake.say(json!({ "method": "textDocument/publishDiagnostics", "params": params }));
+    };
+    let lists = |client: &TestClient, what: &str| format!("{:?}", client.surfaces).contains(what);
+
+    // The list, left open, follows what is said with no key pressed.
+    a.run("C-c !");
+    a.until(|client| !client.surfaces.is_empty());
+    publish(&mut fake, &["price is wrong", "and again"]);
+    a.until(|client| lists(client, "price.rs:1") && lists(client, "and again"));
+    publish(&mut fake, &["price is wrong"]);
+    a.until(|client| !lists(client, "and again"));
+    publish(&mut fake, &[]);
+    a.until(|client| !lists(client, "price.rs"));
+    publish(&mut fake, &["price is wrong"]);
+    a.until(|client| lists(client, "price.rs:1"));
+
+    // It goes to the file, which is marked at once.
+    let marked_price =
+        |client: &TestClient| client.window().name == "price.rs" && !marked(client).is_empty();
+    a.run("RET");
+    a.until(marked_price);
+    fake.expect("textDocument/didOpen");
+    assert_eq!(marked(&a), [(3, 8, "diagnostic-error".to_owned())]);
+
+    // Killed, what was wrong in it is still so: listed, and marked when it is back.
+    a.run("C-x k RET");
+    fake.expect("textDocument/didClose");
+    a.run("C-c !");
+    a.until(|client| lists(client, "price.rs:1"));
+    a.run("RET");
+    a.until(marked_price);
+
+    // A server that stops takes with it what it had said.
+    a.run("C-x k RET");
+    fake.expect("textDocument/didOpen");
+    fake.expect("textDocument/didClose");
+    a.run("C-c !");
+    a.until(|client| lists(client, "price.rs:1"));
+    drop(fake);
+    a.until(|client| !lists(client, "price.rs"));
+    server.stop().unwrap();
+}

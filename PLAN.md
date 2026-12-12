@@ -3389,7 +3389,9 @@ tools configured by a project can execute that project's code.
       linting is off by default and gives each tool one second)
 - [x] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them (done 2026-12-05: `C-c !`,
-      over the open files; `lint-fix` for linters that mend)
+      over the open files; `lint-fix` for linters that mend. Since 2026-12-12 the files a
+      server reports that are not open are listed too, marked once opened, and the open
+      list follows changes, through `diagnostics-changed-hook`)
 - [x] Respect project configuration files, including EditorConfig (started 2026-11-30:
       how a file is indented is read from its .editorconfig files; since 2026-12-03 the
       final newline and trailing spaces too, on saving; done 2026-12-05: `end_of_line`

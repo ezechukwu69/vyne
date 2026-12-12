@@ -33,7 +33,7 @@ use crate::kill::{Join, KillRing};
 use crate::language::{
     Answer, CompletionItem, Diagnostic, DocumentJob, FileOperation, Forward, InlayHint,
     LANGUAGE_SERVERS_SETTING, LanguageServer, Languages, Lens, Location, Operated, ProjectSymbol,
-    ServerEdit, ServerSetting, SignatureHelp, Token,
+    ServerEdit, ServerSetting, SignatureHelp, Token, Unopened,
 };
 use crate::local::{
     AUTO_PAIRS_SETTING, INLAY_HINTS_SETTING, SCROLL_MARGIN_SETTING, SELF_INSERT_SETTING,
@@ -42,8 +42,9 @@ use crate::local::{
 use crate::local::{LocalChange, Locals};
 use crate::markdown;
 use crate::modes::{
-    BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DueHook, FILE_OPENED_HOOK,
-    FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK, exit_hook, mode_hook,
+    BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DIAGNOSTICS_CHANGED_HOOK, DueHook,
+    FILE_OPENED_HOOK, FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK,
+    exit_hook, mode_hook,
 };
 use crate::project_search::{ProjectJob, ProjectReport};
 use crate::prompt::{
@@ -565,6 +566,13 @@ pub enum Event {
         server: String,
         version: Version,
         diagnostics: Vec<Diagnostic>,
+    },
+    /// All that a server now says of a file no buffer is open for: nothing once
+    /// the file is clean, or the server that said otherwise is gone.
+    UnopenedDiagnostics {
+        server: String,
+        path: PathBuf,
+        found: Vec<Unopened>,
     },
     /// The workspaces of an earlier run, to be sent before any session begins.
     RestoreWorkspaces {
@@ -2677,6 +2685,18 @@ impl Editor {
                 Input::Ui(window, surface, element, event, key),
                 effects,
             ),
+            Event::UnopenedDiagnostics {
+                server,
+                path,
+                found,
+            } => {
+                let of = (path, server);
+                match found.is_empty() {
+                    true => self.languages.unopened.remove(&of),
+                    false => self.languages.unopened.insert(of, found),
+                };
+                self.diagnostics_changed(true);
+            }
             Event::Diagnostics {
                 buffer,
                 server,
@@ -2687,6 +2707,7 @@ impl Editor {
                     let text = &open.buffer;
                     self.languages
                         .report(buffer, text, server, version, diagnostics);
+                    self.diagnostics_changed(true);
                     // The status line counts them, with no key to ask it to.
                     let sessions = self.sessions.iter();
                     let shown = sessions.filter(|(_, state)| state.window.buffer == buffer);
@@ -7029,6 +7050,28 @@ impl Editor {
             state.invoked = key;
             state.last = last;
             state.window.goal = goal;
+        }
+    }
+
+    /// Owes `diagnostics-changed-hook` to one session, once however often what is
+    /// said to be wrong changes before it is free. `told` is for what came from
+    /// outside, which no hook set off and so ends a chain of them.
+    pub(super) fn diagnostics_changed(&mut self, told: bool) {
+        if !self.modes.is_hooked(DIAGNOSTICS_CHANGED_HOOK) {
+            return;
+        }
+        let attached = self.sessions.iter().find(|(_, state)| state.attached);
+        let session = attached.map(|(&session, _)| session);
+        let Some(session) = session.or_else(|| self.sessions.keys().next().copied()) else {
+            return;
+        };
+        let state = self.sessions.get_mut(&session).expect("it is there");
+        let hook = DueHook::plain(DIAGNOSTICS_CHANGED_HOOK);
+        if !state.later.contains(&hook) {
+            if told {
+                state.hook_runs = 0;
+            }
+            state.later.push(hook);
         }
     }
 

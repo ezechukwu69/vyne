@@ -63,6 +63,14 @@ Errors saying to ask later are heeded ten times. Not done: `workspace/diagnostic
 previous results, related documents, related places, tags and formatted messages. Findings
 with the same place, severity and message are shown once, however they came.
 
+What a server publishes of a file with no buffer is kept as it said it, per server and
+file (500 files, 1000 of each), and told to the core as `Event::UnopenedDiagnostics`, for
+the list. Opening the file takes it: it is turned into offsets in the text as read, what no
+longer fits is left out, and it goes to the buffer as any other. Closing a document keeps
+what was last published for it, as a server need not say it again. A server that stops,
+is restarted or leaves takes with it all that was kept. `diagnostics-changed-hook` is owed
+once however often any of this changes, which is how the open list follows.
+
 ## Questions
 
 A command asks with `Action::AskServer`. The core keeps the question with the session,

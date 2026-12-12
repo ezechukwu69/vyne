@@ -2161,7 +2161,8 @@ impl Core {
                 }
             }
             Effect::Closed { buffer } => {
-                self.languages.closed(buffer);
+                let out = self.languages.closed(buffer);
+                self.language_said(out);
                 self.processes.closed(buffer);
                 self.terminals.closed(buffer);
             }

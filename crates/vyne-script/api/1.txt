@@ -2305,6 +2305,7 @@ hook completion-exit-hook
 hook completion-hook
 hook cursor-moved-hook
 hook debug-event-hook
+hook diagnostics-changed-hook
 hook directory-changed-hook
 hook file-opened-hook
 hook file-saved-hook

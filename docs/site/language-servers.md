@@ -72,6 +72,13 @@ a colour. Put the cursor on a mark to read it in the line below the windows.
 |---|---|
 | `M-g n` | `next-diagnostic`: go to the next one |
 | `M-g p` | `previous-diagnostic`: go to the one before |
+| `C-c !` | `list-diagnostics`: [list everything that is wrong](formatting.md#everything-wrong) |
+
+Some servers, `rust-analyzer` among them, also report files you have not opened. What they
+say is kept, listed by `C-c !` with its file, and marked in the text once the file is
+opened. It is kept until the server says the file is clean, or stops. In the list, the
+column of a file that is not open is the server's, so on a line with other than plain
+letters before the place, `RET` may land a little off it until the file has been opened.
 
 A symbol beside the line number marks each line that something starts on: `✖` for an error,
 `▲` for a warning, `●` for a note and `·` for a hint. The worst on a line wins. The

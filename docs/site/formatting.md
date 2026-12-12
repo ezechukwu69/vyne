@@ -77,7 +77,8 @@ A tool is ended after `tool-seconds` (20).
 ## Everything wrong
 
 `C-c !` (`list-diagnostics`) opens a panel listing what servers and linters say of the
-open buffers, with its source. `RET` goes to a place, `n` and `p` move, `f` goes there
+open buffers and of [files that are not open](language-servers.md#diagnostics), with its
+source. It follows what they say while it is open. `RET` goes to a place, `n` and `p` move, `f` goes there
 and formats, `.` goes there and offers the server's quick fixes, `g` reads the list
 again and `q` closes it. The switches at the top hide errors, warnings or notes.
 
@@ -85,4 +86,5 @@ again and `q` closes it. The switches at the top hide errors, warnings or notes.
 
 - Tools read the text on their input; one that only reads files is not supported.
 - Tools are given and must print UTF-8, whatever charset the file is saved in.
-- The list covers open buffers, not the whole project.
+- The list covers open buffers and the files a language server reports, which not every
+  server does for files that are not open. Linters read open buffers only.
