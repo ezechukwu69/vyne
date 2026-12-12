@@ -2144,6 +2144,18 @@
             "Return what a place is offered as."
             "(%place-label cx (list \"/etc/hosts\" 1 0 \"x\"))")
 
+(%document! "%place-where"
+            "internal"
+            "cx place"
+            "Return where a place is, from the project's root if it is under that, with its line and column."
+            "(%place-where cx (list \"/etc/hosts\" 1 0 \"x\"))")
+
+(%document! "%place-labels"
+            "internal"
+            "cx places"
+            "Return what each place is offered as when one of several is to be gone to: where it is, then what it reads there, the lines begun at one column."
+            "(%place-labels cx (list (list \"/etc/hosts\" 1 0 \"x\")))")
+
 (%document! "%going"
             "internal"
             "question command none"

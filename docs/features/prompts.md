@@ -188,6 +188,28 @@ not read. A line is a command, a tab and an answer, with backslashes, tabs and l
 escaped. A file over 16 MiB is not read. Reading and writing happen on the thread that
 copies unsaved text, so they are done in order and hold up nothing.
 
+## Rows
+
+`Editor::row_faces` (`vyne-core/src/row.rs`) says which stretches of a candidate's text are
+in which face, from its `kind` and the shape of the text. The server calls it for the page
+of candidates it sends, so no caller lays out colours and clients only draw them.
+
+| Kind | Faces |
+|---|---|
+| `file`, `directory` | The directory |
+| `location` (`path:line`, perhaps `:column`, then the line) | The directory, the numbers, and the line's syntax |
+| `error`, `warning`, `info` | The whole text |
+| Any other | The path and numbers of a place two spaces after a name; for a kind, what is before the last ` / `; without one, a number before two spaces |
+
+A line's syntax needs its file's grammar, chosen as project search chooses it, and only
+one that is already loaded: nothing is fetched or built for a list. A symbol's row is its
+name, not a line of code, so it has no syntax colours; the preview beside it has.
+
+A client lays what matches the input over these (`CandidateRow::runs` in `vyne-client`),
+and keeps each colour readable on the row (`Palette::row_look`). The mark at the start of a
+note (`●`, a Git state) is coloured by the client, from the note alone. The answer, and
+what is matched, are the text as before.
+
 ## Matching
 
 A candidate matches if it holds every word of the query. A word without capitals ignores

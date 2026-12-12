@@ -13,6 +13,43 @@ pub const PLATFORM_FONT: &str = if cfg!(target_os = "macos") {
     "DejaVu Sans Mono"
 };
 
+/// How far apart, as a ratio of luminances, a row's colours and what is behind them
+/// need to be at most. A theme whose own plain text is closer than this is asked for
+/// no more than three quarters of what that text has.
+const LEGIBLE: f32 = 3.;
+
+/// A colour, taken toward `plain` by quarters until it shows on `behind`.
+fn legible(colour: u32, behind: u32, plain: u32) -> u32 {
+    let luminance = |colour: u32| {
+        let channel = |shift: u32| {
+            let value = ((colour >> shift) & 0xff) as f32 / 255.;
+            match value <= 0.040_45 {
+                true => value / 12.92,
+                false => ((value + 0.055) / 1.055).powf(2.4),
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    };
+    let under = luminance(behind) + 0.05;
+    let ratio = |colour: u32| {
+        let over = luminance(colour) + 0.05;
+        over.max(under) / over.min(under)
+    };
+    let enough = LEGIBLE.min(0.75 * ratio(plain));
+    let shows = |colour: u32| ratio(colour) >= enough;
+    let toward = |part: u32| {
+        let mix = |shift: u32| {
+            let (from, to) = ((colour >> shift) & 0xff, (plain >> shift) & 0xff);
+            ((from * (4 - part) + to * part) / 4) << shift
+        };
+        mix(16) | mix(8) | mix(0)
+    };
+    (0..4)
+        .map(toward)
+        .find(|&mixed| shows(mixed))
+        .unwrap_or(plain)
+}
+
 /// The colours of one face, or of several laid over each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
@@ -300,6 +337,20 @@ impl<'a> Palette<'a> {
         self.face(name).background.unwrap_or_else(|| self.base())
     }
 
+    /// [`Palette::look`] of a part of a candidate's row. A colour that would hardly
+    /// show on what is behind the row is taken toward the theme's plain text until it
+    /// does, as some themes' colours would.
+    pub fn row_look<'b>(&self, faces: impl IntoIterator<Item = &'b str>, chosen: bool) -> Look {
+        let mut look = self.look(faces);
+        let behind = match chosen {
+            true => self.either_background("menu-selected", "selection"),
+            false => self.either_background("menu", "raised"),
+        };
+        let behind = look.background.unwrap_or(behind);
+        look.foreground = legible(look.foreground, behind, self.text());
+        look
+    }
+
     /// The text colour of a face, or of another if the theme gives it none.
     pub fn either_foreground(&self, name: &str, other: &str) -> u32 {
         let own = self.face(name).foreground;
@@ -517,6 +568,15 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_colour_that_would_not_show_is_taken_toward_the_text() {
+        let (white, black, faint) = (0xffffff, 0x000000, 0xeeeeee);
+        assert_eq!(legible(black, white, black), black);
+        let shown = legible(faint, white, black);
+        assert!(shown != faint && shown != black);
+        assert_eq!(legible(faint, white, faint), faint);
     }
 
     #[test]

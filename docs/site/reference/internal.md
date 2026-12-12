@@ -3595,6 +3595,20 @@ Example:
 (%place-label cx (list "/etc/hosts" 1 0 "x"))
 ```
 
+## `%place-labels`
+
+```scheme
+(%place-labels cx places)
+```
+
+Return what each place is offered as when one of several is to be gone to: where it is, then what it reads there, the lines begun at one column.
+
+Example:
+
+```scheme
+(%place-labels cx (list (list "/etc/hosts" 1 0 "x")))
+```
+
 ## `%place-of`
 
 ```scheme
@@ -3607,6 +3621,20 @@ Example:
 
 ```scheme
 (%place-of "b" (list "a" "b"))
+```
+
+## `%place-where`
+
+```scheme
+(%place-where cx place)
+```
+
+Return where a place is, from the project's root if it is under that, with its line and column.
+
+Example:
+
+```scheme
+(%place-where cx (list "/etc/hosts" 1 0 "x"))
 ```
 
 ## `%places`

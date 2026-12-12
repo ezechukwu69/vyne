@@ -111,6 +111,10 @@ the message area when it has nothing else to say.
 `workspaces` lists the [workspaces](workspaces.md) when there is more than one, each with its
 `id`, `name` and whether it is the `current` one.
 
+A candidate's `faces` lists stretches of its `text` to show in a face, in bytes of it,
+each drawn over those before it. It is left out when there are none, so a client or server
+of before reads and writes the same messages.
+
 A prompt's candidate may have a `group`, a heading it is listed under. Those with one
 heading are next to each other, and a client puts the heading above the first of them
 that it shows.

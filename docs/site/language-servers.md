@@ -56,7 +56,9 @@ What you ask of a language server is under `C-c c`, for "code". Type `C-c c` and
 | `A` | Answer a server's question | `R` | Restart the servers |
 
 `M-.` goes to a definition, `M-?` lists references, `M-,` goes back, and `M-g n` and
-`M-g p` go between [diagnostics](#diagnostics). To bind a key of your own in the group:
+`M-g p` go between [diagnostics](#diagnostics). Where there are several places to go to,
+each is listed with its path from the project's root (in full if it is outside), its line
+and column, and the line of code. To bind a key of your own in the group:
 
 ```scheme
 (bind-key "C-c c x" "lsp-restart")

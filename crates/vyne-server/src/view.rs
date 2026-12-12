@@ -696,7 +696,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
         keys: keys.join(" "),
         message: state.echo().map(str::to_owned),
         prompt: state.prompt().map(|prompt| {
-            let mut view = prompt_view(prompt, page(editor));
+            let mut view = prompt_view(editor, prompt, page(editor));
             view.preview_faces = preview_faces(editor, state, prompt, &view.preview);
             view
         }),
@@ -1345,7 +1345,7 @@ fn prune(element: Element, capabilities: &Capabilities, depth: usize) -> Option<
 }
 
 /// A prompt, with the page of candidates that holds the selected one.
-fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
+fn prompt_view(editor: &Editor, prompt: &vyne_core::Prompt, page: usize) -> Prompt {
     let cut = |text: &str| text[..text.floor_char_boundary(LINE_BYTES)].to_owned();
     let mut input = prompt.input();
     let mut cursor = prompt.cursor();
@@ -1367,12 +1367,22 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
         candidates: prompt
             .candidates_from(first)
             .take(page)
-            .map(|candidate| Candidate {
-                text: cut(&candidate.text),
-                note: cut(&candidate.note),
-                kind: cut(&candidate.kind),
-                key: cut(&candidate.key),
-                group: cut(&candidate.group),
+            .map(|candidate| {
+                let text = cut(&candidate.text);
+                let faces = editor.row_faces(&text, &candidate.kind);
+                let faces = faces.into_iter().map(|(range, face)| Stretch {
+                    start: range.start as u64,
+                    end: range.end as u64,
+                    face,
+                });
+                Candidate {
+                    faces: faces.collect(),
+                    text,
+                    note: cut(&candidate.note),
+                    kind: cut(&candidate.kind),
+                    key: cut(&candidate.key),
+                    group: cut(&candidate.group),
+                }
             })
             .collect(),
         first: first as u64,

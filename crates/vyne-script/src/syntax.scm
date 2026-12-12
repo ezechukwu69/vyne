@@ -210,7 +210,7 @@
   (define preview (%symbol-preview cx symbol))
   (list (car entry)
         (string-append (cadr symbol) ", line " (number->string line))
-        ""
+        (cadr symbol)
         ""
         (car preview)
         (cadr preview)

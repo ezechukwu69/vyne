@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use unicode_width::UnicodeWidthChar;
+use vyne_client::icons::Icon;
 use vyne_client::layout::{self, CURSOR, HEADING, LENS, PLACE};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 use vyne_client::status::{Shown, Words, one_line};
@@ -1740,21 +1741,23 @@ impl Painter<'_> {
                 0,
                 list,
             );
-            let mut end = self.grid.put(2, y, &row.name, line, 0, list);
-            for found in &row.found {
-                let (from, to) = (
-                    found.start.min(row.name.len()),
-                    found.end.min(row.name.len()),
-                );
-                if from < to && row.name.is_char_boundary(from) && row.name.is_char_boundary(to) {
-                    let at = 2 + width(&row.name[..from]);
-                    let marked = |style: Style| Style {
-                        foreground: Some(accent),
-                        bold: true,
-                        ..style
-                    };
-                    self.grid.paint(at, y, width(&row.name[from..to]), marked);
+            let icon = Icon::of(&row.candidate.kind, &row.candidate.text);
+            let kind = Style {
+                foreground: Some(self.palette.foreground(icon.face())),
+                ..line
+            };
+            self.grid.put(2, y, icon.glyph(), kind, 0, list);
+            let mut end = self.grid.put(NAME, y, &row.name, line, 0, list);
+            for run in row.runs() {
+                if run.faces.is_empty() {
+                    continue;
                 }
+                let mut style = self.look(self.palette.row_look(run.faces, row.chosen));
+                style.background = line.background;
+                style.bold |= run.found;
+                let at = NAME + width(&row.name[..run.range.start]);
+                let across = width(&row.name[run.range]).min(list.saturating_sub(at));
+                self.grid.paint(at, y, across, |_| style);
             }
             let note = &row.candidate.note;
             if row.noted && !note.is_empty() {
@@ -1762,8 +1765,23 @@ impl Painter<'_> {
                     foreground: Some(self.palette.foreground("muted")),
                     ..line
                 };
-                end = end.max(2 + prompt.name_columns);
-                self.grid.put(end + 1, y, &one_line(note), muted, 0, list);
+                end = end.max(NAME + prompt.name_columns);
+                let note = one_line(note);
+                // The keys are at the right: the note ends before them.
+                let keys = &row.candidate.key;
+                let limit = match keys.is_empty() {
+                    true => list,
+                    false => list.saturating_sub(width(keys) + 2),
+                };
+                self.grid.put(end + 1, y, &note, muted, 0, limit);
+                if let Some((length, face)) = row.marked {
+                    let across = width(&note[..length]).min(list.saturating_sub(end + 1));
+                    let mark = Style {
+                        foreground: Some(self.palette.row_look([face], row.chosen).foreground),
+                        ..muted
+                    };
+                    self.grid.paint(end + 1, y, across, |_| mark);
+                }
             }
             let key = &row.candidate.key;
             if !key.is_empty() {
@@ -1879,6 +1897,10 @@ impl<W: Write> Screen<W> {
     }
 }
 
+/// The column a candidate's name begins in, past the marks of the one chosen and of
+/// its kind.
+const NAME: usize = 4;
+
 impl<W: Write> Renderer for Screen<W> {
     type Drawn = ();
 
@@ -1887,7 +1909,7 @@ impl<W: Write> Renderer for Screen<W> {
         Space {
             columns: columns as f32,
             inside: columns.saturating_sub(2) as f32,
-            icon: 2.,
+            icon: NAME as f32,
             hint_rows: rows * 2 / 5,
         }
     }

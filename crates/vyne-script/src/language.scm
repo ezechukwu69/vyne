@@ -390,6 +390,40 @@
     ":" (number->string (+ 1 (list-ref place 2)))
     "  " (list-ref place 3)))
 
+;; Where a place is, from the project's root if it is under that, with its line and
+;; column.
+(define (%place-where cx place)
+  (define path (car place))
+  (define from (let ([root (project-directory cx)])
+                 (if (ends-with? root "/") root (string-append root "/"))))
+  (string-append
+    (if (starts-with? path from)
+        (substring path (string-length from) (string-length path))
+        path)
+    ":" (number->string (list-ref place 1))
+    ":" (number->string (+ 1 (list-ref place 2)))))
+
+;; As many columns as the lines of code are set to begin at, at the most.
+(define %place-column 60)
+
+;; What each place is offered as: where it is, and what it reads there, the lines
+;; begun at one column where the places are short enough.
+(define (%place-labels cx places)
+  (define wheres (map (lambda (place) (%place-where cx place)) places))
+  (define width
+    (let widest ([left wheres] [so-far 0])
+      (cond [(null? left) so-far]
+            [(> (string-length (car left)) %place-column) (widest (cdr left) so-far)]
+            [else (widest (cdr left) (max so-far (string-length (car left))))])))
+  (map (lambda (where place)
+         (string-append
+           where
+           (make-string (max 0 (- width (string-length where))) #\space)
+           "  "
+           (trim-start (list-ref place 3))))
+       wheres
+       places))
+
 ;; The name of the file being gone to and the project it is gone to from, until it is
 ;; opened, which tells whether it is a library's.
 ;; shortcut: one for every session; the latest jump has it.
@@ -433,15 +467,18 @@
   (cond
     [answer
      (define chosen
-       (filter (lambda (place) (equal? (%place-label cx place) answer)) places))
-     (if (null? chosen)
-         (message! cx "That is not one of the places")
-         (%go-to-found cx (car chosen)))]
+       (let find ([labels (%place-labels cx places)] [left places])
+         (cond [(null? left) #f]
+               [(equal? (car labels) answer) (car left)]
+               [else (find (cdr labels) (cdr left))])))
+     (if chosen
+         (%go-to-found cx chosen)
+         (message! cx "That is not one of the places"))]
     [(null? places) (message! cx none)]
     [(null? (cdr places)) (%go-to-found cx (car places))]
     [else
      (prompt-with-data! cx "Go to: " command
-                        (map (lambda (place) (%place-label cx place)) places)
+                        (map (lambda (label) (list label "" "location")) (%place-labels cx places))
                         data)
      (set-history-order! cx #f)]))
 

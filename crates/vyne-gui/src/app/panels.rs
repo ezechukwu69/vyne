@@ -5,8 +5,6 @@
 //! describes them, what goes where is `vyne-client`'s, and their colours and sizes
 //! come from the theme and settings.
 
-use std::ops::Range;
-
 use gpui::{
     AnyElement, Div, Entity, Font, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
     StyledText, div, prelude::*, px, relative, rgb, rgba, svg,
@@ -892,21 +890,33 @@ impl Drawing<'_> {
     }
 
     /// Text with some stretches of it in the accent face.
-    fn marked(&self, text: SharedString, found: &[Range<usize>]) -> StyledText {
-        let mut cuts = vec![0, text.len()];
-        cuts.extend(found.iter().flat_map(|range| [range.start, range.end]));
-        cuts.sort_unstable();
-        cuts.dedup();
-        let runs = cuts
-            .windows(2)
-            .map(|pair| {
-                let here = found.iter().any(|range| range.contains(&pair[0]));
-                let mut look = self.palette.look(here.then_some("accent"));
-                look.bold |= here;
-                text_run(pair[1] - pair[0], self.font, look)
+    /// A candidate's name in the faces of its parts, with what matches in bold.
+    fn named(&self, row: &CandidateRow<'_>) -> StyledText {
+        let runs = row
+            .runs()
+            .into_iter()
+            .map(|run| {
+                let mut look = self.palette.row_look(run.faces, row.chosen);
+                look.bold |= run.found;
+                text_run(run.range.len(), self.font, look)
             })
             .collect();
-        StyledText::new(text).with_runs(runs)
+        StyledText::new(SharedString::from(row.name.clone())).with_runs(runs)
+    }
+
+    /// A candidate's note in the face given, but for the mark it begins with.
+    fn noted(&self, note: SharedString, row: &CandidateRow<'_>, face: &str) -> StyledText {
+        let (length, under) = row.marked.unwrap_or((0, face));
+        let chosen = row.chosen;
+        let pieces = [(length, under), (note.len() - length, face)];
+        let runs = pieces
+            .into_iter()
+            .filter(|&(length, _)| length > 0)
+            .map(|(length, face)| {
+                text_run(length, self.font, self.palette.row_look([face], chosen))
+            })
+            .collect();
+        StyledText::new(note).with_runs(runs)
     }
 
     /// The input of a prompt, with what is being composed in it, and its cursor.
@@ -964,8 +974,7 @@ impl Drawing<'_> {
             div()
                 .min_w(px(0.))
                 .truncate()
-                .text_color(rgb(palette.foreground(faint)))
-                .child(one_line(&candidate.note))
+                .child(self.noted(one_line(&candidate.note), &row, faint))
         });
         let (editor, number) = (editor.clone(), row.number);
         let text = candidate.text.clone();
@@ -997,7 +1006,7 @@ impl Drawing<'_> {
                     // Keycaps are a little wider than the keys written out.
                     .min_w(self.cell * (columns + 2) as f32)
                     .pr(self.cell)
-                    .child(self.marked(row.name.into(), &row.found))
+                    .child(self.named(&row))
                     .children(key),
             )
             .children(note)

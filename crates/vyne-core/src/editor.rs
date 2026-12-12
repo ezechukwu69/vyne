@@ -2207,6 +2207,16 @@ impl Editor {
         &self.segments
     }
 
+    /// The grammar that parses a file of this name, open or not, if it is loaded.
+    pub(crate) fn grammar_for(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<&'static vyne_syntax::Language> {
+        let name = path.file_name()?.to_str()?;
+        let major = self.modes.for_name(name);
+        vyne_syntax::language(self.locals.grammar_of(path, major)?)
+    }
+
     /// Each language server declared, as `language-servers` gives them to Scheme, and
     /// what is said of the choice within each group.
     #[must_use]

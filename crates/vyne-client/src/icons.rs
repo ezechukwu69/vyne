@@ -2,10 +2,11 @@
 //! there is no icon font to install and no licence to carry. A client with no icons
 //! loses nothing else.
 
-/// Declares each icon with the path it is loaded by, the face it is coloured with
-/// and its drawing: strokes on a grid of 16, tinted by whoever draws it.
+/// Declares each icon with the path it is loaded by, the face it is coloured with,
+/// the character a terminal shows for it and its drawing: strokes on a grid of 16,
+/// tinted by whoever draws it.
 macro_rules! icons {
-    ($($icon:ident => $path:literal, $face:literal, $drawing:literal;)*) => {
+    ($($icon:ident => $path:literal, $face:literal, $glyph:literal, $drawing:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Icon {
             $($icon,)*
@@ -26,6 +27,13 @@ macro_rules! icons {
                 }
             }
 
+            /// The character that stands for it where nothing can be drawn.
+            pub fn glyph(self) -> &'static str {
+                match self {
+                    $(Icon::$icon => $glyph,)*
+                }
+            }
+
             pub fn svg(self) -> &'static str {
                 match self {
                     $(Icon::$icon => concat!(
@@ -40,27 +48,43 @@ macro_rules! icons {
 }
 
 icons! {
-    Command => "command", "function",
+    Command => "command", "function", "▣",
         r#"<path d="M8 1.6 13.8 4.4v7.2L8 14.4 2.2 11.6V4.4z"/><path d="M4.9 5.9 8 7.4l3.1-1.5M8 7.4v3.8"/>"#;
-    Directory => "directory", "warning",
+    Directory => "directory", "warning", "▦",
         r#"<path d="M1.8 4.2c0-.6.4-1 1-1h3.4l1.5 1.7h5.5c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/>"#;
-    File => "file", "muted",
+    File => "file", "muted", "□",
         r#"<path d="M4 1.8h5l3.4 3.4v8.2c0 .5-.3.8-.8.8H4c-.5 0-.8-.3-.8-.8V2.6c0-.5.3-.8.8-.8z"/><path d="M8.8 2v3.5h3.4"/>"#;
-    Code => "code", "keyword",
+    Code => "code", "keyword", "◆",
         r#"<path d="M5.4 4.4 1.8 8l3.6 3.6M10.6 4.4 14.2 8l-3.6 3.6M9.2 3 6.8 13"/>"#;
-    Text => "text", "info",
+    Text => "text", "info", "≡",
         r#"<path d="M4 1.8h5l3.4 3.4v8.2c0 .5-.3.8-.8.8H4c-.5 0-.8-.3-.8-.8V2.6c0-.5.3-.8.8-.8z"/><path d="M5.6 7.2h4.8M5.6 9.4h4.8M5.6 11.6h3"/>"#;
-    Config => "config", "type",
+    Config => "config", "type", "◈",
         r#"<path d="M2 4.5h6.2M11.8 4.5H14M2 11.5h2.2M7.8 11.5H14"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/>"#;
-    Image => "image", "string",
+    Image => "image", "string", "▧",
         r#"<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.2"/><circle cx="5.4" cy="6.2" r="1.1"/><path d="m2.4 12 3.8-3.6 2.8 2.5 2-1.7 2.8 2.6"/>"#;
-    Buffer => "buffer", "success",
+    Buffer => "buffer", "success", "▢",
         r#"<rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.4"/><path d="M1.8 5.8h12.4M4.4 8.4h5.2M4.4 10.8h3.2"/>"#;
-    Fix => "fix", "warning",
+    Fix => "fix", "warning", "✓",
         r#"<path d="M5.7 10.6C4.5 9.8 3.8 8.5 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.5-.7 2.8-1.9 3.6v1.3H5.7z"/><path d="M6.2 14.3h3.6"/>"#;
-    Refactor => "refactor", "keyword",
+    Refactor => "refactor", "keyword", "⇄",
         r#"<path d="M2.4 5.2h10.8M10.6 2.6l2.6 2.6-2.6 2.6M13.6 10.8H2.8M5.4 8.2l-2.6 2.6 2.6 2.6"/>"#;
-    Other => "other", "subtle",
+    Function => "function", "function", "ƒ",
+        r#"<path d="M10.8 2.6c-2.4-.6-3 .6-3.3 2.4l-1.2 7c-.3 1.6-1.1 2.2-2.7 1.6M4.6 7h6"/>"#;
+    Type => "type", "type", "◇",
+        r#"<path d="M8 2 13.8 8 8 14 2.2 8z"/>"#;
+    Value => "value", "number", "○",
+        r#"<circle cx="8" cy="8" r="5"/>"#;
+    Module => "module", "keyword", "▤",
+        r#"<rect x="2.4" y="2.4" width="11.2" height="11.2" rx="1.2"/><path d="M5 6h6M5 8h6M5 10h6"/>"#;
+    Branch => "branch", "success", "⎇",
+        r#"<circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="5.4" r="1.6"/><path d="M4.5 5.4v5.2M11.5 7c0 2.6-3.6 2.6-7 3.6"/>"#;
+    Commit => "commit", "number", "◉",
+        r#"<circle cx="8" cy="8" r="2.8"/><path d="M1.6 8h3.6M10.8 8h3.6"/>"#;
+    Error => "error", "error", "✖",
+        r#"<path d="m4 4 8 8M12 4l-8 8"/>"#;
+    Warning => "warning", "warning", "▲",
+        r#"<path d="M8 2.4 14.4 13.4H1.6zM8 6.6v3.2M8 11.6v.1"/>"#;
+    Other => "other", "subtle", "·",
         r#"<circle cx="8" cy="8" r="2.4"/>"#;
 }
 
@@ -77,6 +101,21 @@ impl Icon {
             "refactor" => Icon::Refactor,
             "source" => Icon::Config,
             "file" => Self::of_file(name),
+            // A place in a file, written as its path and line.
+            "location" => Self::of_file(name.split(':').next().unwrap_or_default()),
+            // What a symbol is, as a grammar or a language server calls it.
+            "function" | "method" | "constructor" | "macro" => Icon::Function,
+            "struct" | "class" | "enum" | "interface" | "trait" | "type" | "impl" | "union"
+            | "object" | "type parameter" => Icon::Type,
+            "variable" | "constant" | "const" | "static" | "field" | "property" | "enum member"
+            | "number" | "string" | "boolean" | "array" | "null" | "key" => Icon::Value,
+            "module" | "namespace" | "package" | "mod" | "heading" | "rule" | "definition" => {
+                Icon::Module
+            }
+            "branch" | "remote" => Icon::Branch,
+            "commit" | "stash" => Icon::Commit,
+            "error" => Icon::Error,
+            "warning" => Icon::Warning,
             _ => Icon::Other,
         }
     }
@@ -117,6 +156,9 @@ mod tests {
         assert_eq!(Icon::of("file", "LICENSE"), Icon::File);
         assert_eq!(Icon::of("fix", "y"), Icon::Fix);
         assert_eq!(Icon::of("", "y"), Icon::Other);
+        assert_eq!(Icon::of("location", "a.rs:3:1  fn"), Icon::Code);
+        assert_eq!(Icon::of("struct", "y"), Icon::Type);
+        assert_eq!(Icon::of("branch", "y"), Icon::Branch);
         for icon in Icon::ALL {
             assert_eq!(Icon::load(icon.path()), Some(icon.svg()));
         }

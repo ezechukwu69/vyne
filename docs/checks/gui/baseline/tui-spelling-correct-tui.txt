@@ -7,14 +7,14 @@
      5  Words like speling_error, camelCaseWrd and HTTPX are left alone.
 ────────────────────────────────────────────────────────────────────────────────
  Corrections
-▸ quirk
-  quick
-  quin
-  quit
-  quid
-  quip
-  quiz
+▸ · quirk
+  · quick
+  · quin
+  · quit
+  · quid
+  · quip
+  · quiz
  The word
-  Add quik to the dictionary
-  Ignore quik until Vyne stops
+  · Add quik to the dictionary
+  · Ignore quik until Vyne stops
  1/9 Correct quik to:
