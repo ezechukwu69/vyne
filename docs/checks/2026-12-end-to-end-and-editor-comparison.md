@@ -174,6 +174,10 @@ Would rank after 13.
 - **Suspect:** `crates/vyne-script/src/debug.scm:747` asks with `prompt-with-data!` and an empty list of choices. Such a prompt takes only one of its
   choices unless the command calls `accept-any-input!`, which this one does not; `prompt-text!` is made for free text.
 
+**Since then** (2026-12-12): fixed, with `prompt-text!`; a host and port where nothing listens is named in the message.
+The two Git questions that invite a commit to be typed (resetting a branch, rebasing interactively) had the same fault and
+take what is typed now.
+
 ## Smaller problems
 
 **Wrong or confusing**

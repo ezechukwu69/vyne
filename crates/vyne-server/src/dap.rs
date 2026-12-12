@@ -275,7 +275,12 @@ impl Adapters {
             let process = match open(&*spawn, &reach) {
                 Ok(process) => process,
                 Err(error) => {
-                    let why = format!("it could not be reached: {error}");
+                    let why = match &reach {
+                        Reach::Connect { host, port } => {
+                            format!("nothing could be reached at {host}:{port}: {error}")
+                        }
+                        Reach::Launch { .. } => format!("it could not be reached: {error}"),
+                    };
                     hear(Heard::Ended { debug, why });
                     return;
                 }

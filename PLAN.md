@@ -864,6 +864,8 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       does (problem 12 of the [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
 - [x] The process monitor stops the process it asks about, and forces it (problem 13 of the
       [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
+- [x] `C-c d c` takes the host and port typed, and says in plain words when nothing answers
+      (problem 14 of the [end-to-end test](docs/checks/2026-12-end-to-end-and-editor-comparison.md)) (2026-12-12)
 - [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
       saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Leaving as the last client with unsaved files asks first: save and quit, quit without
