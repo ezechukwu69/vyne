@@ -95,6 +95,7 @@ Three things look different because of that:
 | Stage, unstage or discard a file; revert one from a listing | Its filters (`clean`, `smudge`, `process`) |
 | Check out a pull request; the Board making a card's worktree or writing back to the roadmap; an agent carrying your work to another machine | Its filters |
 | Commit (`c c`) | It is your own Git: filters, the file system monitor, signing as the settings say, and hooks, which Vyne asks about the first time (`n` turns off both kinds) |
+| Push (`P`), delete a branch of a remote | The hooks, if the repository has a `pre-push` hook and you have said `y` to its hooks, or chose `- h` ([more](vc.md#hooks-of-a-push)) |
 | Check out, merge, pull, rebase, cherry-pick, revert, stash, hard reset, a new worktree or settling a merge conflict, from Vyne's Git views | None: they are refused when the repository's settings name a filter or a merge driver |
 
 No other hook runs, nor any text conversion, external diff or pager. A part of a file (a

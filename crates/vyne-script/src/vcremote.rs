@@ -26,7 +26,8 @@ fn allowed(verb: &str) -> &'static [&'static str] {
     match verb {
         "fetch" => &["--prune"],
         "pull" => &["--rebase", "--ff-only", "--autostash"],
-        "push" => &["--set-upstream", "--force-with-lease"],
+        "push" => &["--set-upstream", "--force-with-lease", "--verify"],
+        "push-delete" => &["--verify"],
         "merge" => &["--no-ff", "--ff-only", "--autostash"],
         "rebase" | "rebase-i" => &["--autostash", "--rebase-merges", "--update-refs"],
         "stash-push" => &["--include-untracked", "--keep-index"],
@@ -389,7 +390,15 @@ pub(crate) fn command(
             "This repository's settings name a filter or a merge driver, which Git would run: do it in a terminal".to_owned(),
         );
     }
-    let mut git = repository::git(root);
+    // Git's own word for running the hooks of a push, which the user has to have said.
+    let hooks = matches!(verb, "push" | "push-delete") && options.iter().any(|o| o == "--verify");
+    if verb == "push" && !hooks && crate::vcs::pushes_run_a_hook(root)? {
+        nothing_large_goes_out(root, remote)?;
+    }
+    let mut git = match hooks {
+        true => repository::git_running_hooks(root),
+        false => repository::git(root),
+    };
     let mut sequence_editor: Option<String> = None;
     let mut shown = vec!["git".to_owned()];
     let mut rest: Vec<String> = Vec::new();
@@ -487,6 +496,7 @@ pub(crate) fn command(
                 "--progress".to_owned(),
                 "--delete".to_owned(),
             ]);
+            rest.extend(options.iter().cloned());
             separate(&mut rest);
             rest.push(remote.to_owned());
             rest.push(format!("refs/heads/{branch}"));
@@ -590,7 +600,9 @@ pub(crate) fn command(
             shown.extend([kind.to_owned(), flag]);
         }
     }
-    git.args(["-c", "commit.gpgsign=false"]);
+    if !hooks {
+        git.args(["-c", "commit.gpgsign=false"]);
+    }
     if reaches {
         git.args(limits());
     } else {
@@ -640,7 +652,10 @@ pub(crate) fn command(
     }
     // As the program and arguments that `env` is given: those it unsets come first, as
     // it takes no option after a setting.
-    let git = repository::guard(git)?;
+    let git = match hooks {
+        true => git,
+        false => repository::guard(git)?,
+    };
     let mut line = vec![shown.join(" "), "/usr/bin/env".to_owned()];
     let mut sets = Vec::new();
     for (name, value) in git.get_envs() {
@@ -668,6 +683,66 @@ pub(crate) fn command(
             .filter(|argument| !(verb == "stash-push" && argument == "--literal-pathspecs")),
     );
     Ok(line)
+}
+
+/// Refuses a push without its hook if the commits going out hold files of Git LFS: only
+/// the hook sends their contents, and the remote would be given names of files it lacks.
+/// They are known by the pointer lines the commits add, among those of HEAD that no
+/// branch known of the remote has.
+// shortcut: only what is new to the remote is looked at, as far as the last fetch knows,
+// so files an earlier push left behind are not noticed; `git lfs push --all` sends those.
+fn nothing_large_goes_out(root: &Path, remote: &str) -> Result<(), String> {
+    let remote = match remote {
+        "" => {
+            let head = repository::query(root, &["symbolic-ref", "--quiet", "HEAD"])?;
+            let head = String::from_utf8_lossy(&head).trim().to_owned();
+            let asked = ["for-each-ref", "--format=%(push:remotename)", &head];
+            String::from_utf8_lossy(&repository::query(root, &asked)?)
+                .trim()
+                .to_owned()
+        }
+        given => given.to_owned(),
+    };
+    let known = format!("--remotes={remote}");
+    let said = repository::query(
+        root,
+        &[
+            "log",
+            "-z",
+            "--format=",
+            "--name-only",
+            "--diff-filter=AM",
+            "--diff-merges=dense-combined",
+            "-G^oid sha256:[0-9a-f]{64}$",
+            "HEAD",
+            "--not",
+            &known,
+            "--",
+        ],
+    )
+    .map_err(|why| {
+        format!("Cannot tell whether files of Git LFS would be pushed, so nothing was: {why}")
+    })?;
+    let said = String::from_utf8_lossy(&said);
+    let mut files: Vec<&str> = said
+        .split('\0')
+        .map(|name| name.trim_start_matches('\n'))
+        .filter(|name| !name.is_empty())
+        .collect();
+    files.sort_unstable();
+    files.dedup();
+    if files.is_empty() {
+        return Ok(());
+    }
+    let more = match files.len() {
+        0..=3 => String::new(),
+        all => format!(" and {} more", all - 3),
+    };
+    files.truncate(3);
+    Err(format!(
+        "Nothing was pushed: {}{more} is in Git LFS, and only the pre-push hook sends its contents. P - h pushes with the hook",
+        files.join(", ")
+    ))
 }
 
 /// The arguments of a bisect verb, and the words that show it: "bisect-start" starts one
@@ -841,6 +916,21 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
                     "rejected"
                 };
             return done("failed", why, hint);
+        }
+        // A push that Git gave up with no ref rejected, as when a pre-push hook fails: the
+        // reason is in the line before Git's closing one, which says nothing itself.
+        let gave_up = lines
+            .iter()
+            .position(|line| line.starts_with("error: failed to push some refs"));
+        if let Some(at) = gave_up.filter(|_| verb.starts_with("push")) {
+            let words = lines[..at]
+                .iter()
+                .rev()
+                .find(|line| !line.trim().is_empty() && !line.starts_with('$'));
+            let said = words.map_or("Git gave no reason", |line| {
+                line.trim().trim_start_matches("error:").trim()
+            });
+            return done("failed", format!("nothing was pushed: {said}"), "");
         }
         let conflicted =
             find("CONFLICT") || find("Automatic merge failed") || find("could not apply");

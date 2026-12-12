@@ -276,6 +276,11 @@ something you chose, you pick one from a list at once. At other times, such as w
 starts, the question is read out, and `M-x answer-language-server` lets you answer it
 when you wish. That also brings back one you left with `C-g`.
 
+What a server says of its own accord, its errors and warnings and that it has stopped,
+is shown in the message area of every window, and `C-h e` shows it again. A prompt or a
+search you are typing in stays as it is. The same words of one server are shown once a
+minute at most; repeats in between go only to the server's log.
+
 A server may also ask to have a file shown while it carries out something you chose.
 Vyne goes there, and `M-,` brings you back. Web pages and anything else outside Vyne are
 not opened.

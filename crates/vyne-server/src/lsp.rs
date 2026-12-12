@@ -63,6 +63,10 @@ const LISTING: Duration = Duration::from_secs(3);
 /// The most of what a server says is wrong in a document that is kept to ask it
 /// about.
 const WRONG: usize = 1000;
+/// How long the same words of one server are not said again.
+const AGAIN: Duration = Duration::from_secs(60);
+/// The most of what a server said that are remembered for that.
+const HEARD: usize = 16;
 /// The most files with no buffer whose diagnostics a server's are kept for.
 const UNOPENED: usize = 500;
 /// The most of the other places a diagnostic is about that are written out.
@@ -451,6 +455,8 @@ struct Client {
     documents: BTreeMap<BufferId, Told>,
     /// What the server says of files no buffer is open for, as it said it.
     unopened: BTreeMap<PathBuf, Vec<Value>>,
+    /// What it has said of its own accord lately, and when.
+    heard: Vec<(String, Instant)>,
     /// How often it has stopped in a row.
     failures: usize,
     /// When to start it again.
@@ -882,10 +888,26 @@ impl Client {
         self.logs(&json!({ "message": message }))
     }
 
-    fn says(&self, params: &Value) -> Out {
+    fn says(&mut self, params: &Value) -> Out {
         let message = params["message"].as_str().unwrap_or_default();
         let first = message.lines().next().unwrap_or_default();
-        Out::Say(format!("{}: {first}", self.server.name))
+        self.aloud(format!("{}: {first}", self.server.name))
+    }
+
+    /// Says what a server says of its own accord, unless it said the same lately: then
+    /// it is only logged, so that one that repeats itself does not hold the message area.
+    // shortcut: only the same text is held back; a server that numbers or times its
+    // messages still fills the area, and would need a rate limit.
+    fn aloud(&mut self, text: String) -> Out {
+        self.heard.retain(|(_, at)| at.elapsed() < AGAIN);
+        if self.heard.iter().any(|(said, _)| *said == text) {
+            return Out::Event(Event::ServerLog { text });
+        }
+        if self.heard.len() == HEARD {
+            self.heard.remove(0);
+        }
+        self.heard.push((text.clone(), Instant::now()));
+        Out::Say(text)
     }
 
     /// What a server's `publishDiagnostics` says of one of its documents.
@@ -2121,6 +2143,7 @@ impl Servers {
                     abilities: None,
                     documents: BTreeMap::new(),
                     unopened: BTreeMap::new(),
+                    heard: Vec::new(),
                     failures: 0,
                     retry: None,
                     leave: None,

@@ -712,7 +712,7 @@ impl Client {
         let running = running.filter(|(_, since)| since.elapsed() < RUNNING);
         let out = match running {
             Some((asker, _)) => asking.put(asker.session, token),
-            None => Out::Say(format!("{} (M-x answer-language-server)", asking.text)),
+            None => self.aloud(format!("{} (M-x answer-language-server)", asking.text)),
         };
         self.edits.asking.insert(token, asking);
         // The oldest is told that nothing was chosen, to make room.

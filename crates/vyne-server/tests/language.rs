@@ -1058,6 +1058,67 @@ fn what_a_server_logs_is_kept_where_it_can_be_read() {
 }
 
 #[test]
+fn what_a_server_says_reaches_the_message_area_of_every_editor_once() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "struct A;\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({ "textDocumentSync": 2 }));
+    fake.expect("textDocument/didOpen");
+    let mut b = TestClient::new(&server);
+    b.settle();
+    let shows = |text: &'static str| {
+        move |client: &TestClient| {
+            let view = client.view.as_ref();
+            view.is_some_and(|view| view.message.as_deref() == Some(text))
+        }
+    };
+    let say = |fake: &mut Fake, message: &str| {
+        let params = json!({ "type": 2, "message": message });
+        fake.say(json!({ "method": "window/showMessage", "params": params }));
+    };
+    // What is being typed stays, and the message is drawn beside it.
+    a.run("M-x a b o");
+    say(&mut fake, "no toolchain\nmore");
+    a.until(shows("rust-analyzer: no toolchain"));
+    b.until(shows("rust-analyzer: no toolchain"));
+    let prompt = a.view.as_ref().unwrap().prompt.as_ref().unwrap();
+    assert_eq!(prompt.input, "abo");
+    a.run("C-g");
+    // Said again it is only logged.
+    for _ in 0..20 {
+        say(&mut fake, "no toolchain");
+    }
+    say(&mut fake, "indexed");
+    a.until(shows("rust-analyzer: indexed"));
+    // A question asked while no command of anyone's runs stays to be answered.
+    let offered = json!([{ "title": "Reload" }, { "title": "Keep" }]);
+    let asked = json!({ "type": 3, "message": "Changed", "actions": offered });
+    fake.say(json!({ "id": 7, "method": "window/showMessageRequest", "params": asked }));
+    a.until(shows("rust-analyzer: Changed (M-x answer-language-server)"));
+    a.run("M-x a n s w e r - l a n g u a g e - s e r v e r RET");
+    a.until(|client| {
+        let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+        prompt.is_some_and(|prompt| prompt.candidates.len() == 2)
+    });
+    a.run("K e e RET");
+    assert_eq!(fake.expect_reply(7), offered[1]);
+    a.run("M-x v i e w - e c h o - a r e a - m e s s a g e s RET");
+    a.run("C-x o");
+    a.until(|client| client.text().contains("Changed (M-x"));
+    let kept = a.text();
+    assert_eq!(
+        kept.matches("rust-analyzer: no toolchain").count(),
+        1,
+        "{kept}"
+    );
+    assert_eq!(kept.matches("rust-analyzer: indexed").count(), 1, "{kept}");
+}
+
+#[test]
 fn a_server_is_given_what_a_user_has_set_for_it() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

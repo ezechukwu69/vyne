@@ -1188,6 +1188,23 @@ fn every_session_is_told_a_notice_and_keeps_it_when_it_opens_its_file() {
 }
 
 #[test]
+fn what_is_told_to_several_is_kept_once_in_the_messages_and_also_when_told_to_none() {
+    let mut e = asking();
+    let told = |e: &mut Editor, sessions, text: &str| {
+        let text = text.to_owned();
+        e.handle(Event::Told { sessions, text })
+    };
+    let effects = told(&mut e, vec![A, B], "to both");
+    assert!(said(&effects, A, "to both") && said(&effects, B, "to both"));
+    assert_eq!(e.session(B).unwrap().echo(), Some("to both"));
+    told(&mut e, vec![], "to nobody");
+    let messages = e.buffers().find(|(_, b)| b.name() == "*messages*");
+    let kept = messages.unwrap().1.buffer().text().to_string();
+    assert_eq!(kept.matches("to both").count(), 1, "{kept}");
+    assert_eq!(kept.matches("to nobody").count(), 1, "{kept}");
+}
+
+#[test]
 fn a_candidate_clicked_is_chosen_wherever_it_has_come_to() {
     let mut e = asking();
     let choose = |number, text: &str| Event::Choose {

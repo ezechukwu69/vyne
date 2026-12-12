@@ -422,6 +422,7 @@ fn run_example(command: &Command) {
             "Check out, cherry-pick, revert or reset from a commit",
             "Not a file of a repository",
             "No commit is waiting",
+            "No push is waiting",
             "No commit is being written",
             "Nothing is being written",
             "Nothing committed",

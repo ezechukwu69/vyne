@@ -30,7 +30,9 @@ another. The one-entry map that names an enum variant, such as `Node`, is not co
 3. The client sends requests, each with a number that only grows. The server sends views,
    messages and errors as they happen. There is no reply per request. A `Message` reports
    a line as it is said; `View::message` is what the message area shows now, which also
-   reaches a client that attaches later. A client with a message area draws the latter.
+   reaches a client that attaches later. A client with a message area draws the latter,
+   so a `Message` alone is seen by no one at a window: the server pushes one only as the
+   answer to a request (to the program that asked) and alongside the view that holds it.
 4. `Closed` is the last message, and says why: `Detached`, `Replaced`, `Ended`,
    `Stopping` or `Refused`.
 

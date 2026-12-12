@@ -27,19 +27,28 @@ pub type Stamp = Option<(SystemTime, u64)>;
 
 /// Git in a directory, set to run nothing but itself and to fetch nothing.
 pub(crate) fn git(directory: &Path) -> Command {
+    hardened(directory, false)
+}
+
+/// As [`git`], for a push whose hooks the user has said to run: the hooks are left as
+/// Git finds them, and nothing is set that would change what they do themselves. It is
+/// not to be given to [`guard`], which turns hooks off.
+pub(crate) fn git_running_hooks(directory: &Path) -> Command {
+    hardened(directory, true)
+}
+
+fn hardened(directory: &Path, hooks: bool) -> Command {
     let mut git = Command::new("git");
     git.arg("-C").arg(directory);
     // Spare the index where Git allows: hooks are off whether it is written or not.
-    git.args(["--no-pager", "--no-optional-locks", "--literal-pathspecs"]);
-    git.args([
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-    ]);
-    // A repository that lacks some of its files fetches them when they are asked
-    // for, by whatever its configuration says reaches the other end.
-    git.env("GIT_NO_LAZY_FETCH", "1");
+    git.args(["--no-pager", "--no-optional-locks"]);
+    git.args(["-c", "core.fsmonitor=false"]);
+    if !hooks {
+        git.args(["--literal-pathspecs", "-c", "core.hooksPath=/dev/null"]);
+        // A repository that lacks some of its files fetches them when they are asked
+        // for, by whatever its configuration says reaches the other end.
+        git.env("GIT_NO_LAZY_FETCH", "1");
+    }
     git.env("GIT_ALLOW_PROTOCOL", "");
     git.env("GIT_TERMINAL_PROMPT", "0");
     // Those a hook or another tool that started Vyne may have left.

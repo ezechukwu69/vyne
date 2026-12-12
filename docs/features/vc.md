@@ -90,8 +90,17 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   settings give; `n` turns those off with `--config-env`. Before the first commit that would
   run any, with no `--no-verify`, `y`, `n` or `v` is asked: `n` passes `-c core.hooksPath=/dev/null`,
   `v` shows the hooks in `*vc-hooks*` (`vc-git-hook-text`) and asks again. The answer is kept
-  as an answer to a prompt, under the name `vc-hooks`, as `n <root>` or `y <root>`, so it
-  is kept between runs only if the setting `save-history` is on (`prompt-history-add!`).
+  with `project-data-set!` as `vc-hooks` (`y` or `n`), whatever `save-history` says; an answer of an
+  older version is still read from the prompt history under the same name.
+- A push (`vc-run!`, the one way to `git push`) asks the same, only if a `pre-push` hook exists, and
+  shares the answer. If the hooks cannot be listed (a remote root with no connection) nothing is
+  pushed. `vc-hooks-push` records whether that hook was among those the question
+  named: without it a push asks again. `y` adds `--verify` to the options of `vc-git-command`, which
+  then builds the line with no `core.hooksPath`, no `hook.NAME.enabled=false`, no
+  `--literal-pathspecs` and no `GIT_NO_LAZY_FETCH`, which the hook would inherit; the protocol limits
+  and the askpass stay. Without `--verify`, a push of such a repository is refused if `git log -G` finds
+  Git LFS pointer lines in `HEAD` beyond the remote's fetched branches (`nothing_large_goes_out`).
+  For a repository on another machine the hook files are listed and read there.
 - The status buffer ends with `Recent commits (10)`, folded at first, from `vc-git-recent`
   (`git log -10 -z --format=%h%x1f%s%x1f%B`, parsed by `parse_recent`). Its rows are not
   changes: `s`, `u` and `k` say there is nothing to do.

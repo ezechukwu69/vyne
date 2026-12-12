@@ -688,9 +688,10 @@ pub enum Event {
     Notice {
         text: String,
     },
-    /// Something the server says of its own accord to one session.
+    /// Something the server says of its own accord to these sessions. It is kept in
+    /// `*messages*`, also when there are none.
     Told {
-        session: SessionId,
+        sessions: Vec<SessionId>,
         text: String,
     },
     /// What the work of an [`Effect::ProjectSearch`] came to so far.
@@ -3094,7 +3095,16 @@ impl Editor {
                 report,
             } => self.searched(session, request, report, effects),
             Event::ProjectSearched { id, report } => self.project_found(id, report, effects),
-            Event::Told { session, text } => effects.push(Effect::Message { session, text }),
+            Event::Told { sessions, text } => {
+                if sessions.is_empty() {
+                    self.log_messages(std::slice::from_ref(&text), effects);
+                }
+                let told = sessions.into_iter().map(|session| Effect::Message {
+                    session,
+                    text: text.clone(),
+                });
+                effects.extend(told);
+            }
             Event::Notice { text } => {
                 let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
                 for session in sessions {
@@ -3169,6 +3179,8 @@ impl Editor {
                 _ => {}
             }
         }
+        // What several sessions are told at once is kept once.
+        said.dedup();
         if !said.is_empty() {
             self.log_messages(&said, effects);
         }

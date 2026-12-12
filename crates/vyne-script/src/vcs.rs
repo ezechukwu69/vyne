@@ -1304,27 +1304,27 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
             .next_back()
     });
     let directory = match configured {
-        Some(path) => root.join(path),
-        None => root
-            .join(text(repository::query(
-                root,
-                &["rev-parse", "--git-common-dir"],
-            )?))
-            .join("hooks"),
+        Some(path) => path,
+        None => {
+            let common = repository::query(root, &["rev-parse", "--git-common-dir"])?;
+            format!("{}/hooks", text(common))
+        }
     };
-    let mut found: Vec<String> = std::fs::read_dir(&directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name();
-            let executable = entry
-                .metadata()
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
-            executable && !name.to_string_lossy().ends_with(".sample")
-        })
-        .filter_map(|entry| entry.path().to_str().map(str::to_owned))
-        .collect();
+    let mut found: Vec<String> = match Name::of(root) {
+        Some(machine) => hooks_there(&machine, &directory)?,
+        None => std::fs::read_dir(root.join(directory))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                let executable = entry
+                    .metadata()
+                    .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+                executable && !entry.file_name().to_string_lossy().ends_with(".sample")
+            })
+            .filter_map(|entry| entry.path().to_str().map(str::to_owned))
+            .collect(),
+    };
     found.sort();
     // And those the settings give, which are no files and `core.hooksPath` does not reach.
     let listing = repository::settings(root, &crate::tasks::wanted)?;
@@ -1339,6 +1339,51 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
             .map(|name| format!("hook.{name}")),
     );
     Ok(found)
+}
+
+/// The hook files of a repository on another machine, as their names here.
+fn hooks_there(root: &Name, directory: &str) -> Result<Vec<String>, String> {
+    let script = format!(
+        "cd {} && for f in {}/*; do if [ -f \"$f\" ] && [ -x \"$f\" ]; then printf '%s\\n' \"$f\"; fi; done",
+        root.shell_path(),
+        remote::quote(directory),
+    );
+    let out = run_there(root, &script)?;
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|file| !file.ends_with(".sample"))
+        .map(|file| match file.starts_with('/') {
+            true => root.at(file),
+            false => root.at(&format!("{}/{file}", root.path.trim_end_matches('/'))),
+        })
+        .filter_map(|file| file.to_str().map(str::to_owned))
+        .collect())
+}
+
+/// Runs a script on the machine of `root` and says why if it fails. Off a task no login
+/// is waited for.
+fn run_there(root: &Name, script: &str) -> Result<remote::Output, String> {
+    if !crate::tasks::on_task() && !remote::connected(root) {
+        return Err(format!("there is no connection to {} yet", root.host));
+    }
+    let cancelled = || !crate::tasks::wanted();
+    let out = remote::run(root, script, Vec::new(), &cancelled, remote::PATIENCE)?;
+    match out.code {
+        0 => Ok(out),
+        _ => Err(out.problem()),
+    }
+}
+
+/// Whether a push of the repository would run a hook: the file `pre-push`, or one the
+/// settings give for that event.
+pub(crate) fn pushes_run_a_hook(root: &Path) -> Result<bool, String> {
+    let hooks = git_hooks(root)?;
+    let listing = repository::settings(root, &crate::tasks::wanted)?;
+    Ok(hooks.iter().any(|hook| match hook.starts_with("hook.") {
+        true => setting_lines(&listing, &format!("{hook}.event"))
+            .any(|line| line.ends_with("= pre-push")),
+        false => hook.ends_with("/pre-push"),
+    }))
 }
 
 /// The lines, as `name = value`, of the settings listed whose name starts so.
@@ -1977,9 +2022,11 @@ pub(crate) fn register(engine: &mut Engine) {
             let said: Vec<String> = setting_lines(&listing, &format!("{path}.")).collect();
             return Ok(said.join("\n"));
         }
-        std::fs::read(&path)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|error| format!("cannot read {path}: {error}"))
+        let read = match Name::parse(&path) {
+            Some(there) => run_there(&there, &format!("cat {}", there.shell_path()))?.stdout,
+            None => std::fs::read(&path).map_err(|error| format!("cannot read {path}: {error}"))?,
+        };
+        Ok(String::from_utf8_lossy(&read).into_owned())
     });
     engine.register_fn(
         "vc-git-write-message",

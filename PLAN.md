@@ -1836,7 +1836,9 @@ A server is told only of what works.
       nothing outside Vyne is) (started 2026-11-30: what a question asked then offers
       is chosen from a list; one asked at another time is only read out) (done
       2026-11-30: a question asked at any time can be answered with
-      answer-language-server, checked with a stand-in server)
+      answer-language-server, checked with a stand-in server) (fixed 2026-12-12: what was
+      only read out reached no window's message area; it is shown there now, kept in
+      `*messages*`, and the same words again within a minute are only logged)
 - [x] Documentation written in Markdown is shown formatted rather than as its marks, in
       the signature popup, the documentation buffer and the line beside them, so that it
       is read at a glance, and one renderer serves them all (asked for by the owner on
@@ -3762,6 +3764,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       Not possible: overwriting the Scheme string and the protocol frame the answer passes through; a program path with a space
       or shell character keeps the old no-prompt behaviour. Rust (`vcremote.rs`) checks names and the repository's own
       settings, builds the line (protocols limited to https, ssh, git and file, no prompt, `--end-of-options`,
+      (fixed 2026-12-12: a push asks about hooks as a commit does and runs `pre-push` when told to; with
+      hooks off one that would send Git LFS pointers without their files is stopped)
       `--force-with-lease` only, a push sent as `HEAD:refs/heads/<branch>`), and reads the summary, the
       operation in progress and the conflicted files. Left for G8b: the interactive rebase's todo
       buffer (room left as an `i` entry in the `r` menu), the `z` stash menu and stash list. Later:
