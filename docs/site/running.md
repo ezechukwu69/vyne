@@ -17,6 +17,14 @@ cargo build --release -p vyne-cli
 
 The program is `target/release/vyne`. It runs on macOS and Linux.
 
+## The folder you start in
+
+`vyne`, `vyne tui` and `vyne attach` tell the server the folder they were started in.
+Where a buffer has no file, as `*scratch*` and the start screen have not, and its
+[workspace](workspaces.md) has no folder of its own, `C-x C-f` asks from there, and the
+[project](projects.md) and [Git](git.md) commands work on it. The window opened from the
+Finder starts in your home folder.
+
 ## Attaching
 
 ```sh

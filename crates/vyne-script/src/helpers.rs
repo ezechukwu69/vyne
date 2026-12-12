@@ -287,7 +287,7 @@ helpers! {
         "Like show-at-line!, but put the cursor this many bytes into the line, or at its end if it is shorter.",
         "(begin (open-file! cx \"/etc/hosts\") (show-at-place! cx 2 4))";
     Context::buffer_directory => "buffer-directory", "files", "cx",
-        "Return the directory of the buffer's file, ending with /, or / if it has no file.",
+        "Return the directory of the buffer's file, ending with /. A buffer of no file is in its workspace's directory, or if that has none, in the folder the session's client was started in, and / without either.",
         "(buffer-directory cx)";
     Context::commands => "command-list", "commands", "cx",
         "Return the commands offered to users, each as a list of its name and description.",

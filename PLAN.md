@@ -861,6 +861,9 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Leaving as the last client with unsaved files asks first: save and quit, quit without
       saving, or stay; in the window too (2026-12-12)
+- [x] A session asks for file names, and finds projects and repositories, in the folder
+      its client was started in, where a buffer and its workspace have none; the window
+      opened from the Finder starts in the home folder (2026-12-12)
 - [x] Async tasks and cancellation from Scheme ([how](docs/features/tasks.md): three
       threads of the one engine, whose results go to a command; needed a [fifth patch to
       Steel](docs/decisions/0011-tasks.md#a-panic-on-a-task-thread); progress reports and

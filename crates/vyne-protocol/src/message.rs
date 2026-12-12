@@ -309,6 +309,11 @@ pub struct Hello {
     /// The client's process number, for the process monitor to list it (M30).
     #[serde(default)]
     pub pid: Option<u32>,
+    /// The folder the client was started in, where its session asks for file names
+    /// when a buffer and its workspace have none. The server uses it only if it is
+    /// a folder on its own machine.
+    #[serde(default)]
+    pub directory: Option<String>,
 }
 
 /// Which session the connection is for.

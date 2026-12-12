@@ -68,6 +68,13 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
                 .map_err(|_| format!("{} is not UTF-8", file.display()))
         })
         .transpose()?;
+    // Started from Finder the folder is the root of the disk, where nobody works.
+    if std::env::current_dir().is_ok_and(|folder| folder == Path::new("/"))
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        // Sent with the greeting, as where this client was started.
+        let _ = std::env::set_current_dir(home);
+    }
     let greet = options.session.is_none() && file.is_none();
     let (mut connection, incoming) = connect(socket, options.session, file)?;
     if greet {

@@ -36,7 +36,7 @@ Example:
 (buffer-directory cx)
 ```
 
-Return the directory of the buffer's file, ending with /, or / if it has no file.
+Return the directory of the buffer's file, ending with /. A buffer of no file is in its workspace's directory, or if that has none, in the folder the session's client was started in, and / without either.
 
 Example:
 

@@ -2579,11 +2579,13 @@ impl Context {
     pub(crate) fn buffer_directory(self) -> Result<String, String> {
         self.with(|run| {
             let directory = run.call.path.as_deref().and_then(Path::parent);
-            // A buffer of no file is in the workspace's directory, if it has one.
+            // A buffer of no file is in the workspace's directory, if it has one,
+            // and otherwise where the session's client was started.
             let directory = directory.or_else(|| {
                 let mut spaces = run.call.workspaces.iter();
                 spaces.find(|space| space.current)?.directory.as_deref()
             });
+            let directory = directory.or(run.call.folder.as_deref());
             let mut directory = directory.map_or_else(String::new, |directory| {
                 directory.to_string_lossy().into_owned()
             });

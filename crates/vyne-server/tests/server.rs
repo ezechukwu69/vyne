@@ -703,6 +703,8 @@ fn a_stalled_or_failing_listing_holds_up_nobody() {
             thread::sleep(Duration::from_millis(5));
         }
     };
+    // Asked in the folder of the buffer's file, not where the test was started.
+    a.show("/quick");
     a.press("C-x C-f");
     assert_eq!(texts(&prompted(&mut a)), ["file", "stalls/"]);
     a.run("C-p RET");
@@ -902,6 +904,7 @@ fn greeting(version: u32, attach: Attach) -> Vec<u8> {
             attach,
             capabilities: Capabilities::default(),
             pid: None,
+            directory: None,
         }),
     )
 }
@@ -923,6 +926,7 @@ fn a_client_that_draws_is_told_the_style_before_the_first_view() {
         attach: Attach::New,
         capabilities: drawing(),
         pid: None,
+        directory: None,
     };
     write_frame(
         &mut stream,
@@ -1203,6 +1207,7 @@ fn greeting_again() -> Request {
         attach: Attach::Session(1),
         capabilities: Capabilities::default(),
         pid: None,
+        directory: None,
     })
 }
 
@@ -2237,4 +2242,16 @@ fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
     a.settle();
     let left = &a.view.as_ref().unwrap().prompt;
     assert!(left.is_none(), "{left:?}");
+}
+
+#[test]
+fn files_are_asked_for_in_the_folder_the_client_was_started_in() {
+    let server = server();
+    // A test client is this process, started in the folder of the crate.
+    let mut a = TestClient::new(&server);
+    let here = format!("{}/", std::env::current_dir().unwrap().display());
+    a.run("C-x C-f");
+    let asked = a.view.as_ref().unwrap().prompt.as_ref().unwrap();
+    assert_eq!(asked.input, here);
+    server.stop().unwrap();
 }

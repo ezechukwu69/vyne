@@ -567,6 +567,11 @@ pub enum Event {
         version: Version,
         diagnostics: Vec<Diagnostic>,
     },
+    /// The folder a session's client was started in.
+    ClientFolder {
+        session: SessionId,
+        folder: PathBuf,
+    },
     /// All that a server now says of a file no buffer is open for: nothing once
     /// the file is clean, or the server that said otherwise is gone.
     UnopenedDiagnostics {
@@ -1303,6 +1308,8 @@ pub struct Session {
     /// Whether a client has said what it draws, so that somebody is looking: not
     /// so of a session made for one call from outside.
     attached: bool,
+    /// The folder its client was started in, on this machine.
+    folder: Option<PathBuf>,
     user: u64,
     /// The window with the focus, which commands act on.
     pub(crate) window: Window,
@@ -2685,6 +2692,11 @@ impl Editor {
                 Input::Ui(window, surface, element, event, key),
                 effects,
             ),
+            Event::ClientFolder { session, folder } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.folder = Some(folder);
+                }
+            }
             Event::UnopenedDiagnostics {
                 server,
                 path,
@@ -4733,6 +4745,7 @@ impl Editor {
             session,
             Session {
                 attached: false,
+                folder: None,
                 user,
                 layout: Layout::Window(window.id),
                 workspace: self.last_workspace,
@@ -6178,6 +6191,7 @@ impl Editor {
                     folds: window.folds_of(open),
                     locals: owned(self.locals.of(open)),
                     workspaces: spaces,
+                    folder: state.folder.clone(),
                     diagnostics: self
                         .diagnostics(buffer_id)
                         .into_iter()

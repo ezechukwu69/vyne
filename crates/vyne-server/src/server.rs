@@ -1000,6 +1000,15 @@ impl Core {
                         list_client(pid);
                     }
                     self.greet(id, hello.attach);
+                    let folder = hello.directory.map(PathBuf::from);
+                    let folder = folder.filter(|folder| folder.is_absolute() && folder.is_dir());
+                    let session = self.connections.get(&id).and_then(|found| found.session);
+                    if let (Some(session @ 1..), Some(folder)) = (session, folder) {
+                        self.handle(Event::ClientFolder {
+                            session: SessionId(session),
+                            folder,
+                        });
+                    }
                 }
                 Request::Hello(hello) => {
                     let why = format!("the server speaks version {VERSION}, not {}", hello.version);
@@ -2922,6 +2931,7 @@ mod tests {
             attach: Attach::New,
             capabilities: capabilities.clone(),
             pid: None,
+            directory: None,
         });
         core.take(Input::Request {
             connection: 1,

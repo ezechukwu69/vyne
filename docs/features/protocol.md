@@ -22,7 +22,9 @@ another. The one-entry map that names an enum variant, such as `Node`, is not co
 1. The client sends `Hello`: the protocol `VERSION`, what it wants (`New` session, an
    existing `Session`, or `Control`) and its [capabilities](#capabilities), which hold
    for the whole connection. A greeting without them declares nothing beyond what every
-   client draws.
+   client draws. It may also give the client's process number and the folder the client
+   was started in. The server takes the folder only if it is one on its own machine, and
+   the session asks for file names there when a buffer and its workspace have none.
 2. The server answers `Welcome` with the session number (0 for control), or `Closed`
    with `Refused` and why.
 3. The client sends requests, each with a number that only grows. The server sends views,

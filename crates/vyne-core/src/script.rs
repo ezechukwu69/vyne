@@ -104,6 +104,8 @@ pub struct ScriptCall {
     pub locals: Vec<(String, Setting)>,
     /// The workspaces, in order.
     pub workspaces: Vec<WorkspaceState>,
+    /// The folder the session's client was started in.
+    pub folder: Option<PathBuf>,
     /// What language servers say of the buffer, in the order of its text.
     pub diagnostics: Vec<Diagnostic>,
     /// What they offer beside its lines, in the order of its text.
