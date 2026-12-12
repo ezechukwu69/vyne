@@ -42,9 +42,30 @@ A transaction can also place the selection of a second view, `Transaction::mark`
 the text after its changes. It is checked and moved like the first, stays before text
 inserted at it, and undo does not restore it. [Marks](killing.md) use this.
 
+## Several cursors
+
+A command acts at every range of the selection and makes one `ChangeSet`, so it is one
+undo step and the history needs to know nothing of cursors. Undo restores the selection
+from before the change, all of it.
+
+- The core's own commands (`commands.rs`: typing, deleting, moving, new lines) work on all
+  ranges at once. `add-cursor-below` and the like are there too.
+- Scheme commands get lists: `selections`, `kill-ring-ref`, `mark`. The commands that find
+  matches are `cursors.scm`, over `text-matches` and `word-at` (`search.rs`).
+- A command written for one cursor, as [Evil's](evil.md) are, is run once for each.
+  `%split-cursors` gives a context for each cursor, all reading the text as it was;
+  `%join-cursors!` makes one change of their edits and moves each cursor by what the
+  others did before it (`vyne-script/src/split.rs`). Edits two of them share are made
+  once; where two would change the same text differently the first does. What was killed
+  becomes a piece for each cursor, and any other effect is the main cursor's.
+
+The clients draw the primary range's cursor as the cursor and the others apart from it.
+`TextWindow::selected` counts all of them, those out of sight too, for the status line.
+
 ## Undo
 
-The rules are in [decision 0007](../decisions/0007-per-author-undo.md).
+The rules are in [decision 0007](../decisions/0007-per-author-undo.md), and those for
+branches in [0036](../decisions/0036-undo-branches.md).
 
 `history.rs` holds the buffer as a list of **fragments** in document order. A fragment
 records the edit that inserted it and the edits that deleted it, and keeps its text
@@ -75,6 +96,18 @@ Invariants to keep:
   its record is dropped, `compact` notes on the remaining changes what it now rules out
   (`kept_by`, `lost_to`).
 
+**Branches.** An author's groups are in three lists: `undo` (in effect), `redo`, and
+`abandoned`, which a new change fills from `redo`. Each group is numbered by its first
+change and names its parent, the state it was made in, so the three make one tree from
+`base`, the state before the oldest group kept. `travel` goes to any state: the groups
+from the common ancestor to the present one are switched off and those to the target on,
+in one `switch`, whose blockers are looked for first. Afterwards `undo` is the way to the
+target, and `redo` what undoing so often would leave, or else the newest child, its newest
+child and so on. `states` tells what each group put in and took out from the fragments,
+when it is asked; nothing is stored for it. `trim` drops what no kept group leads to and
+then the oldest abandoned groups, with what was made after them, that do not lead to the
+newest one.
+
 **Modified state.** Each set of changes in effect has an identifier (an exclusive or of
 hashed change numbers). A buffer is unmodified when that matches the saved snapshot's,
 so undoing back to what was saved counts, even after others' changes were made and
@@ -82,7 +115,7 @@ undone. Typing the same text again by hand does not. The same identifier decides
 whether undo may restore the earlier selection.
 
 **Limits.** Each author can undo `Limits::undo` changes (10,000); the newest group is
-always kept. `compact` runs every few hundred changes and drops what no history needs.
+always kept. As many abandoned changes are kept beside them. `compact` runs every few hundred changes and drops what no history needs.
 
 ## Cost
 
@@ -123,7 +156,8 @@ this yet. If it matters later, keep fragments in a tree.
 | `clients_stay_consistent_under_concurrent_edits` | Three clients with stale requests; copies stay equal; undoing everything returns the original, redoing in reverse returns the end state |
 | `authors_working_apart_have_independent_histories` | Authors in separate regions behave as if alone, including limits |
 | `undo_touches_only_the_authors_text_and_keeps_its_order` | Overlapping edits: undo removes only the author's text, text never changes order, nobody gets stuck |
-| `history.rs` unit test | The history stays small over long sessions |
+| `every_state_keeps_its_text` | Random typing, undoing and going between states: each state listed holds the text it held when made, and the buffer is modified or not as it was |
+| `history.rs` unit tests | The history stays small over long sessions, with branches too, and every state listed can be gone to |
 
 CI samples the guarantee that nobody gets stuck: 600 seeds, checked every 25 steps, in
 histories where nothing is forgotten. After changing `history.rs`, also run the random
@@ -132,3 +166,5 @@ bounds): two ways of getting stuck only appeared after several thousand seeds. T
 current code passed one such local run on 2026-11-28: 40,000 seeds each for the client
 and zone tests, and 120,000 for the ordering test, which checked for stuck authors
 every 5 steps. That run is not part of CI.
+Since 2026-12-12 the ordering test also goes to random states on any branch; the long run
+has not been repeated with that.

@@ -39,9 +39,26 @@ only the same case matches. `M-c` switches this by hand.
 If you are selecting (after `C-SPC`), the search extends the selection. With several
 cursors, searching keeps the main one; `C-g` brings the others back.
 
+## Lines that match
+
+`M-s o` (`occur`) asks for a regular expression and lists the lines of the buffer it
+matches, with their numbers, in another window. With text selected it is there to begin
+with. In the list:
+
+| Press | To |
+|---|---|
+| `RET` | Go to the line in its buffer |
+| `o` | The same, in another window |
+| `n` `p` | Move down or up the list |
+| `g` | List the lines again, as the buffer is now |
+| `q` | Leave the list |
+
+Lines are gone to by the number they had when they were listed, so press `g` after a
+change that moves them. At most 10,000 are listed. To look through a whole project, see
+[searching a project](project-search.md).
+
 ## What is not there yet
 
-Matches cannot span lines. There is no word search, `C-w` to take words from the buffer,
-query replace or list of all matches. A complicated regular expression can take a few
+Matches cannot span lines. There is no word search or `C-w` to take words from the buffer. A complicated regular expression can take a few
 seconds; `C-g` gives up at once, though your next search may wait for the old one to
 finish.

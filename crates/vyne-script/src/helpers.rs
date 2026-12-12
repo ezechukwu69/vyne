@@ -70,9 +70,18 @@ helpers! {
     Context::search_text => "search-text", "searching", "cx id text from",
         "Return where a text first is, at or after a position, in the buffer of a number as it was when the command began, as a list of its start and end, or #f if it is not found. Capitals count. For the buffer shown, give (buffer-id cx (buffer-name cx)).",
         "(search-text cx (buffer-id cx (buffer-name cx)) \"TODO\" 0)";
+    Context::text_matches => "text-matches", "searching", "cx text start end words limit",
+        "Return where a text is between two positions of the buffer, each place as a list of its start and end, none over another. Capitals count, and a text may run over the ends of lines. With words true, a text that is a word is not found inside a longer one. There are at most as many as the limit, the first ones in order; with a negative limit, the last ones, from the end.",
+        "(text-matches cx \"TODO\" 0 (buffer-size cx) #t 100)";
+    Context::word_at => "word-at", "buffers", "cx position",
+        "Return the start and end of the word at a position or ending there, or #f if there is none. A word is letters, digits and _, as names in programs are.",
+        "(word-at cx 0)";
     Context::search_regexp => "search-regexp", "searching", "cx id pattern from",
         "As search-text, for the first stretch that a regular expression matches. A pattern that cannot be read is an error.",
         "(search-regexp cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 0)";
+    Context::matching_lines => "matching-lines", "searching", "cx id pattern limit",
+        "Return the lines of the buffer of a number that a regular expression matches, at most so many: each a list of strings, its number from zero, its text, and where each match starts and ends in it, in bytes, joined by spaces. Capitals count only if the pattern has one. A pattern that cannot be read is an error.",
+        "(matching-lines cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 100)";
     Context::buffer_version => "buffer-version", "buffers", "cx id",
         "Return how many changes the text of the buffer of a number had when the command began, or #f if it is not open.",
         "(buffer-version cx (buffer-id cx \"*scratch*\"))";
@@ -163,6 +172,15 @@ helpers! {
     Context::redo => "redo!", "editing", "cx",
         "Redo the change the user last undid in the buffer, after the command's own edits.",
         "(redo! cx)";
+    Context::undo_to => "undo-to!", "editing", "cx how amount",
+        "After the command's own edits, take the buffer's text to another state that the user's changes have brought it through, those undone and then typed over among them: with \"steps\", so many states later in the order they were made, or earlier if negative; with \"seconds\", the state it was in so many seconds after the present one was made, or before; with \"state\", the one of a number from undo-states!. What others have changed stays. If one of their changes is in the way, the text is left as it is and that is said.",
+        "(undo-to! cx \"steps\" -1)";
+    Context::undo_states => "undo-states!", "editing", "cx buffer command",
+        "After the command ends, run another with the command-data \"undo-states\", the number of the buffer asked about (see buffer-id), and six strings for each state the user's changes have brought its text through, up to the newest 1000, the newest first: the state's number, when it was made in seconds since 1970 (\"\" for the text before any change), \"now\" for the present one, \"undo 2\" or \"redo 1\" for one so many undos or redoes away and \"\" for one on another branch, \"1\" if it is as the file was saved, and the beginnings of the text its change put in and took out.",
+        "(undo-states! cx (buffer-id cx \"*scratch*\") \"undo-history-read\")";
+    Context::undo_text => "undo-text!", "editing", "cx buffer state command",
+        "After the command ends, run another with the command-data \"undo-text\", the number of a state of a buffer's text, as undo-states! gives it, the number of a line from one, and up to 80 lines of the text in that state from there, about what its change did: each led by a space, by + if the change put it in or by - if the change took it out. If a change of someone else's is in the way of showing it, \"blocked\" and who come after the number instead.",
+        "(undo-text! cx (buffer-id cx \"*scratch*\") 0 \"undo-history-read\")";
     Context::save => "save!", "files", "cx",
         "Save the buffer to its file, after the command's own edits.",
         "(save! cx)";
@@ -460,6 +478,12 @@ helpers! {
     Context::select_window_beside => "select-window-beside!", "windows", "cx side",
         "Give the keyboard, after the command ends, to the window on a side of the one that has it: \"left\", \"right\", \"above\" or \"below\". With none there, nothing happens.",
         "(select-window-beside! cx \"left\")";
+    Context::split_cursors => "%split-cursors", "internal", "cx",
+        "Return a context for each selection, in order, in which it is the only one: for running a command written for one cursor at every cursor. %join-cursors! does what was done in them.",
+        "(length (%split-cursors cx))";
+    Context::join_cursors => "%join-cursors!", "internal", "cx contexts",
+        "Do what was done in the contexts %split-cursors gave: every edit, as one change, with every selection, what was killed as a piece each, and of the rest what was done in the main selection's. Where two would change the same text, the first does.",
+        "(%join-cursors! cx (%split-cursors cx))";
     Context::set_marker => "set-marker!", "selections", "cx name position",
         "Keep a position of the buffer by a name, given in the text as it is after the command's edits. It moves as the text before it changes, until the buffer is closed or the name is given another. A buffer keeps at most 1024.",
         "(set-marker! cx \"here\" 0)";
@@ -982,6 +1006,18 @@ helpers! {
     Context::feed_keys => "feed-keys!", "keys", "cx keys",
         "Take keys, written as bind-key reads them, after the command as if the user typed them. Scripts that feed more than ten thousand between two keys of the user's are stopped.",
         "(feed-keys! cx \"C-a C-k\")";
+    Context::run_after_keys => "run-after-keys!", "keys", "cx command",
+        "Run the command of a name once the keys this command feeds with feed-keys! have been taken, and all they led to.",
+        "(begin (feed-keys! cx \"C-a C-k\") (run-after-keys! cx \"undo\"))";
+    Context::offer_key => "offer-key!", "keys", "cx key command",
+        "Have the next key typed run the command of a name if it is this key; any other does what it always does, and the offer is over.",
+        "(offer-key! cx \"e\" \"call-last-kbd-macro\")";
+    Context::paragraph_lines => "paragraph-lines", "editing", "cx line comment",
+        "Return the first and last line of the paragraph that a line is in, or of the next after blank lines, or #f if there is none. Lines count from zero. A paragraph is ended by a blank line, the start of a list's item, a heading, and a line with other marks before its words: comment is what begins each line of a comment, such as //, or /* for one whose lines may begin with a star, or an empty string.",
+        "(paragraph-lines cx 0 \"//\")";
+    Context::fill_lines => "fill-lines!", "editing", "cx first last width tab comment",
+        "Break each paragraph of the lines from first to last anew, so that none goes past so many columns, and return what the lines then hold. Comment marks, as paragraph-lines is told of them, quotation marks and the indentation of lists are kept. tab is how many columns a tab takes.",
+        "(fill-lines! cx 0 0 80 8 \"//\")";
     Context::join_undo => "join-undo!", "editing", "cx on",
         "With on true, have the changes of this command and of those after it in this buffer undone as one step, until a command calls this with #f, whose changes are the last of the step.",
         "(join-undo! cx #t)";

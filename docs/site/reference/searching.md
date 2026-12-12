@@ -2,6 +2,20 @@
 
 # Scheme functions: searching
 
+## `matching-lines`
+
+```scheme
+(matching-lines cx id pattern limit)
+```
+
+Return the lines of the buffer of a number that a regular expression matches, at most so many: each a list of strings, its number from zero, its text, and where each match starts and ends in it, in bytes, joined by spaces. Capitals count only if the pattern has one. A pattern that cannot be read is an error.
+
+Example:
+
+```scheme
+(matching-lines cx (buffer-id cx (buffer-name cx)) "[0-9]+" 100)
+```
+
 ## `project-lines-apply!`
 
 ```scheme
@@ -140,4 +154,18 @@ Example:
 
 ```scheme
 (search-text cx (buffer-id cx (buffer-name cx)) "TODO" 0)
+```
+
+## `text-matches`
+
+```scheme
+(text-matches cx text start end words limit)
+```
+
+Return where a text is between two positions of the buffer, each place as a list of its start and end, none over another. Capitals count, and a text may run over the ends of lines. With words true, a text that is a word is not found inside a longer one. There are at most as many as the limit, the first ones in order; with a negative limit, the last ones, from the end.
+
+Example:
+
+```scheme
+(text-matches cx "TODO" 0 (buffer-size cx) #t 100)
 ```

@@ -16,6 +16,24 @@ Cursors act in order on the text as the command was given it. One whose swap or 
 would overlap an earlier cursor's is moved to where that one ends, so the two become one.
 A command's edits are one undo step.
 
+## Filling and sorting
+
+`fill.rs` in the core finds paragraphs and fills them. What comes before a line's words
+(blanks, the buffer's comment mark with `!` or repeats of its last character, `*` inside a
+block comment, `>`) parts paragraphs where it differs, and starts each line made; a list's
+item, and a comment that `/*` opens, is indented under its first word. Scheme says which
+mark counts (`%comment-mark`): one that another has to close is never repeated. `Filling::edits` changes only what is between words,
+so cursors and marks keep to theirs, and what others see move is little. The
+script functions are `paragraph-lines` and `fill-lines!`; `fill-paragraph` (`lines.scm`)
+and Evil's `gq` use them. In a buffer with a grammar, `fill-paragraph` asks the syntax for
+the comment or string over several lines that holds the cursor, and leaves other code be.
+
+`sort-lines` sorts in Scheme. The lines take as much room as before, so every place in the
+buffer is still there.
+
+A wide character counts as one column, and a comment that shares its line with code is not
+filled.
+
 ## Differences from Emacs
 
 - Characters are grapheme clusters, so an accent stays with its letter. In a file that
@@ -50,4 +68,5 @@ with the number of cursors times the number of regions.
 
 ## Testing
 
-`vyne-script/tests/words.rs`. An ignored test there times the commands on a line of 1 MiB.
+`vyne-script/tests/words.rs`; `text.rs` beside it for filling and sorting, and the tests
+of `fill.rs`. An ignored test there times the commands on a line of 1 MiB.

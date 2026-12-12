@@ -96,6 +96,16 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
 | `undo-redo` | `C-M-_`, `C-r` | Redo the change you last undid in this buffer. |
+| `undo-later` | `M-+`, `g +` | Go to the state of the text made after this one, as undo-earlier goes to the one made before. An argument goes on as many states. |
+| `undo-history-previous` | `k`, `p` | Move the cursor to the row before it in the undo history, the state made after. |
+| `undo-history-taken` |  | Take the text to the state chosen, once its buffer is shown again. |
+| `undo-history-take` | `RET` | Take the text to the state at the cursor of the list, and close the list. |
+| `undo-history-show` |  | Show what the state of the text that the cursor moved to looked like. |
+| `undo-history-read` |  | Show the states of a text that undo-states! has told of, or what one of them looked like. |
+| `undo-history-next` | `j`, `n` | Move the cursor to the next row of the undo history, the state made before. |
+| `undo-history-mode` |  | Show this buffer as a list of the states of a text. |
+| `undo-history` | `C-x U`, `g` | List the states your changes have brought this buffer's text through, the newest first, with how undo reaches each, and show what the one at the cursor looked like beside them, with what its change did. Those you undid and then typed over are on another branch, and are there too. RET takes the text to the state at the cursor, g reads the list again, and q leaves the text as it is. |
+| `undo-earlier` | `M-_`, `g -` | Go to the state the text was in before this one was made, whether or not undo reaches it: what you undid and then typed over comes back. An argument goes back as many states. |
 | `insert-tab` |  | Insert a tab at every cursor. |
 | `indent-for-tab` | `TAB` | Indent the lines of the cursors, or of the region, by the syntax; a cursor in its line's indentation goes to the end of it. Where the syntax says nothing of the line, insert one step of indentation. In a buffer without rules of indentation, insert a tab, or where a step of indent-unit is spaces, spaces up to the next step. With an argument, this is insert-tab. |
 | `snippet-next-place` | `TAB` | Select the next place of the snippet being filled in; at the last one it is done with. A snippet comes with a completion, and is left once the cursor goes out of it. |
@@ -104,6 +114,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `toggle-indent-guides` |  | Draw lines through this buffer's indentation, or stop. They come back as far apart as they were, else as the setting indent-guides says, else one step of indentation apart. |
 | `markdown-live-toggle` |  | Draw this Markdown buffer as it reads, with its marks hidden except on the lines being edited, or as it is written. The setting markdown-live says which for every buffer in markdown-mode. |
 | `toggle-relative-line-numbers` |  | Number the lines from the cursor's, or from the top of the buffer again, in every buffer. Turns the numbers on when they are off. A mode that hides them, such as a version control list, still does. |
+| `fill-paragraph` | `M-q` | Break the lines of the paragraph at each cursor, or of those of the region, anew, so that none goes past the column fill-column says. Comment marks, quotation marks and the indentation of lists are kept. In code only comments, and strings over several lines, are filled, unless a region says which lines. |
 
 ## Reordering and changing case
 
@@ -116,6 +127,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `capitalize-word` | `M-c` | Capitalize the text from every cursor to the end of the word after it, and move there. |
 | `upcase-region` | `C-x C-u` | Make the region upper case. |
 | `downcase-region` | `C-x C-l` | Make the region lower case. |
+| `sort-lines` |  | Put the lines of the region in order, by their characters; after C-u, in the opposite order. |
 
 - `C-t` pressed again carries a character further on. At the end of a line it swaps the
   two before the cursor; at the start of one, the line break and the first character.
@@ -151,6 +163,61 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `yank-from-kill-ring` |  | Choose among the kills, the latest first, and insert the one chosen at every cursor. |
 | `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does. |
 
+## Several cursors
+
+[Several cursors](editing.md#several-cursors) explains how these work together. A click
+with Alt (Option) held adds a cursor where it lands, or takes away the one there.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `add-cursor-above` | `C-M-p` | Add a cursor on the line above the first one, in the same column. An argument adds as many. |
+| `add-cursor-below` | `C-M-n` | Add a cursor on the line below the last one, in the same column. An argument adds as many. |
+| `add-cursor-on-each-line` | `C-x c l` | Put a cursor on every line of the region, in the column of the cursor. |
+| `add-next-match` | `M-n` | Select the next place that has the selected text too, or with nothing selected the word at the cursor and the next place that has it. What you type then goes to all of them. Whole words are looked for when a whole word is selected, and capitals count. |
+| `add-previous-match` | `M-p` | Select the place before that has the selected text too, as add-next-match does the next. |
+| `select-all-matches` | `C-x c a` | Select every place in the buffer that has the selected text or, with nothing selected, the word at the cursor, as add-next-match does one at a time. |
+| `select-matches-in-region` | `C-x c r` | Ask for a text and select every place in the region that has it, or in the buffer without a region. |
+| `skip-match` | `M-'` | Leave the match last selected out, and select the next one in its place. |
+
+## Rectangles
+
+[Rectangles](killing.md#rectangles) are the columns between the mark and the cursor.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `clear-rectangle` | `C-x r c` | Put blanks over the columns between the mark and the cursor on every line between them. |
+| `copy-rectangle-as-kill` | `C-x r M-w` | Keep the columns between the mark and the cursor of every line between them for yank-rectangle, without removing them. |
+| `delete-rectangle` | `C-x r d` | Remove the columns between the mark and the cursor from every line between them, without keeping them. |
+| `kill-rectangle` | `C-x r k` | Remove the columns between the mark and the cursor from every line between them, keeping them for yank-rectangle. |
+| `open-rectangle` | `C-x r o` | Put blanks in the columns between the mark and the cursor on every line between them, moving what is there to the right. |
+| `string-rectangle` | `C-x r t` | Put a text you type in place of the columns between the mark and the cursor on every line between them. With the two in one column, it goes in there. |
+| `yank-rectangle` | `C-x r y` | Insert the rectangle killed or copied last with its corner at the cursor, a line of it on each line from there down, and mark where it begins. |
+
+## Registers
+
+[Registers](killing.md#registers) hold a text or a place under a character.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `copy-to-register` | `C-x r s` | Keep the text of the region in the register named by the key typed next. After C-u, remove it from the buffer too. |
+| `insert-register` | `C-x r i` | Insert the text in the register named by the key typed next at every cursor, replacing selections, and mark where it begins. |
+| `jump-to-register` | `C-x r j` | Go to the place in the register named by the key typed next, showing its buffer or opening its file again. |
+| `point-to-register` | `C-x r SPC` | Keep the cursor's place in the register named by the key typed next, for jump-to-register. |
+| `register-arrive` |  | Go to the place jump-to-register showed this buffer for. |
+| `register-take-key` |  | Take the key that names the register a command asked for. |
+
+## Keyboard macros
+
+[Keyboard macros](editing.md#keyboard-macros) play again the keys you typed.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `call-last-kbd-macro` | `C-x e` | Play the keyboard macro recorded or played last, as many times as the argument says. Then e alone plays it again. While one is being recorded, end it first. |
+| `end-kbd-macro` | `C-x )` | End the keyboard macro being recorded, for call-last-kbd-macro to play. |
+| `name-last-kbd-macro` | `C-x C-k n` | Make a command, under a name you type, of the keyboard macro recorded or played last. It lasts as long as this run of Vyne; what it says is the line that keeps it in your init file. |
+| `offer-kbd-macro` |  | Have e alone play the last keyboard macro again, if it is the next key. |
+| `start-kbd-macro` | `C-x (` | Record the keys you type from now on as a keyboard macro, until end-kbd-macro. |
+
 ## Comments
 
 A mode says [how its comments are written](syntax.md#comments).
@@ -165,8 +232,8 @@ A mode says [how its comments are written](syntax.md#comments).
 |---|---|---|
 | `forward-char` | `<right>`, `C-f` | Move every cursor forward one character. |
 | `backward-char` | `<left>`, `C-b` | Move every cursor back one character. |
-| `next-line` | `<down>`, `C-n` | Move every cursor down one line. |
-| `previous-line` | `<up>`, `C-p` | Move every cursor up one line. |
+| `next-line` | `<down>`, `C-n`, `n` | Move every cursor down one line. |
+| `previous-line` | `<up>`, `C-p`, `p` | Move every cursor up one line. |
 | `forward-word` | `M-f` | Move every cursor to the end of the word after it. |
 | `backward-word` | `M-b` | Move every cursor to the start of the word before it. |
 | `scroll-up-command` | `<next>`, `C-v` | Show the text further down, keeping two lines in view. |
@@ -1436,6 +1503,11 @@ it is wanted: see [syntax](syntax.md#helixs-languages).
 | `query-replace-key` |  | Take the answer to a question of query-replace. |
 | `query-replace-pattern` |  | Take the text to replace. |
 | `query-replace-regexp` | `C-M-%` | Replace the matches of a regular expression with a text in which \& is what was matched and \1 to \9 are its groups, asking about each as query-replace does. |
+| `occur` | `M-s o` | List the lines of the buffer that a regular expression you type matches; with text selected, that text is there to begin with. Capitals count only if you type one. |
+| `occur-mode` |  | Show this buffer as a list of the lines of another that match. |
+| `occur-open` | `RET` | Go to this line of the list in its buffer. |
+| `occur-open-other-window` | `o` | Show this line of the list in its buffer, in another window. |
+| `occur-refresh` | `g` | List again the lines that match, as the buffer is now. |
 
 These keys also apply during a search. Typed text is added to what is searched for, and
 any other key ends the search and does what it always does.
@@ -1627,6 +1699,7 @@ names. `evil-mode` turns it on and off.
 | `evil-command-window-mode` |  | Run again a command line or a search entered before, with RET. |
 | `evil-command-window-run` | `RET` | Run the line of the command-line window in the buffer shown before. |
 | `evil-comment` | `g c` | Make the lines the motion after it covers comments, or take their comments off. |
+| `evil-cursor-on-each-line` | `C-x c l` | Put a cursor on every line that is selected, in the column of the cursor. |
 | `evil-copy-above` | `C-y` | Type the character above the cursor. |
 | `evil-copy-below` | `C-e` | Type the character below the cursor. |
 | `evil-delete` | `d` | Delete what the motion after it covers, or the line if pressed again. |
@@ -1637,7 +1710,7 @@ names. `evil-mode` turns it on and off.
 | `evil-delete-to-end` | `D` | Delete to the end of the line. |
 | `evil-delete-word-before` | `C-w` | Delete the word before the cursor. |
 | `evil-emacs-mode` |  | Emacs's keys until C-z. |
-| `evil-escape` | `C-g`, `C-k`, `C-l`, `ESC` | Give up an operator or a selection. |
+| `evil-escape` | `C-g`, `C-k`, `C-l`, `ESC` | Give up an operator or a selection, and with nothing to give up leave only the main one of several cursors. |
 | `evil-ex` | `:` | Type a command line, as after : in Vim, with what it may be offered as you type. |
 | `evil-ex-again` |  | Run the last command line again. |
 | `evil-ex-clear` | `C-u` | Empty the command line. |
@@ -1888,7 +1961,8 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
   what typing runs.
 - An unfinished sequence such as `C-x` waits for the next key. `C-g` gets out of it.
 - A sequence with no command is reported as undefined and does nothing else.
-- Commands act at every cursor.
+- Commands act at [every cursor](editing.md#several-cursors), as one undo step. Completion
+  and renaming work at one.
 - Moving up and down keeps the column you started from across shorter lines. Columns
   count characters, so lines with wide characters or tabs do not line up exactly.
 - Typing is undone up to 20 characters at a time. Pasted text is undone on its own.

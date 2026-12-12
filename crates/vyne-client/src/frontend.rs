@@ -84,9 +84,15 @@ pub enum Event {
     Focus(u64),
     /// What is offered beside a line of this window was clicked.
     Lens { window: u64, line: u64 },
-    /// A place in the text of this window was clicked: the cursor goes there. The
-    /// line counts from zero, the column is in bytes of the buffer's line.
-    Click { window: u64, line: u64, column: u64 },
+    /// A place in the text of this window was clicked: the cursor goes there, or with
+    /// `add` the place has one more, or loses the one on it. The line counts from
+    /// zero, the column is in bytes of the buffer's line.
+    Click {
+        window: u64,
+        line: u64,
+        column: u64,
+        add: bool,
+    },
     /// What the mouse did over a terminal window after a click in it. The same thing
     /// at the same cell twice running is sent once.
     Mouse {
@@ -335,12 +341,14 @@ impl Frontend {
                 window,
                 line,
                 column,
+                add,
             } => {
                 self.moused = None;
                 self.send(Request::Click {
                     window,
                     line,
                     column,
+                    add,
                 });
             }
             Event::Mouse {

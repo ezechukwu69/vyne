@@ -19,7 +19,7 @@ use crate::buffer::{
 };
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{Command, CommandError, RegisterError, Registry, Run};
-use crate::commands;
+use crate::commands::{self, Revert};
 use crate::compare::Change;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
@@ -508,12 +508,13 @@ pub enum Event {
         line: u64,
     },
     /// A session clicked in the text of one of its windows, at a line counted from
-    /// zero and a column in bytes of it.
+    /// zero and a column in bytes of it, perhaps to have a cursor more there.
     Click {
         session: SessionId,
         window: WindowId,
         line: u64,
         column: u64,
+        add: bool,
     },
     /// What the mouse did over a terminal window after a click in it.
     TerminalMouse {
@@ -1291,8 +1292,9 @@ pub(crate) enum Input {
     Workspace(WorkspaceId),
     /// What is offered beside a line of a window clicked: the window and the line.
     Lens(WindowId, u64),
-    /// A place in the text of a window clicked: the window, the line and the column.
-    Click(WindowId, u64, u64),
+    /// A place in the text of a window clicked: the window, the line and the column,
+    /// and whether it is to have a cursor beside those there are.
+    Click(WindowId, u64, u64, bool),
     /// An element of a surface used: the window, the surface, the element, what
     /// happened and the key of the row it happened to.
     Ui(WindowId, u64, u64, String, String),
@@ -1409,6 +1411,8 @@ pub struct Session {
     /// The command that the next key sequence is to be given to.
     /// The command the next keys are for, and whether it takes a single one.
     reading: Option<(String, bool)>,
+    /// The command the next key runs if it is this one.
+    offered: Option<(Key, String)>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The last thing it was told because it attached, which what its client does
@@ -1768,16 +1772,16 @@ impl Context<'_> {
 
     /// Reverses the author's latest change to the buffer, or makes the one last
     /// undone again. Returns what changed, or `None` if there was nothing to do.
-    pub(crate) fn revert(&mut self, redo: bool) -> Result<Option<Applied>, ApplyError> {
+    pub(crate) fn revert(&mut self, which: Revert) -> Result<Option<Applied>, ApplyError> {
         if self.open.read_only {
             return Err(ApplyError::ReadOnly);
         }
         let view = Some(self.window.view);
         let buffer = &mut self.open.buffer;
-        let applied = if redo {
-            buffer.redo(&self.author, view)?
-        } else {
-            buffer.undo(&self.author, view)?
+        let applied = match which {
+            Revert::Undo => buffer.undo(&self.author, view)?,
+            Revert::Redo => buffer.redo(&self.author, view)?,
+            Revert::To(target) => buffer.undo_to(&self.author, view, target)?,
         };
         if let Some(applied) = &applied {
             self.window.mark_active = false;
@@ -1902,6 +1906,8 @@ fn takes_over(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::ReadKey(..)
             | Action::FeedKeys(_)
+            | Action::OfferKey(..)
+            | Action::AfterKeys(_)
             | Action::Window(_)
             | Action::Tab(_)
             | Action::Workspace(_)
@@ -2659,7 +2665,8 @@ impl Editor {
                 window,
                 line,
                 column,
-            } => self.input(session, Input::Click(window, line, column), effects),
+                add,
+            } => self.input(session, Input::Click(window, line, column, add), effects),
             Event::TerminalMouse {
                 session,
                 window,
@@ -3296,6 +3303,9 @@ impl Editor {
             state.hook_runs = 0;
             state.typed = true;
             state.keys.replaying = matches!(input, Input::Fed(_));
+            if !matches!(input, Input::Key(_) | Input::Fed(_)) {
+                state.offered = None;
+            }
             if !state.keys.replaying {
                 state.fed = 0;
             }
@@ -3378,13 +3388,16 @@ impl Editor {
                 let line = [line.to_string()];
                 self.run(session, RUN_LENS, Asked::About(&line), effects);
             }
-            Input::Click(window, line, column) => {
+            Input::Click(window, line, column, add) => {
                 self.focus_window(session, window);
                 // In a terminal the place is a row and a column of cells.
                 if self.terminal_click(session, line, column, effects) {
                     return;
                 }
-                self.click_text(session, window, line, column);
+                self.click_text(session, window, (line, column), add);
+                if add {
+                    return;
+                }
                 let shown = self
                     .sessions
                     .get(&session)
@@ -3812,6 +3825,7 @@ impl Editor {
         let mut evaluate = None;
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
+        let mut offered = None;
         let mut surfaces = Vec::new();
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
@@ -3837,6 +3851,7 @@ impl Editor {
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
         // Minor modes of other buffers, and keys to be taken next.
         let (mut modes_of, mut states_of, mut feed) = (Vec::new(), Vec::new(), Vec::new());
+        let mut after_keys = None;
         let mut renamed = Vec::new();
         let mut projecting = Vec::new();
         // Whether the buffer is to be saved after what runs before saving.
@@ -4029,6 +4044,10 @@ impl Editor {
                     reading = Some((command, one));
                     continue;
                 }
+                Action::OfferKey(key, command) => {
+                    offered = Some((key, command));
+                    continue;
+                }
                 Action::SetMajorMode(mode) => {
                     let set = match prompting {
                         true => Err("a prompt has no modes".to_owned()),
@@ -4060,6 +4079,10 @@ impl Editor {
                 }
                 Action::FeedKeys(keys) => {
                     feed.extend(keys);
+                    continue;
+                }
+                Action::AfterKeys(command) => {
+                    after_keys = Some(command);
                     continue;
                 }
                 Action::JoinUndo(_) => continue,
@@ -4255,6 +4278,7 @@ impl Editor {
                 Action::Overwrite => save(&mut context, true),
                 Action::Undo => commands::undo(&mut context),
                 Action::Redo => commands::redo(&mut context),
+                Action::UndoTo(target) => commands::undo_to(&mut context, target),
                 Action::Disconnect(leave) => {
                     context.effects.push(Effect::Disconnect { session, leave });
                     Ok(())
@@ -4312,6 +4336,8 @@ impl Editor {
                 | Action::SetMinorModeOf { .. }
                 | Action::SetStateOf { .. }
                 | Action::FeedKeys(_)
+                | Action::OfferKey(..)
+                | Action::AfterKeys(_)
                 | Action::JoinUndo(_)
                 | Action::WriteTo { .. }
                 | Action::Kill { .. }
@@ -4387,6 +4413,9 @@ impl Editor {
                 Err(text) => effects.push(Effect::Message { session, text }),
             }
         }
+        if let Some((command, state)) = after_keys.zip(self.sessions.get_mut(&session)) {
+            state.waiting.push_front(Input::Next(command, None));
+        }
         if !feed.is_empty() {
             self.feed(session, feed, effects);
         }
@@ -4430,6 +4459,11 @@ impl Editor {
             for (request, write) in &mut self.writes {
                 write.quiet |= request.0 > earlier;
             }
+        }
+        if offered.is_some()
+            && let Some(state) = self.sessions.get_mut(&session)
+        {
+            state.offered = offered;
         }
         if reading.is_some()
             && let Some(state) = self.sessions.get_mut(&session)
@@ -4800,6 +4834,7 @@ impl Editor {
                 searches: Vec::new(),
                 menu: None,
                 reading: None,
+                offered: None,
                 echo: None,
                 greeting: None,
                 prompt: None,
@@ -5771,6 +5806,11 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        if let Some((_, command)) = state.offered.take().filter(|(offered, _)| *offered == key) {
+            state.invoked = Some(key);
+            self.run(session, &command, Asked::Nothing, effects);
+            return;
+        }
         if state.menu.is_some() && state.prompt.is_none() {
             self.menu_key(session, key, effects);
             return;

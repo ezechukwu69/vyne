@@ -4,7 +4,7 @@
 
 use super::{Asked, Editor, Effect, SessionId};
 use crate::RequestId;
-use crate::kill::{Join, Kill};
+use crate::kill::{Join, joined_pieces};
 use crate::style::Setting;
 
 /// The setting that lets killing and yanking reach the system's clipboard.
@@ -17,11 +17,6 @@ pub const CLIPBOARD_BYTES: usize = 8 * 1024 * 1024;
 pub(super) struct Pasting {
     request: RequestId,
     pub(super) command: String,
-}
-
-/// A kill as the clipboard holds it: what each cursor took on lines of their own.
-fn joined(kill: &Kill) -> String {
-    kill.join("\n")
 }
 
 impl Editor {
@@ -40,7 +35,7 @@ impl Editor {
         let Some(newest) = self.sessions[&session].kills.get(0) else {
             return;
         };
-        let text = joined(newest);
+        let text = joined_pieces(newest);
         if text.len() > CLIPBOARD_BYTES {
             let text = "Too much for the system's clipboard; kept for yanking here".to_owned();
             effects.push(Effect::Message { session, text });
@@ -101,7 +96,7 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
             Ok(text) => {
-                let newest = state.kills.get(0).map(joined);
+                let newest = state.kills.get(0).map(|kill| joined_pieces(kill));
                 if !text.is_empty() && newest.as_deref() != Some(text.as_str()) {
                     state.kills.push(vec![text], Join::New);
                 }

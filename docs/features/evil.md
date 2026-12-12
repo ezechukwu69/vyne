@@ -47,7 +47,8 @@ key whatever is bound after it, and `evil-take-key` passes it to the procedure w
 
 The core keeps the last 2048 keys typed and counts them. A change notes the count before
 its first key; once it is over, `keys-since` gives its keys, and `.` feeds them back with
-`feed-keys!`. A macro is the same between two `q`s. Fed keys are not kept, and at most
+`feed-keys!`. A macro is the same between two `q`s, kept
+with the registers in `registers.scm` (see [killing](killing.md#rectangles-registers-and-macros)). Fed keys are not kept, and at most
 10,000 are fed before the user types again.
 
 `join-undo!` holds an undo group open, so a change and what is typed in insert state undo
@@ -68,6 +69,17 @@ commands. A new command is a row and a clause of `%evil-ex-do`.
 `:normal` and `:g` with `normal` feed the keys once for each line, from the last line
 up, so that the numbers of the lines above stay true. `:g` finds its lines with
 `regexp-lines` and edits them in one command.
+
+## Several cursors
+
+`%evil-command` defines a command that runs at every cursor: `%evil-each` runs its
+procedure once for each with the contexts `%split-cursors` gives, the main cursor's last,
+and joins them ([how](text-model.md#several-cursors)). Evil keeps state between keys in
+globals, so `%evil-held` lists those a command may change and each run starts from them
+as they were; a global added later that a command sets belongs in that list. After the
+runs the registers hold a list, a piece for each cursor, and `%evil-goals` each one's
+column. A block is one selection to Evil and is not run so. What was typed in insert state
+is read at the first cursor, whose place the others' typing does not move.
 
 ## Blocks
 

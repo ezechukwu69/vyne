@@ -307,6 +307,23 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     ("abc\ndef", "C-v j ESC g v d", "|bc\nef"),
     ("abc\ndef\ng", "C-v j V d", "|g"),
     ("abc\ndef", "C-v j v d", "|ef"),
+    // Emacs's registers, rectangles and macros are the ones Evil has.
+    ("ab cd", "\" a y w $ C-x r i a", "ab cab |d"),
+    ("ab cd", "v l C-x r s b $ \" b p", "ab cda|b"),
+    ("abc\ndef", "C-v j l C-x r k", "c\n|f"),
+    ("abc\ndef", "C-v j l d C-x r y", "abc\nde|f"),
+    ("abc\ndef", "v j l C-x r t X RET", "Xc\nX|f"),
+    ("abcdef", "C-x ( x C-x ) C-x e e Q", "|ef"),
+    ("abcdef", "q a x q C-x e", "|cdef"),
+    ("one\ntwo\n\nthree", "M-q", "|one two\n\nthree"),
+    ("b\na\nc", "V j M-x s o r t - l i n e s RET", "a\n|b\nc"),
+    // States typed over after an undo are gone back to in the order they were made.
+    ("a b c d", "x u $ x g -", "| b c d"),
+    ("a b c d", "x u $ x 2 g -", "a b c |d"),
+    ("a b c d", "x u $ x g - g - g +", "| b c d"),
+    ("a b c d", "x u $ x : e a r l i e r SPC 2 RET", "a b c |d"),
+    ("a b c d", "x x u : l a t e r RET", "|b c d"),
+    ("a b c d", "x x : e a r l i e r SPC 1 h RET", "|a b c d"),
 ];
 
 /// The text of the window, with `|` where the cursor is.
@@ -362,6 +379,106 @@ fn the_script_of_edits_leaves_what_vim_would() {
             // So that the next case starts afresh.
             client.run("ESC ESC");
         }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    server.stop().unwrap();
+}
+
+/// As [`SCRIPT`], with a `|` at each of several cursors.
+const SEVERAL: &[(&str, &str, &str)] = &[
+    // Motions, each cursor keeping to its own column.
+    ("one two\none two", "C-M-n w", "one |two\none |two"),
+    (
+        "one two\nx\none two",
+        "C-M-n C-M-n $ j",
+        "one two\n|x\n|one tw|o",
+    ),
+    ("a b c\na b c", "C-M-n f c", "a b |c\na b |c"),
+    ("a b c\na b c", "C-M-n 2 l ESC", "a b c\na |b c"),
+    // Operators, with motions and objects.
+    ("one two\none two", "C-M-n d w", "|two\n|two"),
+    ("a\nb\nc\nd", "C-M-n d d", "|c\nd"),
+    ("a\nb\nc\nd", "j C-M-n J", "a\nb| c| d"),
+    ("x (a)\nx (bc)", "f a C-M-n d i (", "x (|)\nx (|)"),
+    ("one\ntwo", "C-M-n x", "|ne\n|wo"),
+    ("one\ntwo", "C-M-n r z", "|zne\n|zwo"),
+    ("a1\na7", "C-M-n C-a", "a|2\na|8"),
+    ("a\nb", "C-M-n > >", "    |a\n    |b"),
+    ("One\nTwo", "C-M-n g U i w", "|ONE\n|TWO"),
+    // Typing, to the one undo step that a command and it are.
+    ("one\ntwo", "C-M-n A ! ? ESC", "one!|?\ntwo!|?"),
+    ("one\ntwo", "C-M-n 3 i a ESC", "aa|aone\naa|atwo"),
+    ("one\ntwo", "C-M-n o x y ESC", "one\nx|y\ntwo\nx|y"),
+    ("one\ntwo", "C-M-n O x ESC", "|x\none\n|x\ntwo"),
+    ("one\ntwo", "C-M-n c w a b ESC u", "|one\n|two"),
+    (
+        "one two\none two",
+        "C-M-n i a b c C-w ESC",
+        "|one two\n|one two",
+    ),
+    // Each gets its own piece back, and one cursor alone gets them all.
+    ("one 1\ntwo 2", "C-M-n d i w $ p", " 1on|e\n 2tw|o"),
+    (
+        "one 1\ntwo 2",
+        "C-M-n \" a d i w $ \" a p",
+        " 1on|e\n 2tw|o",
+    ),
+    ("a\nb\nc", "C-M-n y y ESC G p", "a\nb\nc\n|a\nb"),
+    // Visual state.
+    ("one two\none two", "C-M-n v e d", "| two\n| two"),
+    ("one two\none two", "C-M-n v e o ESC", "|one two\n|one two"),
+    ("a\nb\nc\nd\ne", "C-M-n V d", "|c\nd\ne"),
+    ("id x id y id", "M-n M-n c n e w ESC", "ne|w x ne|w y ne|w"),
+    ("id x id y id", "M-n M-' d", "| x id y| "),
+    ("id x id y id", "C-x c a A s ESC", "id|s x id|s y id|s"),
+    ("a b a", "M-n d", "| b| "),
+    ("a b a", "M-n c x ESC u", "|a b |a"),
+    ("ab\ncd\nef", "l V j j C-x c l x", "|a\n|c\n|e"),
+    // Again, macros, and back to one cursor.
+    ("abc\nabc", "x C-M-n .", "|c\n|bc"),
+    ("a b\na b", "q a x q C-M-n @ a", "|b\n| b"),
+    ("a\nb", "C-M-n ESC", "a\n|b"),
+    ("a\nb\nc", "C-M-n R x ESC", "a\n|x\nc"),
+];
+
+#[test]
+fn evils_commands_act_at_every_cursor() {
+    let d = Directory::new();
+    let server = common::isolated(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    let mut wrong = Vec::new();
+    for (number, (text, keys, expected)) in SEVERAL.iter().enumerate() {
+        client.show(&d.file(&format!("case{number}"), text));
+        client.said.clear();
+        client.run(keys);
+        let window = client.window();
+        let lines = client.text();
+        let start = |line: u64| {
+            let before = lines.split_inclusive('\n').take(line as usize);
+            before.map(str::len).sum::<usize>()
+        };
+        let heads = window.selections.iter().map(|one| one.head);
+        let heads = heads.map(|head| start(head.line) + head.column as usize);
+        let mut found = lines.clone();
+        let mut heads: Vec<usize> = heads.collect();
+        heads.sort_unstable();
+        heads.iter().rev().for_each(|&at| found.insert(at, '|'));
+        if found != *expected || !in_state(&client, "Normal") {
+            wrong.push(format!(
+                "{number}: {text:?} {keys:?}\n  expected {expected:?}\n  found    {found:?} {:?} {:?}",
+                client.window().modes,
+                client.said,
+            ));
+        }
+        client.run("ESC");
+        client.run("ESC");
     }
     assert!(
         wrong.is_empty(),

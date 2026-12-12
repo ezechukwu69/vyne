@@ -539,3 +539,173 @@ fn line_endings_and_the_byte_order_mark_survive_editing() {
 fn text_that_is_not_utf8_is_refused() {
     assert_eq!(decode(b"ok\xff").unwrap_err().offset, 2);
 }
+
+/// What each of the author's states holds, by its number.
+fn all_states(b: &Buffer) -> Vec<(u64, String)> {
+    let states = b.undo_states(&ME_AUTHOR).into_iter();
+    states
+        .map(|state| {
+            let [_, text] = b.undo_texts(&ME_AUTHOR, state.id).unwrap().unwrap();
+            (state.id, text.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn text_typed_over_after_an_undo_can_be_gone_back_to() {
+    let mut b = buffer("");
+    let go = |b: &mut Buffer, steps| {
+        let target = UndoTarget::Steps(steps);
+        let applied = b.undo_to(&ME_AUTHOR, Some(ME), target);
+        (applied.unwrap().is_some(), b.text().to_string())
+    };
+    insert(&mut b, 1, 0, "one");
+    insert(&mut b, 1, 3, " two");
+    b.undo(&ME_AUTHOR, Some(ME)).unwrap();
+    insert(&mut b, 1, 3, " three");
+    // Plain undo and redo keep to the branch.
+    b.undo(&ME_AUTHOR, Some(ME)).unwrap();
+    b.redo(&ME_AUTHOR, Some(ME)).unwrap();
+    assert_eq!(b.text().to_string(), "one three");
+    assert_eq!(b.redo(&ME_AUTHOR, Some(ME)), Ok(None));
+
+    let states = b.undo_states(&ME_AUTHOR);
+    let told: Vec<_> = states
+        .iter()
+        .map(|state| (state.reach, state.inserted.as_str(), state.saved))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (UndoReach::Undo(2), "", true),
+            (UndoReach::Undo(1), "one", false),
+            (UndoReach::Branch, " two", false),
+            (UndoReach::Undo(0), " three", false),
+        ]
+    );
+    assert_eq!(go(&mut b, -1), (true, "one two".to_owned()));
+    assert_eq!(go(&mut b, -1), (true, "one".to_owned()));
+    assert_eq!(go(&mut b, -1), (true, String::new()));
+    assert!(!b.is_modified());
+    assert_eq!(go(&mut b, -1), (false, String::new()));
+    assert_eq!(go(&mut b, 2), (true, "one two".to_owned()));
+    // Undo goes on from there, and redo back along the same branch.
+    b.undo(&ME_AUTHOR, Some(ME)).unwrap();
+    assert_eq!(b.text().to_string(), "one");
+    b.redo(&ME_AUTHOR, Some(ME)).unwrap();
+    assert_eq!(b.text().to_string(), "one two");
+    assert_eq!(go(&mut b, 9), (true, "one three".to_owned()));
+    assert_eq!(
+        b.undo_to(&ME_AUTHOR, Some(ME), UndoTarget::State(99)),
+        Ok(None)
+    );
+}
+
+#[test]
+fn each_branch_knows_whether_it_is_what_was_saved() {
+    let mut b = buffer("");
+    insert(&mut b, 1, 0, "one");
+    insert(&mut b, 1, 3, " two");
+    b.mark_saved(&b.snapshot());
+    b.undo(&ME_AUTHOR, Some(ME)).unwrap();
+    insert(&mut b, 1, 3, " three");
+    assert!(b.is_modified());
+    // What another does to the text is on every branch, and is no state of this author's.
+    let version = b.version();
+    let other = Origin::from(Author::User(9));
+    b.apply(Transaction::new(version, ChangeSet::insert(0, "> "), other))
+        .unwrap();
+    assert!(b.undo_states(&ME_AUTHOR).iter().all(|state| !state.saved));
+    b.undo(&Author::User(9), None).unwrap();
+    let saved: Vec<bool> = b
+        .undo_states(&ME_AUTHOR)
+        .iter()
+        .map(|state| state.saved)
+        .collect();
+    assert_eq!(saved, [false, false, true, false]);
+    b.undo_to(&ME_AUTHOR, Some(ME), UndoTarget::Steps(-1))
+        .unwrap();
+    assert_eq!(b.text().to_string(), "one two");
+    assert!(!b.is_modified());
+}
+
+#[test]
+fn going_to_a_state_stops_whole_at_another_authors_change() {
+    let mut b = buffer("");
+    insert(&mut b, 1, 0, "one");
+    b.undo(&ME_AUTHOR, Some(ME)).unwrap();
+    insert(&mut b, 1, 0, "four five");
+    insert(&mut b, 1, 9, " six");
+    let (version, other) = (b.version(), Author::User(9));
+    let inside = ChangeSet::insert(2, "!");
+    b.apply(Transaction::new(version, inside, other.clone().into()))
+        .unwrap();
+    let before = b.text().to_string();
+    let blocked = Err(ApplyError::Blocked { by: other.clone() });
+    assert_eq!(
+        b.undo_to(&ME_AUTHOR, Some(ME), UndoTarget::Steps(-2)),
+        blocked
+    );
+    assert_eq!(b.text().to_string(), before);
+    assert_eq!(
+        b.undo_states(&ME_AUTHOR).last().unwrap().reach,
+        UndoReach::Undo(0)
+    );
+    b.undo(&other, None).unwrap();
+    b.undo_to(&ME_AUTHOR, Some(ME), UndoTarget::Steps(-2))
+        .unwrap()
+        .unwrap();
+    assert_eq!(b.text().to_string(), "one");
+}
+
+/// Whatever is typed, undone, redone and gone back to, every state listed holds the text
+/// it held when it was made.
+#[test]
+fn every_state_keeps_its_text() {
+    for seed in 0..60_u64 {
+        let mut b = buffer("start");
+        let mut held = std::collections::BTreeMap::from([(0, "start".to_owned())]);
+        let mut x = seed * 7919 + 1;
+        let mut random = |below: usize| {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from((x >> 33) % below.max(1) as u64).unwrap()
+        };
+        for step in 0..120 {
+            let len = b.text().len();
+            match random(10) {
+                0..=3 => insert(&mut b, 1, random(len + 1), &format!("<{step}>")),
+                4 if len > 0 => {
+                    let at = random(len);
+                    let changes = ChangeSet::replace(at..len.min(at + 4), "").unwrap();
+                    let mut t = Transaction::new(b.version(), changes, ME_AUTHOR.into());
+                    t.view = Some(ME);
+                    b.apply(t).unwrap();
+                }
+                5 | 6 => drop(b.undo(&ME_AUTHOR, Some(ME)).unwrap()),
+                7 => drop(b.redo(&ME_AUTHOR, Some(ME)).unwrap()),
+                _ => {
+                    let states = b.undo_states(&ME_AUTHOR);
+                    let target = UndoTarget::State(states[random(states.len())].id);
+                    b.undo_to(&ME_AUTHOR, Some(ME), target).unwrap();
+                }
+            }
+            let states = b.undo_states(&ME_AUTHOR);
+            let now = states
+                .iter()
+                .find(|state| state.reach == UndoReach::Undo(0))
+                .unwrap();
+            let text = b.text().to_string();
+            assert_eq!(
+                held.entry(now.id).or_insert(text.clone()),
+                &text,
+                "seed {seed} step {step}"
+            );
+            assert_eq!(b.is_modified(), !now.saved, "seed {seed} step {step}");
+        }
+        for (id, text) in all_states(&b) {
+            assert_eq!(held[&id], text, "seed {seed} state {id}");
+        }
+    }
+}

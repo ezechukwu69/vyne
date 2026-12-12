@@ -10,9 +10,14 @@
 //! the same text. Those in effect at that moment are what the new change was built
 //! on, and cannot be undone before it. Those not in effect clash with it, and
 //! cannot be redone while it is in effect.
+//!
+//! An author's changes make a tree. A change made after undoing begins a new branch, and
+//! what could have been redone is kept as an abandoned one, so that every state the text
+//! has been in can be gone back to, while undo and redo keep to the branch last been on.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::mem;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::change::{ChangeSet, Edit};
 use crate::selection::Selection;
@@ -68,7 +73,12 @@ struct Fragment {
 /// What one undo reverses.
 #[derive(Clone)]
 pub(crate) struct Group {
+    /// Never empty. The first is the number of the state after the group.
     ops: Vec<OpId>,
+    /// The number of the state before it: 0, or the group it was made after.
+    parent: OpId,
+    /// When the last change was made, in seconds of Unix time.
+    time: u64,
     /// Further changes with this key and view join the group.
     key: Option<u64>,
     /// An undo has passed it, so no further change joins it.
@@ -86,7 +96,102 @@ pub(crate) struct Group {
 struct Stacks {
     undo: Vec<Group>,
     redo: Vec<Group>,
+    /// Groups of branches that undo and redo do not reach, the oldest first. What such a
+    /// group was made after is another of the three, or `base`.
+    abandoned: Vec<Group>,
+    /// The number of the state before the first group of `undo`.
+    base: OpId,
 }
+
+impl Group {
+    fn id(&self) -> OpId {
+        self.ops[0]
+    }
+}
+
+impl Stacks {
+    fn all(&self) -> impl Iterator<Item = &Group> {
+        self.undo.iter().chain(&self.redo).chain(&self.abandoned)
+    }
+
+    /// The state the text is in.
+    fn now(&self) -> OpId {
+        self.undo.last().map_or(self.base, Group::id)
+    }
+
+    /// Drops the abandoned groups that nothing leads to any more, and the oldest of those
+    /// beyond `limit` changes with what was made after them. The branch left last is kept.
+    fn trim(&mut self, limit: usize) {
+        loop {
+            let mut known: HashSet<OpId> =
+                self.undo.iter().chain(&self.redo).map(Group::id).collect();
+            known.insert(self.base);
+            // A group is newer than the one it was made after, so it comes after it.
+            self.abandoned
+                .retain(|group| known.contains(&group.parent) && known.insert(group.id()));
+            let kept: usize = self.abandoned.iter().map(|group| group.ops.len()).sum();
+            if kept <= limit {
+                return;
+            }
+            let mut newest = HashSet::new();
+            let mut at = self.abandoned.last().map(Group::id);
+            while let Some(id) = at {
+                newest.insert(id);
+                let group = self.abandoned.iter().find(|group| group.id() == id);
+                at = group.map(|group| group.parent);
+            }
+            let oldest = self
+                .abandoned
+                .iter()
+                .position(|group| !newest.contains(&group.id()));
+            let Some(oldest) = oldest else { return };
+            self.abandoned.remove(oldest);
+        }
+    }
+}
+
+/// Which of an author's states to go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoTarget {
+    /// The one of this number, as [`UndoState::id`] gives it.
+    State(u64),
+    /// As many states later in the order they were made, or earlier if negative,
+    /// whichever branch they are on, as far as there are.
+    Steps(i64),
+    /// The state this many seconds after the present one was made, or before if negative.
+    Seconds(i64),
+}
+
+/// How a state is reached from the present one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// By so many undos; none for the present state.
+    Undo(usize),
+    Redo(usize),
+    /// By neither: it is on a branch left by typing after an undo.
+    Branch,
+}
+
+/// A state the text has been in, as far as one author's changes go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UndoState {
+    /// 0 for the text before any change, then higher for each state made later.
+    pub id: u64,
+    /// The state the change was made in.
+    pub parent: u64,
+    /// When it was made, in seconds of Unix time, or `None` for the text before any change.
+    pub time: Option<u64>,
+    pub reach: Reach,
+    /// Whether the buffer would be unmodified in it.
+    pub saved: bool,
+    /// The beginning of what the change put in.
+    pub inserted: String,
+    /// The beginning of what it took out.
+    pub removed: String,
+}
+
+/// How much of a change's text a state tells.
+const TOLD: usize = 80;
 
 /// What a change belongs to, for `History::record`.
 pub(crate) struct Record {
@@ -194,15 +299,25 @@ impl History {
         let state_before = self.state;
         self.state ^= mix(op);
         let stacks = self.stacks.entry(record.author).or_default();
-        stacks.redo.clear();
+        let left = !stacks.redo.is_empty();
+        if left {
+            stacks.abandoned.append(&mut stacks.redo);
+            stacks.abandoned.sort_unstable_by_key(Group::id);
+        }
+        let time = SystemTime::now().duration_since(UNIX_EPOCH);
+        let time = time.map_or(0, |time| time.as_secs());
+        let parent = stacks.now();
         match stacks.undo.last_mut() {
             Some(group) if join => {
                 group.ops.push(op);
                 group.selection_after = record.selection_after;
                 group.state_after = self.state;
+                group.time = time;
             }
             _ => stacks.undo.push(Group {
                 ops: vec![op],
+                parent,
+                time,
                 key: record.key,
                 sealed: false,
                 view: record.view,
@@ -220,7 +335,12 @@ impl History {
             kept -= stacks.undo[forgotten].ops.len();
             forgotten += 1;
         }
-        stacks.undo.drain(..forgotten);
+        if let Some(last) = stacks.undo.drain(..forgotten).next_back() {
+            stacks.base = last.id();
+        }
+        if left || (forgotten > 0 && !stacks.abandoned.is_empty()) {
+            stacks.trim(self.limit);
+        }
 
         self.since_compaction += 1;
         if self.since_compaction > self.limit.min(256) {
@@ -278,6 +398,226 @@ impl History {
             Direction::Redo => stacks.undo.push(group),
         }
         Ok(Some(Reverted { changes, restore }))
+    }
+
+    /// The state of `author`'s that `target` names, or `None` if there is none or the text
+    /// is in it.
+    pub fn state_at(&self, author: &Author, target: UndoTarget) -> Option<u64> {
+        let stacks = self.stacks.get(author)?;
+        let now = stacks.now();
+        let mut states: Vec<(OpId, u64)> = stacks.all().map(|one| (one.id(), one.time)).collect();
+        states.push((stacks.base, 0));
+        states.sort_unstable();
+        let at = states.iter().position(|&(id, _)| id == now)?;
+        let found = match target {
+            UndoTarget::State(id) => states.iter().position(|one| one.0 == id)?,
+            UndoTarget::Steps(steps) => {
+                let last = states.len() - 1;
+                at.saturating_add_signed(isize::try_from(steps).ok()?)
+                    .min(last)
+            }
+            UndoTarget::Seconds(seconds) => {
+                // Before any change there is no time but that of the first one.
+                let from = if at == 0 {
+                    states.get(1)?.1
+                } else {
+                    states[at].1
+                };
+                let until = from.saturating_add_signed(seconds);
+                states.iter().rposition(|one| one.1 <= until)?
+            }
+        };
+        (found != at).then(|| states[found].0)
+    }
+
+    /// Takes the text to a state of `author`'s: undoes what does not lead to it and redoes
+    /// what does, on whichever branch. Undoing goes on from there along that branch, and
+    /// redoing along what was last made on it. `Ok(None)` means there is no such state or
+    /// the text is in it. `Err` is as for [`History::revert`].
+    pub fn travel(
+        &mut self,
+        author: &Author,
+        target: u64,
+        text: &Text,
+    ) -> Result<Option<Reverted>, Author> {
+        let Some(stacks) = self.stacks.get(author) else {
+            return Ok(None);
+        };
+        if target == stacks.now() {
+            return Ok(None);
+        }
+        // The groups that lead to the target, up to the first that is in effect.
+        let groups: HashMap<OpId, &Group> = stacks.all().map(|one| (one.id(), one)).collect();
+        let done = stacks.undo.iter().enumerate();
+        let done: HashMap<OpId, usize> = done.map(|(index, one)| (one.id(), index)).collect();
+        let mut on: Vec<OpId> = Vec::new();
+        let mut at = target;
+        let common = loop {
+            if at == stacks.base {
+                break 0;
+            }
+            if let Some(index) = done.get(&at) {
+                break index + 1;
+            }
+            let Some(group) = groups.get(&at) else {
+                return Ok(None);
+            };
+            on.push(at);
+            at = group.parent;
+        };
+        on.reverse();
+        let ops = |groups: &[&Group]| -> Vec<OpId> {
+            groups
+                .iter()
+                .flat_map(|group| group.ops.iter().copied())
+                .collect()
+        };
+        let off: Vec<&Group> = stacks.undo[common..].iter().collect();
+        let on: Vec<&Group> = on.iter().map(|id| groups[id]).collect();
+        let (state, kept) = match (on.last(), off.first()) {
+            (Some(last), _) => (
+                last.state_after,
+                last.view.zip(last.selection_after.clone()),
+            ),
+            (None, first) => {
+                let first = first.expect("another state than the present one");
+                (
+                    first.state_before,
+                    first.view.zip(first.selection_before.clone()),
+                )
+            }
+        };
+        let (off, on) = (ops(&off), ops(&on));
+        let changes = self.switch(&off, &on, author, text)?;
+
+        let stacks = self.stacks.get_mut(author).expect("looked at above");
+        let mut left = stacks.undo.split_off(common);
+        left.iter_mut().for_each(|group| group.sealed = true);
+        if on.is_empty() {
+            // As undoing so often would leave it.
+            stacks.redo.extend(left.into_iter().rev());
+        } else {
+            let mut rest = mem::take(&mut stacks.redo);
+            let ahead = rest.iter().rposition(|group| group.id() == target);
+            let keep = match ahead {
+                Some(index) if left.is_empty() => rest.drain(..index).collect(),
+                _ => Vec::new(),
+            };
+            stacks.abandoned.append(&mut left);
+            stacks.abandoned.append(&mut rest);
+            stacks.abandoned.sort_unstable_by_key(Group::id);
+            let on: HashSet<OpId> = on.into_iter().collect();
+            let (mut to, others) = mem::take(&mut stacks.abandoned)
+                .into_iter()
+                .partition(|group| on.contains(&group.id()));
+            stacks.abandoned = others;
+            stacks.undo.append(&mut to);
+            stacks.redo = keep;
+            if stacks.redo.is_empty() {
+                // What was last made after it, and after that, and so on.
+                let mut at = target;
+                while let Some(next) = stacks.abandoned.iter().rposition(|one| one.parent == at) {
+                    let group = stacks.abandoned.remove(next);
+                    at = group.id();
+                    stacks.redo.push(group);
+                }
+                stacks.redo.reverse();
+            }
+        }
+        for group in &mut stacks.undo {
+            group.sealed = true;
+        }
+        let restore = kept.filter(|_| self.state == state);
+        Ok(Some(Reverted { changes, restore }))
+    }
+
+    /// The states of `author`'s, in the order they were made.
+    pub fn states(&self, author: &Author, saved: u64, text: &Text) -> Vec<UndoState> {
+        let nothing = Stacks::default();
+        let stacks = self.stacks.get(author).unwrap_or(&nothing);
+        // Which group each change is of, and what each did: kept text, or shown text.
+        let mut states: Vec<UndoState> = Vec::new();
+        let mut by_op: HashMap<OpId, usize> = HashMap::new();
+        let depth = stacks.undo.len();
+        let undo = stacks.undo.iter().enumerate();
+        let undo = undo.map(|(at, group)| (group, Reach::Undo(depth - 1 - at)));
+        let redo = stacks.redo.iter().rev().enumerate();
+        let redo = redo.map(|(at, group)| (group, Reach::Redo(at + 1)));
+        let abandoned = stacks.abandoned.iter().map(|group| (group, Reach::Branch));
+        for (group, reach) in undo.chain(redo).chain(abandoned) {
+            by_op.extend(group.ops.iter().map(|&op| (op, states.len())));
+            states.push(UndoState {
+                id: group.id(),
+                parent: group.parent,
+                time: Some(group.time),
+                reach,
+                saved: false,
+                inserted: String::new(),
+                removed: String::new(),
+            });
+        }
+        let mut at = 0;
+        // Where the piece last told of each ended: pieces with text between are told apart.
+        let mut last: HashMap<(usize, bool), usize> = HashMap::new();
+        for fragment in &self.fragments {
+            let visible = self.is_visible(fragment);
+            let within = at..at + fragment.len;
+            if visible {
+                at += fragment.len;
+            }
+            let group = |part: &Part| by_op.get(&part.0).copied();
+            let inserted = fragment.inserted.as_ref().and_then(group);
+            let deleted: BTreeSet<usize> = fragment.deleted.iter().filter_map(group).collect();
+            let mut tell = |told: &mut String, group: usize, taken: bool| {
+                let before = last.insert((group, taken), at);
+                if before.is_some_and(|before| before < within.start) {
+                    told.push(' ');
+                }
+                let room = TOLD.saturating_sub(told.len());
+                if room == 0 {
+                    return;
+                }
+                match &fragment.hidden {
+                    Some(hidden) => told.extend(hidden.chars().take(room)),
+                    None => {
+                        let end = text.floor_char_boundary(within.end.min(within.start + room));
+                        told.push_str(&text.slice(within.start..end).unwrap_or_default());
+                    }
+                }
+            };
+            // What a group both put in and took out again is no part of what it did.
+            if let Some(group) = inserted.filter(|group| !deleted.contains(group)) {
+                tell(&mut states[group].inserted, group, false);
+            }
+            for group in deleted {
+                if inserted != Some(group) {
+                    tell(&mut states[group].removed, group, true);
+                }
+            }
+        }
+        // The changes in effect in a state are those on the way to it, and others'.
+        let all: HashMap<OpId, &Group> = stacks.all().map(|one| (one.id(), one)).collect();
+        let sign = |group: &Group| group.ops.iter().fold(0, |sign, &op| sign ^ mix(op));
+        let base = (stacks.undo.iter()).fold(self.state, |state, group| state ^ sign(group));
+        states.push(UndoState {
+            id: stacks.base,
+            parent: stacks.base,
+            time: None,
+            reach: Reach::Undo(depth),
+            saved: false,
+            inserted: String::new(),
+            removed: String::new(),
+        });
+        states.sort_unstable_by_key(|state| state.id);
+        let mut signs = HashMap::from([(stacks.base, base)]);
+        for state in &mut states {
+            if let Some(group) = all.get(&state.id) {
+                let sign = signs[&group.parent] ^ sign(group);
+                signs.insert(state.id, sign);
+            }
+            state.saved = signs[&state.id] == saved;
+        }
+        states
     }
 
     /// The command that made what `author` would undo next.
@@ -504,22 +844,38 @@ impl History {
         author: &Author,
         text: &Text,
     ) -> Result<ChangeSet, Author> {
+        match direction {
+            Direction::Undo => self.switch(ops, &[], author, text),
+            Direction::Redo => self.switch(&[], ops, author, text),
+        }
+    }
+
+    /// Switches changes `off` and others `on`, all of them or, if another author's change
+    /// is in the way of one, none.
+    fn switch(
+        &mut self,
+        off: &[OpId],
+        on: &[OpId],
+        author: &Author,
+        text: &Text,
+    ) -> Result<ChangeSet, Author> {
         let author = self.intern(author);
-        if let Some(blocker) = self.blocker(direction, ops, author) {
+        let blocker = self.blocker(Direction::Undo, off, author);
+        let blocker = blocker.or_else(|| self.blocker(Direction::Redo, on, author));
+        if let Some(blocker) = blocker {
             return Err(self.authors[blocker].clone());
         }
-        let active = matches!(direction, Direction::Redo);
         let was_visible: Vec<bool> = self
             .fragments
             .iter()
             .map(|fragment| self.is_visible(fragment))
             .collect();
-        for op in ops {
-            self.ops
-                .get_mut(op)
-                .expect("a grouped change is kept")
-                .active = active;
-            self.state ^= mix(*op);
+        for (ops, active) in [(off, false), (on, true)] {
+            for op in ops {
+                let kept = self.ops.get_mut(op).expect("a grouped change is kept");
+                kept.active = active;
+                self.state ^= mix(*op);
+            }
         }
         let mut fragments = mem::take(&mut self.fragments);
         let mut edits = Vec::new();
@@ -551,7 +907,7 @@ impl History {
         let live: HashSet<OpId> = self
             .stacks
             .values()
-            .flat_map(|stacks| stacks.undo.iter().chain(&stacks.redo))
+            .flat_map(Stacks::all)
             .flat_map(|group| group.ops.iter().copied())
             .collect();
 
@@ -670,6 +1026,46 @@ mod tests {
         assert_eq!(history.undoable(&agent, 1, &text), Ok(1));
         insert(&mut history, &mut text, 1, "!", Author::User(1), None);
         assert_eq!(history.undoable(&agent, 1, &text), Err(Author::User(1)));
+    }
+
+    #[test]
+    fn abandoned_branches_are_forgotten_oldest_first() {
+        let me = Author::User(1);
+        let (mut history, mut text) = (History::new(0, 20), Text::new());
+        for step in 0..2000_u64 {
+            if step % 5 == 4 {
+                for _ in 0..step % 4 {
+                    let undone = history.revert(Direction::Undo, &me, &text).unwrap();
+                    undone.map(|undone| undone.changes.apply(&mut text).unwrap());
+                }
+            }
+            if step % 37 == 0 {
+                let states = history.states(&me, 0, &text);
+                let to = states[usize::try_from(step).unwrap() % states.len()].id;
+                let gone = history.travel(&me, to, &text).unwrap();
+                gone.map(|gone| gone.changes.apply(&mut text).unwrap());
+            }
+            let changes = ChangeSet::insert(text.len() / 2, "x");
+            let record = Record {
+                author: me.clone(),
+                view: None,
+                key: None,
+                command: None,
+                selection_before: None,
+                selection_after: None,
+            };
+            history.record(&changes, &text, record);
+            changes.apply(&mut text).unwrap();
+            let stacks = &history.stacks[&me];
+            assert!(stacks.abandoned.len() <= 40, "step {step}");
+            assert!(history.ops.len() < 200, "step {step}");
+            // Each state listed can be gone to.
+            for state in history.states(&me, 0, &text) {
+                let mut copy = history.clone();
+                let gone = copy.travel(&me, state.id, &text).unwrap();
+                assert_eq!(gone.is_some(), state.reach != Reach::Undo(0), "step {step}");
+            }
+        }
     }
 
     /// Typing and deleting for a long time must not make the history grow.

@@ -99,7 +99,7 @@ or bottom of the window; `z RET`, `z.` and `z-` do so and go to its first charac
 | `gc` | Comment the lines out, or take the comment away |
 | `g?` | Turn each letter thirteen places on (ROT13) |
 | `=` | Indent the lines as the [grammar](syntax.md) says; a buffer without indentation rules is left as it is |
-| `gq` `gw` | Fill paragraphs to the window's width, at most 79 columns; `gw` leaves the cursor where it was. Comment marks are not repeated |
+| `gq` `gw` | Fill paragraphs to the column the setting [`fill-column`](editing.md#filling-paragraphs) says; `gw` leaves the cursor where it was. Comment marks and the indentation of lists are kept |
 | `!` | [Put what a command prints](#lines-through-commands) in place of the lines |
 
 An operator takes what the motion or text object after it covers: `dw`, `c$`, `y3j`,
@@ -127,6 +127,7 @@ awaited, give it up with `ESC`.
 | `&` `g&` | Make the last `:s` again on this line, or on every line |
 | `.` | Make the last change again; a number first replaces its number |
 | `u` `C-r` | Undo and redo. A change and what you typed for it undo as one step |
+| `g-` `g+` | Go to the [state of the text](editing.md#text-you-typed-over) made before this one, or after, even what was undone and typed over; a number first goes so many. `:undolist` lists them |
 | `U` | Put the line changed last back as it was; again undoes that |
 
 A number before `i` `a` `I` `A` types what you type that many times, and before `o` `O`
@@ -177,6 +178,22 @@ of a line that ends inside the block. Columns count characters, so tabs and wide
 characters put a block out of line on screen. There is no block to the lines' ends
 (`$`).
 
+## Several cursors
+
+`M-n` `M-p` `M-'` `C-x c a` `C-x c r` `C-M-n` `C-M-p` `C-x c l` and Alt-click make
+[several cursors](editing.md#several-cursors) in every state. Those that select matches
+go to visual state, so `M-n M-n c` and the new name changes three places. With several
+selections `I` and `A` type before or after each.
+
+Motions, operators, text objects, `x r ~ J p P s S C D Y o O v V`, the insert commands,
+`.` and macros act at every cursor, as one change. Each cursor keeps its own part of what
+a register holds, and pastes it if as many cursors paste; otherwise all the parts are
+pasted, a line each.
+
+`ESC` in insert or visual state keeps the cursors, and in normal state leaves the main
+one. `R`, `:`, `/` and jumps to a mark or a line work at the main one, or leave one
+cursor, and so does typing on the lines of a [block](#blocks) once it is over.
+
 ## Insert and replace state
 
 | Keys | Does |
@@ -208,6 +225,9 @@ every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` give
 | `:write [file]` | `:w` | Save, or write to a file and edit that one from then on |
 | `:update` `:saveas file` | `:up` `:sav` | Save if changed; write to another file |
 | `:wall` | `:wa` | Save every changed file |
+| `:undolist` | `:undol` | List the [states of the text](editing.md#text-you-typed-over), to go to one |
+| `:earlier 3` | `:ea` | Go back so many states, or so long: `:earlier 10s`, `5m`, `2h`, `1d` |
+| `:later 3` | `:lat` | Go on so many states, or so long |
 | `:quit` | `:q` | Close the window, or leave from the last one, [asking about unsaved files](running.md) |
 | `:wq` `:xit` | `:x` | Save and close; `:x` saves only if changed |
 | `:qall` `:wqall` `:xall` | `:qa` `:wqa` `:xa` | Leave, saving first with the last two |
@@ -286,11 +306,16 @@ away. Every delete and copy also goes on the [kill ring](killing.md), which is w
 paste with no register named, and with `"+`, `"*` or `""`. So `p` pastes what Emacs's
 keys killed, and the system clipboard follows the clipboard setting.
 
+[`C-x r s` and `C-x r i`](killing.md#registers) keep and insert text in the same registers,
+and `C-x r y` inserts the block copied or deleted last.
+
 ## Macros
 
 `q` and a name starts recording what you type, and `q` stops. `@` and the name plays it,
 `@@` or `Q` plays the last again, and a number first plays it so often. `@:` runs the
-last command line again. Macros are kept apart from the text registers. Recording and
+last command line again. `C-x (`, `C-x )` and `C-x e` [record and play](editing.md#keyboard-macros)
+too, and `Q` plays the last one, whichever way it was recorded. Macros are kept apart from
+the text registers. Recording and
 `.` hold up to 2048 keys.
 
 ## Windows, the language server and lists

@@ -776,8 +776,8 @@ impl Editor {
         &mut self,
         session: SessionId,
         window: WindowId,
-        line: u64,
-        column: u64,
+        (line, column): (u64, u64),
+        add: bool,
     ) {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
@@ -800,8 +800,10 @@ impl Editor {
         let column = usize::try_from(column).unwrap_or(usize::MAX);
         let at = within.start.saturating_add(column).min(within.end);
         let at = snapshot.text.floor_char_boundary(at);
+        let held = open.buffer.selection(view).filter(|_| add);
+        let selection = held.map_or_else(|| Selection::cursor(at), |held| held.toggled(at));
         open.buffer
-            .set_selection(view, snapshot.version, Selection::cursor(at))
+            .set_selection(view, snapshot.version, selection)
             .expect("it is a place in the text");
     }
 

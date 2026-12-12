@@ -30,6 +30,20 @@ Example:
 (changed-lines "one\ntwo" "one\n2")
 ```
 
+## `fill-lines!`
+
+```scheme
+(fill-lines! cx first last width tab comment)
+```
+
+Break each paragraph of the lines from first to last anew, so that none goes past so many columns, and return what the lines then hold. Comment marks, as paragraph-lines is told of them, quotation marks and the indentation of lists are kept. tab is how many columns a tab takes.
+
+Example:
+
+```scheme
+(fill-lines! cx 0 0 80 8 "//")
+```
+
 ## `join-undo!`
 
 ```scheme
@@ -42,6 +56,20 @@ Example:
 
 ```scheme
 (join-undo! cx #t)
+```
+
+## `paragraph-lines`
+
+```scheme
+(paragraph-lines cx line comment)
+```
+
+Return the first and last line of the paragraph that a line is in, or of the next after blank lines, or #f if there is none. Lines count from zero. A paragraph is ended by a blank line, the start of a list's item, a heading, and a line with other marks before its words: comment is what begins each line of a comment, such as //, or /\* for one whose lines may begin with a star, or an empty string.
+
+Example:
+
+```scheme
+(paragraph-lines cx 0 "//")
 ```
 
 ## `query-replace-matches`
@@ -126,4 +154,46 @@ Example:
 
 ```scheme
 (undo! cx)
+```
+
+## `undo-states!`
+
+```scheme
+(undo-states! cx buffer command)
+```
+
+After the command ends, run another with the command-data "undo-states", the number of the buffer asked about (see buffer-id), and six strings for each state the user's changes have brought its text through, up to the newest 1000, the newest first: the state's number, when it was made in seconds since 1970 ("" for the text before any change), "now" for the present one, "undo 2" or "redo 1" for one so many undos or redoes away and "" for one on another branch, "1" if it is as the file was saved, and the beginnings of the text its change put in and took out.
+
+Example:
+
+```scheme
+(undo-states! cx (buffer-id cx "*scratch*") "undo-history-read")
+```
+
+## `undo-text!`
+
+```scheme
+(undo-text! cx buffer state command)
+```
+
+After the command ends, run another with the command-data "undo-text", the number of a state of a buffer's text, as undo-states! gives it, the number of a line from one, and up to 80 lines of the text in that state from there, about what its change did: each led by a space, by + if the change put it in or by - if the change took it out. If a change of someone else's is in the way of showing it, "blocked" and who come after the number instead.
+
+Example:
+
+```scheme
+(undo-text! cx (buffer-id cx "*scratch*") 0 "undo-history-read")
+```
+
+## `undo-to!`
+
+```scheme
+(undo-to! cx how amount)
+```
+
+After the command's own edits, take the buffer's text to another state that the user's changes have brought it through, those undone and then typed over among them: with "steps", so many states later in the order they were made, or earlier if negative; with "seconds", the state it was in so many seconds after the present one was made, or before; with "state", the one of a number from undo-states!. What others have changed stays. If one of their changes is in the way, the text is left as it is and that is said.
+
+Example:
+
+```scheme
+(undo-to! cx "steps" -1)
 ```

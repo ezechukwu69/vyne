@@ -22,6 +22,9 @@ mod popup;
 
 /// How thick the mark of a change is, in pixels.
 const CHANGE: f32 = 3.;
+/// How much of its colour a bar or underline cursor has that is not the main one.
+const OTHER_CURSORS: f32 = 0.6;
+
 /// How thick a bar or underline cursor is, in pixels.
 const LINE: f32 = 2.;
 
@@ -360,12 +363,13 @@ impl TextArea {
                 };
                 let height = px(metrics.line_height) * (f32::from(weight.unwrap_or(100)) / 100.);
                 let mut at = 0;
-                let stretches: Vec<(usize, Look)> = layout::segments(&row)
+                // Only the main cursor's block is filled.
+                let mut under = row.clone();
+                under.cursors.retain(|cursor| covered && cursor.primary);
+                let stretches: Vec<(usize, Look)> = layout::segments(&under)
                     .into_iter()
                     .map(|segment| {
-                        let faces = segment.faces.into_iter();
-                        let faces = faces.filter(|&face| covered || face != layout::CURSOR);
-                        let mut look = palette.look(faces);
+                        let mut look = palette.look(segment.faces);
                         // A note is not underlined as the text it is about is.
                         look.underline &= row.note.is_none_or(|from| at < from);
                         at += segment.len;
@@ -805,11 +809,21 @@ impl Element for TextArea {
                                 false => x(cursor.range.end),
                             };
                             let colour = rgb(prepared.cursor);
+                            // Beside the main cursor the others are faint, or hollow.
+                            let mut colour = colour;
+                            if prepared.active && !cursor.primary {
+                                colour.a = OTHER_CURSORS;
+                            }
                             // A window without the keyboard shows where the cursor is, hollow.
                             let quad = match (prepared.active, prepared.shape) {
                                 (false, _) => {
                                     outline(block(start, end), colour, BorderStyle::Solid)
                                 }
+                                (true, CursorShape::Block) if !cursor.primary => outline(
+                                    block(start, end),
+                                    rgb(prepared.cursor),
+                                    BorderStyle::Solid,
+                                ),
                                 (true, CursorShape::Block) => fill(block(start, end), colour),
                                 (true, CursorShape::Bar) => {
                                     fill(block(start, start + px(LINE)), colour)
@@ -918,6 +932,7 @@ impl Element for TextArea {
                                                         window: id,
                                                         line: row.number,
                                                         column,
+                                                        add: event.modifiers.alt && !menu,
                                                     },
                                                     cx,
                                                 );

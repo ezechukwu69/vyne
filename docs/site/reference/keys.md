@@ -30,6 +30,20 @@ Example:
 (bind-key-in 'minibuffer "C-j" minibuffer-accept)
 ```
 
+## `define-kbd-macro!`
+
+```scheme
+(define-kbd-macro! name keys)
+```
+
+Make a command of a name that plays keys, written as bind-key reads them, as many times as its argument says. In your init file it keeps a macro for good; name-last-kbd-macro shows the line to put there.
+
+Example:
+
+```scheme
+(define-kbd-macro! "comment-out" "C-a / / SPC C-n")
+```
+
 ## `evil-leader-bind`
 
 ```scheme
@@ -100,6 +114,20 @@ Example:
 (keys-since cx (key-count cx))
 ```
 
+## `offer-key!`
+
+```scheme
+(offer-key! cx key command)
+```
+
+Have the next key typed run the command of a name if it is this key; any other does what it always does, and the offer is over.
+
+Example:
+
+```scheme
+(offer-key! cx "e" "call-last-kbd-macro")
+```
+
 ## `read-key!`
 
 ```scheme
@@ -140,4 +168,18 @@ Example:
 
 ```scheme
 (replaying-keys? cx)
+```
+
+## `run-after-keys!`
+
+```scheme
+(run-after-keys! cx command)
+```
+
+Run the command of a name once the keys this command feeds with feed-keys! have been taken, and all they led to.
+
+Example:
+
+```scheme
+(begin (feed-keys! cx "C-a C-k") (run-after-keys! cx "undo"))
 ```

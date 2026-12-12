@@ -189,18 +189,27 @@ pub(crate) fn typed(context: &mut Context<'_>, c: char) -> Result<bool, CommandE
     Ok(true)
 }
 
-/// The pairs deleting backwards takes whole: those every cursor is within, with
-/// nothing between.
+/// What deleting backwards takes where some cursor is within a pair with nothing
+/// between: both of that, and the character before each of the other cursors.
 pub(crate) fn emptied(context: &Context<'_>, selection: &Selection) -> Option<Vec<Range<usize>>> {
     let all = pairs(&context.pairs);
     let text = context.buffer().text();
-    let within = selection.ranges().iter().map(|range| {
+    let within = |range: &SelectionRange| {
         let at = range.is_cursor().then_some(range.head)?;
         let pair = (before(text, at)?, after(text, at)?);
         all.contains(&pair)
             .then(|| at - pair.0.len_utf8()..at + pair.1.len_utf8())
-    });
-    within.collect()
+    };
+    let found: Vec<_> = selection.ranges().iter().map(within).collect();
+    let each = found.iter().zip(selection.ranges());
+    found.iter().any(Option::is_some).then(|| {
+        each.map(|(pair, range)| match pair {
+            Some(pair) => pair.clone(),
+            None if range.is_cursor() => text.prev_grapheme_boundary(range.head)..range.head,
+            None => range.start()..range.end(),
+        })
+        .collect()
+    })
 }
 
 /// Whether a line broken between these leaves a bracket on each side.

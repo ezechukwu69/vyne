@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 48] = [
+const KEY_PRESS: [&str; 51] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -56,6 +56,9 @@ const KEY_PRESS: [&str; 48] = [
     "snippet-previous-place",
     "apply-server-changes",
     "discard-server-changes",
+    "add-cursor-below",
+    "add-cursor-above",
+    "add-cursor-on-each-line",
 ];
 
 #[test]
@@ -263,6 +266,8 @@ fn run_example(command: &Command) {
             "Recording @",
             "Recorded @",
             "Recovered.",
+            // Which state of the text going through the undo history came to.
+            "State ",
             "Discarded ",
             "Text s",
             // What toggle-relative-line-numbers says it did.
@@ -481,6 +486,18 @@ fn run_example(command: &Command) {
             // Query replace says how many it replaced.
             "Replaced ",
             "Query replacing ",
+            // Registers ask for their name, and say what was kept; so do macros.
+            "Copy to register: ",
+            "Copied to register ",
+            "Insert register: ",
+            "Point to register: ",
+            "Place kept in register ",
+            "Jump to register: ",
+            "Recording a macro",
+            "Macro recorded",
+            // Sorting, with no region.
+            "The mark is not set, so there is no region",
+            "(define-kbd-macro! ",
             // Formatting, linting and their list, in a buffer of no mode with tools.
             "No diagnostic is chosen",
             // The agenda's, with no agenda to take an item from.

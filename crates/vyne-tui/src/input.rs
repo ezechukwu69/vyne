@@ -154,7 +154,10 @@ fn read(events: &Sender<Event>, shared: &Shared, kitty: bool) -> io::Result<()> 
             Raw::Mouse(moved) => {
                 if let Some(pointer) = pointer(&moved) {
                     let at = (usize::from(moved.column), usize::from(moved.row));
-                    for event in mouse.handle(shared, pointer, at.0, at.1) {
+                    for mut event in mouse.handle(shared, pointer, at.0, at.1) {
+                        if let Event::Click { add, .. } = &mut event {
+                            *add = moved.modifiers.contains(KeyModifiers::ALT);
+                        }
                         send(event);
                     }
                 }

@@ -18,6 +18,7 @@ pub mod diff;
 mod editor;
 mod editorconfig;
 mod file;
+mod fill;
 mod fontlock;
 mod format;
 mod git;
@@ -88,6 +89,7 @@ pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
     keep_state_in, size_text, state_directory,
 };
+pub use fill::Filling;
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_groups, regexp_lines};
 pub use format::{
     AskedFormat, Charset, DecodeError, FileFormat, LineEnding, decode, decode_as, encode,
@@ -97,11 +99,11 @@ pub use git::{
     line_changes, lines_bytes,
 };
 pub use hints::{HINT_SETTING, Hint};
-pub use history::Author;
+pub use history::{Author, Reach as UndoReach, UndoState, UndoTarget};
 pub use ignore::{Listing, Pattern, patterns, walk};
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
-pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
+pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing, joined_pieces};
 pub use language::{
     Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Finding,
     Forward, InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated,
@@ -133,7 +135,7 @@ pub use script::{
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
-    find_in,
+    find_in, matching_lines, occurrences, word_around,
 };
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;

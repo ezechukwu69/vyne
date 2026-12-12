@@ -48,8 +48,9 @@ pub fn position(window: &TextWindow) -> String {
         .and_then(|line| line.text.get(..usize::try_from(cursor.column).ok()?))
         .map_or(cursor.column, |before| before.chars().count() as u64);
     let mut shown = format!("{}:{}", cursor.line + 1, column + 1);
-    if window.selections.len() > 1 {
-        shown.push_str(&format!("  {} sel", window.selections.len()));
+    let selected = window.selected.max(window.selections.len() as u64);
+    if selected > 1 {
+        shown.push_str(&format!("  {selected} sel"));
     }
     shown
 }
@@ -348,6 +349,7 @@ mod tests {
             }],
             cursor: Position { line: 2, column: 3 },
             selections: Vec::new(),
+            selected: 0,
             focused: true,
             offset: 0,
             highlights: Vec::new(),
@@ -420,6 +422,10 @@ mod tests {
         };
         window.selections = vec![selected, selected];
         assert_eq!(position(&window), "3:3  2 sel");
+        // Those out of sight count too.
+        window.selected = 7;
+        assert_eq!(position(&window), "3:3  7 sel");
+        window.selected = 0;
         // Off the lines shown there is only the byte to go by.
         window.cursor = Position { line: 0, column: 3 };
         window.selections.clear();

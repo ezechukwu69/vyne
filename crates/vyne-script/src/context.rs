@@ -16,16 +16,19 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
-    Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
-    SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
-    WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in, fold_lines,
-    line_found, reindented, text_around, word_motion,
+    Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
+    Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome,
+    Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId,
+    WordMotion, WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in,
+    fold_lines, joined_pieces, line_found, matching_lines, occurrences, reindented, text_around,
+    word_around, word_motion,
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
+use vyne_core::{ProjectAction, ProjectQuery, Query, Severity, UndoTarget};
 use vyne_syntax::Tree;
+
+use crate::split::Joined;
 
 const ENDED: &str = "this command has ended";
 
@@ -105,7 +108,13 @@ pub(crate) fn candidates(listed: Vec<Vec<String>>) -> Result<Vec<Candidate>, Str
 }
 
 struct Run {
-    call: ScriptCall,
+    call: Arc<ScriptCall>,
+    /// The selection the command acts at, and its marks: the window's, or of one cursor
+    /// of several.
+    chosen: Selection,
+    marked: Option<Selection>,
+    /// Which cursor of how many that is, for one of several.
+    nth: Option<(usize, usize)>,
     edits: Vec<Edit>,
     selection: Option<Selection>,
     mark: Option<Selection>,
@@ -129,8 +138,21 @@ impl Custom for Context {
 
 impl Context {
     pub(crate) fn new(call: ScriptCall) -> Self {
+        let (chosen, marked) = (call.selection.clone(), call.mark.clone());
+        Self::running(Arc::new(call), chosen, marked, None)
+    }
+
+    fn running(
+        call: Arc<ScriptCall>,
+        chosen: Selection,
+        marked: Option<Selection>,
+        nth: Option<(usize, usize)>,
+    ) -> Self {
         Self(Arc::new(Mutex::new(Some(Run {
             call,
+            chosen,
+            marked,
+            nth,
             edits: Vec::new(),
             selection: None,
             mark: None,
@@ -164,6 +186,92 @@ impl Context {
             messages: run.messages,
             actions: run.actions,
             edit_read_only: run.edit_read_only,
+        })
+    }
+
+    /// The command's context once for each cursor, each as if its were the only one.
+    pub(crate) fn split_cursors(self) -> Result<Vec<Context>, String> {
+        self.with(|run| {
+            let ranges = run.chosen.ranges();
+            let marks = run.marked.as_ref().map(Selection::ranges);
+            let marks = marks.filter(|marks| marks.len() == ranges.len());
+            let each = ranges.iter().enumerate().map(|(nth, &range)| {
+                let one = |range| Selection::new(vec![range], 0).expect("one range");
+                let marked = marks.map(|marks| one(marks[nth]));
+                Self::running(
+                    Arc::clone(&run.call),
+                    one(range),
+                    marked,
+                    Some((nth, ranges.len())),
+                )
+            });
+            Ok(each.collect())
+        })
+    }
+
+    /// Does what the command did in each of the contexts it was split into: the edits
+    /// and selections of all of them, with what they killed or copied kept as pieces of
+    /// one kill, and whatever else the main cursor's one did.
+    pub(crate) fn join_cursors(self, parts: Vec<Context>) -> Result<(), String> {
+        let ended = parts.iter().map(|part| {
+            let run = part.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+            run.ok_or_else(|| ENDED.to_owned())
+        });
+        let mut parts = ended.collect::<Result<Vec<Run>, String>>()?;
+        self.with(|run| {
+            let main = run.chosen.primary_index();
+            if parts.len() != run.chosen.ranges().len() {
+                return Err("these are not the contexts of this command's cursors".to_owned());
+            }
+            let edits = parts.iter_mut().map(|part| std::mem::take(&mut part.edits));
+            let joined = Joined::new(edits.collect());
+            let mut ranges = Vec::new();
+            for (nth, part) in parts.iter().enumerate() {
+                let moved = |range: &SelectionRange, of: &dyn Fn(usize) -> usize| {
+                    SelectionRange::new(of(range.anchor), of(range.head))
+                };
+                ranges.push(match &part.selection {
+                    Some(chosen) => moved(&chosen.primary(), &|at| joined.place(nth, at)),
+                    None => moved(&part.chosen.primary(), &|at| joined.after(nth, at)),
+                });
+            }
+            run.selection = Selection::new(ranges, main);
+            let marks = parts.iter().enumerate().map(|(nth, part)| {
+                let mark = part.mark.as_ref()?.primary();
+                Some(SelectionRange::cursor(joined.place(nth, mark.head)))
+            });
+            let marks: Option<Vec<SelectionRange>> = marks.collect();
+            run.mark = marks.and_then(|marks| Selection::new(marks, main));
+            let mut killed: Vec<Option<Action>> = parts.iter_mut().map(take_killed).collect();
+            let like = killed[main]
+                .clone()
+                .or_else(|| killed.iter().flatten().next().cloned());
+            let part = &mut parts[main];
+            run.mark_active = part.mark_active;
+            run.push_mark = part.push_mark;
+            run.edit_read_only |= part.edit_read_only;
+            run.messages.append(&mut part.messages);
+            if let Some(mut action) = like {
+                let pieces = killed.iter_mut().map(|one| match one {
+                    Some(Action::Kill { pieces, .. } | Action::Copy(pieces)) => {
+                        joined_pieces(pieces)
+                    }
+                    _ => String::new(),
+                });
+                let all = pieces.collect();
+                if let Action::Kill { pieces, .. } | Action::Copy(pieces) = &mut action {
+                    *pieces = all;
+                }
+                run.actions.push(action);
+            }
+            for mut action in std::mem::take(&mut part.actions) {
+                if let Action::SetMarker { position, .. } = &mut action {
+                    *position = joined.place(main, *position);
+                }
+                run.actions.push(action);
+            }
+            run.edits.extend(joined.edits);
+            Ok(())
         })
     }
 
@@ -430,6 +538,108 @@ impl Context {
         Ok(found.map(|found| vec![found.start, found.end]))
     }
 
+    pub(crate) fn text_matches(
+        self,
+        text: String,
+        start: isize,
+        end: isize,
+        words: bool,
+        limit: isize,
+    ) -> Result<Vec<Vec<usize>>, String> {
+        let (held, range) = self.with(|run| {
+            let range = range(run, start, end)?;
+            Ok((run.call.snapshot.text.clone(), range))
+        })?;
+        let (last, limit) = (limit < 0, limit.unsigned_abs());
+        // Outside the lock, which a long search is not to hold.
+        let found = occurrences(&held, &text, range, words, last, limit);
+        Ok(found
+            .into_iter()
+            .map(|found| vec![found.start, found.end])
+            .collect())
+    }
+
+    /// The lines of a buffer a regular expression matches, as [number, text, where the matches are].
+    pub(crate) fn matching_lines(
+        self,
+        id: u64,
+        pattern: String,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>, String> {
+        let Some(held) = self.other(id)? else {
+            return Ok(Vec::new());
+        };
+        // Outside the lock, which a long search is not to hold.
+        let found = matching_lines(&held, &pattern, limit)?;
+        let row = |(line, matches): (usize, Vec<Range<usize>>)| {
+            let range = held.line_range(line);
+            let matches: Vec<String> = matches
+                .iter()
+                .map(|one| format!("{} {}", one.start - range.start, one.end - range.start))
+                .collect();
+            let text = held.slice(range).unwrap_or_default();
+            vec![line.to_string(), text, matches.join(" ")]
+        };
+        Ok(found.into_iter().map(row).collect())
+    }
+
+    pub(crate) fn paragraph_lines(
+        self,
+        line: usize,
+        comment: String,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.with(|run| {
+            let filling = Filling {
+                comment: &comment,
+                width: 0,
+                tab: 1,
+            };
+            let found = filling.paragraph(&run.call.snapshot.text, line);
+            Ok(found.map(|(first, last)| vec![first, last]))
+        })
+    }
+
+    /// Fills lines, and returns what they then hold.
+    pub(crate) fn fill_lines(
+        self,
+        first: usize,
+        last: usize,
+        width: usize,
+        tab: usize,
+        comment: String,
+    ) -> Result<String, String> {
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            if first > last || last >= text.line_count() {
+                return Err(format!("there are no lines {first} to {last}"));
+            }
+            let filling = Filling {
+                comment: &comment,
+                width,
+                tab,
+            };
+            let range = text.line_range(first).start..text.line_range(last).end;
+            let held = text.slice(range.clone()).unwrap_or_default();
+            let (mut made, mut at) = (String::new(), 0);
+            for edit in filling.edits(text, first..last + 1) {
+                made.push_str(&held[at..edit.start - range.start]);
+                made.push_str(&edit.text);
+                at = edit.end - range.start;
+                run.edits.push(edit);
+            }
+            made.push_str(&held[at..]);
+            Ok(made)
+        })
+    }
+
+    pub(crate) fn word_at(self, position: isize) -> Result<Option<Vec<usize>>, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            let found = word_around(&run.call.snapshot.text, at);
+            Ok(found.map(|word| vec![word.start, word.end]))
+        })
+    }
+
     pub(crate) fn syntax_grammar(self) -> Result<Option<String>, String> {
         self.with(|run| {
             let tree = run.call.tree.as_ref();
@@ -572,13 +782,13 @@ impl Context {
 
     pub(crate) fn selections(self) -> Result<Vec<Vec<usize>>, String> {
         self.with(|run| {
-            let ranges = run.call.selection.ranges().iter();
+            let ranges = run.chosen.ranges().iter();
             Ok(ranges.map(|r| vec![r.anchor, r.head]).collect())
         })
     }
 
     pub(crate) fn primary_selection(self) -> Result<usize, String> {
-        self.with(|run| Ok(run.call.selection.primary_index()))
+        self.with(|run| Ok(run.chosen.primary_index()))
     }
 
     pub(crate) fn next_grapheme(self, position: isize) -> Result<usize, String> {
@@ -641,7 +851,7 @@ impl Context {
 
     pub(crate) fn mark(self) -> Result<Option<Vec<usize>>, String> {
         self.with(|run| {
-            let mark = run.call.mark.as_ref();
+            let mark = run.marked.as_ref();
             Ok(mark.map(|mark| mark.ranges().iter().map(|range| range.head).collect()))
         })
     }
@@ -735,7 +945,7 @@ impl Context {
             let Some(kill) = run.call.kills.get(unsigned(back)?) else {
                 return Ok(None);
             };
-            let cursors = run.call.selection.ranges().len();
+            let cursors = run.chosen.ranges().len();
             let stored = |piece: &str| {
                 // A prompt's input is one line, however the text gets there.
                 if run.call.prompt.is_some() {
@@ -744,10 +954,10 @@ impl Context {
                     as_stored(piece, run.call.format)
                 }
             };
-            Ok(Some(if kill.len() == cursors {
-                kill.iter().map(|piece| stored(piece)).collect()
-            } else {
-                vec![stored(&kill.join("\n")); cursors]
+            Ok(Some(match run.nth {
+                Some((nth, of)) if kill.len() == of => vec![stored(&kill[nth])],
+                None if kill.len() == cursors => kill.iter().map(|piece| stored(piece)).collect(),
+                _ => vec![stored(&joined_pieces(kill)); cursors],
             }))
         })
     }
@@ -892,6 +1102,18 @@ impl Context {
         self.act(Action::FeedKeys(keys))
     }
 
+    pub(crate) fn run_after_keys(self, command: String) -> Result<(), String> {
+        self.act(Action::AfterKeys(command))
+    }
+
+    pub(crate) fn offer_key(self, key: String, command: String) -> Result<(), String> {
+        let keys = Key::sequence(&key).map_err(|error| error.to_string())?;
+        let [key] = keys[..] else {
+            return Err(format!("{key} is not one key"));
+        };
+        self.act(Action::OfferKey(key, command))
+    }
+
     pub(crate) fn join_undo(self, on: bool) -> Result<(), String> {
         self.act(Action::JoinUndo(on))
     }
@@ -956,6 +1178,35 @@ impl Context {
 
     pub(crate) fn redo(self) -> Result<(), String> {
         self.act(Action::Redo)
+    }
+
+    /// Goes to a state of the text: a state's number, so many states on or back, or so many
+    /// seconds.
+    pub(crate) fn undo_to(self, how: String, amount: isize) -> Result<(), String> {
+        let target = match how.as_str() {
+            "state" => UndoTarget::State(unsigned(amount)? as u64),
+            "steps" => UndoTarget::Steps(amount as i64),
+            "seconds" => UndoTarget::Seconds(amount as i64),
+            _ => return Err(format!("{how} is not \"state\", \"steps\" or \"seconds\"")),
+        };
+        self.act(Action::UndoTo(target))
+    }
+
+    pub(crate) fn undo_states(self, id: isize, then: String) -> Result<(), String> {
+        self.act_on(id, |buffer| {
+            Action::Project(ProjectAction::UndoStates { buffer, then })
+        })
+    }
+
+    pub(crate) fn undo_text(self, id: isize, state: isize, then: String) -> Result<(), String> {
+        let state = unsigned(state)? as u64;
+        self.act_on(id, |buffer| {
+            Action::Project(ProjectAction::UndoText {
+                buffer,
+                state,
+                then,
+            })
+        })
     }
 
     pub(crate) fn recover(self) -> Result<(), String> {
@@ -2722,6 +2973,13 @@ fn cursors_at(positions: Vec<isize>) -> Result<Selection, String> {
 }
 
 /// A position in the text the command was given, between two characters.
+/// What a command killed or copied, taken from what it is to do.
+fn take_killed(run: &mut Run) -> Option<Action> {
+    let killed = |action: &Action| matches!(action, Action::Kill { .. } | Action::Copy(_));
+    let at = run.actions.iter().rposition(killed)?;
+    Some(run.actions.remove(at))
+}
+
 fn position_in(run: &Run, position: isize) -> Result<usize, String> {
     let at = unsigned(position)?;
     let text = &run.call.snapshot.text;

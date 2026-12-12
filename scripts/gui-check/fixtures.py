@@ -607,7 +607,18 @@ def long_lines(wrap):
     return make
 
 
-FIXTURES = {"themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
+def names(base):
+    """A file that uses one name in several places, and columns that line up."""
+    d = base / "names"
+    d.mkdir(parents=True)
+    path = d / "order.rs"
+    write(path, "fn order() {\n    let count = first();\n    let total = count * 2;\n"
+          "    show(count, total);\n}\n\nfn table() {\n    let red   = 1;\n    let green = 2;\n"
+          "    let blue  = 3;\n}\n")
+    return {"file": path, "cwd": d}
+
+
+FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,

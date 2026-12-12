@@ -7,7 +7,7 @@ use std::fmt;
 
 use crate::change::{Assoc, ChangeError, ChangeSet, transform};
 use crate::format::FileFormat;
-use crate::history::{Author, Direction, History, Record};
+use crate::history::{Author, Direction, History, Record, Reverted, UndoState, UndoTarget};
 use crate::selection::Selection;
 use crate::text::Text;
 
@@ -16,7 +16,9 @@ use crate::text::Text;
 pub struct Limits {
     /// How many versions old a transaction's base may be.
     pub versions: usize,
-    /// How many changes each author can undo. The latest group is always kept.
+    /// How many changes each author can undo, and how many are kept beside those on
+    /// branches left by typing after an undo. The latest group is always kept, and so is
+    /// the branch left last.
     pub undo: usize,
 }
 
@@ -405,6 +407,52 @@ impl Buffer {
         self.revert(Direction::Redo, author, view)
     }
 
+    /// The states `author`'s changes have brought the text through, in the order they were
+    /// made, those on branches left by typing after an undo among them.
+    pub fn undo_states(&self, author: &Author) -> Vec<UndoState> {
+        self.history.states(author, self.saved_state, &self.text)
+    }
+
+    /// Takes the text to one of `author`'s states, under the conditions of
+    /// [`Buffer::undo`] for every change on the way: it goes there whole or not at all.
+    /// `Ok(None)` means there is no such state, or the text is in it.
+    pub fn undo_to(
+        &mut self,
+        author: &Author,
+        view: Option<ViewId>,
+        target: UndoTarget,
+    ) -> Result<Option<Applied>, ApplyError> {
+        let Some(id) = self.history.state_at(author, target) else {
+            return Ok(None);
+        };
+        self.check_view(view)?;
+        let reverted = self.history.travel(author, id, &self.text);
+        self.reverted(reverted, view)
+    }
+
+    /// The text as it is in one of `author`'s states and in the one before that, with other
+    /// authors' changes as they are now. The buffer stays as it is.
+    pub fn undo_texts(&self, author: &Author, id: u64) -> Result<Option<[Text; 2]>, ApplyError> {
+        let states = self.undo_states(author);
+        let Some(state) = states.iter().find(|state| state.id == id) else {
+            return Ok(None);
+        };
+        let (mut history, mut text) = (self.history.clone(), self.text.clone());
+        let mut at = |id| {
+            let reverted = history
+                .travel(author, id, &text)
+                .map_err(|by| ApplyError::Blocked { by })?;
+            if let Some(reverted) = reverted {
+                reverted
+                    .changes
+                    .apply(&mut text)
+                    .expect("made for this text");
+            }
+            Ok::<_, ApplyError>(text.clone())
+        };
+        Ok(Some([at(state.parent)?, at(id)?]))
+    }
+
     /// How many calls of [`Buffer::undo`] take back all of `author`'s changes of the
     /// group `key` (see `Transaction::group`), or who is in the way of that.
     pub fn undoable(&self, author: &Author, key: u64) -> Result<usize, Author> {
@@ -422,14 +470,25 @@ impl Buffer {
         author: &Author,
         view: Option<ViewId>,
     ) -> Result<Option<Applied>, ApplyError> {
-        if view.is_some_and(|view| !self.views.contains_key(&view)) {
-            return Err(ApplyError::UnknownView);
+        self.check_view(view)?;
+        let reverted = self.history.revert(direction, author, &self.text);
+        self.reverted(reverted, view)
+    }
+
+    fn check_view(&self, view: Option<ViewId>) -> Result<(), ApplyError> {
+        match view.is_none_or(|view| self.views.contains_key(&view)) {
+            true => Ok(()),
+            false => Err(ApplyError::UnknownView),
         }
-        let reverted = self
-            .history
-            .revert(direction, author, &self.text)
-            .map_err(|by| ApplyError::Blocked { by })?;
-        let Some(reverted) = reverted else {
+    }
+
+    /// Makes the change that the history has carried out.
+    fn reverted(
+        &mut self,
+        reverted: Result<Option<Reverted>, Author>,
+        view: Option<ViewId>,
+    ) -> Result<Option<Applied>, ApplyError> {
+        let Some(reverted) = reverted.map_err(|by| ApplyError::Blocked { by })? else {
             return Ok(None);
         };
         let applied = if reverted.changes.is_empty() {

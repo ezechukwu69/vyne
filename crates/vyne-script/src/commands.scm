@@ -1038,14 +1038,15 @@
                   (nth heads (primary-selection cx))))))
 
 ;; Each pair of positions in order, or #f if there is no region.
+(define (%in-order pair)
+  (list (apply min pair) (apply max pair)))
+
 (define (%region cx)
-  (define (ordered pair)
-    (list (apply min pair) (apply max pair)))
   (define chosen (selections cx))
   (cond
     [(not (equal? (filter (lambda (s) (not (= (car s) (cadr s)))) chosen) '()))
-     (map ordered chosen)]
-    [(mark cx) (map ordered (%paired cx (mark cx)))]
+     (map %in-order chosen)]
+    [(mark cx) (map %in-order (%paired cx (mark cx)))]
     [else #f]))
 
 ;; Ranges in order, with those that overlap made one.
@@ -1234,16 +1235,15 @@
 
 (command-reads-clipboard! "yank")
 
-;; Inserts the kill so many before the latest at every cursor.
-(define (%yank-kill cx back)
-  (define pieces (kill-ring-ref cx back))
+;; Puts a piece at each cursor, in place of what is selected there, marking where each
+;; begins, and leaves the cursors after them.
+(define (%put-pieces! cx pieces)
   (define (place chosen pieces moved starts ends)
     (if (null? chosen)
         (begin
           (push-mark! cx (reverse starts))
           (set-mark-active! cx #f)
-          (%select-at cx (reverse ends))
-          (yanked! cx back))
+          (%select-at cx (reverse ends)))
         (let* ([from (apply min (car chosen))]
                [to (apply max (car chosen))]
                [size (text-size cx (car pieces))]
@@ -1251,9 +1251,14 @@
           (replace! cx from to (car pieces))
           (place (cdr chosen) (cdr pieces) (+ moved (- size (- to from)))
                  (cons start starts) (cons (+ start size) ends)))))
-  (if pieces
-      (place (selections cx) pieces 0 '() '())
-      (message! cx "The kill ring is empty")))
+  (place (selections cx) pieces 0 '() '()))
+
+;; Inserts the kill so many before the latest at every cursor.
+(define (%yank-kill cx back)
+  (define pieces (kill-ring-ref cx back))
+  (cond
+    [pieces (%put-pieces! cx pieces) (yanked! cx back)]
+    [else (message! cx "The kill ring is empty")]))
 
 (define-command "yank" "killing"
   "Insert the latest kill at every cursor, replacing selections, and mark where it begins."
@@ -1520,6 +1525,28 @@
 (define (%lines-between first last)
   (if (> first last) (list) (cons first (%lines-between (+ first 1) last))))
 
+;; Pairs of a first and a last line, in order, with those that share a line as one.
+(define (%merged-lines pairs)
+  (let loop ([left (sort pairs (lambda (a b) (< (car a) (car b))))] [made (list)])
+    (cond
+      [(null? left) (reverse made)]
+      [(and (pair? made) (<= (car (car left)) (cadr (car made))))
+       (loop (cdr left)
+             (cons (list (car (car made)) (max (cadr (car made)) (cadr (car left))))
+                   (cdr made)))]
+      [else (loop (cdr left) (cons (car left) made))])))
+
+;; The lines of the region, as such pairs, or #f without one.
+(define (%region-lines cx)
+  (define region (%region cx))
+  (define (of-range range)
+    (define first (line-at cx (car range)))
+    (define last (line-at cx (cadr range)))
+    ;; A region that ends where a line starts has nothing of that line.
+    (list first
+          (if (and (> last first) (= (cadr range) (line-start cx last))) (- last 1) last)))
+  (and region (%merged-lines (map of-range region))))
+
 ;; The lines a command about comments is for, in order: as many from each cursor as
 ;; the argument says, those of the region, or those of the cursors.
 (define (%comment-lines cx)
@@ -1528,21 +1555,17 @@
   (define selected?
     (or (mark-active? cx)
         (not (null? (filter (lambda (s) (not (= (car s) (cadr s)))) (selections cx))))))
-  (define region (and (not argument) selected? (%region cx)))
-  (define (of-range range)
-    (define first (line-at cx (car range)))
-    (define last (line-at cx (cadr range)))
-    ;; A region that ends where a line starts has nothing of that line.
-    (if (and (> last first) (= (cadr range) (line-start cx last)))
-        (%lines-between first (- last 1))
-        (%lines-between first last)))
+  (define region (and (not argument) selected? (%region-lines cx)))
   (define (from at)
     (define first (line-at cx at))
     (%lines-between first
                     (min (- (line-count cx) 1)
                          (+ first (max 0 (- (or argument 1) 1))))))
   (let loop ([left (sort (apply append
-                                (if region (map of-range region) (map from (%heads cx))))
+                                (if region
+                                    (map (lambda (pair) (%lines-between (car pair) (cadr pair)))
+                                         region)
+                                    (map from (%heads cx))))
                          <)]
              [found (list)])
     (cond

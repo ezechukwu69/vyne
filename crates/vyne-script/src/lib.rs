@@ -30,6 +30,7 @@ mod review_agent;
 mod runtime;
 mod sources;
 mod spell;
+mod split;
 mod style;
 mod suggest;
 mod syntax;

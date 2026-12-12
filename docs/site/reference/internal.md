@@ -2009,6 +2009,20 @@ Example:
 (%in-name? "a")
 ```
 
+## `%in-order`
+
+```scheme
+(%in-order pair)
+```
+
+Return a pair of positions with the earlier one first.
+
+Example:
+
+```scheme
+(%in-order (list 5 2))
+```
+
 ## `%in-project`
 
 ```scheme
@@ -2123,6 +2137,20 @@ Example:
 
 ```scheme
 (%install-wanted-grammars cx)
+```
+
+## `%join-cursors!`
+
+```scheme
+(%join-cursors! cx contexts)
+```
+
+Do what was done in the contexts %split-cursors gave: every edit, as one change, with every selection, what was killed as a piece each, and of the rest what was done in the main selection's. Where two would change the same text, the first does.
+
+Example:
+
+```scheme
+(%join-cursors! cx (%split-cursors cx))
 ```
 
 ## `%joined`
@@ -2669,6 +2697,20 @@ Example:
 
 ```scheme
 (%merged (list (list 2 3) (list 0 1)))
+```
+
+## `%merged-lines`
+
+```scheme
+(%merged-lines pairs)
+```
+
+Return pairs of a first and a last line in order, with those that share a line made one.
+
+Example:
+
+```scheme
+(%merged-lines (list (list 4 6) (list 0 2) (list 2 3)))
 ```
 
 ## `%mode-choices`
@@ -3945,6 +3987,20 @@ Example:
 (%prompt-source! cx "Colour: " "pick-colour" 1)
 ```
 
+## `%put-pieces!`
+
+```scheme
+(%put-pieces! cx pieces)
+```
+
+Put a piece of text in place of what is selected at each cursor, with the marks where the pieces begin and the cursors after them. There are as many pieces as cursors.
+
+Example:
+
+```scheme
+(%put-pieces! cx (list "one"))
+```
+
 ## `%read-arguments`
 
 ```scheme
@@ -4055,6 +4111,20 @@ Example:
 
 ```scheme
 (%region cx)
+```
+
+## `%region-lines`
+
+```scheme
+(%region-lines cx)
+```
+
+Return the lines of the region as pairs of a first and a last line, or #f if there is none. A line that the region ends at the start of is not one of them.
+
+Example:
+
+```scheme
+(%region-lines cx)
 ```
 
 ## `%reload-count`
@@ -4784,6 +4854,20 @@ Example:
 
 ```scheme
 (%spell-suggest "en_US" "quik")
+```
+
+## `%split-cursors`
+
+```scheme
+(%split-cursors cx)
+```
+
+Return a context for each selection, in order, in which it is the only one: for running a command written for one cursor at every cursor. %join-cursors! does what was done in them.
+
+Example:
+
+```scheme
+(length (%split-cursors cx))
 ```
 
 ## `%stretches`

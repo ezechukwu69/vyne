@@ -871,7 +871,16 @@ impl Editor {
                 match state.and_then(|state| self.completion_place(state)) {
                     Some(place) => self.begin_completion(session, place, None, effects),
                     None => {
-                        let text = "Nothing can be completed here".to_owned();
+                        let state = state.filter(|state| state.prompt.is_none());
+                        let open = state.and_then(|state| {
+                            let open = self.buffers.get(&state.window.buffer)?;
+                            open.buffer.selection(state.window.view)
+                        });
+                        let text = match open.map_or(0, |selection| selection.ranges().len()) {
+                            0 | 1 => "Nothing can be completed here",
+                            _ => "Completion works at one cursor: C-g leaves only the main one",
+                        };
+                        let text = text.to_owned();
                         effects.push(Effect::Message { session, text });
                     }
                 }

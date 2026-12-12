@@ -310,6 +310,7 @@ impl Element for TerminalArea {
                             window: id,
                             line: row,
                             column: col,
+                            add: false,
                         },
                         cx,
                     );

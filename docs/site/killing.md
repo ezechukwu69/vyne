@@ -38,6 +38,40 @@ the start of the line, and `M-3 M-d` three words.
 `C-y` inserts the latest kill. Straight afterwards, `M-y` replaces it with the one before,
 and again to go further back.
 
+## Rectangles
+
+A rectangle is the columns between the mark and the cursor, on every line from one to the
+other. Put the mark at one corner with `C-SPC`, move to the opposite one, and press:
+
+| Press | To |
+|---|---|
+| `C-x r k` | Remove the rectangle and keep it |
+| `C-x r M-w` | Keep it without removing it |
+| `C-x r y` | Insert the one kept, with its corner at the cursor |
+| `C-x r d` | Remove it without keeping it |
+| `C-x r o` | Put blanks there, moving what is there to the right |
+| `C-x r c` | Put blanks over it |
+| `C-x r t` | Put a text you type on every line in its place; with both corners in one column, insert it there |
+
+`C-x r y` makes the lines and the blanks that are wanting. The rectangle kept is apart from
+the kills, and a block copied or deleted in [Evil](evil.md) is kept as one too. Columns
+count characters, so a tab or a wide character before the rectangle puts it out of line.
+
+## Registers
+
+A register holds a text or a place under one character, for as long as Vyne runs.
+
+| Press | To |
+|---|---|
+| `C-x r s a` | Keep the region in register `a`; after `C-u`, remove it from the buffer too |
+| `C-x r i a` | Insert what register `a` holds |
+| `C-x r SPC a` | Keep the cursor's place in register `a` |
+| `C-x r j a` | Go back to that place, in whichever buffer it is |
+
+With several cursors a register keeps what each took, and as many cursors each get their
+own back. They are the registers [Evil](evil.md#registers) uses. If the buffer of a place
+was closed, its file is opened again at the line the place was on when it was kept.
+
 ## Choosing a kill
 
 After anything but a yank, `M-y` lists all the kills, the latest first, as `M-x

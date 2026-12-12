@@ -40,6 +40,7 @@ the code and output behind them.
 | [0033](0033-markdown-live.md) | Markdown is drawn as it reads while it is edited, by concealed ranges the server computes | Accepted |
 | [0034](0034-markdown-notes.md) | Notes are a folder of Markdown files with Obsidian's links, indexed in Vyne's state; tables stay drawn while edited | Accepted |
 | [0035](0035-agenda.md) | Headings carry Org's states and dates in notes and Org files, and an agenda lists them by day | Accepted |
+| [0036](0036-undo-branches.md) | Text typed over after an undo stays on a branch of its author's history | Accepted |
 
 ## Reproducing the evidence
 

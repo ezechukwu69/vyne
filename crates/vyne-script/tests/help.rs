@@ -221,6 +221,7 @@ fn a_click_on_a_link_follows_it_as_return_does() {
             window: window.id,
             line,
             column,
+            add: false,
         });
         s.settle();
     };

@@ -19,6 +19,7 @@ use crate::editor::{BufferId, Program, SessionId, TabAction};
 use crate::editor::{WindowAction, WindowState, WorkspaceAction, WorkspaceState};
 use crate::format::FileFormat;
 use crate::git::{Comparison, GitFile};
+use crate::history::UndoTarget;
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
@@ -253,6 +254,8 @@ pub enum Action {
     Undo,
     /// Redo the change the user last undid in the buffer.
     Redo,
+    /// Go to a state the user's changes have brought the buffer's text through.
+    UndoTo(UndoTarget),
     /// End the session's connection.
     Disconnect(Leave),
     /// Ask for a Vyne Board window, on a project if one is named.
@@ -428,6 +431,11 @@ pub enum Action {
         read_only: Option<bool>,
         major: Option<String>,
     },
+    /// Run this command once the keys fed with it have been taken.
+    AfterKeys(String),
+    /// Have the next key typed run this command if it is this one, and otherwise do what
+    /// it always does.
+    OfferKey(Key, String),
     /// Take these keys, after the command, as if they were typed.
     FeedKeys(Vec<Key>),
     /// From this command on, have what changes the buffer undone as one step, or

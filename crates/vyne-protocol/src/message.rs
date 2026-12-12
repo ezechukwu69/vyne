@@ -153,7 +153,15 @@ pub enum Request {
     /// from zero and `column` is in bytes of UTF-8 from the start of the line, as
     /// [`Position`] has them; both are held to the text. Ignored for a window no
     /// longer there, or while a prompt has the keyboard.
-    Click { window: u64, line: u64, column: u64 },
+    Click {
+        window: u64,
+        line: u64,
+        column: u64,
+        /// Whether the place is given a cursor beside those there are, or has the one
+        /// on it taken away.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        add: bool,
+    },
     /// What the mouse did over the cells of a terminal window after a [`Request::Click`]
     /// in it: drags and the release of the button, and moves with no button held. The
     /// program is told only of what it asked for; otherwise it is ignored.
@@ -919,6 +927,10 @@ pub struct TextWindow {
     /// The selections that reach into `lines`, in order. Past a limit, later ones
     /// are left out.
     pub selections: Vec<Selected>,
+    /// How many selections there are in all, shown or not. Zero from a server that
+    /// does not say.
+    #[serde(default)]
+    pub selected: u64,
     /// Whether this is the window with the focus.
     #[serde(default)]
     pub focused: bool,

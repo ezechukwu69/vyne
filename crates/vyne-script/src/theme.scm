@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 (define (set-setting-for! where name value)
@@ -249,6 +249,8 @@
 (define-setting 'indent-unit "    ")
 ;; How many columns apart tab stops are.
 (define-setting 'tab-width 8)
+;; The column that filling keeps lines within.
+(define-setting 'fill-column 80)
 ;; The characters typed in pairs, two by two, and whether lines are indented around
 ;; brackets and where a grammar has no rules.
 (define-setting 'auto-pairs "()[]{}\"\"")
@@ -704,6 +706,8 @@
                    "What one step of indentation is made of: spaces, as many as are written, or a tab. With spaces, TAB inserts them rather than a tab. A file's .editorconfig counts before what is set for its mode.")
 (document-setting! 'tab-width
                    "How many columns apart tab stops are, from 1 to 16, which is how wide a tab is shown. A file's .editorconfig counts before what is set for its mode.")
+(document-setting! 'fill-column
+                   "The column no line is to go past when fill-paragraph, or gq in Evil, breaks the lines of a paragraph anew, from 1 to 1000. It can differ by mode or buffer.")
 (document-setting! 'comment-string
                    "How a comment is written, with %s for what it holds, such as \"// %s\" or \"/* %s */\": what toggle-comment adds and takes away. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
 (document-setting! 'wrap

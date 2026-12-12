@@ -1,0 +1,24 @@
+ *scratch* ×   order.rs ●   *undo history* ×
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Undo history  order.rs  ·  4 states
+
+                                                  │
+  ●   just now  now            + c                │    afn order() {
+      just now  other branch   + b                │  −     let count = first();
+      just now  undo 1         + a                │  +  b   let count = first();
+      before    undo 2  saved  the text as it was │        let total = count * 2;
+                                                  │        show(count, total);
+                                                  │    }
+                                                  │
+                                                  │    fn table() {
+                                                  │        let red   = 1;
+                                                  │        let green = 2;
+                                                  │        let blue  = 3;
+                                                  │    }
+                                                  │
+                                                  │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+   RET   take  g   read again  q   leave as it was                           4 states  Undo history
+ *undo history*                                                         1:1  Undo history  UTF-8 LF
+

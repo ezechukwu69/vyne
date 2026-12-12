@@ -70,10 +70,72 @@ Limits:
 
 A window can have several selections at once. Selections that overlap are merged, and
 all of them move correctly when text changes elsewhere, including changes made by other
-people.
+people. The status line says how many there are (`3 sel`). The main one, which the window
+follows, is drawn solid and the others hollow or fainter.
+
+To change a name in three places: put the cursor on it, press `M-n` twice, and type the
+new one.
+
+| Keys | Does |
+|---|---|
+| `M-n` | Select the word at the cursor and the next place that has it; again for one more |
+| `M-p` | The same, going back |
+| `M-'` | Leave out the one selected last, and take the next |
+| `C-x c a` | Every place in the buffer that has it |
+| `C-x c r` | Ask for a text, and select it everywhere in the region, or in the buffer |
+| `C-M-n` `C-M-p` | Add a cursor on the line below, or above, in the same column |
+| `C-x c l` | A cursor on every line of the region |
+| Alt-click | Add a cursor, or take away the one there |
+| `C-g` | Back to the main cursor alone |
+
+With something selected, `M-n`, `M-p` and `C-x c a` look for that text. A whole word is
+found only as a whole word, and capitals count. The search goes round the end of the
+buffer. At most 10,000 places are selected at once.
+
+Typing, deleting, new lines, indentation, pairs, comments, killing, yanking, changing
+case and moving all act at every cursor, and one undo takes back what they did
+everywhere. Cursors that come to the same place become one. Moving to a place that is
+the same for all of them, such as the start of the buffer, a searched match or a line
+number, leaves one cursor. Completion and renaming work at one cursor only; asked for
+with several, completion says so.
 
 Each cursor has its own mark, and keeps its own piece of what is killed: see
 [killing and yanking](killing.md).
+
+## Keyboard macros
+
+`C-x (` starts recording the keys you type and `C-x )` stops. `C-x e` plays them, and then
+`e` alone plays them again for as long as you press nothing else. `C-u 10 C-x e` plays them
+ten times, at most 1,000. `C-x e` while recording stops and plays at once.
+
+`C-x C-k n` makes a command of the macro under a name you type, to run with `M-x` or bind.
+It says the line that keeps it in your `init.scm`:
+
+```scheme
+(define-kbd-macro! "end-with-semicolon" "C-e ; C-n")
+```
+
+A macro is what was typed, not what it did: it does not stop by itself where a search finds
+nothing. Up to 2,048 keys are recorded; the mouse and text pasted by the system are not.
+Evil's `q`, `@` and `Q` share the last macro with these keys.
+
+## Filling paragraphs
+
+`M-q` (`fill-paragraph`) breaks the lines of the paragraph at the cursor anew, so that none
+goes past the column the setting `fill-column` says, 80 unless you change it. With text
+selected it does so to every paragraph of those lines.
+
+Comment marks (`//`, `///`, `#`, `;;` and the `*` of a block comment), quotation marks and
+the indentation of a list's items are kept on every line. Headings, tables and fenced code
+in Markdown are left alone. In code only comments, and strings over several lines, are
+filled; to fill other lines, select them.
+
+`(set-setting-for! (list 'mode 'git-commit-mode) 'fill-column 72)` gives one mode its own.
+
+## Sorting lines
+
+`M-x sort-lines` puts the lines of the region in order, by their characters; `C-u` first
+turns the order round.
 
 ## Brackets and quotes in pairs
 
@@ -122,8 +184,32 @@ can undo yours. Changes in other places never get in the way.
 
 Redo works the same way: it is refused if someone has since changed the same place.
 
+### Text you typed over
+
+When you undo and then type something else, `undo-redo` can no longer bring back what you
+undid. Vyne keeps it all the same, as another branch of your history.
+
+- `M-_` goes to the state the text was in before this one was made, and `M-+` on again.
+  They follow the order you made the states in, whichever branch each is on, so pressing
+  `M-_` goes through everything the text has been. A number first goes so many states.
+- `C-x U` lists the states, the newest first: when each was made, how undo reaches it
+  (`undo 2`, `redo 1`, `other branch`), and what its change took out and put in. The one you
+  are in is marked `●`, and one that is as the file was saved says so. Beside the list is
+  the text about the change of the state at the cursor. `n` and `p` (or `j` and
+  `k`) move in the list. `RET` takes the text there, `g` reads the list again, and `q`
+  leaves the text as it is.
+
+Plain undo and redo work as before from wherever you go: undo goes back along that branch,
+and redo forward along it. A state that is what was saved leaves the buffer unmodified, on
+every branch.
+
+Only your own changes go back and forth. What others have done stays, and if a change of
+theirs is in the way, the text stays where it is and you are told whose.
+
 Limits:
 
 - Undo does not skip a refused change to reach your older ones.
-- Each author's history holds 10,000 changes.
+- Each author's history holds 10,000 changes, and beside them 10,000 on branches that undo
+  does not reach. Beyond that the oldest branch is forgotten, but never the one left last.
+- The history lasts until the buffer is closed. The list shows the newest 1,000 states.
 - An agent's changes are undone only on request, separately from yours.
