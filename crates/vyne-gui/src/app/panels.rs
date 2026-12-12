@@ -1117,10 +1117,10 @@ impl Drawing<'_> {
         let palette = self.palette;
         let columns = grid.columns.iter().map(|column| {
             let entries = column.iter().map(|hint| {
-                let colour = if hint.command.is_some() {
-                    palette.text()
-                } else {
+                let colour = if menu::prefix(hint) {
                     palette.foreground("keyword")
+                } else {
+                    palette.text()
                 };
                 div()
                     .flex()

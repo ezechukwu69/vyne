@@ -1223,8 +1223,14 @@
 (%document! "%command-menu"
             "internal"
             "cx"
-            "Return the candidates M-x offers: the commands chosen lately first."
+            "Return the candidates M-x offers: the commands chosen lately first, those of what is off last."
             "(%command-menu cx)")
+
+(%document! "%off?"
+            "internal"
+            "cx command"
+            "Return whether a command, given as command-list gives it, is of a way of editing that is off."
+            "(%off? cx (list \"evil-comment\" \"Comment.\"))")
 
 (%document! "%scale-text!"
             "internal"

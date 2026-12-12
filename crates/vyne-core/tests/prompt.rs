@@ -1131,9 +1131,19 @@ fn what_can_follow_a_prefix_is_told() {
     // More keys are wanted after this one.
     assert_eq!(of("8"), Some(&None));
     assert_eq!(of("C-f"), None);
-    let mut sorted = follows.clone();
-    sorted.sort_by_key(|(key, _)| Key::sequence(key).unwrap());
-    assert_eq!(follows, sorted);
+    // Letters come before digits, and those before punctuation; letters with Meta
+    // follow the other letters.
+    for keys in ["C-x (", "C-x b", "C-x C-z", "C-x M-a"] {
+        e.keymap_mut().bind(keys, "undo").unwrap();
+    }
+    let keys: Vec<String> = told(&e).into_iter().map(|(key, _)| key).collect();
+    let at = |key: &str| keys.iter().position(|k| k == key).expect(key);
+    assert!(at("b") < at("C-s") && at("C-s") < at("C-z"), "{keys:?}");
+    assert!(at("C-z") < at("M-a") && at("M-a") < at("8"), "{keys:?}");
+    assert!(at("8") < at("("), "{keys:?}");
+    // A prefix given a name is told it.
+    e.keymap_mut().bind("C-x 8", "+symbols").unwrap();
+    assert!(told(&e).contains(&("8".to_owned(), Some("+symbols".to_owned()))));
     press(&mut e, A, "8");
     assert_eq!(told(&e), [("a".to_owned(), Some("undo".to_owned()))]);
     press(&mut e, A, "a");

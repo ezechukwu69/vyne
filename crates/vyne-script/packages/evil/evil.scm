@@ -2869,6 +2869,20 @@
 (define (%evil-bind-led keys command)
   (for-each (lambda (state) (bind-key-in state keys command)) %evil-leader-states))
 
+;; What the key hints call the leader and the groups of the keys under it.
+(define %evil-leader-groups
+  (list (list "" "+leader") (list "b" "+buffers") (list "c" "+code") (list "f" "+files")
+        (list "g" "+changes") (list "h" "+help") (list "p" "+project") (list "q" "+quit")
+        (list "w" "+windows")))
+
+(define (%evil-name-leader)
+  (for-each (lambda (group)
+              (define keys (if (equal? (car group) "")
+                               %evil-leader-at
+                               (string-append %evil-leader-at " " (car group))))
+              (%evil-bind-led keys (cadr group)))
+            %evil-leader-groups))
+
 (define (%evil-bind-default default)
   (%evil-bind-led (string-append %evil-leader-at " " (car default)) (cadr default)))
 
@@ -2894,7 +2908,8 @@
     (set! %evil-leader-at leader)
     (set! %evil-leader-mapped #f)
     (%evil-free-key leader)
-    (for-each %evil-bind-default %evil-leader-kept)))
+    (for-each %evil-bind-default %evil-leader-kept)
+    (%evil-name-leader)))
 
 (%document! "evil-leader-bind"
             "keys"
@@ -2910,7 +2925,9 @@
   (set! %evil-leader-kept (filter apart? %evil-leader-kept))
   (set! %evil-leader-mapped #t)
   (%evil-free-key %evil-leader-at)
-  (%evil-bind-led (string-append %evil-leader-at " " keys) command))
+  (%evil-bind-led (string-append %evil-leader-at " " keys) command)
+  ;; Freeing the leader took its name away.
+  (%evil-name-leader))
 
 (%document! "evil-local-leader-bind"
             "keys"
@@ -2923,6 +2940,7 @@
   (define leader (setting 'evil-local-leader))
   ;; A state's keys come before a mode's, so no state may hold the key.
   (%evil-free-key leader)
+  (bind-key-in mode leader "+local leader")
   (bind-key-in mode (string-append leader " " keys) command))
 
 ;;; Programs, :global, :normal, the argument list and the command-line window
@@ -4764,6 +4782,16 @@
 ;; Elsewhere Space is the leader key.
 (bind-key-in "evil-operator-mode" "SPC" "evil-forward-char")
 (for-each %evil-bind-default %evil-leader-defaults)
+(%evil-name-leader)
+
+;; What the key hints call the other prefixes of Vim's keys.
+(for-each
+ (lambda (state)
+   (for-each (lambda (named) (bind-key-in state (car named) (cadr named)))
+             (list (list "g" "+go") (list "g r" "+code") (list "z" "+view")
+                   (list "Z" "+quit") (list "[" "+previous") (list "]" "+next")
+                   (list "C-w" "+window"))))
+ (list "evil-normal-mode" "evil-visual-mode" "evil-motion-mode" "evil-operator-mode"))
 
 ;; In visual state these take what is selected.
 (for-each (lambda (binding) (bind-key-in "evil-visual-mode" (car binding) (cadr binding)))

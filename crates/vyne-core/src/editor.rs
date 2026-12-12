@@ -2282,8 +2282,10 @@ impl Editor {
     }
 
     /// What can follow the keys a session has typed of a sequence not yet complete,
-    /// by the next key, in the keys' order: the command each would run, or `None` if
-    /// more keys would still be wanted. Empty without such keys.
+    /// by the next key: letters first, then digits, keys that have names, and
+    /// punctuation. Each has the command it would run, or if more keys would still be
+    /// wanted, the prefix's `+name` if it was given one and `None` if not. Empty
+    /// without such keys.
     pub fn continuations(&self, session: SessionId) -> Vec<(Key, Option<&str>)> {
         let Some(state) = self.sessions.get(&session) else {
             return Vec::new();
@@ -2295,7 +2297,8 @@ impl Editor {
         }
         let mut found = BTreeMap::new();
         let open = self.buffers.get(&state.window.buffer);
-        for map in keymaps_for(state, open, &self.keymaps, &self.keymap) {
+        let maps: Vec<&Keymap> = keymaps_for(state, open, &self.keymaps, &self.keymap).collect();
+        for map in &maps {
             for (sequence, command) in map.bindings() {
                 let Some(rest) = sequence.strip_prefix(typed) else {
                     continue;
@@ -2308,7 +2311,19 @@ impl Editor {
                 found.entry(next).or_insert(command);
             }
         }
-        found.into_iter().collect()
+        let mut sequence = typed.to_vec();
+        let mut found: Vec<_> = found
+            .into_iter()
+            .map(|(key, command)| {
+                sequence.push(key);
+                let command =
+                    command.or_else(|| maps.iter().find_map(|map| map.prefix_name(&sequence)));
+                sequence.pop();
+                (key, command)
+            })
+            .collect();
+        found.sort_by_key(|&(key, _)| hint_order(key));
+        found
     }
 
     /// Takes in an event and returns what the outside world now has to do. Events
@@ -7339,6 +7354,20 @@ fn keymaps_for<'a>(
         .chain([global])
 }
 
+/// Where a key comes among the hints: those most often looked for first, so that a
+/// small screen shows them. A letter's plain key, then with Control; letters with
+/// Meta, which are seldom wanted, come after all of those.
+fn hint_order(key: Key) -> (u8, char, bool, Key) {
+    let (class, letter) = match key.code {
+        KeyCode::Char(c) if c.is_alphabetic() => (u8::from(key.meta), c),
+        KeyCode::Char(c) if c.is_numeric() => (2, c),
+        KeyCode::Char(c) if c != ' ' => (4, c),
+        _ => (3, ' '),
+    };
+    let lower = letter.to_lowercase().next().unwrap_or(letter);
+    (class, lower, letter != lower, key)
+}
+
 /// The settings of a buffer, as a script is given them.
 fn owned(settings: BTreeMap<&str, &Setting>) -> Vec<(String, Setting)> {
     let settings = settings.into_iter();
@@ -7346,7 +7375,7 @@ fn owned(settings: BTreeMap<&str, &Setting>) -> Vec<(String, Setting)> {
     settings.collect()
 }
 
-/// The commands, with the keys that run them: those of `keymaps`, of which an earlier
+/// The commands, but the internal ones, with the keys that run them: those of `keymaps`, of which an earlier
 /// one takes a sequence from the later ones. Those a script may offer a user come
 /// first, apart from the rest.
 fn offered<'a>(
@@ -7367,8 +7396,9 @@ fn offered<'a>(
         }
         taken.extend(ours);
     }
-    let (offered, others): (Vec<_>, Vec<_>) =
-        registry.iter().partition(|command| command.interactive);
+    // A name beginning with % is for code alone: no list or completion has it.
+    let listed = registry.iter().filter(|c| !c.name.starts_with('%'));
+    let (offered, others): (Vec<_>, Vec<_>) = listed.partition(|command| command.interactive);
     let mut told = |commands: Vec<&Command>| {
         commands
             .into_iter()

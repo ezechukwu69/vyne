@@ -111,6 +111,7 @@ impl Editor {
             Named::Face => all(self.style.face_names(), "face"),
             Named::Command => {
                 let names = self.registry.iter().map(|command| command.name.clone());
+                let names = names.filter(|name| !name.starts_with('%'));
                 all(names.collect(), "command")
             }
             Named::Mode => {

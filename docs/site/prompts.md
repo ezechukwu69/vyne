@@ -17,11 +17,14 @@ Some commands ask for something at the bottom of the window, most with a list to
 `M-g g` has no list: type the answer and press `RET`. The command-line client counts its
 matches as `[0/0]`.
 
+`M-x` does not list Vyne's internal commands, whose names begin with `%`. While
+[Evil](evil.md) is off, its commands come after the others.
+
 ## Choosing
 
 Type to narrow the list. Words separated by spaces may come in any order: `buf sw` finds
 `switch-to-buffer`. A word typed without capitals matches capitals too. The count shows
-which match is selected and how many there are.
+which match is selected and how many there are. If nothing matches, `RET` says so.
 
 When a file prompt's input ends in `/`, nothing is selected: `RET` opens that directory
 itself, as a [listing](dired.md) or in the [explorer](explorer.md), and the count starts

@@ -119,6 +119,9 @@ back text that was undone and typed over, and `C-x U` lists every state. The tab
   Suspect: `crates/vyne-client/src/menu.rs:115`.
 - In the terminal, `RET` on something with no match does nothing you can see; the words go only to `*messages*`.
 
+**Since then** (2026-12-12): fixed. `M-x` offers no `%` command and lists those of an off Evil last, every shipped prefix has a
+name in the key hints, which show letters first, and the terminal says `[No match]` beside the prompt.
+
 ### 10. A new file does not show up where you made it
 
 - **Steps:** have a folder open in dired and in the explorer; press `a` in the explorer and name a file.

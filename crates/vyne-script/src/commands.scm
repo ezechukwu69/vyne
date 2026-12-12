@@ -365,7 +365,14 @@
         (car (cdr command))))
   (list name note "command" (if (null? keys) "" (car keys))))
 
-;; The commands there are, those chosen lately first.
+;; Whether a command is of a way of editing that is off. Its switch is not.
+(define (%off? cx command)
+  (and (not (setting 'evil))
+       (equal? (command-category cx (car command)) "evil")
+       (not (equal? (car command) "evil-mode"))))
+
+;; The commands there are, those chosen lately first, and those of what is off last,
+;; so that what is typed finds them after the others.
 (define (%command-menu cx)
   (define commands (command-list cx))
   (define chosen
@@ -375,10 +382,12 @@
             (map (lambda (name) (assoc name commands)) chosen)))
   (define rest
     (filter (lambda (command) (not (member (car command) chosen))) commands))
-  (map (lambda (command) (%annotated cx command)) (append recent rest)))
+  (define on (filter (lambda (command) (not (%off? cx command))) rest))
+  (define off (filter (lambda (command) (%off? cx command)) rest))
+  (map (lambda (command) (%annotated cx command)) (append recent on off)))
 
 (define-command "execute-extended-command" "commands"
-  "Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first."
+  "Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last."
   "M-x"
   (lambda (cx)
     (define chosen (prompt-answer cx))
@@ -386,6 +395,20 @@
         (run-command! cx chosen)
         (prompt! cx "M-x " "execute-extended-command" (%command-menu cx)))))
 (bind-key "M-x" "execute-extended-command")
+
+;; What the key hints call the prefixes: a key bound to a name after a + runs
+;; nothing. Those of Evil and of the start screen are named where they are bound.
+(for-each
+ (lambda (named) (bind-key (car named) (cadr named)))
+ (list (list "C-c" "+tools") (list "C-c @" "+folding") (list "C-c a" "+agent")
+       (list "C-c b" "+board") (list "C-c c" "+code") (list "C-c d" "+debug")
+       (list "C-c n" "+notes") (list "C-h" "+help") (list "C-x" "+files and windows")
+       (list "C-x 4" "+other window") (list "C-x C-k" "+macros") (list "C-x c" "+cursors")
+       (list "C-x p" "+project") (list "C-x r" "+registers, rectangles")
+       (list "C-x t" "+workspaces") (list "C-x v" "+version control")
+       (list "C-x w" "+tabs and popups") (list "C-x x" "+buffer") (list "M-g" "+go to")
+       (list "M-s" "+search") (list "M-s a" "+select around")
+       (list "M-s i" "+select inside")))
 
 ;; Evaluating Scheme as the editor runs (docs/features/configuration.md).
 

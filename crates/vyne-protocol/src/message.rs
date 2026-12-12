@@ -588,7 +588,8 @@ pub struct MenuEntry {
 pub struct KeyHint {
     /// Written as keys are in requests.
     pub key: String,
-    /// The command it would run, or none if more keys would still be wanted.
+    /// The command it would run. If more keys would still be wanted, the prefix's
+    /// name after a `+`, or none if it has no name.
     pub command: Option<String>,
 }
 

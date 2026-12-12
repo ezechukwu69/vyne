@@ -868,3 +868,37 @@ fn the_messages_are_shown_and_buffers_gone_through_in_order() {
     );
     assert_eq!(name(&s), "*messages*");
 }
+
+/// The prefixes of a server's keymaps, those of modes and packages included, that
+/// the key hints would call only "more keys…".
+fn unnamed_prefixes(s: &Server) -> Vec<String> {
+    let global = s.editor.keymap();
+    let mut unnamed = std::collections::BTreeSet::new();
+    for (mode, map) in std::iter::once(("global", global)).chain(s.editor.keymaps()) {
+        for (sequence, _) in map.bindings() {
+            for prefix in (1..sequence.len()).map(|end| &sequence[..end]) {
+                if map
+                    .prefix_name(prefix)
+                    .or(global.prefix_name(prefix))
+                    .is_none()
+                {
+                    let keys: Vec<String> = prefix.iter().map(ToString::to_string).collect();
+                    unnamed.insert(format!("{mode}: {}", keys.join(" ")));
+                }
+            }
+        }
+    }
+    unnamed.into_iter().collect()
+}
+
+#[test]
+fn every_prefix_that_ships_has_a_name() {
+    let mut s = Server::new();
+    assert_eq!(unnamed_prefixes(&s), [""; 0]);
+    s.run("M-x e v i l - m o d e RET");
+    assert_eq!(unnamed_prefixes(&s), [""; 0]);
+    // A leader of your own keeps the names, those a mapping under it freed among them.
+    s.eval("(set-setting! 'evil-leader \",\") (evil-leader-bind \"f f\" \"find-file\")")
+        .unwrap();
+    assert_eq!(unnamed_prefixes(&s), [""; 0]);
+}

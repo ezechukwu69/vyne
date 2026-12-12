@@ -232,6 +232,15 @@ fn the_command_prompt_lists_commands_and_what_is_typed() {
     let screen = terminal.seen("undo");
     // The candidates stand above the line that is typed on.
     assert!(screen.split('\n').count() == 16);
+    // RET on what matches nothing is answered on that line.
+    terminal.send.send(Event::Text("qqqzz".to_owned())).unwrap();
+    terminal.seen("undoqqqzz");
+    terminal.key("enter", false, false);
+    let screen = terminal.seen("[No match]");
+    assert!(
+        screen.lines().last().unwrap().contains("[No match]"),
+        "{screen}"
+    );
     terminal.key("g", true, false);
     terminal.leave();
 }

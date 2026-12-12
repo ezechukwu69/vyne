@@ -205,6 +205,7 @@
 (bind-key "C-c b s" "board-dock-settings")
 (bind-key "C-c v" "board-open")
 (bind-key "C-c s" "start-screen")
+(bind-key-in "start-mode" "b" "+boards")
 (bind-key-in "start-mode" "q" "start-screen-close")
 
 ;; The window and the terminal run this when they begin a session with no file.
