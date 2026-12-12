@@ -1115,6 +1115,8 @@ command undo
 command undo-earlier
 command undo-history
 command undo-history-mode
+command undo-history-next
+command undo-history-previous
 command undo-history-read
 command undo-history-show
 command undo-history-take

@@ -76,7 +76,7 @@ new one.
 |---|---|
 | `M-n` | Select the word at the cursor and the next place that has it; again for one more |
 | `M-p` | The same, going back |
-| `M-N` | Leave out the one selected last, and take the next |
+| `M-'` | Leave out the one selected last, and take the next |
 | `C-x c a` | Every place in the buffer that has it |
 | `C-x c r` | Ask for a text, and select it everywhere in the region, or in the buffer |
 | `C-M-n` `C-M-p` | Add a cursor on the line below, or above, in the same column |
@@ -191,8 +191,9 @@ undid. Vyne keeps it all the same, as another branch of your history.
 - `C-x U` lists the states, the newest first: when each was made, how undo reaches it
   (`undo 2`, `redo 1`, `other branch`), and what its change took out and put in. The one you
   are in is marked `●`, and one that is as the file was saved says so. Beside the list is
-  the text about the change of the state at the cursor. `RET` takes the text there, `g`
-  reads the list again, and `q` leaves the text as it is.
+  the text about the change of the state at the cursor. `n` and `p` (or `j` and
+  `k`) move in the list. `RET` takes the text there, `g` reads the list again, and `q`
+  leaves the text as it is.
 
 Plain undo and redo work as before from wherever you go: undo goes back along that branch,
 and redo forward along it. A state that is what was saved leaves the buffer unmodified, on

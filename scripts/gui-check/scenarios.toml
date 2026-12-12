@@ -827,9 +827,9 @@ keys = "wait:1500 ctrl-s type(red) enter ctrl-alt-n ctrl-alt-n wait:600"
 
 [[scenario]]
 name = "undo-history"
-about = "C-x U after an undo typed over: every state, the branch among them, beside what the one at the cursor looked like"
+about = "C-x U after an undo typed over and M-_ back to it: every state, the branch among them, beside what the one at the cursor looked like"
 fixture = "names"
-keys = "wait:1500 type(a) down type(b) ctrl-/ type(c) ctrl-x shift-u wait:800 down wait:600"
+keys = "wait:1500 type(a) down type(b) ctrl-/ type(c) alt-_ alt-_ alt-+ ctrl-x shift-u wait:800 down wait:600"
 appearances = ["dark", "light"]
 
 [[scenario]]

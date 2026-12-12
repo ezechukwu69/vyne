@@ -2009,6 +2009,20 @@ Example:
 (%in-name? "a")
 ```
 
+## `%in-order`
+
+```scheme
+(%in-order pair)
+```
+
+Return a pair of positions with the earlier one first.
+
+Example:
+
+```scheme
+(%in-order (list 5 2))
+```
+
 ## `%in-project`
 
 ```scheme
@@ -2683,6 +2697,20 @@ Example:
 
 ```scheme
 (%merged (list (list 2 3) (list 0 1)))
+```
+
+## `%merged-lines`
+
+```scheme
+(%merged-lines pairs)
+```
+
+Return pairs of a first and a last line in order, with those that share a line made one.
+
+Example:
+
+```scheme
+(%merged-lines (list (list 4 6) (list 0 2) (list 2 3)))
 ```
 
 ## `%mode-choices`
@@ -3959,6 +3987,20 @@ Example:
 (%prompt-source! cx "Colour: " "pick-colour" 1)
 ```
 
+## `%put-pieces!`
+
+```scheme
+(%put-pieces! cx pieces)
+```
+
+Put a piece of text in place of what is selected at each cursor, with the marks where the pieces begin and the cursors after them. There are as many pieces as cursors.
+
+Example:
+
+```scheme
+(%put-pieces! cx (list "one"))
+```
+
 ## `%read-arguments`
 
 ```scheme
@@ -4069,6 +4111,20 @@ Example:
 
 ```scheme
 (%region cx)
+```
+
+## `%region-lines`
+
+```scheme
+(%region-lines cx)
+```
+
+Return the lines of the region as pairs of a first and a last line, or #f if there is none. A line that the region ends at the start of is not one of them.
+
+Example:
+
+```scheme
+(%region-lines cx)
 ```
 
 ## `%reload-count`

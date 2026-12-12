@@ -180,7 +180,7 @@ characters put a block out of line on screen. There is no block to the lines' en
 
 ## Several cursors
 
-`M-n` `M-p` `M-N` `C-x c a` `C-x c r` `C-M-n` `C-M-p` `C-x c l` and Alt-click make
+`M-n` `M-p` `M-'` `C-x c a` `C-x c r` `C-M-n` `C-M-p` `C-x c l` and Alt-click make
 [several cursors](editing.md#several-cursors) in every state. Those that select matches
 go to visual state, so `M-n M-n c` and the new name changes three places. With several
 selections `I` and `A` type before or after each.

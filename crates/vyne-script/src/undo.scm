@@ -177,6 +177,16 @@
     (define state (and (equal? (buffer-name cx) %undo-name) (%undo-at cx)))
     (when state (%undo-show! cx state))))
 
+(define-command "undo-history-next" "editing"
+  "Move the cursor to the next row of the undo history, the state made before."
+  "a C-x U n q"
+  (lambda (cx) (feed-keys! cx "<down>")))
+
+(define-command "undo-history-previous" "editing"
+  "Move the cursor to the row before it in the undo history, the state made after."
+  "a C-x U p q"
+  (lambda (cx) (feed-keys! cx "<up>")))
+
 ;; The state chosen, until the buffer it is of is shown again.
 (define %undo-taking #f)
 
@@ -204,6 +214,10 @@
 (for-each
  (lambda (binding) (bind-key-in "undo-history-mode" (car binding) (cadr binding)))
  (list (list "RET" "undo-history-take")
+       (list "n" "undo-history-next")
+       (list "j" "undo-history-next")
+       (list "p" "undo-history-previous")
+       (list "k" "undo-history-previous")
        (list "g" "undo-history")
        (list "q" "quit-window")))
 

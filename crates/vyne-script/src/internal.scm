@@ -1070,6 +1070,24 @@
             "Return pairs of a mark and a cursor: all of them if there are as many marks as cursors, and otherwise the primary ones."
             "(%paired cx (list 0))")
 
+(%document! "%in-order"
+            "internal"
+            "pair"
+            "Return a pair of positions with the earlier one first."
+            "(%in-order (list 5 2))")
+
+(%document! "%merged-lines"
+            "internal"
+            "pairs"
+            "Return pairs of a first and a last line in order, with those that share a line made one."
+            "(%merged-lines (list (list 4 6) (list 0 2) (list 2 3)))")
+
+(%document! "%region-lines"
+            "internal"
+            "cx"
+            "Return the lines of the region as pairs of a first and a last line, or #f if there is none. A line that the region ends at the start of is not one of them."
+            "(%region-lines cx)")
+
 (%document! "%region"
             "internal"
             "cx"
@@ -1627,6 +1645,12 @@
             "directory list old new"
             "Give a bookmark of a list kept in a directory another name, in its place. Return #f, writing nothing, if there is none of the old name or one of the new."
             "(lambda () (%rename-bookmark! \"/tmp/vyne\" \"bookmarks\" \"a\" \"b\"))")
+
+(%document! "%put-pieces!"
+            "internal"
+            "cx pieces"
+            "Put a piece of text in place of what is selected at each cursor, with the marks where the pieces begin and the cursors after them. There are as many pieces as cursors."
+            "(%put-pieces! cx (list \"one\"))")
 
 (%document! "%yank-kill"
             "internal"

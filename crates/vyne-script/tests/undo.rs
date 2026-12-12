@@ -65,3 +65,19 @@ fn the_history_lists_the_states_shows_one_and_takes_it() {
     assert_eq!(s.text(), "onestart\n");
     assert_eq!(s.heard(), ["State 2 of 3"]);
 }
+
+#[test]
+fn the_history_tells_changes_in_several_places_apart_and_moves_by_letters() {
+    let mut s = Server::new();
+    s.open(A, "/f", "ab cd ab\n");
+    s.run("M-n M-n x y C-x U");
+    assert_eq!(
+        rows(&s),
+        [
+            "●|now|− ab ab  + xy xy",
+            " |undo 1  saved|the text as it was"
+        ]
+    );
+    s.run("j n k p j RET");
+    assert_eq!(s.text(), "ab cd ab\n");
+}

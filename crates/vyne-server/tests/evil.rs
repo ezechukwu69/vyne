@@ -433,7 +433,7 @@ const SEVERAL: &[(&str, &str, &str)] = &[
     ("one two\none two", "C-M-n v e o ESC", "|one two\n|one two"),
     ("a\nb\nc\nd\ne", "C-M-n V d", "|c\nd\ne"),
     ("id x id y id", "M-n M-n c n e w ESC", "ne|w x ne|w y ne|w"),
-    ("id x id y id", "M-n M-N d", "| x id y| "),
+    ("id x id y id", "M-n M-' d", "| x id y| "),
     ("id x id y id", "C-x c a A s ESC", "id|s x id|s y id|s"),
     ("a b a", "M-n d", "| b| "),
     ("a b a", "M-n c x ESC u", "|a b |a"),

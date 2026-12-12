@@ -39,7 +39,7 @@ fn matches_are_found_backward_skipped_and_taken_together() {
     s.run("C-e M-p M-p");
     assert_eq!(s.selection(), [(3, 5), (6, 8), (9, 11)]);
     let mut s = with("ab ab ab ab");
-    s.run("M-n M-N");
+    s.run("M-n M-'");
     assert_eq!(s.selection(), [(0, 2), (6, 8)]);
     s.run("C-g C-x c a");
     assert_eq!(s.selection().len(), 4);

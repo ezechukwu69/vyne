@@ -97,10 +97,12 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
 | `undo-redo` | `C-M-_`, `C-r` | Redo the change you last undid in this buffer. |
 | `undo-later` | `M-+`, `g +` | Go to the state of the text made after this one, as undo-earlier goes to the one made before. An argument goes on as many states. |
+| `undo-history-previous` | `k`, `p` | Move the cursor to the row before it in the undo history, the state made after. |
 | `undo-history-taken` |  | Take the text to the state chosen, once its buffer is shown again. |
 | `undo-history-take` | `RET` | Take the text to the state at the cursor of the list, and close the list. |
 | `undo-history-show` |  | Show what the state of the text that the cursor moved to looked like. |
 | `undo-history-read` |  | Show the states of a text that undo-states! has told of, or what one of them looked like. |
+| `undo-history-next` | `j`, `n` | Move the cursor to the next row of the undo history, the state made before. |
 | `undo-history-mode` |  | Show this buffer as a list of the states of a text. |
 | `undo-history` | `C-x U`, `g` | List the states your changes have brought this buffer's text through, the newest first, with how undo reaches each, and show what the one at the cursor looked like beside them, with what its change did. Those you undid and then typed over are on another branch, and are there too. RET takes the text to the state at the cursor, g reads the list again, and q leaves the text as it is. |
 | `undo-earlier` | `M-_`, `g -` | Go to the state the text was in before this one was made, whether or not undo reaches it: what you undid and then typed over comes back. An argument goes back as many states. |
@@ -175,7 +177,7 @@ with Alt (Option) held adds a cursor where it lands, or takes away the one there
 | `add-previous-match` | `M-p` | Select the place before that has the selected text too, as add-next-match does the next. |
 | `select-all-matches` | `C-x c a` | Select every place in the buffer that has the selected text or, with nothing selected, the word at the cursor, as add-next-match does one at a time. |
 | `select-matches-in-region` | `C-x c r` | Ask for a text and select every place in the region that has it, or in the buffer without a region. |
-| `skip-match` | `M-N` | Leave the match last selected out, and select the next one in its place. |
+| `skip-match` | `M-'` | Leave the match last selected out, and select the next one in its place. |
 
 ## Rectangles
 

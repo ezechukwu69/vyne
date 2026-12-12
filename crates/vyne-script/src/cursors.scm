@@ -98,9 +98,9 @@
 
 (define-command "skip-match" "selections"
   "Leave the match last selected out, and select the next one in its place."
-  "a b SPC a b SPC a b C-a M-n M-N"
+  "a b SPC a b SPC a b C-a M-n M-'"
   (lambda (cx) (%add-match cx #t #t)))
-(bind-key "M-N" "skip-match")
+(bind-key "M-'" "skip-match")
 
 ;; Selects the matches found in a range, the one at the cursor, or else the nearest
 ;; after it, as the main one.

@@ -557,6 +557,8 @@ impl History {
             });
         }
         let mut at = 0;
+        // Where the piece last told of each ended: pieces with text between are told apart.
+        let mut last: HashMap<(usize, bool), usize> = HashMap::new();
         for fragment in &self.fragments {
             let visible = self.is_visible(fragment);
             let within = at..at + fragment.len;
@@ -566,7 +568,11 @@ impl History {
             let group = |part: &Part| by_op.get(&part.0).copied();
             let inserted = fragment.inserted.as_ref().and_then(group);
             let deleted: BTreeSet<usize> = fragment.deleted.iter().filter_map(group).collect();
-            let tell = |told: &mut String| {
+            let mut tell = |told: &mut String, group: usize, taken: bool| {
+                let before = last.insert((group, taken), at);
+                if before.is_some_and(|before| before < within.start) {
+                    told.push(' ');
+                }
                 let room = TOLD.saturating_sub(told.len());
                 if room == 0 {
                     return;
@@ -581,11 +587,11 @@ impl History {
             };
             // What a group both put in and took out again is no part of what it did.
             if let Some(group) = inserted.filter(|group| !deleted.contains(group)) {
-                tell(&mut states[group].inserted);
+                tell(&mut states[group].inserted, group, false);
             }
             for group in deleted {
                 if inserted != Some(group) {
-                    tell(&mut states[group].removed);
+                    tell(&mut states[group].removed, group, true);
                 }
             }
         }
