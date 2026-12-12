@@ -1,5 +1,6 @@
 # The functions of API 1 that vc calls, kept by a test: see docs/site/packages.md.
 api 1
+accept-any-input!
 add-hook!
 bind-key
 bind-key-in
