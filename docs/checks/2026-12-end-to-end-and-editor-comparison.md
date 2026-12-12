@@ -1,6 +1,7 @@
 # End-to-end test of Vyne, and how it compares with other editors (2026-12-12)
 
-Vyne was tested as a user would meet it, at commit `ff179f5`, through its real programs. The same 15 everyday
+Vyne was tested as a user would meet it, at commit `ff179f5`, through its real programs. The last 59 rows of the
+checklist were run later the same day at `c587399`, which differs only in the `smooth-scrolling` setting. The same 15 everyday
 tasks were then done in Emacs, Neovim and Helix, and as many of them as a mouse alone allows in Zed. Nothing in the product was changed.
 
 ## Verdict
@@ -20,18 +21,19 @@ Both look like small repairs. The largest missing feature is editing with severa
 
 | Checklist result | Rows | |
 |---|---|---|
-| Pass | 362 | |
-| Partly | 70 | works, with a fault or a part not seen |
-| Fail | 17 | |
-| Not tested | 142 | 40 of them are lists of limits or promises with nothing to run, 8 are the Board, which is off |
+| Pass | 411 | |
+| Partly | 76 | works, with a fault or a part not seen |
+| Fail | 20 | |
+| Not tested | 84 | 41 of them are lists of limits or promises with nothing to run, 8 are the Board, which is off |
 | **All** | **591** | every heading of `docs/site` and every page of `docs/features` |
 
 "Pass" means that what the section mainly describes worked when used. It does not mean that every key, setting and option in it
 was tried: the key tables in particular were sampled.
 
-## The ten problems that hurt most
+## The problems that hurt most
 
-Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
+The first ten are ranked by harm to a user. Four more were found when the checklist was finished; they come after, so that the first ten
+keep their numbers, and each says where it would rank. "2 of 2" is how often it happened when repeated.
 
 ### 1. After a crash or a quit, unsaved work seems gone
 
@@ -117,6 +119,46 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
   `dired-revert: Error: Generic: "the listing is out of date…"`.
 - **Suspect:** `crates/vyne-script/src/explorer.scm` and `dired.scm`.
 
+### 11. Renaming in Go is refused unless every file it changes is open
+
+Would rank between 3 and 4: an everyday command fails for a whole language.
+
+- **Steps:** a Go module with `total` defined in `cart.go` and used in `main.go`. Open only `main.go`, put the cursor on `total`, `C-c c r`, give another name.
+- **Expected:** both files change, as they do for Rust.
+- **Actual:** "Nothing was changed: it was worked out from an earlier text" (4 of 4). Nothing had been edited. With `cart.go` open too, it works.
+- **Suspect:** `gopls` says version `0` for a file that is not open (seen by asking it directly). `numbered` in
+  `crates/vyne-server/src/lsp/edit.rs:938` takes that for an old version. Other servers were not checked for this, only that rust-analyzer's rename works.
+
+### 12. `C-x g` runs a program the repository names
+
+Would rank between 4 and 5: a safety promise that does not hold.
+
+- **Steps:** in a repository whose `.git/config` has `filter.x.clean = /some/program` and whose `.gitattributes` uses it, change that file and press `C-x g`.
+- **Expected:** `git.md` says that Git runs with a repository's own filters switched off.
+- **Actual:** the program runs, without a question (3 of 3). Opening the file runs nothing, and neither do the repository's hooks, file system monitor,
+  external diff and text conversion, which were all set as traps.
+- A plain `git clone` does not bring such a configuration along. A folder copied or unpacked with its `.git` does.
+- **Suspect:** the change marks blank the filters (`crates/vyne-script/src/repository.rs:624`), but `git_status` in `crates/vyne-script/src/vcs.rs:315` does not.
+
+### 13. The process monitor cannot stop anything
+
+Would rank after 7.
+
+- **Steps:** `M-x process-monitor`, choose a row, `RET`, "Yes, ask it to end".
+- **Actual:** nothing happens and nothing is said (5 of 5, `gopls` and a script). So the button to force a process never appears either.
+  `process-stop!` from Scheme works, both asking and forcing.
+- **Suspect:** `process-monitor-stopped` in `crates/vyne-script/src/monitor.scm:190` reads the answer from `command-data`, which is empty after `prompt!`;
+  the answer is in `prompt-answer`. Line 218 does the same for forcing.
+
+### 14. `C-c d c` cannot attach to a debug adapter
+
+Would rank after 13.
+
+- **Steps:** `C-c d c`, `lldb`, then `127.0.0.1:4711`, `RET`.
+- **Actual:** the prompt stays; "No match" goes to `*messages*` (4 of 4, and 2 of 2 with `M-RET`). The waiting adapter hears nothing.
+  Declaring the adapter with `(list "tcp" host port)` works.
+- **Suspect:** `crates/vyne-script/src/debug.scm:747` asks with an empty list of choices, so no answer can match.
+
 ## Smaller problems
 
 **Wrong or confusing**
@@ -125,6 +167,9 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
   (`crates/vyne-gui/src/app/panels.rs:1222`).
 - Spelling marks every Chinese, Greek, Hebrew or Arabic word (`skipped()` in `crates/vyne-script/src/spell.rs`). For "Teh" it offers "Eh" first; "The" is ninth.
 - In the window's rebase list, the commit shown beside it is not the one the cursor is on, so you may drop the wrong one (seen in one picture).
+- The selected row of the completion list is painted over the list's outline, so the outline is broken there (5 of 5 pictures;
+  `crates/vyne-gui/src/app/text/popup.rs:166`). `popup-radius` is also cut to a quarter of a line there, so the default of 10 and 24 look alike.
+- `set-window-width` gives one column too many at some widths: 75, 80 and 90 become 76, 81 and 91; 50, 60 and 70 are right.
 - With Evil, `:reg` runs `regex-mode` and changes the buffer's mode (2 of 2). `:sort`, `:m`, `:t` and `:Explore` are missing.
 - Workspaces are numbered from 0, and from 1 after a restart (2 of 2).
 - `vyne integrations install --editor`, the documented way to connect an agent, refuses: "the Board is off in this build".
@@ -138,6 +183,7 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
 - `C-x p c` offers `make -k` in a Cargo project. `C-x b` offers `*scratch*` first, not the last buffer.
 - Good error texts are wrapped in noise: `Error: Generic: "…"`.
 - Menu and key-bar labels are cut, the destructive ones included: "delete, even if commits are lo", "start rebas".
+- When a language server stops at once, `*language-server-log*` says only that it stopped. The reason, such as `env: node: No such file`, is not there (2 of 2).
 - No sign that a buffer is read-only. The status line names a language server even when none runs.
 - `text-scale-increase` says "Text scale +1" in the terminal, where it can change nothing.
 - The Markdown preview shows tables, check boxes and `[[links]]` as raw text, though the live view in the file does better.
@@ -148,6 +194,10 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
 **Documentation that is out of date**
 
 - `search.md` says there is no query replace; `M-%` is there. `menus.md` places the menu at the bottom; it is at the top right.
+- The `show-note` example in `help.md` (line 142) gives an empty example text, which Vyne refuses: `"show-note" needs a example`. Put in `init.scm`
+  as printed, it stops the rest of the file (2 of 2).
+- Eight examples in `plugin-ui.md` and one in `debugging.md` show a key, such as `C-c 8`, that the example does not bind. Two were tried: "is undefined".
+- `process-monitor.md` says clients are not listed yet; they are.
 - `vc.md` is full of planning codes (G6, R5, M20) that mean nothing to a user.
 
 **Test suite**
@@ -157,8 +207,9 @@ Ranked by harm to a user. "2 of 2" is how often it happened when repeated.
 - `lens-click` passes but clicks beside the lens, so it tests nothing. `scripts/gui-check/run.py` is not executable.
 - 8 new scenarios (10 pictures) were added for things that had none: tabs, workspaces, other themes, long lines, folding, query replace, a narrow window.
 
-**Seen on this machine:** the owner's installed `Vyne.app` `engine --background` process has used about 63% of a processor core
-each time it was looked at, after more than four days of running. It was not touched or studied.
+**Seen on this machine:** the owner's installed `Vyne.app` `engine --background` process used about 63% of a processor core. The cause was found
+in another session by sampling that process: `crates/board-tray/src/mac.rs:102` calls `tray.set_title` on every pass of the event loop, and setting
+the title wakes the loop again, so it never sleeps while a Board session is counted. It only affects builds with the Board.
 
 ## Against each editor
 
@@ -271,7 +322,6 @@ Not everything stayed apart from the owner's computer:
 | A real display: smoothness, flicker, input methods, full screen, several monitors | Off-screen pictures cannot show it. **For the owner to try by hand** |
 | Linux | No machine |
 | Release-build speed | Building one was not allowed |
-| 59 rows marked "not reached in this run" | Time. Mostly options and Scheme hooks of features whose main use was tested |
 
 ## Full checklist
 
@@ -344,7 +394,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### evil
 
-16 pass, 4 partly, 3 not tested
+17 pass, 4 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -369,19 +419,19 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Location lists | pass |  |
 | Tags | pass |  |
 | The leader keys | partly | work; hints say "more keys…" for every group |
-| Listings and help | not tested | not reached in this run |
+| Listings and help | pass | dired and help; the rest sampled |
 | What is not there, or differs | not tested | a list of limits, nothing to run |
 
 ### syntax
 
-14 pass, 1 partly, 3 not tested
+15 pass, 1 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Syntax (intro) | pass |  |
 | Grammars there are | pass |  |
 | Helix's languages | not tested | grammars need the network |
-| Choosing a buffer's grammar | not tested | not reached in this run |
+| Choosing a buffer's grammar | pass |  |
 | Colours | pass |  |
 | Tags in comments | pass |  |
 | Comments | pass |  |
@@ -399,19 +449,19 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### diffs
 
-2 pass, 3 not tested
+4 pass, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Diffs (intro) | pass |  |
 | Moving between changes | pass |  |
-| Folding a diff | not tested | not reached in this run |
-| From Scheme | not tested | not reached in this run |
+| Folding a diff | pass | and applied while folded |
+| From Scheme | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### git
 
-5 pass, 3 not tested
+7 pass, 1 fail
 
 | Section | Result | Note |
 |---|---|---|
@@ -420,9 +470,9 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | The status line | pass |  |
 | Going between changes | pass |  |
 | Which files have changed | pass |  |
-| What has no marks | not tested | not reached in this run |
-| Repositories you do not trust | not tested | not reached in this run |
-| Turning it off | not tested | not reached in this run |
+| What has no marks | pass | a 4.4 MB file, LFS and bytes have none; a 3.4 MB one has |
+| Repositories you do not trust | **fail** | opening a file runs nothing, but `C-x g` runs the repository's own `clean` filter (3/3) |
+| Turning it off | pass |  |
 
 ### vc
 
@@ -457,39 +507,39 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### prompts
 
-8 pass, 1 partly, 3 not tested
+10 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Prompts (intro) | pass |  |
 | Choosing | partly | a prompt that comes filled in adds what you type ("HEADmain"); RET on no match is silent in the terminal |
 | Ways of matching | pass | orderless, flex |
-| A way of matching of your own | not tested | not reached in this run |
+| A way of matching of your own | pass | a style that never ends is stopped after 2 s |
 | Narrowing to a kind | pass |  |
 | Recently used first | pass |  |
 | Saved history | pass |  |
 | Acting on a candidate | pass |  |
-| Changing what the keys do | not tested | not reached in this run |
+| Changing what the keys do | pass |  |
 | Candidates found as you type | pass |  |
 | With the pointer | not tested | no mouse in the test |
 | Files | pass |  |
 
 ### windows
 
-2 pass, 4 not tested
+3 pass, 1 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Windows (intro) | pass |  |
-| A width in columns | not tested | not reached in this run |
+| A width in columns | partly | works, but some widths come out one column too wide: 80 gives 81 (3/3) |
 | Resizing with the mouse | not tested | no mouse in the test |
 | Each window's own | pass |  |
-| From Scheme | not tested | not reached in this run |
+| From Scheme | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### tabs
 
-5 pass, 2 not tested
+6 pass, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -498,23 +548,23 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Preview tabs | pass | window pictures |
 | What tabs read | pass |  |
 | Colours | pass | window pictures |
-| Without tabs | not tested | not reached in this run |
+| Without tabs | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### workspaces
 
-5 pass, 1 partly, 3 not tested
+7 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Workspaces (intro) | pass |  |
 | What a workspace keeps | pass |  |
-| A workspace for each project | not tested | not reached in this run |
+| A workspace for each project | pass |  |
 | Sending buffers to a workspace | pass |  |
 | Two windows on one server | pass | splits and workspaces apart, text shared |
 | Between runs | partly | windows and files come back; numbers change from 0… to 1… (2/2) and the recovery offer is lost |
 | How the bar looks | pass | picture |
-| From Scheme | not tested | not reached in this run |
+| From Scheme | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### status-line
@@ -546,14 +596,14 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### search
 
-3 pass, 1 fail, 1 not tested
+4 pass, 1 fail
 
 | Section | Result | Note |
 |---|---|---|
 | Searching (intro) | pass |  |
 | Failing and wrapping | pass |  |
 | Capitals | pass |  |
-| Selections | not tested | not reached in this run |
+| Selections | pass |  |
 | What is not there yet | **fail** | page says there is no query replace; there is (M-%) |
 
 ### project-search
@@ -587,7 +637,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### projects
 
-5 pass, 1 partly, 5 not tested
+8 pass, 1 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -595,17 +645,17 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Which project a file is in | partly | right for files; "/ is in no project" from search results and the start page |
 | Finding files | pass |  |
 | Known projects | pass |  |
-| Settings of a project | not tested | not reached in this run |
+| Settings of a project | pass | asks first, `RET` is no; asks again when the file changes |
 | Running what a project configures | pass | launch file asks for trust |
 | Where it is kept | pass |  |
-| In Scheme | not tested | not reached in this run |
+| In Scheme | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 | What waits | not tested | a list of limits, nothing to run |
-| For scripts | not tested | not reached in this run |
+| For scripts | pass | kept over a restart |
 
 ### bookmarks
 
-4 pass, 1 partly, 2 not tested
+5 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -613,13 +663,13 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Finding the place again | pass |  |
 | The list | pass |  |
 | With Evil | partly | `m` works within Evil; C-x r keys run outside it |
-| From Scheme | not tested | not reached in this run |
+| From Scheme | pass |  |
 | Where they are kept | pass | there after a restart |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### language-servers
 
-16 pass, 1 partly, 1 fail, 12 not tested
+20 pass, 2 partly, 1 fail, 7 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -635,10 +685,10 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Code lenses | pass |  |
 | Inlay hints | pass |  |
 | Going about your code | pass | definition, back, references, symbols |
-| Libraries | not tested | not reached in this run |
-| Changing your code | pass |  |
-| As you type | not tested | not reached in this run |
-| Making, renaming and deleting files | not tested | not reached in this run |
+| Libraries | pass | Go's own `fmt` |
+| Changing your code | partly | a Go rename that reaches a file that is not open is refused (4/4); Rust is fine |
+| As you type | pass | clangd, on and off |
+| Making, renaming and deleting files | pass | imports follow with rust-analyzer and TypeScript |
 | When you save | pass | format on save |
 | Seeing changes first | pass | rename says counts; file list shown |
 | While a server is busy | pass |  |
@@ -648,8 +698,8 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Your own servers | partly | fake server in window pictures |
 | Which languages are ready | pass |  |
 | Several servers for one language | pass | Python: reason for each shown |
-| A server's settings | not tested | not reached in this run |
-| Several servers of one file | not tested | not reached in this run |
+| A server's settings | pass | gopls staticcheck, on and off |
+| Several servers of one file | pass | two Python servers |
 | Vue | not tested | no Vue server |
 | Servers that work together | not tested | no Vue server |
 | Safety | not tested | text, nothing to run |
@@ -669,7 +719,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### spelling
 
-1 pass, 2 partly, 1 fail, 2 not tested
+2 pass, 2 partly, 1 fail, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -677,18 +727,18 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | What is checked | **fail** | every Chinese, Greek, Hebrew, Arabic … word in plain text is marked |
 | Going between and mending | partly | works; "Teh" offers "Eh" first, "The" ninth |
 | Your dictionary | partly | adding a word is offered; the file was not checked |
-| Languages | not tested | not reached in this run |
+| Languages | pass | a dictionary of our own; a Latin-1 one is refused with a message |
 | What is not there | not tested | a list of limits, nothing to run |
 
 ### notes
 
-7 pass, 3 not tested
+8 pass, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Notes (intro) | pass |  |
 | The folder | pass |  |
-| On a new machine | not tested | not reached in this run |
+| On a new machine | pass | a clone, a pull and an outside edit |
 | Links | pass |  |
 | Commands | pass |  |
 | Backlinks | pass |  |
@@ -727,14 +777,14 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### completion
 
-7 pass, 3 not tested
+8 pass, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Completion (intro) | pass |  |
 | Documentation | pass | shown beside the list |
 | Symbols | pass | signs shown in the list |
-| What a word is | not tested | not reached in this run |
+| What a word is | pass |  |
 | Names in Vyne's Scheme | pass |  |
 | Your own sources | pass |  |
 | Your own snippets | pass |  |
@@ -744,7 +794,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### processes
 
-3 pass, 1 partly, 2 not tested
+4 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -752,12 +802,12 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Running a command | partly | works; offers `make -k` in a Cargo project |
 | While it runs | pass |  |
 | Places in the output | pass |  |
-| Programs of your own | not tested | not reached in this run |
+| Programs of your own | pass |  |
 | What is not there | not tested | a list of limits, nothing to run |
 
 ### debugging
 
-4 pass, 2 partly, 1 fail, 5 not tested
+5 pass, 2 partly, 2 fail, 3 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -766,12 +816,12 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Trusting a project | pass | asks, says what runs |
 | From a code lens | partly | lens menu opens; the picture test clicks beside it |
 | Several at once | not tested | one session only |
-| Attaching to a running adapter | not tested | not reached in this run |
+| Attaching to a running adapter | **fail** | `C-c d c` never accepts the host and port (4/4); an adapter declared with `tcp` works |
 | Stepping and breakpoints | **fail** | stepping works, but breakpoint dots vanish above a file's last diagnostic (2 fixtures) |
 | Inline values | partly | right values, also `self = 0x…` on lines of other functions |
 | Flutter: hot reload on save | not tested | no Flutter |
 | Your own adapters | pass | lldb-dap declared by hand |
-| Hooks and requests | not tested | not reached in this run |
+| Hooks and requests | pass | the key shown, `C-c z t`, is not bound by the example |
 | What is not done yet | not tested | a list of limits, nothing to run |
 
 ### goto-line
@@ -796,7 +846,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### dired
 
-4 pass, 1 partly, 3 not tested
+5 pass, 1 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -805,7 +855,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Marking | pass |  |
 | Deleting, copying and renaming | partly | works; with the explorer open on the same folder the raw error "the listing is out of date" was seen once |
 | Editing names as text | pass |  |
-| As a tree | not tested | not reached in this run |
+| As a tree | pass |  |
 | Changing how it works | not tested | settings only |
 | Not there yet | not tested | a list of limits, nothing to run |
 
@@ -826,12 +876,12 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### remote
 
-3 pass, 2 partly, 3 not tested
+4 pass, 2 partly, 2 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Files on other machines (intro) | partly | same code path with a local shell; no ssh host |
-| Completing names | not tested | not reached in this run |
+| Completing names | pass | made-up ssh hosts, tailnet and account |
 | Connecting | partly | refused ssh connection: clear message; a real login not tried |
 | Saving | pass | through a method that runs a local shell |
 | What runs over there | pass | dired, Git status, compile |
@@ -841,16 +891,16 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### which-key
 
-1 partly, 1 not tested
+1 pass, 1 partly
 
 | Section | Result | Note |
 |---|---|---|
 | What can follow a key (intro) | partly | names cut; every prefix reads "more keys…" |
-| Settings | not tested | not reached in this run |
+| Settings | pass | delay and off, in the window and the terminal |
 
 ### help
 
-7 pass, 2 not tested
+7 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -861,19 +911,19 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Where something is defined | pass |  |
 | At the cursor | pass |  |
 | Your own commands and functions | pass |  |
-| Showing text from your code | not tested | not reached in this run |
+| Showing text from your code | partly | the functions work; the example as printed stops the init file (2/2) |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### menus
 
-1 pass, 1 partly, 3 not tested
+3 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Menus (intro) | pass |  |
 | Using a menu | partly | works; a set switch looks unset outside "Arguments" (window), and long entries are cut |
-| Defaults and earlier arguments | not tested | not reached in this run |
-| Making a menu | not tested | not reached in this run |
+| Defaults and earlier arguments | pass |  |
+| Making a menu | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### configuration
@@ -910,7 +960,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### themes
 
-17 pass, 6 not tested
+22 pass, 1 partly
 
 | Section | Result | Note |
 |---|---|---|
@@ -919,20 +969,20 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Built-in themes | pass |  |
 | Building on another theme | pass |  |
 | Trying themes | pass |  |
-| Adding more themes | not tested | not reached in this run |
-| Sharing themes as a package | not tested | not reached in this run |
-| Importing a theme from Zed | not tested | not reached in this run |
+| Adding more themes | pass |  |
+| Sharing themes as a package | pass | installed from a local repository |
+| Importing a theme from Zed | pass | a made-up theme |
 | The status, tab and workspace lines | pass |  |
 | One face of your own | pass |  |
 | Markdown | pass |  |
-| The outline of popups | not tested | not reached in this run |
+| The outline of popups | partly | colour and width work; the selected row is painted over the outline |
 | The cursor's line | pass | window pictures |
-| Weights | not tested | not reached in this run |
+| Weights | pass | Menlo: regular or bold, as documented |
 | Families | pass | window pictures |
 | Sizes | pass | window pictures |
 | Line numbers | pass |  |
-| The margin | not tested | not reached in this run |
-| Scrolling | pass | three scroll pictures, frame times |
+| The margin | pass | 0, 2, 4 and 16 |
+| Scrolling | pass | `smooth-scrolling` on and off compared; easing of a wheel step not caught in a picture |
 | Long lines | pass | not wrapped over 100,000 bytes, as documented |
 | Blanks and indentation | pass |  |
 | Settings for some buffers | pass |  |
@@ -940,20 +990,20 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### font-lock
 
-1 pass, 1 partly, 4 not tested
+4 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Colouring text (intro) | partly | TODO words coloured; own rules not written |
-| A rule | not tested | not reached in this run |
-| A procedure | not tested | not reached in this run |
+| A rule | pass |  |
+| A procedure | pass | one that fails is taken away, with a message |
 | Faces | pass | set-face! at once |
-| What is drawn over what | not tested | not reached in this run |
+| What is drawn over what | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### scheme
 
-10 pass, 3 not tested
+12 pass, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -963,12 +1013,12 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Keys | pass |  |
 | Asking | pass |  |
 | Commands that ask for their arguments | pass |  |
-| Killing | not tested | not reached in this run |
+| Killing | pass |  |
 | Other buffers | pass |  |
-| Showing buffers | not tested | not reached in this run |
+| Showing buffers | pass |  |
 | Changing a function | pass |  |
 | Themes | pass |  |
-| Key presses | not tested | not reached in this run |
+| Key presses | not tested | a promise, nothing to run |
 | Functions | pass | C-h f |
 
 ### live
@@ -992,7 +1042,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### plugin-ui
 
-2 pass, 6 partly, 2 not tested
+4 pass, 6 partly
 
 | Section | Result | Note |
 |---|---|---|
@@ -1001,23 +1051,23 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Elements | partly | text, column, framed, row, spacer |
 | A chart | partly | process monitor's only |
 | Lists, trees and tables | partly | seen in Vyne's own panels |
-| A list with an input line | not tested | not reached in this run |
+| A list with an input line | pass |  |
 | Controls | partly | seen in Vyne's own panels |
-| Links within text | not tested | not reached in this run |
+| Links within text | pass | the key shown, `C-c 8`, is not bound by the example |
 | A box beside the cursor | partly | picture: square corners, half the box empty |
 | Marks on text, status items and the context menu | partly | decoration picture passes; right click on code offers only "Open link" |
 
 ### process-monitor
 
-3 pass, 2 not tested
+3 pass, 1 partly, 1 fail
 
 | Section | Result | Note |
 |---|---|---|
 | The process monitor (intro) | pass |  |
-| What is listed | pass |  |
+| What is listed | partly | lists clients, which the page says it does not |
 | Figures | pass |  |
-| Stopping a process | not tested | not reached in this run |
-| From Scheme | not tested | not reached in this run |
+| Stopping a process | **fail** | answering yes does nothing (5/5); the server and clients are refused as documented |
+| From Scheme | pass | asking, then forcing, works |
 
 ### start-screen
 
@@ -1060,7 +1110,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### modes
 
-7 pass, 5 not tested
+11 pass, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
@@ -1071,10 +1121,10 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | Hooks | pass |  |
 | Before saving | pass |  |
 | After saving | pass |  |
-| Hooks that follow your typing | not tested | not reached in this run |
-| Hooks that set one another off | not tested | not reached in this run |
-| Hooks of your own | not tested | not reached in this run |
-| Prompts, searches and arguments | not tested | not reached in this run |
+| Hooks that follow your typing | pass | one that fails is turned off, with a message |
+| Hooks that set one another off | pass | stopped, with a message |
+| Hooks of your own | pass |  |
+| Prompts, searches and arguments | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 
 ### adding-a-language
@@ -1096,20 +1146,20 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### display-rules
 
-10 pass, 1 partly, 3 not tested
+12 pass, 1 partly, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Where buffers open (intro) | pass |  |
 | Where Vyne's buffers go | pass |  |
-| How many windows | not tested | not reached in this run |
+| How many windows | pass | the default, 3 and none to take |
 | A rule | pass |  |
 | Panels | pass |  |
 | Sizes | pass | percent only |
 | Popups | pass |  |
 | Popping out and docking | pass |  |
 | Which rule counts | pass |  |
-| When a place cannot be had | not tested | not reached in this run |
+| When a place cannot be had | pass |  |
 | Closing | partly | q works in help and popups, but loops between Git log and diff (2/2) |
 | From a task | pass | message only |
 | Other windows | pass | C-x 4 b |
@@ -1117,14 +1167,14 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 
 ### tasks
 
-5 pass, 2 not tested
+6 pass, 1 not tested
 
 | Section | Result | Note |
 |---|---|---|
 | Tasks: work beside the editor (intro) | pass |  |
 | Starting a task | pass |  |
 | When the result arrives | pass |  |
-| Listing and cancelling | not tested | not reached in this run |
+| Listing and cancelling | pass |  |
 | When a task fails | pass |  |
 | Limits | not tested | a list of limits, nothing to run |
 | Asking a web server | pass |  |
@@ -1222,22 +1272,22 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | display-rules | pass |  |
 | documentation | not tested | the site was not built |
 | evil | partly | see evil rows |
-| font-lock | partly | only Vyne's own rules |
+| font-lock | pass |  |
 | forge | partly | fake forge; plain pages |
 | formatting | **fail** | stale list |
-| git | pass |  |
+| git | partly | see "Repositories you do not trust" |
 | goto-line | pass |  |
 | gui | partly | 127 pictures: 118 pass, 9 stale baselines; see window problems |
 | help | pass |  |
 | http | pass | local server answered; plain http elsewhere refused |
 | images | pass |  |
 | killing | pass |  |
-| language-servers | **fail** | errors of unopened files lost |
+| language-servers | **fail** | errors of unopened files lost; Go rename refused |
 | menus | partly | switch state not shown |
 | modes | pass |  |
 | outside | partly | grants work; agent setup refuses |
 | packages | pass |  |
-| process-monitor | pass |  |
+| process-monitor | partly | answering yes to stop does nothing |
 | processes | pass |  |
 | project-search | pass |  |
 | projects | pass |  |
