@@ -17,7 +17,7 @@ It is not yet safe to recommend to a newcomer, for two reasons:
 2. **The first minute goes wrong.** `vyne tui` in a project folder starts at `/`, so opening a file, finding in
    the project and Git status all fail. `vyne tui .` avoids it, but nothing says so.
 
-Both look like small repairs. The largest missing feature is editing with several cursors.
+Both look like small repairs. One safety promise also fails: `C-x g` can run a program that a repository names (problem 11). The largest missing feature is editing with several cursors.
 
 | Checklist result | Rows | |
 |---|---|---|
@@ -119,9 +119,20 @@ keep their numbers, and each says where it would rank. "2 of 2" is how often it 
   `dired-revert: Error: Generic: "the listing is out of date…"`.
 - **Suspect:** `crates/vyne-script/src/explorer.scm` and `dired.scm`.
 
-### 11. Renaming in Go is refused unless every file it changes is open
+### 11. `C-x g` runs a program the repository names
 
-Would rank between 3 and 4: an everyday command fails for a whole language.
+Would rank between 3 and 4: rare, but it runs somebody else's program, against a written promise.
+
+- **Steps:** in a repository whose `.git/config` has `filter.x.clean = /some/program` and whose `.gitattributes` uses it, change that file and press `C-x g`.
+- **Expected:** `git.md` says that Git runs with a repository's own filters switched off.
+- **Actual:** the program runs, without a question (3 of 3). Opening the file runs nothing, and the repository's file system monitor, external diff and
+  text conversion, also set as traps, did not run. Hooks were set too, but status and diff would seldom fire one.
+- A plain `git clone` does not bring such a configuration along. A folder copied or unpacked with its `.git` does.
+- **Suspect:** the change marks blank the filters (`crates/vyne-script/src/repository.rs:624`), but `git_status` in `crates/vyne-script/src/vcs.rs:315` does not.
+
+### 12. Renaming in Go is refused unless every file it changes is open
+
+Would rank next to it, before 4: an everyday command fails for a whole language.
 
 - **Steps:** a Go module with `total` defined in `cart.go` and used in `main.go`. Open only `main.go`, put the cursor on `total`, `C-c c r`, give another name.
 - **Expected:** both files change, as they do for Rust.
@@ -129,23 +140,12 @@ Would rank between 3 and 4: an everyday command fails for a whole language.
 - **Suspect:** `gopls` says version `0` for a file that is not open (seen by asking it directly). `numbered` in
   `crates/vyne-server/src/lsp/edit.rs:938` takes that for an old version. Other servers were not checked for this, only that rust-analyzer's rename works.
 
-### 12. `C-x g` runs a program the repository names
-
-Would rank between 4 and 5: a safety promise that does not hold.
-
-- **Steps:** in a repository whose `.git/config` has `filter.x.clean = /some/program` and whose `.gitattributes` uses it, change that file and press `C-x g`.
-- **Expected:** `git.md` says that Git runs with a repository's own filters switched off.
-- **Actual:** the program runs, without a question (3 of 3). Opening the file runs nothing, and neither do the repository's hooks, file system monitor,
-  external diff and text conversion, which were all set as traps.
-- A plain `git clone` does not bring such a configuration along. A folder copied or unpacked with its `.git` does.
-- **Suspect:** the change marks blank the filters (`crates/vyne-script/src/repository.rs:624`), but `git_status` in `crates/vyne-script/src/vcs.rs:315` does not.
-
 ### 13. The process monitor cannot stop anything
 
 Would rank after 7.
 
 - **Steps:** `M-x process-monitor`, choose a row, `RET`, "Yes, ask it to end".
-- **Actual:** nothing happens and nothing is said (5 of 5, `gopls` and a script). So the button to force a process never appears either.
+- **Actual:** nothing happens and nothing is said (5 answers in 3 runs, for `gopls` and for a script). So the button to force a process never appears either.
   `process-stop!` from Scheme works, both asking and forcing.
 - **Suspect:** `process-monitor-stopped` in `crates/vyne-script/src/monitor.scm:190` reads the answer from `command-data`, which is empty after `prompt!`;
   the answer is in `prompt-answer`. Line 218 does the same for forcing.
@@ -157,7 +157,8 @@ Would rank after 13.
 - **Steps:** `C-c d c`, `lldb`, then `127.0.0.1:4711`, `RET`.
 - **Actual:** the prompt stays; "No match" goes to `*messages*` (4 of 4, and 2 of 2 with `M-RET`). The waiting adapter hears nothing.
   Declaring the adapter with `(list "tcp" host port)` works.
-- **Suspect:** `crates/vyne-script/src/debug.scm:747` asks with an empty list of choices, so no answer can match.
+- **Suspect:** `crates/vyne-script/src/debug.scm:747` asks with `prompt-with-data!` and an empty list of choices. Such a prompt takes only one of its
+  choices unless the command calls `accept-any-input!`, which this one does not; `prompt-text!` is made for free text.
 
 ## Smaller problems
 
@@ -1066,7 +1067,7 @@ Every heading of every page in `docs/site`, then every page in `docs/features`. 
 | The process monitor (intro) | pass |  |
 | What is listed | partly | lists clients, which the page says it does not |
 | Figures | pass |  |
-| Stopping a process | **fail** | answering yes does nothing (5/5); the server and clients are refused as documented |
+| Stopping a process | **fail** | answering yes does nothing (5 answers in 3 runs); the server and clients are refused as documented |
 | From Scheme | pass | asking, then forcing, works |
 
 ### start-screen
