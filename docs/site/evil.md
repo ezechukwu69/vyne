@@ -208,7 +208,7 @@ every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` give
 | `:write [file]` | `:w` | Save, or write to a file and edit that one from then on |
 | `:update` `:saveas file` | `:up` `:sav` | Save if changed; write to another file |
 | `:wall` | `:wa` | Save every changed file |
-| `:quit` | `:q` | Close the window, or leave from the last one |
+| `:quit` | `:q` | Close the window, or leave from the last one, [asking about unsaved files](running.md) |
 | `:wq` `:xit` | `:x` | Save and close; `:x` saves only if changed |
 | `:qall` `:wqall` `:xall` | `:qa` `:wqa` `:xa` | Leave, saving first with the last two |
 | `:edit [file]` | `:e` | Open a file, or read this one again; `:e!` drops your changes |

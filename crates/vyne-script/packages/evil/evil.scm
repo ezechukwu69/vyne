@@ -3528,31 +3528,17 @@
 (define (%evil-last-window? cx) (null? (cdr (window-ids cx))))
 
 (define (%evil-quit cx forced)
-  (define here (buffer-id cx (buffer-name cx)))
   (cond
     [(not (%evil-last-window? cx)) (delete-window! cx)]
     [forced (disconnect-anyway! cx)]
-    [(pair? (%evil-unsaved cx)) (%evil-refuse-leaving cx)]
+    ;; Asks first where leaving would end the server with files unsaved.
     [else (disconnect! cx)]))
-
-;; Vim's refusal, naming what would be left unsaved.
-(define (%evil-refuse-leaving cx)
-  (define unsaved (%evil-unsaved cx))
-  (message! cx (string-append
-                "No write since last change in "
-                (if (null? (cdr unsaved))
-                    (buffer-name-of cx (car unsaved))
-                    (string-append (number->string (length unsaved)) " files"))
-                " (add ! to override)")))
 
 ;; Closes the window of a buffer that is saved, or being left as it is.
 (define (%evil-close-saved cx)
-  (define id (buffer-id cx (buffer-name cx)))
-  (cond
-    [(not (%evil-last-window? cx)) (delete-window! cx)]
-    [(pair? (filter (lambda (other) (not (equal? other id))) (%evil-unsaved cx)))
-     (message! cx "Other buffers have unsaved changes (:wqa saves them)")]
-    [else (disconnect! cx)]))
+  (if (%evil-last-window? cx)
+      (disconnect! cx)
+      (delete-window! cx)))
 
 ;; The buffer whose window closes once it is written: (list buffer keys-typed).
 (define %evil-closing #f)
@@ -4044,9 +4030,7 @@
          (message! cx "Nothing has been compiled"))]
     [(equal? name "quit") (%evil-quit cx forced)]
     [(equal? name "qall")
-     (cond [forced (disconnect-anyway! cx)]
-           [(pair? (%evil-unsaved cx)) (%evil-refuse-leaving cx)]
-           [else (disconnect! cx)])]
+     (if forced (disconnect-anyway! cx) (disconnect! cx))]
     [(equal? name "edit")
      (cond
        [(not (equal? argument "")) (%evil-ex-open cx argument #f)]

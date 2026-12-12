@@ -69,7 +69,7 @@ many there are):
 | `quit without saving` | You leave. The changes are kept as recovery copies, as `vyne stop --force` keeps them |
 
 You are not asked where the server stays or another client is connected, since the text
-stays there. With [Evil](evil.md), `:q` and `:qa` refuse while anything is unsaved and
+stays there. With [Evil](evil.md), `:q`, `:qa`, `ZZ` and `:wq` ask in the same way, and
 `:q!`, `:qa!` and `ZQ` leave without asking.
 
 To have the server stay and keep all of that, say so in your
