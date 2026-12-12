@@ -1743,6 +1743,20 @@ Example:
 (%forget-listing 0)
 ```
 
+## `%form-reached!`
+
+```scheme
+(%form-reached! number)
+```
+
+Note that the form of this number, counted from 0, of the user's file being run has begun, so that one that fails can be named.
+
+Example:
+
+```scheme
+(lambda () (%form-reached! 0))
+```
+
 ## `%forward-server-requests!`
 
 ```scheme

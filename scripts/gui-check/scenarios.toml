@@ -100,6 +100,14 @@ fixture = "project"
 keys = "wait:2500 ctrl-x ctrl-f"
 
 [[scenario]]
+name = "quit-question"
+design = "Main.dc.html"
+about = "Cmd-W with an unsaved file: what is asked before leaving, and the three answers"
+fixture = "project"
+keys = "wait:2500 x cmd-w wait:1500"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "splits"
 about = "C-x 3 and C-x 2: three windows, each with its own status line"
 fixture = "project"

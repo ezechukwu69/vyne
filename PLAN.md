@@ -860,7 +860,8 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] Unsaved changes of files a restored workspace opens are told of on attaching, and
       saving one without recovering keeps the earlier copy and says so (2026-12-12)
 - [x] Leaving as the last client with unsaved files asks first: save and quit, quit without
-      saving, or stay; in the window too (2026-12-12)
+      saving, or stay; in the window too; leaving waits for a formatter still at work on what
+      was saved (2026-12-12)
 - [x] A session asks for file names, and finds projects and repositories, in the folder
       its client was started in, where a buffer and its workspace have none; the window
       opened from the Finder starts in the home folder (2026-12-12)

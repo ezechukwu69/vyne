@@ -486,7 +486,11 @@ fn a_changed_line_has_a_mark_beside_its_number() {
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "x"]);
     std::fs::write(&file, "one\nTWO\nthree\nfour\n").unwrap();
-    let terminal = start(60, 12, Depth::True);
+    let options = Options {
+        home: Some(directory.clone()),
+        ..Options::default()
+    };
+    let terminal = start_with(options, Mode::Braille, 60, 12, Depth::True);
     terminal.seen("*scratch*");
     terminal.key("x", true, false);
     terminal.key("f", true, false);

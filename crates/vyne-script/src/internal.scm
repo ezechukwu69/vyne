@@ -1928,6 +1928,12 @@
             "Remember a project and ask what to do in it."
             "(lambda () (%ask-project-command cx \"/tmp\"))")
 
+(%document! "%form-reached!"
+            "internal"
+            "number"
+            "Note that the form of this number, counted from 0, of the user's file being run has begun, so that one that fails can be named."
+            "(lambda () (%form-reached! 0))")
+
 (%document! "%declare-segment!"
             "internal"
             "name line right priority"

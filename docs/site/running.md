@@ -72,6 +72,9 @@ You are not asked where the server stays or another client is connected, since t
 stays there. With [Evil](evil.md), `:q`, `:qa`, `ZZ` and `:wq` ask in the same way, and
 `:q!`, `:qa!` and `ZQ` leave without asking.
 
+While a file you saved is still being formatted ([format-on-save](formatting.md)), you
+leave once the formatter's text is written, after at most `tool-seconds`.
+
 To have the server stay and keep all of that, say so in your
 [init file](configuration.md):
 

@@ -539,6 +539,10 @@ fn run_example(command: &Command) {
             | "workspace-for-project"
             | "project-kill-buffers"
             | "project-reload-settings" => Some("/ is in no project"),
+            // Outside their views, M-n and M-p select the next match of a word.
+            "vc-mg-next" | "vc-mg-previous" | "vc-jj-next" | "vc-jj-previous" => {
+                Some("There is no word here")
+            }
             // The example runs in no note.
             "notes-backlinks" => Some("This buffer is not a note in the notes folder"),
             "notes-backlink-open" => Some("No note is chosen"),

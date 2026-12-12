@@ -402,6 +402,30 @@ fn expect_files_told(fake: &mut Fake) -> Value {
 }
 
 #[test]
+fn leaving_waits_for_the_server_to_format_what_was_saved() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "fn one() {}\n");
+    let (server, started) = faked("(set-setting! 'format-on-save #t)");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({ "textDocumentSync": 1, "documentFormattingProvider": true }));
+    fake.expect("textDocument/didOpen");
+    a.run("x C-x C-s");
+    let asked = fake.expect_request("textDocument/formatting");
+    // Left while the server is still at it: the client stays until the file is written.
+    a.run("C-x C-c");
+    assert!(a.closed.is_none());
+    let start = json!({ "line": 0, "character": 0 });
+    let edit = json!({ "range": { "start": start, "end": start }, "newText": "// laid out\n" });
+    fake.say(json!({ "id": asked["id"], "result": [edit] }));
+    a.ends();
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with("// laid out\n"), "{written:?}");
+}
+
+#[test]
 fn what_a_server_registers_is_taken_and_the_files_it_watches_are_told_of() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

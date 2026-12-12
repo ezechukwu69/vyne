@@ -1067,6 +1067,24 @@ fn a_path_entered_whole_may_begin_at_home() {
 }
 
 #[test]
+fn a_whole_path_after_the_directory_offered_replaces_it() {
+    let mut e = finding("/home/me", "/srv/");
+    paste(&mut e, "/etc/hosts");
+    assert_eq!(prompt(&e, A).input(), "/etc/hosts");
+    // Within a name it goes on from there.
+    paste(&mut e, "/a");
+    assert_eq!(prompt(&e, A).input(), "/etc/hosts/a");
+    press(&mut e, A, "/ / u s r");
+    assert_eq!(prompt(&e, A).input(), "/usr");
+    // The home directory takes a typed slash as its own, and not a pasted path.
+    press(&mut e, A, "~ / a");
+    assert_eq!(prompt(&e, A).input(), "/home/me/a");
+    press(&mut e, A, "~");
+    paste(&mut e, "/etc/hosts");
+    assert_eq!(prompt(&e, A).input(), "/etc/hosts");
+}
+
+#[test]
 fn a_tilde_within_other_text_or_given_an_argument_is_only_a_tilde() {
     // Text entered whole is not taken apart, nor is another user's home looked for.
     let mut e = finding("/home/me", "/srv/");

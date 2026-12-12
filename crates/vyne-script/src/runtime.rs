@@ -298,7 +298,8 @@ impl Runtime {
     }
 
     /// Whether a task named from `prefix` is waiting or running, or one's end is being
-    /// reported: for tests to wait on what a task reads.
+    /// reported: for a leaving client to wait on a formatter, and for tests to wait on
+    /// what a task reads.
     #[doc(hidden)]
     pub fn tasks_busy(&self, prefix: &str) -> bool {
         self.tasks.busy(prefix)
