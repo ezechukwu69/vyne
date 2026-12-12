@@ -208,9 +208,10 @@
 (define-setting 'cursorline-unfocused #f)
 ;; Beside each line: "absolute", "relative" to the cursor's line, or "off".
 (define-setting 'line-numbers 'absolute)
-;; Whether the cursor blinks, whether spaces and tabs are marked, and how many columns
+;; Whether the cursor blinks, whether the window scrolls smoothly, whether spaces and tabs are marked, and how many columns
 ;; apart the lines through a line's indentation are, 0 for none.
 (define-setting 'cursor-blink #f)
+(define-setting 'smooth-scrolling #t)
 (define-setting 'show-whitespace #f)
 (define-setting 'indent-guides 0)
 ;; How many lines a window keeps above and below the cursor.
@@ -679,6 +680,8 @@
                    "Whether windows without the keyboard mark their cursor's line too.")
 (document-setting! 'cursor-blink
                    "Whether the cursor blinks.")
+(document-setting! 'smooth-scrolling
+                   "Whether the window scrolls by parts of a line, and slides when it jumps.")
 (document-setting! 'show-whitespace
                    "Whether spaces and tabs are marked.")
 (document-setting! 'indent-guides

@@ -2801,6 +2801,7 @@ setting semantic-highlighting boolean
 setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean
+setting smooth-scrolling boolean
 setting spacing integer
 setting spell-check boolean
 setting spell-language string
