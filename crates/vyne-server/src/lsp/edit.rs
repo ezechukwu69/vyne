@@ -559,6 +559,12 @@ impl Client {
         true
     }
 
+    /// Whether it has been asked to lay text out and has not answered.
+    pub(super) fn formatting(&self) -> bool {
+        let mut asked = self.edits.asked.values();
+        asked.any(|pending| pending.format.is_some())
+    }
+
     /// What was asked by a request, if its answer is that there is nothing to
     /// change: another server of the document may do what this one does not, as
     /// Vue's lays out what TypeScript's leaves alone.

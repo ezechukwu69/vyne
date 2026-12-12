@@ -1990,6 +1990,11 @@ impl Servers {
         }
     }
 
+    /// Whether a server is still laying a text out.
+    pub(crate) fn formatting(&self) -> bool {
+        self.clients.iter().any(Client::formatting)
+    }
+
     /// Closes the documents of a buffer. What was wrong in its file stays so until
     /// a server says otherwise, and is kept as that of a file with no buffer.
     pub(crate) fn closed(&mut self, buffer: BufferId) -> Vec<Out> {
