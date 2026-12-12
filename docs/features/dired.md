@@ -33,7 +33,8 @@ the script thread for about a tenth of one; drawing it in a client was not measu
 Rust keeps each listing under a number, with the device, inode, size and time of every
 entry. A change names a listing and one of its entries, never a path to act on, and:
 
-- only the latest listing of a directory can be applied, and only once;
+- a listing is applied only once, and only while the latest reading of its directory
+  holds the same files, so that two views of a folder do not put each other out of date;
 - the whole set is checked first, and nothing is done if the check fails;
 - one set has one kind of change: move, copy, delete or create;
 - an entry that is no longer the same file is left alone, as is one to be deleted whose
@@ -99,14 +100,13 @@ For users, see [the explorer](../site/explorer.md); the choices are in
   that hangs when looked at ends the watching of all of them.
 - A change made while a question is open can, through another session, replace the
   listing asked about; the change confirmed is then refused as out of date.
-- One listing is kept for each directory listed, also after its buffer is killed.
+- The last eight readings of each directory listed are kept, also after their buffers are
+  killed. A ninth view of one folder that lags behind has to be read again.
 - A listing that arrives while names are being edited is dropped, and finishing the edit
   then reports that the listing is out of date.
 - Rendering a listing builds one string per entry in Scheme.
 - The explorer draws every line of the open folders again for each key of its filter,
   and has not been timed with more than a few entries.
-- A listing in the explorer puts a listing of the same folder in a dired buffer out of
-  date, and the other way round.
 - Ignored files: git's global excludes and `.git/info/exclude` are not read, tracked
   files that a pattern names are hidden, and a change to a `.gitignore` is seen when its
   folder is listed again.

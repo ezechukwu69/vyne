@@ -46,16 +46,8 @@
 
 ;;; Paths.
 
-;; The folder a path with no / at its end is in.
-(define (%explorer-parent path)
-  (define parts (split-many path "/"))
-  (string-append (string-join (take parts (- (length parts) 1)) "/") "/"))
-
 (define (%explorer-bare folder)
   (substring folder 0 (- (string-length folder) 1)))
-
-(define (%explorer-base path)
-  (car (reverse (split-many path "/"))))
 
 (define (%explorer-folder-path path)
   (if (ends-with? path "/") path (string-append path "/")))
@@ -374,6 +366,10 @@
            [(equal? (cadr row) "directory") (string-append (car row) "/")]
            [else (%explorer-parent (car row))]))))
 
+(set! %explorer-reread
+      (lambda (cx)
+        (when %explorer-root (%explorer-list! cx (%explorer-folders)))))
+
 (set! %explorer-directory
       (lambda (cx)
         (and %explorer-root
@@ -604,7 +600,8 @@
                (lambda () (%explorer-applied done listing changes))))
 
 (define (%explorer-changed! cx data)
-  (%files-changed! cx (take-file-changes))
+  (define changes (take-file-changes))
+  (%files-changed! cx changes)
   (define done (cadr data))
   (define outcomes (%dired-cut (drop data 2) 2))
   (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))
@@ -619,8 +616,15 @@
                             (string-append (car outcome) ": " (cadr outcome)))
                           failed))
      (message! cx (string-append "Not " done "; see *file changes*"))])
-  ;; The listing changed from is used up.
-  (when %explorer-root (%explorer-list! cx (%explorer-folders))))
+  ;; The listing changed from is used up. The cursor goes to what was made or
+  ;; renamed, its folders opened if need be.
+  (when %explorer-root
+    (let ([made (filter (lambda (path) (starts-with? path %explorer-root))
+                        (map cadr changes))])
+      (unless (null? made)
+        (for-each %explorer-open! (%explorer-above %explorer-root (car made)))
+        (set! %explorer-follow (car made))))
+    (%explorer-list! cx (%explorer-folders))))
 
 ;; What a command about the file on this line keeps: its folder's listing, its name
 ;; and its folder, as strings; or #f after saying why there is none.

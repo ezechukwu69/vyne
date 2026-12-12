@@ -255,12 +255,14 @@ fn adding_moving_and_deleting_change_only_what_was_asked() {
     });
     let inside = directory.0.join("sub/alpha");
     assert_eq!(fs::read_to_string(&inside).unwrap(), "alpha");
-    // The folders are read again after a change, unless waiting for the message took
-    // that already.
-    if let Ok(report) = s.reports.recv_timeout(std::time::Duration::from_secs(2)) {
-        s.send(report);
-    }
-    s.settle();
+    // The folder pasted into is opened, with the cursor on what was pasted.
+    until(&mut s, |s| {
+        tree(s) == ["▾ sub/", "    alpha", "  alpha", "  new"]
+            && explorer_line(s).ends_with("alpha")
+    });
+    go(&mut s, "sub/");
+    s.run("h");
+    until(&mut s, |s| tree(s) == ["▸ sub/", "  alpha", "  new"]);
     // RET alone deletes nothing.
     go(&mut s, "alpha");
     s.run("d RET");
@@ -279,8 +281,13 @@ fn adding_moving_and_deleting_change_only_what_was_asked() {
     s.run("m");
     s.enter(A, "sub/");
     s.run("RET");
-    until(&mut s, |s| tree(s) == ["▸ sub/"]);
+    until(&mut s, |s| {
+        tree(s) == ["▾ sub/", "    alpha", "    renamed"] && explorer_line(s).ends_with("renamed")
+    });
     assert!(directory.0.join("sub/renamed").is_file());
+    go(&mut s, "sub/");
+    s.run("h");
+    until(&mut s, |s| tree(s) == ["▸ sub/"]);
     // The disk changes by itself.
     let watched: Vec<PathBuf> = s.editor.watched().into_iter().collect();
     assert_eq!(watched, [directory.0.join("")]);
@@ -289,6 +296,85 @@ fn adding_moving_and_deleting_change_only_what_was_asked() {
         path: directory.0.join(""),
     });
     until(&mut s, |s| tree(s) == ["▸ sub/", "  outside"]);
+}
+
+#[test]
+fn what_is_made_renamed_or_deleted_shows_at_once_in_every_listing_of_its_folder() {
+    let directory = Directory::with("shown-at-once", &["alpha"]);
+    let whole = directory.0.join("").display().to_string();
+    let mut s = explore(&directory);
+    s.run("C-x o C-x d C-a C-k");
+    s.enter(A, &whole);
+    s.run("RET");
+    answer(&mut s);
+    until(&mut s, |s| s.text().contains("-rw"));
+    let listed = |s: &Server| -> Vec<String> {
+        let mut buffers = s.editor.buffers();
+        let (_, dired) = buffers
+            .find(|(_, open)| open.name() == whole)
+            .expect("dired is open");
+        let text = dired.buffer().text().to_string();
+        let lines = text.lines().skip(1).filter(|line| !line.is_empty());
+        lines.map(|line| line[40..].to_owned()).collect()
+    };
+    s.heard();
+    // Nothing watches the disk here: each listing is read again by the change itself.
+    s.run("C-x o a");
+    s.enter(A, "made");
+    s.run("RET");
+    until(&mut s, |s| {
+        tree(s) == ["  alpha", "  made"] && listed(s) == ["alpha", "made"]
+    });
+    assert!(explorer_line(&s).ends_with("made"), "{}", explorer_line(&s));
+    s.run("a");
+    s.enter(A, "sub/");
+    s.run("RET");
+    until(&mut s, |s| {
+        listed(s) == ["alpha", "made", "sub"] && explorer_line(s).ends_with("sub/")
+    });
+    // Made in a folder that is closed: it is opened, and the cursor is on the file.
+    s.run("a");
+    s.enter(A, "inner");
+    s.run("RET");
+    until(&mut s, |s| {
+        tree(s) == ["▾ sub/", "    inner", "  alpha", "  made"]
+            && explorer_line(s).ends_with("inner")
+    });
+    go(&mut s, "made");
+    s.run("r C-a C-k");
+    s.enter(A, "renamed");
+    s.run("RET");
+    until(&mut s, |s| {
+        listed(s) == ["alpha", "renamed", "sub"] && explorer_line(s).ends_with("renamed")
+    });
+    // Changed from dired, with the explorer beside it.
+    s.run("C-x o M-< n R C-a C-k");
+    s.enter(A, &format!("{whole}zed"));
+    s.run("RET");
+    until(&mut s, |s| {
+        listed(s) == ["renamed", "sub", "zed"] && tree(s).contains(&"  zed".to_owned())
+    });
+    let here = s.text()[..s.selection()[0].0].lines().count();
+    assert!(
+        s.text()
+            .lines()
+            .nth(here)
+            .unwrap_or_default()
+            .ends_with("zed"),
+        "{}",
+        s.text()
+    );
+    s.run("D");
+    s.enter(A, "yes");
+    s.run("RET");
+    until(&mut s, |s| {
+        listed(s) == ["renamed", "sub"] && !tree(s).contains(&"  zed".to_owned())
+    });
+    let heard = s.heard();
+    assert!(
+        !heard.iter().any(|line| line.contains("out of date")),
+        "{heard:?}"
+    );
 }
 
 #[test]

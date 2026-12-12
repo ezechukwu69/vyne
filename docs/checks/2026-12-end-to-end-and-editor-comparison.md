@@ -123,6 +123,9 @@ back text that was undone and typed over, and `C-x U` lists every state. The tab
   `dired-revert: Error: Generic: "the listing is out of date…"`.
 - **Suspect:** `crates/vyne-script/src/explorer.scm` and `dired.scm`.
 
+**Since then** (2026-12-12): fixed. What is made, renamed or deleted shows at once in every explorer and listing of its folder,
+and two views of a folder no longer put each other's listing out of date.
+
 ### 11. `C-x g` runs a program the repository names
 
 Would rank between 3 and 4: rare, but it runs somebody else's program, against a written promise.

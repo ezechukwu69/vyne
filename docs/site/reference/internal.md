@@ -1567,7 +1567,7 @@ Example:
 (%files-changed! cx changes)
 ```
 
-After files were changed, tell the language servers of it and have bookmarks follow those renamed.
+After files were changed, list again the open listings of their folders, tell the language servers of it and have bookmarks follow those renamed.
 
 Example:
 

@@ -92,6 +92,10 @@ it.
 
 ## Staying up to date
 
+A file or folder that you make, rename or delete from the explorer or a
+[listing](dired.md) shows at once in every explorer and listing of its folder. Where you
+made or renamed it, the cursor goes to it; the explorer opens the folders that lead there.
+
 While the explorer is on screen, files added to an open folder, removed from it or
 renamed appear within a second or so. When you come to another file under the folder at
 the top, the explorer opens the way to it and moves there. To turn that off:

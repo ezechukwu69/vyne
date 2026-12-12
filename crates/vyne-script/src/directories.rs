@@ -32,6 +32,10 @@ const STATUSES: Duration = Duration::from_secs(1);
 
 const OUT_OF_DATE: &str = "the listing is out of date: list the directory again (g)";
 
+/// How many readings of a directory are kept, the newest ones: an explorer and dired
+/// buffers that show one folder each go on reading their own.
+const KEPT: usize = 8;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     File,
@@ -132,6 +136,15 @@ impl Listing {
             .binary_search_by(|entry| entry.name.as_str().cmp(name));
         Some(&self.entries[at.ok()?])
     }
+
+    /// Whether another reading found the same files under the same names.
+    fn same_files(&self, other: &Self) -> bool {
+        let same = |(a, b): (&Entry, &Entry)| {
+            a.name == b.name && a.kind == b.kind && a.stamp.same_file(b.stamp)
+        };
+        self.entries.len() == other.entries.len()
+            && self.entries.iter().zip(&other.entries).all(same)
+    }
 }
 
 /// The names of a listing that the `.gitignore` files from the top of its repository
@@ -187,11 +200,12 @@ fn ignored(listing: &Listing) -> Vec<String> {
     found.map(|entry| entry.name.clone()).collect()
 }
 
-/// The listings kept. Only the latest of a directory may be applied, and only once.
+/// The listings kept. A directory's may be applied if its files are those of the
+/// latest reading, and no more once one has been.
 #[derive(Default)]
 struct Listings {
     next: u64,
-    latest: HashMap<PathBuf, u64>,
+    latest: HashMap<PathBuf, (u64, Arc<Listing>)>,
     kept: HashMap<u64, Arc<Listing>>,
     /// What has been done to files and not yet been taken: what each was and is.
     done: Vec<Vec<String>>,
@@ -199,19 +213,29 @@ struct Listings {
 
 impl Listings {
     fn keep(&mut self, number: u64, listing: Listing) {
-        let latest = self.latest.get(&listing.directory).copied();
-        if latest.is_none_or(|latest| latest < number) {
-            if let Some(older) = latest {
-                self.kept.remove(&older);
-            }
-            self.latest.insert(listing.directory.clone(), number);
+        let listing = Arc::new(listing);
+        let latest = self.latest.get(&listing.directory);
+        if latest.is_none_or(|(latest, _)| *latest < number) {
+            let latest = (number, Arc::clone(&listing));
+            self.latest.insert(listing.directory.clone(), latest);
         }
-        self.kept.insert(number, Arc::new(listing));
+        let directory = listing.directory.clone();
+        self.kept.insert(number, listing);
+        let same = self
+            .kept
+            .iter()
+            .filter(|(_, one)| one.directory == directory);
+        let mut numbers: Vec<u64> = same.map(|(&number, _)| number).collect();
+        numbers.sort_unstable();
+        for older in &numbers[..numbers.len().saturating_sub(KEPT)] {
+            self.kept.remove(older);
+        }
     }
 
     fn get(&self, number: u64) -> Result<(Arc<Listing>, bool), String> {
         let listing = self.kept.get(&number).ok_or(OUT_OF_DATE)?;
-        let current = self.latest.get(&listing.directory) == Some(&number);
+        let latest = self.latest.get(&listing.directory);
+        let current = latest.is_some_and(|(_, latest)| listing.same_files(latest));
         Ok((Arc::clone(listing), current))
     }
 }
@@ -842,10 +866,11 @@ pub(crate) fn register(engine: &mut Engine) {
             return;
         };
         let mut listings = lock(&theirs);
-        if let Some(listing) = listings.kept.remove(&number)
-            && listings.latest.get(&listing.directory) == Some(&number)
-        {
-            listings.latest.remove(&listing.directory);
+        if let Some(listing) = listings.kept.remove(&number) {
+            let latest = listings.latest.get(&listing.directory);
+            if latest.is_some_and(|(latest, _)| *latest == number) {
+                listings.latest.remove(&listing.directory);
+            }
         }
     });
     engine.register_fn("regexp-lines", |patterns: Vec<String>, text: String| {
@@ -1149,14 +1174,27 @@ mod tests {
         let deletions = [d.change(Op::Delete, "d", ""), d.change(Op::Delete, "b", "")];
         assert_eq!(failed(&apply(&listing, true, &deletions)), ["d"]);
         assert_eq!(d.holds(), ["A1=a", "d=more than before"]);
-        // Only the latest listing of a directory is applied.
+        // Two viewers of a directory both read and apply what they were shown, while
+        // the files are the same ones.
         let mut listings = Listings::default();
         listings.keep(1, d.listing());
         listings.keep(2, d.listing());
-        assert!(listings.get(1).is_err());
+        assert!(listings.get(1).unwrap().1);
+        assert!(listings.get(2).unwrap().1);
+        // Once a later reading finds other files, the earlier one is applied no more,
+        // even if it arrives last.
+        fs::write(d.0.join("new"), "new").unwrap();
+        listings.keep(3, d.listing());
+        assert!(!listings.get(1).unwrap().1);
+        fs::remove_file(d.0.join("new")).unwrap();
         listings.keep(0, d.listing());
         assert!(!listings.get(0).unwrap().1);
-        assert!(listings.get(2).unwrap().1);
+        assert!(listings.get(3).unwrap().1);
+        // Only the newest few are kept.
+        for number in 4..4 + KEPT as u64 {
+            listings.keep(number, d.listing());
+        }
+        assert!(listings.get(3).is_err() && listings.get(4).is_ok());
         let old = apply(&d.listing(), false, &[d.change(Op::Delete, "d", "")]);
         assert_eq!(old, [(String::new(), OUT_OF_DATE.to_owned())]);
         assert_eq!(d.holds(), ["A1=a", "d=more than before"]);

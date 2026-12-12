@@ -1637,7 +1637,7 @@
 (%document! "%files-changed!"
             "internal"
             "cx changes"
-            "After files were changed, tell the language servers of it and have bookmarks follow those renamed."
+            "After files were changed, list again the open listings of their folders, tell the language servers of it and have bookmarks follow those renamed."
             "(%files-changed! cx (take-file-changes))")
 
 (%document! "%rename-bookmark!"

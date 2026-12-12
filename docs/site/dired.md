@@ -32,6 +32,10 @@ stays on its line, which may then be another file. Nothing is read again while y
 names. While the directory is being read, `D`, `x`, `C`, `R` and `C-x C-q` ask you to try
 once more.
 
+What you make, rename or delete from a listing or the [explorer](explorer.md) shows at
+once in every listing of that folder, and the cursor goes to a file you made or renamed
+in this one.
+
 ## Marking
 
 | Press | To |
