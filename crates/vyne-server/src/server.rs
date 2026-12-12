@@ -1629,9 +1629,7 @@ impl Core {
                     command: "agent-terminal-jump".to_owned(),
                 });
                 let text = "terminal requested".to_owned();
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.reply(id, text);
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
         }
@@ -1660,9 +1658,7 @@ impl Core {
                     command: "vc-mergetool-start".to_owned(),
                 });
                 let text = "merge editor requested".to_owned();
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.reply(id, text);
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
         }
@@ -1710,9 +1706,7 @@ impl Core {
             }
         };
         match reply {
-            Ok(text) => self.connections[&id]
-                .outbox
-                .push(ServerMessage::Message { text }),
+            Ok(text) => self.reply(id, text),
             Err(why) => self.refuse(id, Some(seq), why),
         }
     }
@@ -1741,9 +1735,7 @@ impl Core {
                     command: "vc-diffedit-start".to_owned(),
                 });
                 let text = "diff editor requested".to_owned();
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.reply(id, text);
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
         }
@@ -1832,9 +1824,7 @@ impl Core {
                     command: "agent-terminal-start-queued".to_owned(),
                 });
                 let text = format!("started in {tab}{warning}");
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.reply(id, text);
             }
             Err(why) => self.refuse(id, Some(seq), why),
         }
@@ -1872,9 +1862,7 @@ impl Core {
                         kind,
                     });
                 let text = "window requested".to_owned();
-                self.connections[&id]
-                    .outbox
-                    .push(ServerMessage::Message { text });
+                self.reply(id, text);
             }
             None => self.refuse(id, Some(seq), "no window process is connected".to_owned()),
         }
@@ -1911,12 +1899,7 @@ impl Core {
             }
             None => "Board needs the window: run vyne board from a shell",
         };
-        if let Some(id) = self.connection_of(session) {
-            let text = text.to_owned();
-            self.connections[&id]
-                .outbox
-                .push(ServerMessage::Message { text });
-        }
+        self.tell(SessionId(session), text);
     }
 
     /// How long a formatter may take, which is as long as leaving waits for one.
@@ -2063,21 +2046,32 @@ impl Core {
         }
     }
 
-    /// Says something in one session's message area. A bare [`ServerMessage::Message`]
-    /// is not drawn: a client draws what its view says.
-    fn tell(&mut self, session: SessionId, text: &str) {
-        let text = text.to_owned();
-        self.handle(Event::Told { session, text });
+    /// Answers a request with text that the program that asked reads. An editor draws
+    /// none of it, as a client draws what its view says, so what is for a person goes
+    /// through [`Server::tell`].
+    fn reply(&self, id: ConnectionId, text: String) {
+        self.connections[&id]
+            .outbox
+            .push(ServerMessage::Message { text });
     }
 
-    fn tell_all(&self, text: String) {
+    /// Says something in one session's message area, and keeps it in `*messages*`.
+    fn tell(&mut self, session: SessionId, text: &str) {
+        let (sessions, text) = (vec![session], text.to_owned());
+        self.handle(Event::Told { sessions, text });
+    }
+
+    /// Says something to every editor there is, and keeps it once in `*messages*`,
+    /// also when there is none.
+    fn tell_all(&mut self, text: String) {
         eprintln!("vyne: {text}");
-        for connection in self.connections.values() {
-            if connection.session.is_some_and(|session| session != 0) {
-                let message = ServerMessage::Message { text: text.clone() };
-                connection.outbox.push(message);
-            }
-        }
+        let sessions = self
+            .connections
+            .values()
+            .filter_map(|connection| connection.session.filter(|&session| session != 0))
+            .map(SessionId)
+            .collect();
+        self.handle(Event::Told { sessions, text });
     }
 
     fn carry_out(&mut self, effect: Effect) {
@@ -2968,6 +2962,15 @@ mod tests {
     use vyne_protocol::{Element, Hello, Node};
 
     use super::*;
+
+    /// A message pushed to a client is drawn by no editor: one for a person goes
+    /// through `tell`, which leaves two places that push, `reply` and the carry-out
+    /// of `Effect::Message`.
+    #[test]
+    fn nothing_else_pushes_a_message_that_no_editor_draws() {
+        let needle = concat!("ServerMessage::", "Message {");
+        assert_eq!(include_str!("server.rs").matches(needle).count(), 2);
+    }
 
     /// Nothing makes nodes yet, so the view with them is made here.
     #[test]

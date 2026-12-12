@@ -1836,7 +1836,9 @@ A server is told only of what works.
       nothing outside Vyne is) (started 2026-11-30: what a question asked then offers
       is chosen from a list; one asked at another time is only read out) (done
       2026-11-30: a question asked at any time can be answered with
-      answer-language-server, checked with a stand-in server)
+      answer-language-server, checked with a stand-in server) (fixed 2026-12-12: what was
+      only read out reached no window's message area; it is shown there now, kept in
+      `*messages*`, and the same words again within a minute are only logged)
 - [x] Documentation written in Markdown is shown formatted rather than as its marks, in
       the signature popup, the documentation buffer and the line beside them, so that it
       is read at a glance, and one renderer serves them all (asked for by the owner on
