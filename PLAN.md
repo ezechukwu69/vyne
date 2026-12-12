@@ -3379,6 +3379,10 @@ editing of outlines needs M4 and M7, as before.
       agenda on `C-c n a` with the outline of the item's file beside it, and `C-c C-t`,
       `C-c C-s` and `C-c C-d` in notes and Org files; [Agenda and
       deadlines](docs/site/agenda.md), [0035](docs/decisions/0035-agenda.md))
+- [x] The prompt for a deadline reads dates as Org's does (asked for by the owner on
+      2026-12-12; built the same day: `6pm monday`, `06:00 21/12`, `12/12`, `tomorrow noon`,
+      `in 2 weeks`, `21 dec 9-10:30am`, in any order, with the date it reads shown as you
+      type; [Typing a date](docs/site/agenda.md#typing-a-date))
 
 #### M6 — Evil and Helix keybindings
 

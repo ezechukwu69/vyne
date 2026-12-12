@@ -6,6 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod dates;
+
+pub use dates::{read_stamp, read_stamps};
+
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAY_NAMES: [&str; 7] = [
     "Monday",
@@ -148,7 +152,7 @@ pub struct Stamp {
 fn clock(text: &str) -> Option<u16> {
     let (hours, minutes) = text.split_once(':')?;
     let (hours, minutes): (u16, u16) = (hours.parse().ok()?, minutes.parse().ok()?);
-    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+    (hours < 24 && minutes < 60).then(|| hours * 60 + minutes)
 }
 
 pub fn clock_text(minutes: u16) -> String {
@@ -568,102 +572,6 @@ pub fn items(
     }
     found.sort_by(|(a, x), (b, y)| (a.day, x, &a.file, a.line).cmp(&(b.day, y, &b.file, b.line)));
     found.into_iter().map(|(item, _)| item).collect()
-}
-
-/// A date as typed: `2026-12-10`, `12-10`, `today`, `tomorrow`, `+3d`, `-1w`, `+2m`, `fri`
-/// for the next Friday, `+2fri` for the second; then, as they may be, a time (`9:30` or
-/// `09:00-10:00`) and a repeater (`+1w`) in any order. `base` is the date it is read from.
-pub fn read_stamp(text: &str, today: Day, base: Option<&Stamp>) -> Result<Option<Stamp>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let mut stamp = Stamp {
-        day: base.map_or(today, |stamp| stamp.day),
-        start: None,
-        end: None,
-        repeat: None,
-    };
-    let mut dated = false;
-    for part in text.split_whitespace() {
-        let lower = part.to_lowercase();
-        if let Some(day) = read_day(&lower, today, dated) {
-            (stamp.day, dated) = (day, true);
-        } else if let Some((from, to)) = lower.split_once('-').filter(|(f, _)| f.contains(':')) {
-            let (start, end) = (clock(from), clock(to));
-            if start.is_none() || end.is_none() {
-                return Err(format!("not a time: {part}"));
-            }
-            (stamp.start, stamp.end) = (start, end);
-        } else if lower.contains(':') {
-            stamp.start = Some(clock(&lower).ok_or(format!("not a time: {part}"))?);
-        } else if lower.starts_with('.') || (lower.starts_with('+') && dated) {
-            stamp.repeat = Some(repeater(&lower).ok_or(format!("not a repeater: {part}"))?);
-        } else {
-            return Err(format!("not a date: {part}"));
-        }
-    }
-    Ok(Some(stamp))
-}
-
-/// One word of a date. `dated` is set once a date was read, when `+1w` is a repeater.
-fn read_day(word: &str, today: Day, dated: bool) -> Option<Day> {
-    match word {
-        "today" | "." => return Some(today),
-        "tomorrow" => return Some(today.plus(1)),
-        "yesterday" => return Some(today.plus(-1)),
-        _ => {}
-    }
-    if let Some(day) = Day::from_iso(word) {
-        return Some(day);
-    }
-    // `12-10`: the next such day from today.
-    if let Some((month, day)) = word.split_once('-')
-        && let (Ok(month), Ok(day)) = (month.parse::<i64>(), day.parse::<i64>())
-    {
-        let (year, _, _) = today.ymd();
-        let this = Day::new(year, month, day)?;
-        return Some(if this < today {
-            Day::new(year + 1, month, day).unwrap_or(this)
-        } else {
-            this
-        });
-    }
-    if let Some(index) = weekday_of(word) {
-        let ahead = (index as i64 - today.weekday() as i64 - 1).rem_euclid(7) + 1;
-        return Some(today.plus(ahead));
-    }
-    let (sign, rest) = match word.as_bytes().first()? {
-        b'+' => (1, &word[1..]),
-        b'-' => (-1, &word[1..]),
-        _ => return None,
-    };
-    if dated && sign == 1 {
-        return None;
-    }
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    let unit = &rest[digits.len()..];
-    let count: i64 = digits.parse().unwrap_or(1);
-    let from = today;
-    match unit {
-        "d" if !digits.is_empty() => Some(from.plus(sign * count)),
-        "w" if !digits.is_empty() => Some(from.plus(sign * 7 * count)),
-        "m" if !digits.is_empty() => Some(from.plus_months(sign * count)),
-        "y" if !digits.is_empty() => Some(from.plus_months(sign * 12 * count)),
-        // `+2fri`: the second Friday ahead.
-        _ => {
-            let index = weekday_of(unit)?;
-            let ahead = (index as i64 - today.weekday() as i64 - 1).rem_euclid(7) + 1;
-            Some(today.plus(sign * (ahead + 7 * (count - 1))))
-        }
-    }
-}
-
-fn weekday_of(word: &str) -> Option<usize> {
-    WEEKDAY_NAMES.iter().position(|name| {
-        let name = name.to_lowercase();
-        word.len() >= 3 && name.starts_with(word)
-    })
 }
 
 /// A heading line with its keyword put in the place of the one it has, or none.

@@ -32,7 +32,7 @@
 (%document! "%agenda-change"
             "internal"
             "text org line what value today keywords"
-            "Return the changes of a text that edit the heading at a line, from 0: what is cycle (the next keyword), state (the keyword value, which is taken off if the heading has it), scheduled or deadline (the date value as typed: 2026-12-10, 12-10, today, tomorrow, +3d, -1w, fri, +2fri, with a time and a repeater such as 9:00 +1w if wanted, or an empty string to take it away). Each change is the byte where it starts, where it ends and what takes the place; org says whether the text is Org's. A date that cannot be read is an error."
+            "Return the changes of a text that edit the heading at a line, from 0: what is cycle (the next keyword), state (the keyword value, which is taken off if the heading has it), scheduled or deadline (the date value as typed, as %agenda-dates reads it, or an empty string to take it away). Each change is the byte where it starts, where it ends and what takes the place; org says whether the text is Org's. A date that cannot be read is an error."
             "(%agenda-change \"## Task\\n\" #f 0 \"cycle\" \"\" \"2026-12-02\" \"TODO | DONE\")")
 (%document! "%agenda-heading-at"
             "internal"
@@ -44,11 +44,16 @@
             "date days"
             "Return the date YYYY-MM-DD that is this many days after a date."
             "(%agenda-shift \"2026-12-02\" 7)")
-(%document! "%agenda-written"
+(%document! "%agenda-dates"
             "internal"
-            "typed today"
-            "Return the date a typed answer reads as, written as a heading has it: <2026-12-04 Fri>, or an empty string for an empty answer; an answer that is no date is an error."
-            "(%agenda-written \"fri\" \"2026-12-02\")")
+            "typed today old"
+            "Return what a prompt for a date offers for what has been typed, each a list of the date as a heading has it written, <2026-12-14 Mon 18:00>, and how far off it is: two if the day and the month could be either way round, and the days near today if nothing is typed. The date old, or an empty string, is the one there was: a time alone keeps its day, and \"No date\" is offered to take it away. What is no date is returned as typed, with why."
+            "(%agenda-dates \"6pm monday\" \"2026-12-12\" \"\")")
+(%document! "%agenda-planned"
+            "internal"
+            "path text org line what"
+            "Return the scheduled or deadline date (which is what) that the heading at a line, from 0, has, as it is written, or an empty string. The text is that of the file at path, or if path is empty, the text given, which org says is Org's."
+            "(%agenda-planned \"\" \"# A\nDEADLINE: <2026-12-14 Mon>\n\" #f 0 \"deadline\")")
 
 (define %agenda-name "*agenda*")
 (define %agenda-model "agenda")
@@ -125,19 +130,30 @@
     (when (and pending answer)
       (%agenda-start! cx (car pending) answer (caddr pending) (cadddr pending)))))
 
+;; Asks for a date, showing under what is typed the date it is read as, which is the
+;; answer.
 (define (%agenda-ask-date! cx what file line)
+  (define old
+    (if file
+        (%agenda-planned file "" #f line what)
+        (%agenda-planned "" (buffer-substring cx 0 (buffer-size cx)) (%agenda-org? cx) (%agenda-line-here cx) what)))
+  (define today (%agenda-today))
   (set! %agenda-pending (list what "" file line))
-  (prompt-text! cx
-                (if (equal? what "scheduled") "Schedule on (date, empty removes it): " "Deadline on (date, empty removes it): ")
-                "%agenda-dated" ""))
+  (prompt! cx
+           (string-append (if (equal? what "scheduled") "Schedule on" "Deadline on")
+                          (if (equal? old "") ": " (string-append " (now " old "): ")))
+           "%agenda-dated"
+           (lambda (input) (%agenda-dates input today old)))
+  ;; RET before the date is shown gives what is typed, which is read the same way.
+  (accept-any-input! cx))
 
 (define-command "notes-schedule" "notes"
-  "Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; an empty answer removes it. The date may be 2026-12-10, 12-10, today, tomorrow, +3d, -1w, fri (the next Friday) or +2fri, then a time (9:00 or 09:00-10:00) and a repeater (+1w)."
+  "Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; if it has a date, an empty answer removes it. The date is read as you type it and shown as it will be written: 6pm monday, 06:00 21/12, 12/12, tomorrow noon, in 2 weeks, next friday, 21 dec, +3d or 2026-12-10, with a time, a span of time (9-10:30am) and a repeater (+1w) where you want them."
   "M-x n o t e s - s c h e d u l e RET"
   (lambda (cx) (%agenda-ask-date! cx "scheduled" #f 0)))
 
 (define-command "notes-deadline" "notes"
-  "Ask for the date a heading is due and write it under the heading as DEADLINE: <2026-12-10 Thu>; an empty answer removes it. The date is read as notes-schedule reads it."
+  "Ask for the date a heading is due and write it under the heading as DEADLINE: <2026-12-10 Thu>; if it has a date, an empty answer removes it. The date is read as notes-schedule reads it."
   "M-x n o t e s - d e a d l i n e RET"
   (lambda (cx) (%agenda-ask-date! cx "deadline" #f 0)))
 

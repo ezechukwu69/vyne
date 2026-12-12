@@ -87,6 +87,13 @@ keys = "wait:2500 ctrl-c type(n) type(a) wait:2500 ctrl-n ctrl-n ctrl-n wait:800
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "agenda-date"
+about = "C-c C-d in a note: the prompt for a deadline, with the date it reads from '6pm 3/4' shown both ways round under it"
+fixture = "agenda"
+keys = "wait:2500 ctrl-n ctrl-n ctrl-c ctrl-d wait:500 type(6pm) space type(3/4) wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "decoration-hover"
 about = "decorate-hover!: the cursor within a range with hover content, shown in a box beside it"
 fixture = "project"

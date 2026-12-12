@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::agenda::{self, Day, Edit, Entry, Keywords, Kind, Mark};
+use vyne_core::agenda::{self, Day, Edit, Entry, Keywords, Kind, Mark, Stamp};
 use vyne_core::notes::{self, Index};
 
 /// The most of an Org or Markdown file read for its headings.
@@ -32,7 +32,8 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%agenda-change", change);
     engine.register_fn("%agenda-heading-at", heading_at);
     engine.register_fn("%agenda-shift", shift);
-    engine.register_fn("%agenda-written", written);
+    engine.register_fn("%agenda-dates", dates);
+    engine.register_fn("%agenda-planned", planned);
 }
 
 /// Today's date as `2026-12-02`: `VYNE_TODAY` if it holds one (for checks and tests that
@@ -262,12 +263,7 @@ fn outline(
     opened: Vec<i64>,
     closed: Vec<i64>,
 ) -> Vec<Vec<String>> {
-    let Some(text) = fs::metadata(&path)
-        .ok()
-        .filter(|data| data.len() <= FILE_BYTES)
-        .and_then(|_| fs::read(&path).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-    else {
+    let Some(text) = text_of(&path) else {
         return Vec::new();
     };
     let keywords = Keywords::parse(&keywords);
@@ -352,10 +348,71 @@ fn shift(date: String, days: i64) -> String {
     day_of(&date).plus(days).iso()
 }
 
-/// The date an answer reads as, as a heading has it written.
-fn written(typed: String, today: String) -> Result<String, String> {
-    let stamp = agenda::read_stamp(&typed, day_of(&today), None)?;
-    Ok(stamp.map(|stamp| stamp.write()).unwrap_or_default())
+/// The text of a file, unless it cannot be read or is too long for one of notes.
+fn text_of(path: &str) -> Option<String> {
+    let data = fs::metadata(path).ok()?;
+    let bytes = (data.len() <= FILE_BYTES).then(|| fs::read(path).ok())??;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The date that the heading at a line has, as it is written, or "" for none. The text is
+/// that of the file at `path` if that is not empty.
+fn planned(path: String, text: String, org: bool, line: i64, what: String) -> String {
+    let (text, org) = if path.is_empty() {
+        (text, org)
+    } else {
+        (text_of(&path).unwrap_or_default(), is_org(&path))
+    };
+    let entry = agenda::heading_at(&text, org, line.max(0) as usize).and_then(|at| {
+        let mut entries = agenda::scan(&text, org, true).into_iter();
+        entries.find(|entry| entry.line == at)
+    });
+    let stamp = entry.and_then(|entry| match what.as_str() {
+        "scheduled" => entry.scheduled,
+        _ => entry.deadline,
+    });
+    stamp.map(|stamp| stamp.write()).unwrap_or_default()
+}
+
+/// What a prompt for a date offers for what has been typed, each with a note: the dates it
+/// may be read as, or before anything is typed, the days near today, after the way to take
+/// the date `old` away if there is one. An answer that is no date is offered as it is, with
+/// why, so that the prompt says so.
+fn dates(typed: String, today: String, old: String) -> Vec<Vec<String>> {
+    let today = day_of(&today);
+    let old = Stamp::parse(&old);
+    let row = |stamp: &Stamp| vec![stamp.write(), away(stamp.day.0 - today.0)];
+    let none = || vec![NO_DATE.to_owned(), "takes the date away".to_owned()];
+    if typed.trim().is_empty() {
+        let near = (0..=7).chain([14]).map(|days| today.plus(days));
+        let near = near.chain([today.plus_months(1)]).map(|day| {
+            row(&Stamp {
+                day,
+                start: None,
+                end: None,
+                repeat: None,
+            })
+        });
+        return old.map(|_| none()).into_iter().chain(near).collect();
+    }
+    match agenda::read_stamps(&typed, today, old.as_ref()) {
+        Ok(found) if found.is_empty() => vec![none()],
+        Ok(found) => found.iter().map(row).collect(),
+        Err(why) => vec![vec![typed, why]],
+    }
+}
+
+/// The answer that takes a date away, which `agenda::read_stamps` reads as no date.
+const NO_DATE: &str = "No date";
+
+fn away(days: i64) -> String {
+    match days {
+        0 => "today".to_owned(),
+        1 => "tomorrow".to_owned(),
+        -1 => "yesterday".to_owned(),
+        2.. => format!("in {days} days"),
+        _ => format!("{} days ago", -days),
+    }
 }
 
 /// The heading a line is in, from 0; -1 for none.

@@ -131,6 +131,17 @@ fn read_asked(s: &mut Server, path: &std::path::Path) {
     }
 }
 
+fn prompt(s: &Server) -> Option<&Prompt> {
+    s.editor.session(A)?.prompt()
+}
+
+/// Types an answer and presses RET at once, before the date it reads as is shown.
+fn answer(s: &mut Server, text: &str) {
+    s.enter(A, text);
+    s.run("RET");
+    until(s, |s| prompt(s).is_none());
+}
+
 /// The text of the last file the editor was asked to write.
 fn written(s: &Server) -> String {
     let last = s.asked.iter().rev().find_map(|effect| match effect {
@@ -169,8 +180,7 @@ fn d_writes_the_deadline_the_answer_reads_as() {
     let plan = notes.0.join("Plan.md");
     pick(&mut s, "Write the docs");
     s.run("d");
-    s.enter(A, "+3d");
-    s.run("RET");
+    answer(&mut s, "+3d");
     read_asked(&mut s, &plan);
     s.settle();
     let after = written(&s);
@@ -194,22 +204,34 @@ fn a_note_changes_its_own_heading_with_the_keys_of_the_agenda() {
     s.run("C-c C-t");
     assert!(s.text().contains("## DONE Ship it"), "{}", s.text());
     s.run("C-c C-s");
-    s.enter(A, "tomorrow 9:00");
-    s.run("RET");
+    answer(&mut s, "tomorrow 9:00");
     let line = format!(
         "SCHEDULED: {} DEADLINE:",
         stamp(today().plus(1)).replace('>', " 09:00>")
     );
     assert!(s.text().contains(&line), "{}", s.text());
+    // A time alone keeps the day the heading has; the date is shown before it is chosen.
+    s.run("C-c C-d");
+    s.enter(A, "6pm");
+    until(&mut s, |s| {
+        prompt(s).is_some_and(|prompt| !prompt.is_loading())
+    });
+    let due = stamp(today().plus(2)).replace('>', " 18:00>");
+    let first = prompt(&s).unwrap().candidates_from(0).next().unwrap();
+    assert_eq!((&*first.text, &*first.note), (&*due, "in 2 days"));
+    s.run("RET");
+    assert!(
+        s.text().contains(&format!("DEADLINE: {due}")),
+        "{}",
+        s.text()
+    );
     // An empty answer takes the deadline away.
     s.run("C-c C-d");
-    s.enter(A, "");
-    s.run("RET");
+    answer(&mut s, "");
     assert!(!s.text().contains("DEADLINE"), "{}", s.text());
     // A word that is no date says so and changes nothing.
     s.run("C-c C-d");
-    s.enter(A, "banana");
-    s.run("RET");
+    answer(&mut s, "banana");
     assert!(s.heard().iter().any(|line| line.contains("not a date")));
 }
 

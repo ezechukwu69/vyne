@@ -99,6 +99,13 @@ files get the keyword faces by font lock.
   element always draws one.
 - **Today.** The local date by `date`; `VYNE_TODAY=2026-12-02` replaces it for checks.
 - Scheduled and deadline warnings are not shown for repeating items.
+- **Dates are read as they are said** (2026-12-12, asked for by the owner: "similar to emacs
+  such that it can figure out the date entered on its own"). `vyne-core/src/agenda/dates.rs`
+  takes a time, a weekday, a date and a repeater in any order and in many forms
+  ([Typing a date](../site/agenda.md#typing-a-date)), and the prompt lists what it reads under
+  what is typed, as Org does after `=>`. The answer is that date, written out, so what is shown
+  is what is written. `3/4` is listed both ways round, the day first, in place of a setting. Org's
+  calendar beside the prompt is not there; the days near today are listed instead.
 - **Keywords and tags** are drawn by font lock in Markdown and Org (also in live Markdown,
   where the heading's face stays and the keyword takes its own on top), so the Rust of
   live Markdown is unchanged.

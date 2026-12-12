@@ -1569,8 +1569,8 @@ any other key ends the search and does what it always does.
 | `agenda-select` |  | Show the outline of the file of the item the cursor moved to. |
 | `agenda-state` | `t` | Change the state of the heading of the item the cursor is on to the next of todo-keywords, in its file, which is saved. |
 | `agenda-today` | `.` | Show the week of today in the agenda. |
-| `notes-deadline` | `C-c C-d` | Ask for the date a heading is due and write it under the heading as DEADLINE: <2026-12-10 Thu>; an empty answer removes it. The date is read as notes-schedule reads it. |
-| `notes-schedule` | `C-c C-s` | Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; an empty answer removes it. The date may be 2026-12-10, 12-10, today, tomorrow, +3d, -1w, fri (the next Friday) or +2fri, then a time (9:00 or 09:00-10:00) and a repeater (+1w). |
+| `notes-deadline` | `C-c C-d` | Ask for the date a heading is due and write it under the heading as DEADLINE: <2026-12-10 Thu>; if it has a date, an empty answer removes it. The date is read as notes-schedule reads it. |
+| `notes-schedule` | `C-c C-s` | Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; if it has a date, an empty answer removes it. The date is read as you type it and shown as it will be written: 6pm monday, 06:00 21/12, 12/12, tomorrow noon, in 2 weeks, next friday, 21 dec, +3d or 2026-12-10, with a time, a span of time (9-10:30am) and a repeater (+1w) where you want them. |
 | `notes-todo-cycle` | `C-c C-t` | Change the state of the heading the cursor is in to the next of todo-keywords: none, TODO, NEXT, DONE and none again. It works in notes and in Org files. |
 
 ## Git

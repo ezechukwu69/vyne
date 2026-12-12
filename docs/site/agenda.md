@@ -40,15 +40,38 @@ its watcher, as [notes](notes.md#limits) are.
 | Keys | Command | Does |
 |---|---|---|
 | `C-c C-t` | `notes-todo-cycle` | The next state of the heading the cursor is in: none, `TODO`, `NEXT`, `DONE`, none |
-| `C-c C-s` | `notes-schedule` | Asks for the date and writes `SCHEDULED:`; an empty answer removes it |
+| `C-c C-s` | `notes-schedule` | Asks for the date and writes `SCHEDULED:`; if there is one, an empty answer removes it |
 | `C-c C-d` | `notes-deadline` | The same for `DEADLINE:` |
 
 The keys are bound in `markdown-mode` and `org-mode`. The edit is made in the buffer, so
 undo works, and the file is saved when it is the agenda that asks.
 
-A date is read as typed: `2026-12-10`, `12-10` (the next one), `today`, `tomorrow`, `+3d`,
-`-1w`, `+2m`, `fri` (the next Friday), `+2fri`; then, if wanted, a time (`9:30` or
-`09:00-10:00`) and a repeater (`+1w`).
+### Typing a date
+
+Type the date as you would say it. Under what you type, the prompt shows the date it reads,
+as it will be written, and how far off it is: `6pm monday` shows `<2026-12-14 Mon 18:00>  in
+2 days`. `RET` writes that. Before you type, it lists the days near today; if the heading has
+a date already, `No date` is first, which takes it away.
+
+The parts may come in any order, in capitals or not:
+
+| Part | Typed as |
+|---|---|
+| Day | `today`, `tonight`, `tomorrow` (`tom`, `tmr`), `monday` (`mon`), `next friday` |
+| Date | `21/12`, `21.12.2026`, `2026-12-21`, `12-21`, `21 dec`, `December 21st, 2027`, `the 5th`, `14` |
+| From today | `in 3 days`, `two weeks`, `next week`, `next month`, `friday in 2 weeks`, `+3d`, `-1w`, `+2m`, `+2fri` |
+| Time | `6pm`, `6:30 pm`, `18:00`, `18h30`, `at 6`, `noon`, `midnight` |
+| Span of time | `6-8pm`, `9:00-10:30`, `9 to 10:30`, `11am+2:15` (how long it lasts) |
+| Repeater | `+1w` after the date |
+
+- A weekday is the next one, so on a Monday `monday` is a week away. `next friday` is the
+  Friday of next week, from Monday on.
+- A date without its year is the next such day, today included; a day of the month alone, too.
+- With `/` and `.` the day comes first, and with `-` the month, as in `2026-12-21`. When both
+  could be meant (`3/4`), both dates are listed, for you to choose.
+- A time alone keeps the day the heading has, or else is today. `++2d` and `--1w` count from
+  the day the heading has.
+- A weekday beside a date says nothing more. Two different dates (`12/12 tomorrow`) are an error.
 
 States are drawn in the agenda's faces (`agenda-todo` for the first state, `agenda-next` for
 the other open ones, `agenda-done`), tags in `agenda-tag` and the dates line in
