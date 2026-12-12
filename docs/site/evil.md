@@ -99,7 +99,7 @@ or bottom of the window; `z RET`, `z.` and `z-` do so and go to its first charac
 | `gc` | Comment the lines out, or take the comment away |
 | `g?` | Turn each letter thirteen places on (ROT13) |
 | `=` | Indent the lines as the [grammar](syntax.md) says; a buffer without indentation rules is left as it is |
-| `gq` `gw` | Fill paragraphs to the window's width, at most 79 columns; `gw` leaves the cursor where it was. Comment marks are not repeated |
+| `gq` `gw` | Fill paragraphs to the column the setting [`fill-column`](editing.md#filling-paragraphs) says; `gw` leaves the cursor where it was. Comment marks and the indentation of lists are kept |
 | `!` | [Put what a command prints](#lines-through-commands) in place of the lines |
 
 An operator takes what the motion or text object after it covers: `dw`, `c$`, `y3j`,
@@ -306,11 +306,16 @@ away. Every delete and copy also goes on the [kill ring](killing.md), which is w
 paste with no register named, and with `"+`, `"*` or `""`. So `p` pastes what Emacs's
 keys killed, and the system clipboard follows the clipboard setting.
 
+[`C-x r s` and `C-x r i`](killing.md#registers) keep and insert text in the same registers,
+and `C-x r y` inserts the block copied or deleted last.
+
 ## Macros
 
 `q` and a name starts recording what you type, and `q` stops. `@` and the name plays it,
 `@@` or `Q` plays the last again, and a number first plays it so often. `@:` runs the
-last command line again. Macros are kept apart from the text registers. Recording and
+last command line again. `C-x (`, `C-x )` and `C-x e` [record and play](editing.md#keyboard-macros)
+too, and `Q` plays the last one, whichever way it was recorded. Macros are kept apart from
+the text registers. Recording and
 `.` hold up to 2048 keys.
 
 ## Windows, the language server and lists

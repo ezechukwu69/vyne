@@ -418,6 +418,11 @@ pub enum Action {
         read_only: Option<bool>,
         major: Option<String>,
     },
+    /// Run this command once the keys fed with it have been taken.
+    AfterKeys(String),
+    /// Have the next key typed run this command if it is this one, and otherwise do what
+    /// it always does.
+    OfferKey(Key, String),
     /// Take these keys, after the command, as if they were typed.
     FeedKeys(Vec<Key>),
     /// From this command on, have what changes the buffer undone as one step, or

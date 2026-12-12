@@ -16,11 +16,12 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
-    Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
-    SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
-    WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in, fold_lines,
-    joined_pieces, line_found, occurrences, reindented, text_around, word_around, word_motion,
+    Filling, Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
+    Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome,
+    Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId,
+    WordMotion, WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in,
+    fold_lines, joined_pieces, line_found, matching_lines, occurrences, reindented, text_around,
+    word_around, word_motion,
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
@@ -558,6 +559,79 @@ impl Context {
             .collect())
     }
 
+    /// The lines of a buffer a regular expression matches, as [number, text, where the matches are].
+    pub(crate) fn matching_lines(
+        self,
+        id: u64,
+        pattern: String,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>, String> {
+        let Some(held) = self.other(id)? else {
+            return Ok(Vec::new());
+        };
+        // Outside the lock, which a long search is not to hold.
+        let found = matching_lines(&held, &pattern, limit)?;
+        let row = |(line, matches): (usize, Vec<Range<usize>>)| {
+            let range = held.line_range(line);
+            let matches: Vec<String> = matches
+                .iter()
+                .map(|one| format!("{} {}", one.start - range.start, one.end - range.start))
+                .collect();
+            let text = held.slice(range).unwrap_or_default();
+            vec![line.to_string(), text, matches.join(" ")]
+        };
+        Ok(found.into_iter().map(row).collect())
+    }
+
+    pub(crate) fn paragraph_lines(
+        self,
+        line: usize,
+        comment: String,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.with(|run| {
+            let filling = Filling {
+                comment: &comment,
+                width: 0,
+                tab: 1,
+            };
+            let found = filling.paragraph(&run.call.snapshot.text, line);
+            Ok(found.map(|(first, last)| vec![first, last]))
+        })
+    }
+
+    /// Fills lines, and returns what they then hold.
+    pub(crate) fn fill_lines(
+        self,
+        first: usize,
+        last: usize,
+        width: usize,
+        tab: usize,
+        comment: String,
+    ) -> Result<String, String> {
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            if first > last || last >= text.line_count() {
+                return Err(format!("there are no lines {first} to {last}"));
+            }
+            let filling = Filling {
+                comment: &comment,
+                width,
+                tab,
+            };
+            let range = text.line_range(first).start..text.line_range(last).end;
+            let held = text.slice(range.clone()).unwrap_or_default();
+            let (mut made, mut at) = (String::new(), 0);
+            for edit in filling.edits(text, first..last + 1) {
+                made.push_str(&held[at..edit.start - range.start]);
+                made.push_str(&edit.text);
+                at = edit.end - range.start;
+                run.edits.push(edit);
+            }
+            made.push_str(&held[at..]);
+            Ok(made)
+        })
+    }
+
     pub(crate) fn word_at(self, position: isize) -> Result<Option<Vec<usize>>, String> {
         self.with(|run| {
             let at = position_in(run, position)?;
@@ -1026,6 +1100,18 @@ impl Context {
         }
         let keys = Key::sequence(&keys).map_err(|error| error.to_string())?;
         self.act(Action::FeedKeys(keys))
+    }
+
+    pub(crate) fn run_after_keys(self, command: String) -> Result<(), String> {
+        self.act(Action::AfterKeys(command))
+    }
+
+    pub(crate) fn offer_key(self, key: String, command: String) -> Result<(), String> {
+        let keys = Key::sequence(&key).map_err(|error| error.to_string())?;
+        let [key] = keys[..] else {
+            return Err(format!("{key} is not one key"));
+        };
+        self.act(Action::OfferKey(key, command))
     }
 
     pub(crate) fn join_undo(self, on: bool) -> Result<(), String> {

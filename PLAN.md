@@ -1014,6 +1014,13 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       Evil has `g-`, `g+`, `:undolist`, `:earlier` and `:later`;
       [0036](docs/decisions/0036-undo-branches.md))
 
+- [x] Editing commands that only Evil had, or none (the rest of problem 8, asked for on
+      2026-12-12) (done 2026-12-12: [rectangles and registers](docs/site/killing.md#rectangles),
+      [keyboard macros, `fill-paragraph` with `fill-column`, and
+      `sort-lines`](docs/site/editing.md#keyboard-macros), and
+      [`occur`](docs/site/search.md#lines-that-match); registers and macros are the ones
+      Evil uses)
+
 **Done when:** every function can be found and described from `C-h`, and one without a
 description or without an example that runs fails CI; choosing an entry of a help list,
 by key or by click, opens its help; the command menu lists exactly the functions marked interactive,

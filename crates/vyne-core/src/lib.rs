@@ -18,6 +18,7 @@ pub mod diff;
 mod editor;
 mod editorconfig;
 mod file;
+mod fill;
 mod fontlock;
 mod format;
 mod git;
@@ -88,6 +89,7 @@ pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
     keep_state_in, size_text, state_directory,
 };
+pub use fill::Filling;
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_groups, regexp_lines};
 pub use format::{
     AskedFormat, Charset, DecodeError, FileFormat, LineEnding, decode, decode_as, encode,
@@ -133,7 +135,7 @@ pub use script::{
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
-    find_in, occurrences, word_around,
+    find_in, matching_lines, occurrences, word_around,
 };
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;

@@ -144,6 +144,7 @@ command c3-mode
 command cabal-mode
 command caddyfile-mode
 command cairo-mode
+command call-last-kbd-macro
 command capitalize-word
 command capnp-mode
 command cel-mode
@@ -151,6 +152,7 @@ command change-quit
 command chuck-mode
 command circom-mode
 command clarity-mode
+command clear-rectangle
 command clojure-mode
 command cmake-mode
 command code-actions
@@ -173,6 +175,8 @@ command concerto-mode
 command context-menu
 command context-menu-run
 command contract-selection
+command copy-rectangle-as-kill
+command copy-to-register
 command cpon-mode
 command cross-config-mode
 command crystal-mode
@@ -221,6 +225,7 @@ command debug-toggle-breakpoint
 command delete-backward-char
 command delete-char
 command delete-other-windows
+command delete-rectangle
 command delete-window
 command describe-at-cursor
 command describe-bindings
@@ -287,6 +292,7 @@ command elixir-mode
 command elm-mode
 command elvish-mode
 command embedded-perl-mode
+command end-kbd-macro
 command end-of-buffer
 command enlarge-window
 command enlarge-window-horizontally
@@ -547,6 +553,7 @@ command explorer-up
 command fennel-mode
 command fga-mode
 command fidl-mode
+command fill-paragraph
 command find-callees
 command find-callers
 command find-directory
@@ -646,6 +653,7 @@ command indent-for-tab
 command ini-mode
 command ink-mode
 command inko-mode
+command insert-register
 command insert-tab
 command install-grammar
 command isearch-backward
@@ -675,6 +683,7 @@ command jsonc-mode
 command jsonnet-mode
 command jsx-mode
 command julia-mode
+command jump-to-register
 command just-mode
 command kcl-mode
 command kconfig-mode
@@ -683,6 +692,7 @@ command keyboard-quit
 command kill-buffer
 command kill-compilation
 command kill-line
+command kill-rectangle
 command kill-region
 command kill-ring-save
 command kill-word
@@ -751,6 +761,7 @@ command move-beginning-of-line
 command move-end-of-line
 command move-mode
 command msbuild-mode
+command name-last-kbd-macro
 command nasm-mode
 command nearley-mode
 command negative-argument
@@ -790,11 +801,18 @@ command nu-mode
 command nunjucks-mode
 command ocaml-interface-mode
 command ocaml-mode
+command occur
+command occur-mode
+command occur-open
+command occur-open-other-window
+command occur-refresh
 command odin-mode
+command offer-kbd-macro
 command ohm-mode
 command open-link
 command open-link-clicked
 command open-link-run
+command open-rectangle
 command opencl-mode
 command openscad-mode
 command org-mode
@@ -825,6 +843,7 @@ command pkgbuild-mode
 command pkl-mode
 command po-mode
 command pod-mode
+command point-to-register
 command ponylang-mode
 command popup-to-bottom
 command popup-to-left
@@ -913,6 +932,8 @@ command recenter-top-bottom
 command recompile
 command recover-this-file
 command regex-mode
+command register-arrive
+command register-take-key
 command rego-mode
 command reload-all-views
 command reload-view
@@ -984,6 +1005,7 @@ command snakemake-mode
 command snippet-next-place
 command snippet-previous-place
 command solidity-mode
+command sort-lines
 command sourcepawn-mode
 command spade-mode
 command spell-add-word
@@ -1005,6 +1027,7 @@ command start-board-6
 command start-board-7
 command start-board-8
 command start-board-9
+command start-kbd-macro
 command start-mode
 command start-project-1
 command start-project-2
@@ -1023,6 +1046,7 @@ command status-item-run
 command status-items
 command strace-mode
 command strictdoc-mode
+command string-rectangle
 command styx-mode
 command supercollider-mode
 command svelte-mode
@@ -1565,6 +1589,7 @@ command yaml-mode
 command yank
 command yank-from-kill-ring
 command yank-pop
+command yank-rectangle
 command yara-mode
 command yuck-mode
 command zig-mode
@@ -1841,6 +1866,7 @@ function (define-face name . attributes)
 function (define-formatter! mode commands)
 function (define-helper-command name helper category description example interactive)
 function (define-interactive name category description example readers procedure)
+function (define-kbd-macro! name keys)
 function (define-key-row! which keys)
 function (define-language-server! name command modes roots [files options])
 function (define-language-server-group! name servers)
@@ -1883,6 +1909,7 @@ function (evil-leader-bind keys command)
 function (evil-local-leader-bind mode keys command)
 function (feed-keys! cx keys)
 function (file-mode! pattern mode)
+function (fill-lines! cx first last width tab comment)
 function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
 function (folder-list host folder)
@@ -1957,6 +1984,7 @@ function (mark cx)
 function (mark-active? cx)
 function (markdown-line cx markdown)
 function (marker-position cx name)
+function (matching-lines cx id pattern limit)
 function (matching-style cx)
 function (maximize-window! cx side)
 function (menu-action keys description procedure)
@@ -1976,12 +2004,14 @@ function (new-workspace! cx name directory)
 function (next-grapheme cx position)
 function (next-popup! cx)
 function (next-word cx position)
+function (offer-key! cx key command)
 function (open-external! cx address)
 function (open-file! cx path)
 function (open-link! cx address)
 function (open-projects cx)
 function (other-window! cx count)
 function (override-language-server-settings! name settings)
+function (paragraph-lines cx line comment)
 function (plain-prefix-argument? cx)
 function (planned-file-changes listing changes)
 function (pop-mark! cx)
@@ -2066,6 +2096,7 @@ function (restart-language-servers! cx)
 function (revert! cx)
 function (revert-buffer-by-id! cx id)
 function (row options-or-element . elements)
+function (run-after-keys! cx command)
 function (run-code-action! cx number)
 function (run-code-lens! cx number)
 function (run-command! cx name)
@@ -2565,6 +2596,7 @@ mode nu-mode major
 mode nunjucks-mode major
 mode ocaml-interface-mode major
 mode ocaml-mode major
+mode occur-mode major
 mode odin-mode major
 mode ohm-mode major
 mode opencl-mode major
@@ -2772,6 +2804,7 @@ setting evil boolean
 setting evil-leader string
 setting evil-local-leader string
 setting explorer-follow boolean
+setting fill-column integer
 setting font-fallbacks string
 setting font-family string
 setting font-features string

@@ -37,6 +37,7 @@ mod style;
 mod symbols;
 mod syntax;
 mod tasks;
+mod text;
 mod typing_hooks;
 mod ui;
 mod undo;

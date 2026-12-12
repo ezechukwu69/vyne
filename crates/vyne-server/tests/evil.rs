@@ -306,6 +306,16 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     ("abc\ndef", "C-v j ESC g v d", "|bc\nef"),
     ("abc\ndef\ng", "C-v j V d", "|g"),
     ("abc\ndef", "C-v j v d", "|ef"),
+    // Emacs's registers, rectangles and macros are the ones Evil has.
+    ("ab cd", "\" a y w $ C-x r i a", "ab cab |d"),
+    ("ab cd", "v l C-x r s b $ \" b p", "ab cda|b"),
+    ("abc\ndef", "C-v j l C-x r k", "c\n|f"),
+    ("abc\ndef", "C-v j l d C-x r y", "abc\nde|f"),
+    ("abc\ndef", "v j l C-x r t X RET", "Xc\nX|f"),
+    ("abcdef", "C-x ( x C-x ) C-x e e Q", "|ef"),
+    ("abcdef", "q a x q C-x e", "|cdef"),
+    ("one\ntwo\n\nthree", "M-q", "|one two\n\nthree"),
+    ("b\na\nc", "V j M-x s o r t - l i n e s RET", "a\n|b\nc"),
     // States typed over after an undo are gone back to in the order they were made.
     ("a b c d", "x u $ x g -", "| b c d"),
     ("a b c d", "x u $ x 2 g -", "a b c |d"),

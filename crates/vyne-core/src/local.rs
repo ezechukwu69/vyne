@@ -15,7 +15,7 @@ pub const LOCAL_SETTINGS: usize = 2000;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 30] = [
+pub const LOCAL_NAMES: [&str; 31] = [
     AUTO_PAIRS_SETTING,
     CODE_LENSES_SETTING,
     SELF_INSERT_SETTING,
@@ -29,6 +29,7 @@ pub const LOCAL_NAMES: [&str; 30] = [
     "cursorline-unfocused",
     "documentation-at-cursor",
     "editing-state",
+    "fill-column",
     FORMAT_ON_TYPE_SETTING,
     GIT_SETTING,
     GRAMMAR_SETTING,

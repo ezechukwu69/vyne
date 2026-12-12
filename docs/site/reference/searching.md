@@ -2,6 +2,20 @@
 
 # Scheme functions: searching
 
+## `matching-lines`
+
+```scheme
+(matching-lines cx id pattern limit)
+```
+
+Return the lines of the buffer of a number that a regular expression matches, at most so many: each a list of strings, its number from zero, its text, and where each match starts and ends in it, in bytes, joined by spaces. Capitals count only if the pattern has one. A pattern that cannot be read is an error.
+
+Example:
+
+```scheme
+(matching-lines cx (buffer-id cx (buffer-name cx)) "[0-9]+" 100)
+```
+
 ## `project-lines-apply!`
 
 ```scheme

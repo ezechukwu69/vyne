@@ -62,11 +62,28 @@ A word is a run of grapheme clusters starting with a letter or digit
 lines. With the last line already in view, scrolling down says so and moves nothing. The cursors move only as far as keeps the primary one in view, all by the same
 number of lines.
 
+## Rectangles, registers and macros
+
+`rectangles.scm` works in columns counted in characters: `%region-rectangle` finds the
+corners and each line's part, `%change-rectangle!` replaces those parts, and `%put-block!`
+inserts one. Evil's visual block uses the same column functions and `%put-block!`.
+
+`registers.scm` holds `%registers` (name to a text, a list of what each cursor took, or a
+place), `%macros` (name to keys) and the recording under way. Evil keeps its registers and
+macros there too, so each set of keys sees the other's. A place is a marker of its buffer,
+with the file and line to fall back on once the buffer is closed.
+
+A macro is the keys typed between two counts (`key-count`, `keys-since`), without those
+that ended it, fed back with `feed-keys!`. `run-after-keys!` queues a command behind the
+keys fed, and that command's `offer-key!` gives `e` to `call-last-kbd-macro` if it is the
+next key; any other key, a click or a paste ends the offer and does what it always does.
+
 ## Limits
 
 - One kill ring per session. Another session of the same user does not see it, except
   through the [system clipboard](clipboard.md).
-- No global mark ring across buffers, rectangle commands or syntax-aware words.
+- No global mark ring across buffers and no syntax-aware words.
+- Columns of a rectangle count characters, not cells. Registers are not kept between runs.
   [Arguments](arguments.md) count lines and words killed; `C-y` takes none.
 - The command-line client does not show selections, so the region cannot be seen there.
 - `yank-pop` works with one cursor.

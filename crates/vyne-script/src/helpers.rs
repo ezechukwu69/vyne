@@ -79,6 +79,9 @@ helpers! {
     Context::search_regexp => "search-regexp", "searching", "cx id pattern from",
         "As search-text, for the first stretch that a regular expression matches. A pattern that cannot be read is an error.",
         "(search-regexp cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 0)";
+    Context::matching_lines => "matching-lines", "searching", "cx id pattern limit",
+        "Return the lines of the buffer of a number that a regular expression matches, at most so many: each a list of strings, its number from zero, its text, and where each match starts and ends in it, in bytes, joined by spaces. Capitals count only if the pattern has one. A pattern that cannot be read is an error.",
+        "(matching-lines cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 100)";
     Context::buffer_version => "buffer-version", "buffers", "cx id",
         "Return how many changes the text of the buffer of a number had when the command began, or #f if it is not open.",
         "(buffer-version cx (buffer-id cx \"*scratch*\"))";
@@ -1003,6 +1006,18 @@ helpers! {
     Context::feed_keys => "feed-keys!", "keys", "cx keys",
         "Take keys, written as bind-key reads them, after the command as if the user typed them. Scripts that feed more than ten thousand between two keys of the user's are stopped.",
         "(feed-keys! cx \"C-a C-k\")";
+    Context::run_after_keys => "run-after-keys!", "keys", "cx command",
+        "Run the command of a name once the keys this command feeds with feed-keys! have been taken, and all they led to.",
+        "(begin (feed-keys! cx \"C-a C-k\") (run-after-keys! cx \"undo\"))";
+    Context::offer_key => "offer-key!", "keys", "cx key command",
+        "Have the next key typed run the command of a name if it is this key; any other does what it always does, and the offer is over.",
+        "(offer-key! cx \"e\" \"call-last-kbd-macro\")";
+    Context::paragraph_lines => "paragraph-lines", "editing", "cx line comment",
+        "Return the first and last line of the paragraph that a line is in, or of the next after blank lines, or #f if there is none. Lines count from zero. A paragraph is ended by a blank line, the start of a list's item, a heading, and a line with other marks before its words: comment is what begins each line of a comment, such as //, or /* for one whose lines may begin with a star, or an empty string.",
+        "(paragraph-lines cx 0 \"//\")";
+    Context::fill_lines => "fill-lines!", "editing", "cx first last width tab comment",
+        "Break each paragraph of the lines from first to last anew, so that none goes past so many columns, and return what the lines then hold. Comment marks, as paragraph-lines is told of them, quotation marks and the indentation of lists are kept. tab is how many columns a tab takes.",
+        "(fill-lines! cx 0 0 80 8 \"//\")";
     Context::join_undo => "join-undo!", "editing", "cx on",
         "With on true, have the changes of this command and of those after it in this buffer undone as one step, until a command calls this with #f, whose changes are the last of the step.",
         "(join-undo! cx #t)";

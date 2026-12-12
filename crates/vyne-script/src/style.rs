@@ -35,7 +35,7 @@ enum Takes {
 
 /// Vyne's own settings. One that is not here is a script's own: it holds anything of
 /// its kind, and may differ by buffer. The ranges are those clients draw within.
-const OWN: [(&str, Takes); 94] = {
+const OWN: [(&str, Takes); 95] = {
     use Takes::{Any, Range, Words};
     [
         ("auto-pairs", Any),
@@ -123,6 +123,7 @@ const OWN: [(&str, Takes); 94] = {
         ("tab-line", Any),
         ("symbol-highlights", Any),
         ("tab-width", Range(1, 16)),
+        ("fill-column", Range(1, 1000)),
         ("wrap", Any),
         ("comment-string", Any),
         ("indent-unit", Any),

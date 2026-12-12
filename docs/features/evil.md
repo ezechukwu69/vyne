@@ -47,7 +47,8 @@ key whatever is bound after it, and `evil-take-key` passes it to the procedure w
 
 The core keeps the last 2048 keys typed and counts them. A change notes the count before
 its first key; once it is over, `keys-since` gives its keys, and `.` feeds them back with
-`feed-keys!`. A macro is the same between two `q`s. Fed keys are not kept, and at most
+`feed-keys!`. A macro is the same between two `q`s, kept
+with the registers in `registers.scm` (see [killing](killing.md#rectangles-registers-and-macros)). Fed keys are not kept, and at most
 10,000 are fed before the user types again.
 
 `join-undo!` holds an undo group open, so a change and what is typed in insert state undo

@@ -12,17 +12,27 @@
   (set-mark-active! cx #f)
   (select! cx ranges main))
 
-;; How the commands below read what is selected, and select matches. Evil's states, where
+;; How the commands below, and those on rectangles and registers, read what is selected,
+;; select matches, and are done with what was selected. Evil's states, where
 ;; a selection takes the character at the cursor, have their own ways.
 (define %read-ranges %selected-ranges)
 (define %take-ranges %select-ranges)
 
-(define (%match-selecting! read take)
+(define (%unmark! cx) (set-mark-active! cx #f))
+(define %end-selecting! %unmark!)
+
+(define (%match-selecting! read take end)
   (set! %read-ranges (or read %selected-ranges))
-  (set! %take-ranges (or take %select-ranges)))
+  (set! %take-ranges (or take %select-ranges))
+  (set! %end-selecting! (or end %unmark!)))
 
 (define (%chosen? range)
   (< (car range) (cadr range)))
+
+;; What is selected, or else the region of each cursor. #f without either.
+(define (%chosen-ranges cx)
+  (define chosen (filter %chosen? (%read-ranges cx)))
+  (if (pair? chosen) chosen (%region cx)))
 
 ;; The text to look for, whether only whole words of it count, and the range it was
 ;; taken from: the main selection or, with nothing selected, the word at the main

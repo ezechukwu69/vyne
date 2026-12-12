@@ -1386,6 +1386,8 @@ pub struct Session {
     /// The command that the next key sequence is to be given to.
     /// The command the next keys are for, and whether it takes a single one.
     reading: Option<(String, bool)>,
+    /// The command the next key runs if it is this one.
+    offered: Option<(Key, String)>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
@@ -1876,6 +1878,8 @@ fn takes_over(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::ReadKey(..)
             | Action::FeedKeys(_)
+            | Action::OfferKey(..)
+            | Action::AfterKeys(_)
             | Action::Window(_)
             | Action::Tab(_)
             | Action::Workspace(_)
@@ -3246,6 +3250,9 @@ impl Editor {
             state.hook_runs = 0;
             state.typed = true;
             state.keys.replaying = matches!(input, Input::Fed(_));
+            if !matches!(input, Input::Key(_) | Input::Fed(_)) {
+                state.offered = None;
+            }
             if !state.keys.replaying {
                 state.fed = 0;
             }
@@ -3765,6 +3772,7 @@ impl Editor {
         let mut evaluate = None;
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
+        let mut offered = None;
         let mut surfaces = Vec::new();
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
@@ -3790,6 +3798,7 @@ impl Editor {
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
         // Minor modes of other buffers, and keys to be taken next.
         let (mut modes_of, mut states_of, mut feed) = (Vec::new(), Vec::new(), Vec::new());
+        let mut after_keys = None;
         let mut renamed = Vec::new();
         let mut projecting = Vec::new();
         // Whether the buffer is to be saved after what runs before saving.
@@ -3982,6 +3991,10 @@ impl Editor {
                     reading = Some((command, one));
                     continue;
                 }
+                Action::OfferKey(key, command) => {
+                    offered = Some((key, command));
+                    continue;
+                }
                 Action::SetMajorMode(mode) => {
                     let set = match prompting {
                         true => Err("a prompt has no modes".to_owned()),
@@ -4013,6 +4026,10 @@ impl Editor {
                 }
                 Action::FeedKeys(keys) => {
                     feed.extend(keys);
+                    continue;
+                }
+                Action::AfterKeys(command) => {
+                    after_keys = Some(command);
                     continue;
                 }
                 Action::JoinUndo(_) => continue,
@@ -4266,6 +4283,8 @@ impl Editor {
                 | Action::SetMinorModeOf { .. }
                 | Action::SetStateOf { .. }
                 | Action::FeedKeys(_)
+                | Action::OfferKey(..)
+                | Action::AfterKeys(_)
                 | Action::JoinUndo(_)
                 | Action::WriteTo { .. }
                 | Action::Kill { .. }
@@ -4341,6 +4360,9 @@ impl Editor {
                 Err(text) => effects.push(Effect::Message { session, text }),
             }
         }
+        if let Some((command, state)) = after_keys.zip(self.sessions.get_mut(&session)) {
+            state.waiting.push_front(Input::Next(command, None));
+        }
         if !feed.is_empty() {
             self.feed(session, feed, effects);
         }
@@ -4384,6 +4406,11 @@ impl Editor {
             for (request, write) in &mut self.writes {
                 write.quiet |= request.0 > earlier;
             }
+        }
+        if offered.is_some()
+            && let Some(state) = self.sessions.get_mut(&session)
+        {
+            state.offered = offered;
         }
         if reading.is_some()
             && let Some(state) = self.sessions.get_mut(&session)
@@ -4752,6 +4779,7 @@ impl Editor {
                 searches: Vec::new(),
                 menu: None,
                 reading: None,
+                offered: None,
                 echo: None,
                 prompt: None,
                 kills: KillRing::default(),
@@ -5721,6 +5749,11 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        if let Some((_, command)) = state.offered.take().filter(|(offered, _)| *offered == key) {
+            state.invoked = Some(key);
+            self.run(session, &command, Asked::Nothing, effects);
+            return;
+        }
         if state.menu.is_some() && state.prompt.is_none() {
             self.menu_key(session, key, effects);
             return;

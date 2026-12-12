@@ -97,6 +97,14 @@ counting), on the session's counting thread. `Prompt::counted` then gives the vi
 there are, up to the same limit. The numbers of before stay until the new ones come, and an
 input that is not yet a pattern shows none.
 
+## Listing the lines that match
+
+`occur` (`lines.scm`) is no search of a session: `matching-lines` runs the same scanner
+over a buffer's text on the script's thread, outside the editor's lock, and gives each
+line with where its matches are, at most 10,000. The list is laid out as the results of a
+[project search](project-search.md) are, with the same faces, but is a buffer of its own:
+the buffer looked through may have no file, and its unsaved text is what counts.
+
 ## The server's threads
 
 A session that searches gets two threads, one that finds and marks and one that counts, so

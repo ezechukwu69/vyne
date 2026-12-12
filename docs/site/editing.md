@@ -98,6 +98,41 @@ with several, completion says so.
 Each cursor has its own mark, and keeps its own piece of what is killed: see
 [killing and yanking](killing.md).
 
+## Keyboard macros
+
+`C-x (` starts recording the keys you type and `C-x )` stops. `C-x e` plays them, and then
+`e` alone plays them again for as long as you press nothing else. `C-u 10 C-x e` plays them
+ten times, at most 1,000. `C-x e` while recording stops and plays at once.
+
+`C-x C-k n` makes a command of the macro under a name you type, to run with `M-x` or bind.
+It says the line that keeps it in your `init.scm`:
+
+```scheme
+(define-kbd-macro! "end-with-semicolon" "C-e ; C-n")
+```
+
+A macro is what was typed, not what it did: it does not stop by itself where a search finds
+nothing. Up to 2,048 keys are recorded; the mouse and text pasted by the system are not.
+Evil's `q`, `@` and `Q` share the last macro with these keys.
+
+## Filling paragraphs
+
+`M-q` (`fill-paragraph`) breaks the lines of the paragraph at the cursor anew, so that none
+goes past the column the setting `fill-column` says, 80 unless you change it. With text
+selected it does so to every paragraph of those lines.
+
+Comment marks (`//`, `///`, `#`, `;;` and the `*` of a block comment), quotation marks and
+the indentation of a list's items are kept on every line. Headings, tables and fenced code
+in Markdown are left alone. In code only comments, and strings over several lines, are
+filled; to fill other lines, select them.
+
+`(set-setting-for! (list 'mode 'git-commit-mode) 'fill-column 72)` gives one mode its own.
+
+## Sorting lines
+
+`M-x sort-lines` puts the lines of the region in order, by their characters; `C-u` first
+turns the order round.
+
 ## Brackets and quotes in pairs
 
 Typing `(`, `[`, `{` or `"` adds the closing one after the cursor. Then:

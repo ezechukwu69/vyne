@@ -30,6 +30,20 @@ Example:
 (changed-lines "one\ntwo" "one\n2")
 ```
 
+## `fill-lines!`
+
+```scheme
+(fill-lines! cx first last width tab comment)
+```
+
+Break each paragraph of the lines from first to last anew, so that none goes past so many columns, and return what the lines then hold. Comment marks, as paragraph-lines is told of them, quotation marks and the indentation of lists are kept. tab is how many columns a tab takes.
+
+Example:
+
+```scheme
+(fill-lines! cx 0 0 80 8 "//")
+```
+
 ## `join-undo!`
 
 ```scheme
@@ -42,6 +56,20 @@ Example:
 
 ```scheme
 (join-undo! cx #t)
+```
+
+## `paragraph-lines`
+
+```scheme
+(paragraph-lines cx line comment)
+```
+
+Return the first and last line of the paragraph that a line is in, or of the next after blank lines, or #f if there is none. Lines count from zero. A paragraph is ended by a blank line, the start of a list's item, a heading, and a line with other marks before its words: comment is what begins each line of a comment, such as //, or /\* for one whose lines may begin with a star, or an empty string.
+
+Example:
+
+```scheme
+(paragraph-lines cx 0 "//")
 ```
 
 ## `query-replace-matches`

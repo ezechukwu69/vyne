@@ -94,6 +94,56 @@ pub fn find_in(
     }
 }
 
+/// The number of a line, and the matches in it.
+type MatchingLine = (usize, Vec<Range<usize>>);
+
+/// The lines that a regular expression matches, at most `limit` of them, and the matches
+/// in each. One that goes on over the end of its line is cut there. Capitals count only
+/// if the pattern has one. For threads that may wait, as [`find_in`].
+pub fn matching_lines(
+    text: &Text,
+    pattern: &str,
+    limit: usize,
+) -> Result<Vec<MatchingLine>, String> {
+    let query = Query {
+        text: pattern.to_owned(),
+        regex: true,
+        case: Case::Smart,
+    };
+    let matcher = query.matcher()?;
+    let mut lines: Vec<MatchingLine> = Vec::new();
+    let mut place = scan::Place::from(0);
+    loop {
+        let forward = Direction::Forward;
+        let found = match scan::scan(text, &matcher, place, forward, BUDGET, || false) {
+            Scan::Found(found) => found,
+            Scan::NotFound | Scan::Cancelled => return Ok(lines),
+            Scan::Exhausted { resume } => {
+                place = resume;
+                continue;
+            }
+        };
+        let number = text.line_of(found.start);
+        let line = text.line_range(number);
+        let shown = found.start..found.end.min(line.end);
+        let full = lines.len() == limit;
+        match lines.last_mut().filter(|(last, _)| *last == number) {
+            Some((_, matches)) => matches.push(shown),
+            None if full => return Ok(lines),
+            None => lines.push((number, vec![shown])),
+        }
+        // One match of nothing tells of the whole line.
+        let next = match found.is_empty() {
+            true => line.end + 1,
+            false => found.end,
+        };
+        if next > text.len() {
+            return Ok(lines);
+        }
+        place = next.into();
+    }
+}
+
 /// Whether a character is part of a word, as names in programs are written.
 fn in_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'

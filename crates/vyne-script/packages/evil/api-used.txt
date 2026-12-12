@@ -104,6 +104,7 @@ set-bookmark!
 set-buffer-text!
 set-folds!
 set-history-order!
+set-mark-active!
 set-marker!
 set-minor-mode!
 set-minor-mode-of!

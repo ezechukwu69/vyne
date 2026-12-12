@@ -112,6 +112,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `toggle-indent-guides` |  | Draw lines through this buffer's indentation, or stop. They come back as far apart as they were, else as the setting indent-guides says, else one step of indentation apart. |
 | `markdown-live-toggle` |  | Draw this Markdown buffer as it reads, with its marks hidden except on the lines being edited, or as it is written. The setting markdown-live says which for every buffer in markdown-mode. |
 | `toggle-relative-line-numbers` |  | Number the lines from the cursor's, or from the top of the buffer again, in every buffer. Turns the numbers on when they are off. A mode that hides them, such as a version control list, still does. |
+| `fill-paragraph` | `M-q` | Break the lines of the paragraph at each cursor, or of those of the region, anew, so that none goes past the column fill-column says. Comment marks, quotation marks and the indentation of lists are kept. In code only comments, and strings over several lines, are filled, unless a region says which lines. |
 
 ## Reordering and changing case
 
@@ -124,6 +125,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `capitalize-word` | `M-c` | Capitalize the text from every cursor to the end of the word after it, and move there. |
 | `upcase-region` | `C-x C-u` | Make the region upper case. |
 | `downcase-region` | `C-x C-l` | Make the region lower case. |
+| `sort-lines` |  | Put the lines of the region in order, by their characters; after C-u, in the opposite order. |
 
 - `C-t` pressed again carries a character further on. At the end of a line it swaps the
   two before the cursor; at the start of one, the line break and the first character.
@@ -175,6 +177,45 @@ with Alt (Option) held adds a cursor where it lands, or takes away the one there
 | `select-matches-in-region` | `C-x c r` | Ask for a text and select every place in the region that has it, or in the buffer without a region. |
 | `skip-match` | `M-N` | Leave the match last selected out, and select the next one in its place. |
 
+## Rectangles
+
+[Rectangles](killing.md#rectangles) are the columns between the mark and the cursor.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `clear-rectangle` | `C-x r c` | Put blanks over the columns between the mark and the cursor on every line between them. |
+| `copy-rectangle-as-kill` | `C-x r M-w` | Keep the columns between the mark and the cursor of every line between them for yank-rectangle, without removing them. |
+| `delete-rectangle` | `C-x r d` | Remove the columns between the mark and the cursor from every line between them, without keeping them. |
+| `kill-rectangle` | `C-x r k` | Remove the columns between the mark and the cursor from every line between them, keeping them for yank-rectangle. |
+| `open-rectangle` | `C-x r o` | Put blanks in the columns between the mark and the cursor on every line between them, moving what is there to the right. |
+| `string-rectangle` | `C-x r t` | Put a text you type in place of the columns between the mark and the cursor on every line between them. With the two in one column, it goes in there. |
+| `yank-rectangle` | `C-x r y` | Insert the rectangle killed or copied last with its corner at the cursor, a line of it on each line from there down, and mark where it begins. |
+
+## Registers
+
+[Registers](killing.md#registers) hold a text or a place under a character.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `copy-to-register` | `C-x r s` | Keep the text of the region in the register named by the key typed next. After C-u, remove it from the buffer too. |
+| `insert-register` | `C-x r i` | Insert the text in the register named by the key typed next at every cursor, replacing selections, and mark where it begins. |
+| `jump-to-register` | `C-x r j` | Go to the place in the register named by the key typed next, showing its buffer or opening its file again. |
+| `point-to-register` | `C-x r SPC` | Keep the cursor's place in the register named by the key typed next, for jump-to-register. |
+| `register-arrive` |  | Go to the place jump-to-register showed this buffer for. |
+| `register-take-key` |  | Take the key that names the register a command asked for. |
+
+## Keyboard macros
+
+[Keyboard macros](editing.md#keyboard-macros) play again the keys you typed.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `call-last-kbd-macro` | `C-x e` | Play the keyboard macro recorded or played last, as many times as the argument says. Then e alone plays it again. While one is being recorded, end it first. |
+| `end-kbd-macro` | `C-x )` | End the keyboard macro being recorded, for call-last-kbd-macro to play. |
+| `name-last-kbd-macro` | `C-x C-k n` | Make a command, under a name you type, of the keyboard macro recorded or played last. It lasts as long as this run of Vyne; what it says is the line that keeps it in your init file. |
+| `offer-kbd-macro` |  | Have e alone play the last keyboard macro again, if it is the next key. |
+| `start-kbd-macro` | `C-x (` | Record the keys you type from now on as a keyboard macro, until end-kbd-macro. |
+
 ## Comments
 
 A mode says [how its comments are written](syntax.md#comments).
@@ -189,8 +230,8 @@ A mode says [how its comments are written](syntax.md#comments).
 |---|---|---|
 | `forward-char` | `<right>`, `C-f` | Move every cursor forward one character. |
 | `backward-char` | `<left>`, `C-b` | Move every cursor back one character. |
-| `next-line` | `<down>`, `C-n` | Move every cursor down one line. |
-| `previous-line` | `<up>`, `C-p` | Move every cursor up one line. |
+| `next-line` | `<down>`, `C-n`, `n` | Move every cursor down one line. |
+| `previous-line` | `<up>`, `C-p`, `p` | Move every cursor up one line. |
 | `forward-word` | `M-f` | Move every cursor to the end of the word after it. |
 | `backward-word` | `M-b` | Move every cursor to the start of the word before it. |
 | `scroll-up-command` | `<next>`, `C-v` | Show the text further down, keeping two lines in view. |
@@ -1459,6 +1500,11 @@ it is wanted: see [syntax](syntax.md#helixs-languages).
 | `query-replace-key` |  | Take the answer to a question of query-replace. |
 | `query-replace-pattern` |  | Take the text to replace. |
 | `query-replace-regexp` | `C-M-%` | Replace the matches of a regular expression with a text in which \& is what was matched and \1 to \9 are its groups, asking about each as query-replace does. |
+| `occur` | `M-s o` | List the lines of the buffer that a regular expression you type matches; with text selected, that text is there to begin with. Capitals count only if you type one. |
+| `occur-mode` |  | Show this buffer as a list of the lines of another that match. |
+| `occur-open` | `RET` | Go to this line of the list in its buffer. |
+| `occur-open-other-window` | `o` | Show this line of the list in its buffer, in another window. |
+| `occur-refresh` | `g` | List again the lines that match, as the buffer is now. |
 
 These keys also apply during a search. Typed text is added to what is searched for, and
 any other key ends the search and does what it always does.
