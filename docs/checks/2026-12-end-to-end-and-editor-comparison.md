@@ -161,6 +161,9 @@ Would rank after 7.
 - **Suspect:** `process-monitor-stopped` in `crates/vyne-script/src/monitor.scm:190` reads the answer from `command-data`, which is empty after `prompt!`;
   the answer is in `prompt-answer`. Line 218 does the same for forcing.
 
+**Since then** (2026-12-12): fixed. Both answers are read with `prompt-answer`. Seen on a script of the test's own that
+ignores being asked: asked, then forced.
+
 ### 14. `C-c d c` cannot attach to a debug adapter
 
 Would rank after 13.
