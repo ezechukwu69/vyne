@@ -18,9 +18,9 @@ use serde_json::json;
 use vyne_core::outside::Scope;
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FaceFont, FileFormat,
-    FileOperation, Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId,
-    SearchJob, SearchReport, Session, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE,
-    WindowId, WorkspaceId, WriteError, decode, encode,
+    FileOperation, Found, Key, Leave, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport,
+    RequestId, SearchJob, SearchReport, Session, SessionId, Setting, Snapshot, StoredWorkspace,
+    WHOLE, WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Call, Capabilities, ClientFrame, CloseReason, FLOAT, FontAdvances, FrameError, Outside,
@@ -707,6 +707,8 @@ struct Core {
     leaving: Option<Box<dyn FnOnce() + Send>>,
     /// Whether a client with a session has left since this was last looked at.
     left: bool,
+    /// The sessions that have asked to leave and not yet been let go.
+    departing: Vec<(SessionId, Leave)>,
     /// Whether a client has said something since this was last looked at.
     heard: bool,
     stopping: bool,
@@ -788,6 +790,7 @@ impl Core {
             quit_when_alone: options.quit_when_alone,
             leaving: options.leaving,
             left: false,
+            departing: Vec::new(),
             heard: false,
             stopping: false,
         })
@@ -854,6 +857,10 @@ impl Core {
                 self.handle(Event::SurfaceTick);
             }
             self.runtime.stop_overdue(OVERRUN);
+            // Before the look for a last client, which one let go here may be.
+            if !self.stopping {
+                self.let_go();
+            }
             // After the whole batch, so that a client taking another's place counts.
             if self.left && !self.stopping {
                 if self.may_quit(None) {
@@ -1871,6 +1878,42 @@ impl Core {
         }
     }
 
+    /// Lets go of the clients that asked to leave, once nothing they wait on is under
+    /// way. One whose leaving would end the server with files unsaved is asked first.
+    fn let_go(&mut self) {
+        for (session, leave) in std::mem::take(&mut self.departing) {
+            if self.editor.is_saving(session) {
+                self.departing.push((session, leave));
+                continue;
+            }
+            let Some(id) = self.connection_of(session.0) else {
+                continue;
+            };
+            let unsaved: Vec<String> = self
+                .editor
+                .buffers()
+                .filter(|(_, open)| open.path().is_some() && open.buffer().is_modified())
+                .map(|(_, open)| open.name().to_owned())
+                .collect();
+            let kept = leave == Leave::Asking && !self.may_quit(Some(id));
+            if unsaved.is_empty() || kept {
+                self.close(id, Some(CloseReason::Detached));
+            } else if leave == Leave::Saved {
+                let text = format!("Not quitting: {} is not saved", unsaved.join(", "));
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            } else {
+                for effect in self
+                    .editor
+                    .outside_command(session, "%ask-to-leave", unsaved)
+                {
+                    self.carry_out(effect);
+                }
+            }
+        }
+    }
+
     fn shut_down(&mut self, id: ConnectionId, seq: u64, force: bool) {
         let unsaved: Vec<&str> = self
             .editor
@@ -2051,11 +2094,14 @@ impl Core {
                     }
                 }
             }
-            Effect::Disconnect { session } => {
-                if let Some(id) = self.connection_of(session.0) {
+            Effect::Disconnect { session, leave } => match self.connection_of(session.0) {
+                Some(id) if leave == Leave::Anyway => {
                     self.close(id, Some(CloseReason::Detached));
                 }
-            }
+                // Looked at once what was asked to be saved is written.
+                Some(_) => self.departing.push((session, leave)),
+                None => {}
+            },
             Effect::OpenBoard { session, project } => self.open_board(session.0, project),
             Effect::SetClipboard { session, text } => {
                 if let Some(id) = self.connection_of(session.0) {

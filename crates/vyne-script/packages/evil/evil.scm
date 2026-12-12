@@ -3531,9 +3531,19 @@
   (define here (buffer-id cx (buffer-name cx)))
   (cond
     [(not (%evil-last-window? cx)) (delete-window! cx)]
-    [(and (not forced) (pair? (%evil-unsaved cx)))
-     (message! cx "No write since last change (add ! to override)")]
+    [forced (disconnect-anyway! cx)]
+    [(pair? (%evil-unsaved cx)) (%evil-refuse-leaving cx)]
     [else (disconnect! cx)]))
+
+;; Vim's refusal, naming what would be left unsaved.
+(define (%evil-refuse-leaving cx)
+  (define unsaved (%evil-unsaved cx))
+  (message! cx (string-append
+                "No write since last change in "
+                (if (null? (cdr unsaved))
+                    (buffer-name-of cx (car unsaved))
+                    (string-append (number->string (length unsaved)) " files"))
+                " (add ! to override)")))
 
 ;; Closes the window of a buffer that is saved, or being left as it is.
 (define (%evil-close-saved cx)
@@ -4011,10 +4021,8 @@
          (%evil-write-quit cx)
          (%evil-write cx argument forced))]
     [(or (equal? name "wqall") (equal? name "xall"))
-     ;; shortcut: leaves without waiting for the writes. One that fails leaves its
-     ;; buffer unsaved in the server; wait for them if that proves to be missed.
      (for-each (lambda (id) (save-buffer-by-id! cx id)) (%evil-unsaved cx))
-     (disconnect! cx)]
+     (disconnect-saved! cx)]
     [(equal? name "wall")
      (for-each (lambda (id) (save-buffer-by-id! cx id)) (%evil-unsaved cx))]
     [(equal? name "update")
@@ -4036,9 +4044,9 @@
          (message! cx "Nothing has been compiled"))]
     [(equal? name "quit") (%evil-quit cx forced)]
     [(equal? name "qall")
-     (if (and (not forced) (pair? (%evil-unsaved cx)))
-         (message! cx "No write since last change (add ! to override)")
-         (disconnect! cx))]
+     (cond [forced (disconnect-anyway! cx)]
+           [(pair? (%evil-unsaved cx)) (%evil-refuse-leaving cx)]
+           [else (disconnect! cx)])]
     [(equal? name "edit")
      (cond
        [(not (equal? argument "")) (%evil-ex-open cx argument #f)]

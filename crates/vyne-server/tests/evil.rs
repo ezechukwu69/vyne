@@ -4,12 +4,13 @@
 use crate::common;
 
 use std::fs;
+use std::time::Duration;
 
 use common::*;
 use vyne_protocol::{
     Attach, BELOW, Capabilities, DIVIDE, Element, FLOAT, Node, RIGHT, Request, SPLIT, Value,
 };
-use vyne_server::Options;
+use vyne_server::{Options, Recovery};
 
 /// What a text holds, the keys pressed with the cursor at its start, and what it
 /// holds then, with `|` where the cursor is.
@@ -469,6 +470,42 @@ fn writing_and_quitting_waits_for_the_file() {
     client.run(": q RET");
     client.hear("No write since last change");
     server.stop().unwrap();
+}
+
+#[test]
+fn every_vim_way_out_saves_first_refuses_or_is_forced() {
+    let d = Directory::new();
+    let paths = [d.file("first", "abc"), d.file("second", "abc")];
+    let left = |keys: &str| {
+        let options = Options {
+            quit_when_alone: true,
+            scheme: Some("(set-setting! 'evil #t)".to_owned()),
+            // Without copies a server stays rather than lose the text.
+            recovery: Some(Recovery {
+                directory: d.path("recovery").into(),
+                every: Duration::from_secs(3600),
+            }),
+            ..Options::default()
+        };
+        let server = common::isolated(options).unwrap();
+        let mut client = TestClient::new(&server);
+        for path in &paths {
+            fs::write(path, "abc").unwrap();
+            client.show(path);
+            client.run("x");
+        }
+        client.press(keys);
+        client.ends();
+        server.wait().unwrap();
+        paths
+            .each_ref()
+            .map(|path| fs::read_to_string(path).unwrap())
+    };
+    // Both are saved before the server goes.
+    assert_eq!(left(": w q a RET"), ["bc", "bc"]);
+    for forced in [": q a ! RET", ": q ! RET", "Z Q"] {
+        assert_eq!(left(forced), ["abc", "abc"], "{forced}");
+    }
 }
 
 #[test]

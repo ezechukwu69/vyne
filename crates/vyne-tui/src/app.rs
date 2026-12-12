@@ -78,6 +78,9 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     if let Some(why) = why {
         println!("{}", printable(&why));
     }
-    println!("session {session}; attach again with --session {session}");
+    // Not said of a server that is stopping, whose sessions go with it.
+    if frontend.resumable() {
+        println!("session {session}; attach again with --session {session}");
+    }
     Ok(())
 }

@@ -1842,7 +1842,8 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | Command | Keys | What it does |
 |---|---|---|
 | `keyboard-quit` | `C-g` | Cancel: drop extra cursors and selections. |
-| `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
+| `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected; with files unsaved, you are asked first. |
+| `%ask-to-leave` |  | Ask what to do with unsaved files before leaving. |
 
 ## Links and the browser
 

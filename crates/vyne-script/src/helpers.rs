@@ -1004,6 +1004,12 @@ helpers! {
         "Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is \"board\", \"needs-you\", \"knowledge\", \"deliverables\" or \"settings\". With no window process connected there is a message saying so.",
         "(board-dock! cx \"needs-you\")";
     Context::disconnect => "disconnect!", "session", "cx",
-        "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
+        "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on. Where it would quit with files unsaved, the user is asked first; saves under way are waited for.",
         "(disconnect! cx)";
+    Context::disconnect_saved => "disconnect-saved!", "session", "cx",
+        "As disconnect!, after saving: leave once the saves under way are done, and stay if a file is still unsaved, such as one whose save failed.",
+        "(disconnect-saved! cx)";
+    Context::disconnect_anyway => "disconnect-anyway!", "session", "cx",
+        "As disconnect!, without asking about unsaved files. Their recovery copies keep the changes.",
+        "(disconnect-anyway! cx)";
 }

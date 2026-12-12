@@ -50,6 +50,20 @@ with `--no-keep`, the server **quits as soon as its last client leaves**. Files 
 changes are kept as [recovery copies](editing.md#recovery), offered when you next open the
 file. Everything else goes with it: sessions, undo history and `*scratch*`.
 
+So if you leave as the last client while files have unsaved changes, with `C-x C-c`,
+Command-Q or the window's close button, you are asked first, with the file named (or how
+many there are):
+
+| Choice | What happens |
+|---|---|
+| `stay`, the one `RET` alone takes | Nothing |
+| `save and quit` | The files are saved, then you leave. If a save fails you stay, and it says which file |
+| `quit without saving` | You leave. The changes are kept as recovery copies, as `vyne stop --force` keeps them |
+
+You are not asked where the server stays or another client is connected, since the text
+stays there. With [Evil](evil.md), `:q` and `:qa` refuse while anything is unsaved and
+`:q!`, `:qa!` and `ZQ` leave without asking.
+
 To have the server stay and keep all of that, say so in your
 [init file](configuration.md):
 

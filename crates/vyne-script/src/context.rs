@@ -16,7 +16,7 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
+    Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
     Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
     SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
     WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in, fold_lines,
@@ -2618,7 +2618,15 @@ impl Context {
     }
 
     pub(crate) fn disconnect(self) -> Result<(), String> {
-        self.act(Action::Disconnect)
+        self.act(Action::Disconnect(Leave::Asking))
+    }
+
+    pub(crate) fn disconnect_saved(self) -> Result<(), String> {
+        self.act(Action::Disconnect(Leave::Saved))
+    }
+
+    pub(crate) fn disconnect_anyway(self) -> Result<(), String> {
+        self.act(Action::Disconnect(Leave::Anyway))
     }
 }
 

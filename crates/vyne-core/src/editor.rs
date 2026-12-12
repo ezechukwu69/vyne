@@ -51,7 +51,8 @@ use crate::prompt::{
     MINIBUFFER, Marks, MatchStyle, Prompt, PromptRequest, Source, Usual,
 };
 use crate::script::{
-    Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, Definition, KeyLog, Leave, Menu, Offered, Previous, ScriptCall, ScriptOutcome,
+    Ticket,
 };
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
@@ -858,8 +859,8 @@ pub enum Effect {
     Compare(Box<CompareJob>),
     /// Tell language servers of a document.
     Document(Box<DocumentJob>),
-    /// The user asked to leave: end the session's connection.
-    Disconnect { session: SessionId },
+    /// The user asked to leave: end the session's connection, as `leave` says.
+    Disconnect { session: SessionId, leave: Leave },
     /// The user asked for a Vyne Board window: the server passes it to a window process.
     OpenBoard {
         session: SessionId,
@@ -1887,7 +1888,7 @@ fn takes_over(action: &Action) -> bool {
             | Action::Tab(_)
             | Action::Workspace(_)
             | Action::ShowPrevious
-            | Action::Disconnect
+            | Action::Disconnect(_)
             | Action::OpenBoard(_)
             | Action::WriteTo { .. }
     )
@@ -4216,8 +4217,8 @@ impl Editor {
                 Action::Overwrite => save(&mut context, true),
                 Action::Undo => commands::undo(&mut context),
                 Action::Redo => commands::redo(&mut context),
-                Action::Disconnect => {
-                    context.effects.push(Effect::Disconnect { session });
+                Action::Disconnect(leave) => {
+                    context.effects.push(Effect::Disconnect { session, leave });
                     Ok(())
                 }
                 Action::OpenBoard(project) => {
@@ -6350,7 +6351,12 @@ impl Editor {
     fn tell_recovered(&mut self, effects: &mut Vec<Effect>) {
         let attached = self.sessions.iter().filter(|(_, state)| state.attached);
         let attached: Vec<SessionId> = attached.map(|(&session, _)| session).collect();
-        if attached.is_empty() || self.restoring.iter().any(|one| self.reads.contains_key(one)) {
+        if attached.is_empty()
+            || self
+                .restoring
+                .iter()
+                .any(|one| self.reads.contains_key(one))
+        {
             return;
         }
         let mut names = Vec::new();
@@ -6722,6 +6728,12 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// Whether a save of some buffer may still be under way for a session: a file
+    /// being written, or a script of the session's that a save waits on.
+    pub fn is_saving(&self, session: SessionId) -> bool {
+        !self.writes.is_empty() || self.sessions.get(&session).is_some_and(Session::blocked)
     }
 
     /// Whether a file or a recovery copy is still being written.
@@ -7298,7 +7310,9 @@ fn discard_recovery(context: &mut Context<'_>) -> Result<(), CommandError> {
     let path = context.open.path.clone();
     let path = path.expect("only a file has recovered text");
     let every = true;
-    context.effects.push(Effect::DiscardRecovery { path, every });
+    context
+        .effects
+        .push(Effect::DiscardRecovery { path, every });
     context.message("Discarded the recovered text");
     Ok(())
 }

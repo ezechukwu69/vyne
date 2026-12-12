@@ -11,6 +11,7 @@ buffer-id
 buffer-major-mode
 buffer-modified?
 buffer-name
+buffer-name-of
 buffer-names
 buffer-path
 buffer-setting
@@ -37,6 +38,8 @@ delete-window!
 diagnostics
 discard-buffer!
 disconnect!
+disconnect-anyway!
+disconnect-saved!
 display-buffer
 display-rule!
 enclosing-pair

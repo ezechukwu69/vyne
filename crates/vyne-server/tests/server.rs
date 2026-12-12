@@ -1411,7 +1411,10 @@ fn an_init_form_that_fails_is_named_with_its_line_and_the_rest_is_run() {
     let (_server, mut a) = started_with(&d, &init);
     let shown = told(&a);
     assert!(shown.contains("line 5, (define half: "), "{shown}");
-    assert!(shown.contains("nothing from that line on was run"), "{shown}");
+    assert!(
+        shown.contains("nothing from that line on was run"),
+        "{shown}"
+    );
     a.run("C-t");
     a.hear("before");
 }
@@ -1812,7 +1815,9 @@ fn a_stopping_server_copies_what_is_unsaved_for_the_next() {
     a.run("C-x M-r");
     assert_eq!(a.text(), "second old\n");
     a.run("C-x C-s");
-    eventually("the offered one discarded", || kept(&copies) == ["first old\n"]);
+    eventually("the offered one discarded", || {
+        kept(&copies) == ["first old\n"]
+    });
     assert_eq!(fs::read_to_string(&path).unwrap(), "second old\n");
     server.stop().unwrap();
 
@@ -1865,6 +1870,92 @@ fn unsaved_changes_of_restored_files_are_told_of_to_whoever_attaches() {
     told("one has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back");
     lost(2);
     told("2 files have unsaved changes from an earlier run (one, two): go to each with C-x b");
+}
+
+#[test]
+fn leaving_the_last_client_with_unsaved_files_asks_first() {
+    let d = Directory::new();
+    let copies = PathBuf::from(d.path("recovery"));
+    let path = d.file("notes", "old\n");
+    let alone = |scheme: &str| {
+        let options = Options {
+            quit_when_alone: true,
+            scheme: Some(scheme.to_owned()),
+            recovery: Some(Recovery {
+                directory: copies.clone(),
+                every: Duration::from_secs(3600),
+            }),
+            ..Options::default()
+        };
+        common::isolated(options).unwrap()
+    };
+    let asked = |a: &mut TestClient| {
+        a.until(|a| {
+            let view = a.view.as_ref().and_then(|view| view.prompt.as_ref());
+            view.is_some_and(|prompt| prompt.label == "notes has unsaved changes: ")
+        });
+    };
+    // Typed and saved and left at once: there is nothing to ask of.
+    let server = alone("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.press("s C-x C-s C-x C-c");
+    a.ends();
+    server.wait().unwrap();
+
+    // RET alone stays; the choices are not reordered by what was chosen before.
+    let server = alone("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("u C-x C-c");
+    asked(&mut a);
+    a.run("RET");
+    a.hear("Not quitting");
+    a.run("C-x C-c");
+    asked(&mut a);
+    a.press("s a v e RET");
+    a.ends();
+    server.wait().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "usold\n");
+
+    // Not saving leaves the file as it was.
+    let server = alone("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("x C-x C-c");
+    asked(&mut a);
+    a.press("w i t h o u t RET");
+    a.ends();
+    server.wait().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "usold\n");
+
+    // A save that fails does not quit.
+    let server = alone("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("y");
+    fs::write(&path, "changed by another\n").unwrap();
+    a.run("C-x C-c");
+    asked(&mut a);
+    a.run("s a v e RET");
+    a.hear("Not quitting: notes is not saved");
+    a.run("z");
+    assert!(a.closed.is_none());
+    server.stop().unwrap();
+
+    // Where the server stays, or another client keeps it, the text stays: no question.
+    for (scheme, other) in [
+        ("(set-setting! 'keep-server-running #t)", false),
+        ("", true),
+    ] {
+        let server = alone(scheme);
+        let mut a = TestClient::new(&server);
+        let _b = other.then(|| TestClient::new(&server));
+        a.show(&path);
+        a.press("q C-x C-c");
+        assert_eq!(a.ends(), CloseReason::Detached);
+        server.stop().unwrap();
+    }
 }
 
 #[test]

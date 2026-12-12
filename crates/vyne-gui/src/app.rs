@@ -147,8 +147,6 @@ fn connect(
         send.unbounded_send(message).is_ok()
     })
     .map_err(|error| error.to_string())?;
-    let session = connection.session();
-    println!("session {session}; attach again with --session {session}");
     if let Some(path) = file {
         connection.send(Request::Open { path });
     }
@@ -430,6 +428,8 @@ pub fn run_board(
 }
 
 struct Editor {
+    /// The number of the window's session.
+    session: u64,
     /// What the client does; this draws it and tells it what happens.
     frontend: Frontend,
     focus: FocusHandle,
@@ -585,7 +585,15 @@ impl Editor {
             });
         })
         .detach();
+        // The window's close button asks too, as C-x C-c does.
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            closing
+                .update(cx, |editor, _| !editor.ask_to_leave())
+                .unwrap_or(true)
+        });
         Self {
+            session: connection.session(),
             frontend: Frontend::new(connection),
             focus: cx.focus_handle(),
             dark,
@@ -734,6 +742,10 @@ impl Editor {
         self.open_asked(cx);
         if let Some(why) = self.frontend.closed() {
             println!("{why}");
+            if self.frontend.resumable() {
+                let session = self.session;
+                println!("session {session}; attach again with --session {session}");
+            }
             window.remove_window();
         }
         if let Some(title) = self.frontend.title() {
@@ -806,6 +818,46 @@ impl Editor {
         taken
     }
 
+    /// Asks the server to let this window go, which may first ask about unsaved
+    /// files. The window closes when it is let go. False if there is no server to ask.
+    fn ask_to_leave(&mut self) -> bool {
+        let connected = self.frontend.closed().is_none();
+        if connected {
+            self.frontend.send(Request::Command {
+                name: "save-buffers-kill-client".to_owned(),
+            });
+        }
+        connected
+    }
+
+    /// Cmd-Q: every window leaves, each as its own close button would. This one is
+    /// in the middle of an update, so it is not among those gone through.
+    fn quit_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = window.window_handle();
+        let others = cx.windows().into_iter().filter(|one| *one != here);
+        let others: Vec<_> = others.collect();
+        cx.defer(move |cx| {
+            for one in others {
+                match one.downcast::<Self>() {
+                    Some(editor) => {
+                        let _ = editor.update(cx, |editor, window, _| {
+                            if !editor.ask_to_leave() {
+                                window.remove_window();
+                            }
+                        });
+                    }
+                    None => {
+                        let _ = one.update(cx, |_, window, _| window.remove_window());
+                    }
+                }
+            }
+        });
+        // Last, so that it is the one asked if the server would go with it.
+        if !self.ask_to_leave() {
+            window.remove_window();
+        }
+    }
+
     /// Sees to it that the client is told when its next deadline comes.
     fn wait(&mut self, cx: &mut Context<Self>) {
         let Some(at) = self.frontend.deadline() else {
@@ -861,13 +913,18 @@ impl Editor {
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         if modifiers.platform {
             // The system's own keys, which are not the editor's.
             match keystroke.key.as_str() {
-                "q" | "w" => cx.quit(),
+                "q" => self.quit_all(window, cx),
+                "w" => {
+                    if !self.ask_to_leave() {
+                        window.remove_window();
+                    }
+                }
                 "v" => self.paste(cx),
                 _ => return,
             }

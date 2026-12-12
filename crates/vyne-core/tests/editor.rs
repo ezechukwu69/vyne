@@ -764,7 +764,10 @@ fn outside_changes_are_rebased_or_rejected() {
 fn leaving_and_ending_sessions() {
     let mut e = editor(&[1, 2]);
     let effects = press(&mut e, A, "C-x C-c");
-    assert!(matches!(effects[..], [Effect::Disconnect { session: A }]));
+    assert!(matches!(
+        effects[..],
+        [Effect::Disconnect { session: A, .. }]
+    ));
     // The session is still there until the server ends it.
     assert!(e.session(A).is_some());
     let view = e.session(A).unwrap().window().view;
