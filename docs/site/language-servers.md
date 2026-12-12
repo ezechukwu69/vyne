@@ -511,9 +511,11 @@ vyne health rust
 
 It needs no running editor and does not touch one. It loads your packages and
 `init.scm` in a process of its own, with no socket, so nothing is restored or saved,
-and no language server, debugger, agent or grammar fetch is started. The rest of your
-init file does run, as it does when the editor starts: whatever else it does at the top
-level, such as running a program with Steel's own functions, it does here too.
+and no language server, debugger, agent or grammar fetch is started. A function of
+Vyne's that would write, send or start something at the top of the file is refused and
+named. The rest of your init file does run, as it does when the editor starts: what it
+does with Steel's own functions, such as writing a file or running a program, it does
+here too.
 `VYNE_NO_INIT` and `VYNE_SAFE` leave it out. To know whether Python's debug adapter is
 there it asks `python3` whether it can find `debugpy`, and on macOS it asks `xcrun`
 for `lldb-dap`. Programs are looked for on the terminal's `PATH`, which a window

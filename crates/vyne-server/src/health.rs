@@ -14,18 +14,25 @@ use vyne_script::{Packages, Runtime, steel};
 use crate::launch;
 use crate::server::{load_init, load_packages};
 
-/// What the init file could start that looking must not.
-const WITHHELD: [&str; 9] = [
-    "acp-start!",
-    "remote-check!",
-    "remote-prepare!",
-    "folder-list",
-    "process-stop!",
-    "agent-terminal-launch!",
-    "agent-terminal-launch-on!",
-    "acp-write-to-disk!",
-    "%install-grammar!",
-];
+/// What Scheme can call with no command to run it, and so from the top of an init file,
+/// that writes, sends or starts something. Looking must do none of it.
+const WITHHELD: &str = "\
+    acp-start! remote-check! remote-prepare! folder-list acp-resume! acp-write-to-disk! \
+    agent-terminal-launch! agent-terminal-launch-on! process-stop! \
+    http-request forge-keep-token forge-signin forge-submit forge-resolve forge-viewed \
+    forge-check-rerun forge-checkout forge-act forge-draft! forge-refresh forge-agent-review \
+    %install-grammar! %package-fetch! %package-write-lock! %package-rollback! \
+    %keep-projects! %add-project! %drop-added-project! %change-bookmarks! %rename-bookmark! \
+    %follow-bookmarks! %project-data-set! %project-data-remove! %project-data-drop! \
+    %trust-settings! %distrust-settings! %trust-tools! %spell-add-word! %outside-grant \
+    %outside-revoke %notes-make! %notes-refresh! %notes-rebuild! %agenda-change \
+    apply-file-changes %run-tool %cargo-launch vc-apply-suggestions vc-git-act \
+    vc-git-command vc-git-branch-act vc-git-worktree-act vc-git-bisect vc-git-apply-hunk \
+    vc-git-apply-lines vc-git-file-restore vc-git-stage-files vc-git-unstage-files \
+    vc-git-discard-files vc-git-discard-staged vc-git-trash-untracked \
+    vc-git-delete-untracked vc-git-write-message vc-git-rebase-save vc-jj-command \
+    vc-jj-take-snapshot vc-jj-write-message vc-merge-act vc-merge-resolve \
+    vc-mergetool-resolve vc-diffedit-apply";
 
 type Rows = Arc<Mutex<Vec<Vec<String>>>>;
 
@@ -97,14 +104,12 @@ fn of(
             .map_err(io::Error::other)?
             .map_err(io::Error::other)
     };
-    // What is declared from here on is the user's.
-    let mut prepare = "(set! %origin \"yours\")".to_owned();
-    for name in WITHHELD {
-        prepare.push_str(&format!(
+    let refused = |name: &str| {
+        format!(
             "(set! {name} (lambda ignored (error \"vyne health starts nothing: {name} was not run\")))"
-        ));
-    }
-    run(prepare)?;
+        )
+    };
+    run(WITHHELD.split_whitespace().map(refused).collect())?;
     if let Some(packages) = &packages
         && let Some(problem) = load_packages(&mut runtime, packages)
     {
@@ -136,8 +141,7 @@ fn of(
     let facts = lock(&facts);
     let said = match asked.language {
         Some(language) => vyne_script::health::detail(&facts, language, asked.colour),
-        None => Ok(vyne_script::health::report(&facts, asked.colour)
-            + "Programs are looked for on this terminal's PATH.\n"),
+        None => Ok(vyne_script::health::report(&facts, asked.colour)),
     };
     Ok(said.map(|said| {
         let about: String = about
@@ -187,6 +191,10 @@ mod tests {
         let words = all.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(words.contains("line 7, (no-such-function)"), "{all}");
         assert!(words.contains("line 8, (process-stop! 1 #f)"), "{all}");
+        assert!(
+            words.contains("vyne health starts nothing: process-stop!"),
+            "{all}"
+        );
         let yours = all.find("\nYours\n").unwrap();
         let vynes = all.find("\nVyne's\n").unwrap();
         let helix = all.find("\nFrom Helix\n").unwrap();

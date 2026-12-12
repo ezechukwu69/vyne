@@ -555,15 +555,16 @@ vyne-script looks for each program and writes the text. Nothing is loaded, fetch
 started while it looks.
 
 Who declared a thing is `%origin` (`prelude.scm`) at the time: `vyne`, `helix` while
-`catalogue.scm` loads, and `yours` once `vyne health` sets it before loading the user's
-packages and init file. Each declaration of a mode, server, debug adapter or grammar
-notes it, so one declared again is the user's. A running editor does not set it, so
-`M-x language-health` lists the user's languages without marking them.
+`catalogue.scm` loads, and `yours` once the engine has loaded what comes with Vyne.
+Each declaration of a mode, server, debug adapter or grammar notes it, so one declared
+again is the user's, in the editor as in the command. A package that comes with Vyne
+and is turned on later counts as the user's.
 
 The command's side is `health.rs` in vyne-server. As `vyne api` does, it starts a
 `Runtime` with no server, and hands what it reports to an `Editor` that nothing runs,
 which gives the choice within each group of servers. Before the user's files load, the
-functions that would start an agent, a process elsewhere or a grammar fetch are
-replaced by ones that refuse. The init file is otherwise run as at startup: Steel's own
-file and process functions work in it, and a grammar built before is loaded by
-`grammar-source!`, as `load-grammar!` loads its library.
+functions of Vyne's that write, send or start something and need no command to run them
+(agents, Git and forge actions, HTTP, project and bookmark files, grammar and package
+fetches) are replaced by ones that refuse. The init file is otherwise run as at startup:
+Steel's own file and process functions work in it, and a grammar built before is loaded
+by `grammar-source!`, as `load-grammar!` loads its library.

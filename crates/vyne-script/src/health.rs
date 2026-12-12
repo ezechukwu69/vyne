@@ -522,8 +522,7 @@ pub fn report(rows: &[Vec<String>], colour: bool) -> String {
         .filter(|mode| facts.mode_is_yours(mode))
         .count();
     out.push_str(&format!(
-        "\n{} languages, {mine} with something of yours. Installed: {installed} of {} \
-         servers,\n{working} of {} debuggers.\n",
+        "\n{} languages, {mine} yours · servers {installed}/{} · debuggers {working}/{} installed\n",
         modes.len(),
         facts.servers.len(),
         debuggers.iter().flatten().count(),

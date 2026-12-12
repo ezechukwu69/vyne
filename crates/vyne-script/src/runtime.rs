@@ -828,6 +828,10 @@ fn engine(
             eprintln!("vyne: the package {name} that comes with Vyne failed: {error}");
         }
     }
+    // What is declared from here on is the user's (see %origin in prelude.scm).
+    engine
+        .run("(set! %origin \"yours\")")
+        .expect("Vyne's own Scheme loads");
     name_commands(&mut engine, declared);
     engine
 }
