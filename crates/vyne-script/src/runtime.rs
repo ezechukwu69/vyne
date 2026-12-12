@@ -1517,14 +1517,15 @@ fn run_file(
             let (after, first) = skipped.unwrap_or_default();
             let line = code[..end].matches('\n').count() + after + 1;
             let form = shown(first);
-            let unread = format!(
-                "line {line}, {form}: {error}; nothing from that line on was run"
-            );
+            let unread = format!("line {line}, {form}: {error}; nothing from that line on was run");
             (&code[..end], Some(unread))
         }
     };
     let forms = Parser::parse_without_lowering(code).unwrap_or_default();
-    let starts: Vec<usize> = forms.iter().map(|form| form.span().start as usize).collect();
+    let starts: Vec<usize> = forms
+        .iter()
+        .map(|form| form.span().start as usize)
+        .collect();
     // Each form as it stands, told apart by a call before it on its first line.
     let chunk = |at: usize| {
         let end = starts.get(at + 1).copied().unwrap_or(code.len());
