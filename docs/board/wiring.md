@@ -33,7 +33,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
 `git` line as `vyne-gui`, so the workspace's `Cargo.lock` has one GPUI; macOS and Linux, as
-the window is. Needs You notifications are shown on macOS only. The `board` cargo feature of `vyne-cli` (on by default) turns on
+the window is. Needs You notifications are shown on macOS only. The `board` cargo feature of `vyne-cli` (off by default while the Board is reviewed) turns on
 `vyne-server/board` (the engine) and `vyne-gui/board` (the window, with `board-ui`).
 `--no-default-features` links none of it.
 

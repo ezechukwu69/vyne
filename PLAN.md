@@ -4118,6 +4118,10 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       terminal (kind, directory, line and column, code, Git state, what matches), and
       `Go to:` places relative to the project, in columns (asked for by the owner on
       2026-12-12)
+- [x] Opened as an app, the server has the environment of the user's login shell, so that
+      it finds the language servers, debuggers and other programs a terminal does; a
+      language server whose program is missing is said to be, by name (reported by the
+      owner on 2026-12-12)
 
 **Done when:** each item above is built, or the owner has dropped it.
 
