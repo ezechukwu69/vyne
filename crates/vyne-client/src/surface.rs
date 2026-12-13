@@ -10,6 +10,7 @@
 use vyne_protocol::{Element, ModelPage, ModelRow, Node, Value};
 
 use crate::canvas::Canvas;
+use crate::icons::Icon;
 
 /// How many columns a text takes: a renderer says, since a terminal and a window count
 /// wide characters by their own tables.
@@ -25,6 +26,9 @@ pub struct Span {
     pub text: String,
     /// The name of a face, or empty for `ui-text`.
     pub face: String,
+    /// What the window draws in place of the text, in as much room; a terminal writes the
+    /// text.
+    pub icon: Option<Icon>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,17 +402,18 @@ fn stacked_nodes(node: &Node) -> impl Iterator<Item = &Node> {
 fn span_list(list: &[Value]) -> Vec<Span> {
     list.iter()
         .filter_map(|span| match span {
-            Value::List(parts) => match &parts[..] {
-                [Value::Text(text), Value::Text(face)] => Some(Span {
-                    text: text.clone(),
-                    face: face.clone(),
-                }),
-                [Value::Text(text)] => Some(Span {
-                    text: text.clone(),
-                    face: String::new(),
-                }),
-                _ => None,
-            },
+            Value::List(parts) => {
+                let mut texts = parts.iter().map(|part| match part {
+                    Value::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                Some(Span {
+                    text: texts.next()??.to_owned(),
+                    face: texts.next().unwrap_or(Some(""))?.to_owned(),
+                    // An icon not known leaves the text to be read.
+                    icon: texts.next().flatten().and_then(Icon::named),
+                })
+            }
             _ => None,
         })
         .collect()
@@ -421,6 +426,7 @@ fn spans(node: &Node) -> Vec<Span> {
     vec![Span {
         text: text_of(node, "text").unwrap_or_default().to_owned(),
         face: text_of(node, "face").unwrap_or_default().to_owned(),
+        icon: None,
     }]
 }
 
@@ -464,6 +470,7 @@ fn spans_or_label(node: &Node) -> Vec<Span> {
         _ => vec![Span {
             text: text_of(node, "label").unwrap_or_default().to_owned(),
             face: String::new(),
+            icon: None,
         }],
     }
 }
@@ -805,6 +812,7 @@ fn place(
             put(Paint::Text(vec![Span {
                 text: bar(label, done, width),
                 face: "ui-progress".into(),
+                icon: None,
             }]));
         }
         "row" => {
@@ -920,6 +928,7 @@ fn place(
         other => put(Paint::Text(vec![Span {
             text: format!("[{other}]"),
             face: "ui-muted".into(),
+            icon: None,
         }])),
     }
 }
@@ -1393,12 +1402,22 @@ mod flat_tests {
     #[test]
     fn a_flat_button_is_a_row_of_the_whole_width_with_its_spans_at_each_end() {
         let span = |text: &str| Value::List(vec![Value::Text(text.into())]);
+        let marked = |icon: &str| {
+            Value::List(
+                ["▤  ", "link", icon]
+                    .map(|part| Value::Text(part.into()))
+                    .into(),
+            )
+        };
         let row = node(
             "button",
             &[
                 ("label", Value::Text("Open".into())),
                 ("flat", Value::Bool(true)),
-                ("spans", Value::List(vec![span("Open")])),
+                (
+                    "spans",
+                    Value::List(vec![span("Open"), marked("file"), marked("no such")]),
+                ),
                 ("right", Value::List(vec![span("C-x")])),
             ],
             vec![],
@@ -1424,7 +1443,12 @@ mod flat_tests {
             (left[0].text.as_str(), right[0].text.as_str()),
             ("Open", "C-x")
         );
-        assert_eq!(text, "Open  C-x");
+        assert_eq!(text, "Open▤  ▤    C-x");
+        // Where nothing can be drawn, and for an icon not known, the text stays.
+        assert_eq!(
+            (left[1].text.as_str(), left[1].icon, left[2].icon),
+            ("▤  ", Some(Icon::File), None)
+        );
     }
 }
 

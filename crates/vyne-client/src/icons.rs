@@ -84,6 +84,13 @@ icons! {
         r#"<path d="m4 4 8 8M12 4l-8 8"/>"#;
     Warning => "warning", "warning", "▲",
         r#"<path d="M8 2.4 14.4 13.4H1.6zM8 6.6v3.2M8 11.6v.1"/>"#;
+    Agent => "agent", "accent", "◉",
+        r#"<g transform="scale(.6667)" stroke-width="1.8"><rect x="4" y="8" width="16" height="12" rx="2.5"/><path d="M12 8V4.5M9 4.5h6M9.5 13v2M14.5 13v2"/></g>"#;
+    Board => "board", "accent", "▦",
+        r#"<g transform="scale(.6667)" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></g>"#;
+    // Vyne's mark: the sprig is cut out of the diamond, as an icon is drawn in one colour.
+    Logo => "logo", "accent", "◆",
+        r##"<mask id="sprig" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff" stroke="none"/><path d="M9.5 16V8.6M9.5 14c0-2.6 1.8-4 4-4M9.5 8.6c0-2.1 1.4-3.6 3.6-3.6 0 2.1-1.4 3.6-3.6 3.6z" stroke="#000" stroke-width="1.7"/><circle cx="9.5" cy="16" r="1.7" fill="#000" stroke="none"/><circle cx="15" cy="10" r="1.7" fill="#000" stroke="none"/></mask><g transform="scale(.6667)"><g mask="url(#sprig)"><rect x="3.5" y="3.5" width="17" height="17" rx="4" transform="rotate(45 12 12)" fill="#000" stroke="none"/></g></g>"##;
     Other => "other", "subtle", "·",
         r#"<circle cx="8" cy="8" r="2.4"/>"#;
 }
@@ -138,6 +145,12 @@ impl Icon {
         }
     }
 
+    /// The icon of this name, as a surface asks for one: `file`, `directory`, `agent`.
+    pub fn named(name: &str) -> Option<Self> {
+        let path = format!("icons/{name}.svg");
+        Self::ALL.iter().copied().find(|icon| icon.path() == path)
+    }
+
     /// The drawing of the icon loaded by this path.
     pub fn load(path: &str) -> Option<&'static str> {
         let found = Self::ALL.iter().find(|icon| icon.path() == path);
@@ -161,6 +174,8 @@ mod tests {
         assert_eq!(Icon::of("location", "a.rs:3:1  fn"), Icon::Code);
         assert_eq!(Icon::of("struct", "y"), Icon::Type);
         assert_eq!(Icon::of("branch", "y"), Icon::Branch);
+        assert_eq!(Icon::named("agent"), Some(Icon::Agent));
+        assert_eq!(Icon::named("no such"), None);
         for icon in Icon::ALL {
             assert_eq!(Icon::load(icon.path()), Some(icon.svg()));
         }

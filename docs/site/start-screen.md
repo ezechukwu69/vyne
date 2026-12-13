@@ -5,6 +5,9 @@ projects you used last. `M-x start-screen` (`C-c s`) shows it again at any time.
 [panel made from Scheme](plugin-ui.md), so it looks and works alike in the window and
 in the terminal, from the keyboard and, in the window, with the mouse.
 
+Each tile and project has an icon in the window, and a character in its place in a
+terminal.
+
 | Tile | Keys anywhere | What it does |
 |---|---|---|
 | Open Board | `C-c v` | Opens the Vyne Board window, the same as running `vyne board` |

@@ -27,11 +27,11 @@
 
 ;; How wide the cards of the start screen are, in columns.
 (define %start-width 64)
-;; A tile: a flat row with a mark and a label, which a click or RET presses, and the keys
-;; that do the same anywhere as caps at its right.
-(define (%start-tile mark face label key keys)
+;; A tile: a flat row with an icon (a mark in a terminal) and a label, which a click or RET
+;; presses, and the keys that do the same anywhere as caps at its right.
+(define (%start-tile mark icon face label key keys)
   (%ui-flat label
-            (list (list (string-append mark "  ") face) (list label "ui-text"))
+            (list (list (string-append mark "  ") face icon) (list label "ui-text"))
             (%ui-keycaps keys)
             'key key 'on-activate "start-activate"))
 
@@ -48,17 +48,21 @@
 ;; right a control of its own, the keys that open its board.
 (define (%start-project-row number root)
   (define name (project-name root))
+  ;; The columns of the name, with the gap after it, and those left for the path beside the
+  ;; icon, the row's own edges and the board's control.
+  (define named (max 14 (+ 2 (string-length name))))
+  (define room (max 2 (min 34 (- %start-width named (if %board? 26 6)))))
   (apply row (cons (list 'gap 1) (cons
        (%ui-flat name
-                 (list (list "▭  " "ui-muted")
+                 (list (list "▭  " "ui-muted" "directory")
                        (list name "ui-text")
-                       (list (make-string (max 2 (- 14 (string-length name))) #\space) "ui-text")
-                       (list (%start-fit root 34) "ui-muted"))
+                       (list (make-string (- named (string-length name)) #\space) "ui-text")
+                       (list (%start-fit root room) "ui-muted"))
                  (list)
                  'key (string-append "project:" root) 'on-activate "start-activate")
        (if %board?
            (list (%ui-flat (string-append "Board of " name)
-                     (append (list (list " board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
+                     (append (list (list "▦  " "ui-muted" "board") (list "board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
                      (list)
                      'fit #t 'key (string-append "board:" root) 'on-activate "start-activate"))
            (list))))))
@@ -69,9 +73,10 @@
         (list)
         (cons (%start-project-row n (car rest)) (loop (cdr rest) (+ n 1))))))
 
+;; Not a column in the box: that is as wide as its longest row, and the rows take the width.
 (define (%start-card title . children)
-  (framed (list 'border 'none 'width %start-width)
-          (apply column (list 'gap 1) (cons (text title 'face 'ui-muted) children))))
+  (apply framed (list 'border 'none 'width %start-width 'gap 1)
+         (cons (text title 'face 'ui-muted) children)))
 
 (define-component "start-screen"
   (lambda (state)
@@ -80,17 +85,16 @@
      (list 'gap 1 'align 'center)
      (spacer 1)
      (framed (list 'border 'none 'width %start-width)
-             (column (list 'gap 0)
-                     (row (list 'gap 0)
-                          (text "◆  " 'face 'vc-title-mark 'rows 2)
-                          (text "Vyne" 'face 'vc-title 'rows 2))
-                     (separator)))
+             (row (list 'gap 0)
+                  (text (list (list "◆  " 'vc-title-mark 'logo)) 'rows 2)
+                  (text "Vyne" 'face 'vc-title 'rows 2))
+             (separator))
      (framed (list 'border 'none 'width %start-width)
              (apply column (cons (list 'gap 1)
-                     (append (if %board? (list (%start-tile "▦" "accent" "Open Board" "board" "C-c v")) (list))
-                             (list (%start-tile "▤" "link" "Open file" "file" "C-x C-f")
-                                   (%start-tile "▭" "warning" "Open project" "choose" "C-x p p")
-                                   (%start-tile "◉" "accent" "Start an agent" "agent" "C-c a s"))))))
+                     (append (if %board? (list (%start-tile "▦" "board" "accent" "Open Board" "board" "C-c v")) (list))
+                             (list (%start-tile "▤" "file" "link" "Open file" "file" "C-x C-f")
+                                   (%start-tile "▭" "directory" "warning" "Open project" "choose" "C-x p p")
+                                   (%start-tile "◉" "agent" "accent" "Start an agent" "agent" "C-c a s"))))))
      (if (null? projects)
          (%start-card "RECENT PROJECTS"
                       (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))

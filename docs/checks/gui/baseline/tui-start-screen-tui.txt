@@ -1,0 +1,30 @@
+ *scratch* ×   *start* ×
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+                  ◆     Vyne
+
+                  ────────────────────────────────────────────────────────────────
+
+                  ▤  Open file                                         C-x   C-f
+
+                  ▭  Open project                                    C-x   p   p
+
+                  ◉  Start an agent                                  C-c   a   s
+
+                  RECENT PROJECTS
+
+                  ▭  vyne          …-works-here/development/rust/vyne
+
+                  ▭  dotfiles      …ks-here/development/rust/dotfiles
+
+                  ▭  laravel-rust-core-0.1.4  …ent/rust/laravel-rust-core-0.1.4
+
+                  [x] Show this when Vyne opens with no file
+
+
+
+
+
+ *start*  vyne                                                                 1:1  Start  UTF-8 LF
+  TAB  move               RET  press              1–9  open a project     q  close

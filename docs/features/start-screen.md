@@ -6,6 +6,10 @@ For users, see [the start screen](../site/start-screen.md).
 `explorer.scm`. It is a component of `ui.scm` (`start-screen`), shown as the surface
 `*start*` in the window the session has, so the GUI and the TUI draw the same tree.
 
+- **Icons** are those of `vyne-client`'s `icons.rs`, drawn as in
+  `docs/design/canvas/BoardStart.dc.html`. A span of a text or of a flat button names one
+  as its third item; the window draws it as wide as the span's text, which is the mark a
+  terminal writes. `gui-check`'s `start-screen` and `tui-start-screen` cover both.
 - **Tiles and rows are buttons and links** with a `'key` and `'on-activate
   "start-activate"`; the key says what they do: `board`, `file`, `choose`, `agent`,
   `project:ROOT`, `board:ROOT`. A click or RET sends the same event, so each action has a

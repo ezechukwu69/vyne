@@ -4,7 +4,7 @@
 
 use gpui::{
     AnyElement, Bounds, Entity, FontWeight, MouseButton, PathBuilder, Pixels, Point, SharedString,
-    Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    Window, canvas, div, fill, point, prelude::*, px, rgb, size, svg,
 };
 use vyne_client::canvas::{Canvas, Shape};
 use vyne_client::surface::{self, Border, Paint, Placed, Span};
@@ -367,6 +367,7 @@ fn piece(
                             Span {
                                 text: cap,
                                 face: "vc-keycap".to_owned(),
+                                icon: None,
                             },
                         ))
                     })
@@ -666,6 +667,24 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
     let look = drawing
         .palette
         .look((!span.face.is_empty()).then_some(span.face.as_str()));
+    if let Some(icon) = span.icon {
+        let scale = look.scale.map_or(1., |scale| f32::from(scale) / 100.);
+        // As wide as the text it stands for, so that what follows is where it would be.
+        let columns = count(&span.text) as f32;
+        return div()
+            .flex_none()
+            .w(drawing.cell * columns * scale)
+            .flex()
+            .items_center()
+            .child(
+                svg()
+                    .path(icon.path())
+                    .flex_none()
+                    .size(px((drawing.metrics.font_size * scale * 1.2).round()))
+                    .text_color(rgb(look.foreground)),
+            )
+            .into_any_element();
+    }
     div()
         .text_color(rgb(look.foreground))
         // A face with a background is a chip: a key cap on the key bar.

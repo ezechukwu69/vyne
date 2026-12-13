@@ -790,7 +790,11 @@ style with an icon for each kind of entry, which-key and font settings (see M2 a
       `K` does), author avatars on the author line and on thread cards; review-checks as a list with
       durations beside a log pane (`*vc-checks-log*`); review-commits as a commit list in a left panel
       (`*vc-commits*`) beside the commit's diff; the comment composer as a card over the diff
-- [ ] The rest of the design: flat rows of exactly 30 pixels, the start screen's drawn logo mark (a glyph stands in), the
+- [x] The start screen's icons as the design draws them (the logo, a page, a folder, a robot, the
+      Board), which any span of a surface can name, with a character in a terminal; its rule and
+      rows take the whole card, and a long project's path is no longer cut at its end (asked for
+      by the owner on 2026-12-13)
+- [ ] The rest of the design: flat rows of exactly 30 pixels, the
       picker's `m` choices for ACP agents (their mode is set in the panel), and the scenarios
       the design pass has not yet been through in detail: diagnostics, explorer, terminal,
       agent-panel, agent-hunks, agent-terminal, git-worktrees, git-conflicts,
@@ -2695,7 +2699,7 @@ register its launcher entry. Depends on M32.
 needs a different web view (M12).
 
 - [x] `Vyne.app` bundle: `Info.plist`, icon, `vyne` as its one executable, built by a
-      script (M): `scripts/package-macos.sh`, docs/packaging.md; placeholder icon, ad hoc
+      script (M): `scripts/package-macos.sh`, docs/packaging.md; Vyne's mark as the icon, ad hoc
       signature, not opened from the Dock by hand
 - [x] Linux: the window and the terminal build and run, with the browser left out where
       it cannot be drawn; CI builds Linux (L): GPUI with its X11 and Wayland backends, web

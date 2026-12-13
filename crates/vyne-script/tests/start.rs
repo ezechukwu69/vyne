@@ -133,10 +133,13 @@ fn a_long_path_is_cut_at_the_left_to_fit_the_card() {
     s.run("C-c s");
     let surface = s.editor.surfaces().by_name("*start*").expect("it is open");
     let text = format!("{:?}", surface.tree);
-    assert!(
-        text.contains("\"…s/than/the/card/has/room/for/proj\""),
-        "{text}"
-    );
+    // With the Board the row also holds the control that opens it.
+    let cut = if cfg!(feature = "board") {
+        "\"…/card/has/room/for/proj\""
+    } else {
+        "\"…s/than/the/card/has/room/for/proj\""
+    };
+    assert!(text.contains(cut), "{text}");
 }
 
 #[test]

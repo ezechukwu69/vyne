@@ -579,8 +579,14 @@ def jj_repo(base):
 
 
 def nofile(base):
+    """No file to open, and projects opened before: one with a name that takes all its row."""
     fx = project(base)
     fx["file"] = None
+    # Deep enough that the end of each path, which is what is shown, is the same on every run.
+    home = base / "home-of-whoever-works-here" / "development" / "rust"
+    for name in ("laravel-rust-core-0.1.4", "dotfiles", "vyne"):
+        (home / name).mkdir(parents=True)
+        fx["init"] = fx.get("init", "") + f'(remember-project! "{home / name}")\n'
     return fx
 
 

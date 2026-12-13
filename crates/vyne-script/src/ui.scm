@@ -180,14 +180,14 @@
 (%document! "text"
             "ui"
             "content . options"
-            "Make an element of text. The content is a string, or a list of spans, each a list of a string and the name of a face, to write in different faces. Options are names each followed by a value: 'face for the face of a string, 'wrap #t to wrap at the edge instead of cutting the line with an ellipsis. Text is shown in the faces of the theme: ui-text unless another is named."
+            "Make an element of text. The content is a string, or a list of spans, each a list of a string and the name of a face, to write in different faces. A span may have a third item, the name of an icon (agent, board, branch, buffer, code, command, commit, config, directory, error, file, fix, function, image, logo, module, refactor, text, type, value or warning): the window draws it in the place of the string, as wide as the string is, and a terminal writes the string. Options are names each followed by a value: 'face for the face of a string, 'wrap #t to wrap at the edge instead of cutting the line with an ellipsis. Text is shown in the faces of the theme: ui-text unless another is named."
             "(text \"Processes\" 'face 'ui-heading)")
 
 (define (text content . options)
   (define given
     (if (string? content)
         (list (list "text" content))
-        (list (list "spans" (map (lambda (span) (list (car span) (%name (car (cdr span))))) content)))))
+        (list (list "spans" (map (lambda (span) (cons (car span) (map %name (cdr span)))) content)))))
   (%ui-node "text" (append given (%ui-options options)) (list)))
 
 (%document! "column"
@@ -504,7 +504,7 @@
 (%document! "ui-button"
             "ui"
             "label . options"
-            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border (its text, in a terminal) takes. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string and a face) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content."
+            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border (its text, in a terminal) takes. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string, a face and, if wanted, an icon, as in text) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content."
             "(ui-button \"Refresh\" 'on-activate \"refresh-procs\")")
 
 (define (ui-button label . options)
