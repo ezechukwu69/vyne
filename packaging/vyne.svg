@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#1e1e2e"/><path d="M256 288 512 768 768 288" fill="none" stroke="#89b4fa" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The tile fills the canvas: with a margin, macOS 26 puts the small sizes on a pale plate. The mark is that of docs/design/canvas/BoardStart.dc.html, whose grid is 24; crates/vyne-client/src/icons.rs has it in one colour. -->
+  <rect width="1024" height="1024" rx="224" fill="#151821"/>
+  <g transform="translate(104 104) scale(34)">
+    <rect x="3.5" y="3.5" width="17" height="17" rx="4" transform="rotate(45 12 12)" fill="#6ee7a8"/>
+    <g fill="none" stroke="#151821" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.5 16V8.6M9.5 14c0-2.6 1.8-4 4-4M9.5 8.6c0-2.1 1.4-3.6 3.6-3.6 0 2.1-1.4 3.6-3.6 3.6z"/>
+    </g>
+    <g fill="#151821"><circle cx="9.5" cy="16" r="1.7"/><circle cx="15" cy="10" r="1.7"/></g>
+  </g>
+</svg>

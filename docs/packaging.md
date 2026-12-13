@@ -41,7 +41,8 @@ open dist/Vyne.app              # or copy it to /Applications
 `VYNE_BIN=path scripts/package-macos.sh` uses a binary already built. The bundle holds
 `Contents/MacOS/vyne`, `Contents/Info.plist` (from `packaging/Info.plist`, version from
 `Cargo.toml`) and `Contents/Resources/Vyne.icns`, made from `packaging/vyne.png`. The icon
-is a placeholder; `packaging/vyne.svg` is its source.
+is Vyne's mark, as the start screen has it; `packaging/vyne.svg` is its source, and
+`rsvg-convert -w 1024 -h 1024 packaging/vyne.svg -o packaging/vyne.png` draws it anew.
 
 `Contents/Library/Vyne Board.app` is a stub: a two-line shell script
 (`packaging/board-stub.sh`) that runs `../../../../MacOS/vyne board`, with its own
