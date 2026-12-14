@@ -1,0 +1,24 @@
+     1  //! The vyne editor.
+     2
+     3  use std::collections::HashMap;
+     4  use vyne_core::Editor;
+     5
+     6  /// Where it starts.
+     7  fn main() {
+     8      let editor = Editor::new();
+     9      editor.open("PLAN.md", 42);
+    10      // the server keeps running
+    11      run(editor);
+    12  }
+    13
+    14  fn run(editor: Editor) {
+    15      let mut seen: HashMap<String, usize> = HashMap::new();
+    16      for line in editor.lines() {
+    17          *seen.entry(line.to_string()).or_default() += 1;
+    18      }
+    19      println!("{} distinct lines", seen.len());
+    20  }
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  · (buffer-name cx)
+  · (+ 1 2)
+ 0/2 Eval:

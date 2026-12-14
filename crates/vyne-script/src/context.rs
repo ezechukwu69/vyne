@@ -1325,6 +1325,10 @@ impl Context {
         self.act(Action::AcceptAnyInput)
     }
 
+    pub(crate) fn suggest_only(self) -> Result<(), String> {
+        self.act(Action::SuggestOnly)
+    }
+
     pub(crate) fn set_history_order(self, recent: bool) -> Result<(), String> {
         self.act(Action::SetHistoryOrder(recent))
     }

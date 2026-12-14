@@ -958,6 +958,7 @@ list that `C-x r l` shows.
 | `tab-close` | `C-x w k` | Take the tab shown off the line, and show its neighbour. The buffer stays open. |
 | `tab-move-to-other-window` | `C-x w o` | Move the tab shown to the next window, and go there with it. |
 | `tab-keep` | `C-x w RET` | Make a preview tab one that stays. |
+| `toggle-tab-line` |  | Hide the line of tabs of every window, or show it again. The setting tab-line says which as Vyne starts. |
 
 ## Workspaces
 
@@ -974,6 +975,7 @@ list that `C-x r l` shows.
 | `workspace-close` | `C-x t 0` | Do away with this workspace and go to its neighbour. Its buffers stay open. |
 | `workspace-move-buffer` | `C-x t M` | Move the buffer the window shows to another workspace, which may be a new one. |
 | `workspace-for-project` | `C-x t P` | Go to the workspace of the current project, making one if it has none, and then open one of its files. |
+| `toggle-workspace-line` |  | Hide the bar of workspaces, or show it again once there are two or more. The setting workspace-line says which as Vyne starts. |
 
 ## Language servers
 
@@ -1071,7 +1073,7 @@ before the ones above:
 
 | Command | Keys | What it does |
 |---|---|---|
-| `eval-expression` | `M-:` | Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer. |
+| `eval-expression` | `M-:` | Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer. What you evaluated before is listed, the latest first. |
 | `eval-buffer` | `C-c C-b`, `C-c C-c` | Evaluate the whole buffer as Scheme, such as the init file after changing it. |
 | `eval-region` | `C-c C-r` | Evaluate the selected text as Scheme. |
 

@@ -3899,7 +3899,7 @@ impl Editor {
         let (mut matching_style, mut history_order) = (None, None);
         let mut preview_themes = false;
         let mut count_matches = None;
-        let mut any_input = false;
+        let (mut any_input, mut suggests) = (false, false);
         let mut searching = false;
         let mut marked = None;
         let mut forget = false;
@@ -4280,6 +4280,10 @@ impl Editor {
                     any_input = true;
                     continue;
                 }
+                Action::SuggestOnly => {
+                    suggests = true;
+                    continue;
+                }
                 Action::ForgetHistory => {
                     forget = true;
                     continue;
@@ -4415,6 +4419,7 @@ impl Editor {
                 | Action::PreviewThemes
                 | Action::CountMatches(_)
                 | Action::AcceptAnyInput
+                | Action::SuggestOnly
                 | Action::PromptSearch
                 | Action::PromptMarks(_)
                 | Action::ForgetHistory
@@ -4688,7 +4693,8 @@ impl Editor {
                         prompt.chosen_style = matching_style.clone();
                         prompt.chosen_recent = history_order;
                         prompt.themes = preview_themes;
-                        prompt.free |= any_input;
+                        prompt.free |= any_input || suggests;
+                        prompt.suggests = suggests;
                         let listed = prompt.candidates.len();
                         let search = ProjectSearch::new(buffer_id, listed);
                         prompt.search = searching.then_some(search);
@@ -5042,6 +5048,7 @@ impl Editor {
             files,
             data: Vec::new(),
             free,
+            suggests: false,
             secret: secret_prompt,
             listing: None,
             marks: None,

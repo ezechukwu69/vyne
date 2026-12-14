@@ -164,6 +164,10 @@ order, or a source's. In a file prompt answers are paths: those under the direct
 count, and so does a directory with one below it. A prompt for free text offers nothing
 to order, but its answers are kept to be [saved](#saved-history).
 
+`M-:` offers its own earlier answers with `%prompt-suggest!`: any text answers, and
+`Prompt::filter` selects nothing, so that `RET` never runs an earlier expression that only
+matches what was typed.
+
 A question whose `yes` loses data calls `set-history-order!` with `#f`, so that an
 earlier `yes` is never first: deleting and renaming in the
 [directory editor](dired.md), writing over a file, and killing a modified buffer.

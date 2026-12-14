@@ -729,6 +729,23 @@ fn history_order_goes_by_the_files_opened_in_the_directory() {
 }
 
 #[test]
+fn what_was_evaluated_before_is_listed_but_runs_only_if_chosen() {
+    let mut s = server();
+    s.run("M-: 1 2 RET");
+    s.run("M-: 1");
+    assert_eq!(
+        prompt(&s, A).unwrap(),
+        r#"Eval: "1" at 1 of ["12"] at None"#
+    );
+    s.run("RET");
+    assert_eq!(s.heard(), ["12", "1"]);
+    s.run("M-:");
+    assert_eq!(offered(&s), ["1", "12"]);
+    s.run("C-n C-n RET");
+    assert_eq!(s.heard(), ["12"]);
+}
+
+#[test]
 fn what_an_earlier_run_kept_is_recalled_and_can_be_forgotten() {
     let mut s = server();
     s.run("C-r a RET");

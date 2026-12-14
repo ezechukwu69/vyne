@@ -723,11 +723,11 @@
 (document-setting! 'scrollbar
                    "Whether a window with more lines than it shows marks at its right edge which of them are shown. The mark cannot be dragged.")
 (document-setting! 'tab-line
-                   "Whether each window has a line of tabs above its text, one for each buffer it has shown, in a client that draws them.")
+                   "Whether each window has a line of tabs above its text, one for each buffer it has shown, in a client that draws them. toggle-tab-line turns it off or on.")
 (document-setting! 'status-line
                    "Whether each window has a status line under its text. Without it, a line is still left between windows one above the other.")
 (document-setting! 'workspace-line
-                   "Whether the bar of workspaces is shown, once there are two or more, in a client that draws it.")
+                   "Whether the bar of workspaces is shown, once there are two or more, in a client that draws it. toggle-workspace-line turns it off or on.")
 (document-setting! 'workspace-label
                    "What a workspace reads in the bar, with {number} for its place there and {name} for its name. Empty reads the same as \"{number} {name}\".")
 (document-setting! 'prompt-position

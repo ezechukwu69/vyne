@@ -971,6 +971,9 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       (done: [saved history](docs/site/prompts.md#saved-history), as the owner approved
       on 2026-11-29: off by default, turned on with the setting `save-history`, and kept
       in the state directory, apart from the configuration)
+- [x] `M-:` lists the expressions evaluated before, the latest first, and runs one only
+      once it is moved to (asked for by the owner on 2026-12-14) (done 2026-12-14:
+      [trying code](docs/site/configuration.md#trying-code-while-vyne-runs))
 - [x] Command menu in the style of Vertico: every interactive function in a vertical,
       filterable list, with history and recent commands first, prompting for arguments
       (done: `M-x` lists the marked commands, recent ones first, they ask for their
@@ -1504,6 +1507,9 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       [design](docs/design/design-scheme.md#status-line) has them, and faces for a segment
       or parts of its text from Scheme (asked for by the owner on 2026-12-14) (done
       2026-12-14: [colours](docs/site/status-line.md#colours-and-hiding), in both clients)
+- [x] Commands that hide and show the tab line and the workspace bar (asked for by the
+      owner on 2026-12-14) (done 2026-12-14: `toggle-tab-line` and
+      `toggle-workspace-line`; the settings were there)
 - [x] Segments of your own on the tab line and the workspace bar, as on the status line
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),

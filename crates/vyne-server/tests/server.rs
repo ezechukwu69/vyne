@@ -2172,6 +2172,14 @@ fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
     a.until(|a| a.view.as_ref().unwrap().workspaces.len() == 2);
     a.run("C-t");
     a.until(|a| a.view.as_ref().unwrap().workspaces.is_empty());
+    a.send(Request::Command {
+        name: "toggle-workspace-line".into(),
+    });
+    a.until(|a| a.view.as_ref().unwrap().workspaces.len() == 2);
+    a.send(Request::Command {
+        name: "toggle-workspace-line".into(),
+    });
+    a.until(|a| a.view.as_ref().unwrap().workspaces.is_empty());
     server.stop().unwrap();
 }
 

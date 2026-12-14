@@ -413,13 +413,15 @@
 ;; Evaluating Scheme as the editor runs (docs/features/configuration.md).
 
 (define-command "eval-expression" "scheme"
-  "Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer."
+  "Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer. What you evaluated before is listed, the latest first."
   "M-: 7 RET"
   (lambda (cx)
     (define code (prompt-answer cx))
-    (if code
-        (evaluate! cx code)
-        (prompt-text! cx "Eval: " "eval-expression" ""))))
+    (cond
+      [code (evaluate! cx code)]
+      [else
+       (prompt! cx "Eval: " "eval-expression" (prompt-history "eval-expression"))
+       (%prompt-suggest! cx)])))
 (bind-key "M-:" "eval-expression")
 
 (define-command "eval-buffer" "scheme"
@@ -760,6 +762,14 @@
   "C-x w RET"
   (lambda (cx) (keep-tab! cx)))
 (bind-key "C-x w RET" "tab-keep")
+
+(define-command "toggle-tab-line" "tabs"
+  "Hide the line of tabs of every window, or show it again. The setting tab-line says which as Vyne starts."
+  "M-x t o g g l e - t a b - l i n e RET"
+  (lambda (cx)
+    (define shown (setting "tab-line"))
+    (set-setting! 'tab-line (not shown))
+    (message! cx (if shown "Tab line off" "Tab line on"))))
 
 (define-command "switch-to-buffer-other-window" "windows"
   "Show a buffer chosen by name in another window, and move the keyboard there."

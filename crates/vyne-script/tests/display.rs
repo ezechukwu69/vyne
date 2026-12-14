@@ -715,6 +715,15 @@ fn a_tab_line_takes_two_lines_of_a_window_that_has_one() {
     s.run("C-g");
     s.eval("(set-setting! 'tab-line #f)").unwrap();
     assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    s.run("M-x t o g g l e - t a b - l i n e RET");
+    assert_eq!(shown(&s), [window("*scratch*", 19, true)]);
+    s.run("M-x t o g g l e - t a b - l i n e RET");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // The keys go between the tabs all the same.
+    s.open(A, "/t/other", "x");
+    assert_eq!(shown(&s), [window("other", 21, true)]);
+    s.run("C-<prior>");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
 }
 
 #[test]

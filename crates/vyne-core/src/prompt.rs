@@ -397,6 +397,8 @@ pub struct Prompt {
     pub(crate) data: Vec<String>,
     /// Whether any text answers it.
     pub(crate) free: bool,
+    /// Whether no candidate is selected until the user moves to one.
+    pub(crate) suggests: bool,
     /// Whether the input is a secret, shown as dots and never remembered.
     pub(crate) secret: bool,
     pub(crate) listing: Option<Listing>,
@@ -659,8 +661,8 @@ impl Prompt {
     }
 
     /// Finds the matching candidates again, as a command chose or else as is usual,
-    /// and selects the first, or none in a file prompt whose input is a directory, so
-    /// that accepting takes the directory itself. `answers` are those given to the
+    /// and selects the first, or none where they are only suggested or in a file prompt
+    /// whose input is a directory, so that accepting takes the directory itself. `answers` are those given to the
     /// prompt's command before, the latest first.
     pub(crate) fn filter(&mut self, usual: &Usual, answers: &[String]) {
         let usual_style = || usual.matching.clone();
@@ -668,7 +670,7 @@ impl Prompt {
         self.recent = self.chosen_recent.unwrap_or(usual.recent);
         self.filtered = Some(self.open.buffer.version());
         let directory = self.files && self.input().ends_with('/');
-        self.selected = (!directory).then_some(0);
+        self.selected = (!directory && !self.suggests).then_some(0);
         if self.source.is_some() {
             self.styled = None;
             self.matching = (0..self.candidates.len()).collect();

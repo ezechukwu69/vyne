@@ -399,6 +399,9 @@ pub enum Action {
     /// Let any text answer the prompt the command asks, which RET gives as it is
     /// where the candidates for it have not come yet.
     AcceptAnyInput,
+    /// As `AcceptAnyInput`, with no candidate selected until the user moves to one, so
+    /// that RET gives what is typed whatever matches it.
+    SuggestOnly,
     /// Draw with the theme the prompt's selected candidate names, while it is open.
     PreviewThemes,
     /// Count what the input of the prompt the command asks matches in its buffer,

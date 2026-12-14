@@ -4115,6 +4115,21 @@ Example:
 (%prompt-source! cx "Colour: " "pick-colour" 1)
 ```
 
+## `%prompt-suggest!`
+
+```scheme
+(%prompt-suggest! cx)
+```
+
+Let any text answer the prompt the same command asks, as accept-any-input! does, and select none of its candidates until the user moves to one, so that RET gives what is typed even where a candidate matches it.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Name: " "take-name" (list "Ada"))
+       (%prompt-suggest! cx))
+```
+
 ## `%put-pieces!`
 
 ```scheme

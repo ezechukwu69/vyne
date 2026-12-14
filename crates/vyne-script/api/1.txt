@@ -1098,6 +1098,8 @@ command toggle-popup
 command toggle-read-only
 command toggle-relative-line-numbers
 command toggle-spell-check
+command toggle-tab-line
+command toggle-workspace-line
 command tolk-mode
 command toml-mode
 command tql-mode

@@ -95,6 +95,8 @@ To do without the bar, which leaves the keys working:
 (set-setting! 'workspace-line #f)
 ```
 
+`M-x toggle-workspace-line` hides it or shows it again until Vyne's server stops.
+
 [Writing your lines in Scheme](status-line.md#writing-your-lines-in-scheme) has all
 three lines together, and the bar takes [segments of your
 own](status-line.md#on-the-tab-line-and-the-workspace-bar).

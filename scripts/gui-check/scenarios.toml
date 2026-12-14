@@ -686,6 +686,19 @@ keys = "wait:2500 ctrl-x t 2 type(review) enter wait:600 ctrl-x t 2 type(release
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "workspaces-hidden"
+about = "Two workspaces with toggle-workspace-line and toggle-tab-line run: neither the bar nor the tabs take any room"
+fixture = "project"
+size = "900x500"
+keys = "wait:2500 ctrl-x t 2 type(review) enter wait:600 alt-x type(toggle-workspace-line) enter wait:400 alt-x type(toggle-tab-line) enter wait:800"
+
+[[scenario]]
+name = "eval-history"
+about = "M-: after two expressions: the earlier ones are listed, the latest first, and none is selected"
+fixture = "project"
+keys = "wait:2500 alt-: type((+ 1 2)) enter wait:400 alt-: type((buffer-name cx)) enter wait:400 alt-: wait:800"
+
+[[scenario]]
 name = "theme-built-in"
 about = "Built-in themes other than Vyne's: Catppuccin Mocha (dark) and Solarized Light, with two windows, a selection and M-x open"
 fixture = "themed"
@@ -746,6 +759,14 @@ about = "TUI: the status line of Evil's insert state over a changed file with er
 fixture = "status-colours"
 size = "20x120"
 keys = "wait:2500 i type(x) wait:2000"
+
+[[scenario]]
+name = "tui-eval-history"
+kind = "tui"
+about = "TUI: M-: after two expressions, without the tab line"
+fixture = "project"
+size = "24x100"
+keys = "wait:2500 M-x type(toggle-tab-line) RET wait:400 M-: type((+ 1 2)) RET wait:400 M-: type((buffer-name cx)) RET wait:400 M-: wait:800"
 
 [[scenario]]
 name = "tui-debug"

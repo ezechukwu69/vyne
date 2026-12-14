@@ -68,6 +68,11 @@ instead.
 | `C-c C-b` | Evaluate the whole buffer, such as your init file |
 | `C-c C-r` | Evaluate the selected text |
 
+`M-:` lists what you evaluated before, the latest first, and what you type narrows the
+list. `RET` runs what you typed. To run an earlier expression, move to it with `C-n` or
+down first, or press `TAB` there to change it before you run it. The list is kept from one
+run to the next if you [save your history](prompts.md#saved-history).
+
 Changes apply at once, in every window. `cx` stands for what a command is given, so
 `(message! cx (buffer-name cx))` works. If the code says something and has no value of its
 own, you see what it said; otherwise you see the value, or `Evaluated`. `C-g` stops code

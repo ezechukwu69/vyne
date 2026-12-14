@@ -89,6 +89,9 @@ three lines together.
 (set-setting! 'tab-line #f)
 ```
 
+`M-x toggle-tab-line` hides the tabs or shows them again, in every window, until Vyne's
+server stops. The keys that go between tabs work without the line.
+
 A tab line takes two lines of a window. A window too low for that has none.
 
 ## Limits

@@ -108,3 +108,11 @@
           (run-command! cx "project-find-file")]
          [else (switch-workspace! cx (car found))])])))
 (bind-key "C-x t P" "workspace-for-project")
+
+(define-command "toggle-workspace-line" "workspaces"
+  "Hide the bar of workspaces, or show it again once there are two or more. The setting workspace-line says which as Vyne starts."
+  "M-x t o g g l e - w o r k s p a c e - l i n e RET"
+  (lambda (cx)
+    (define shown (setting "workspace-line"))
+    (set-setting! 'workspace-line (not shown))
+    (message! cx (if shown "Workspace bar off" "Workspace bar on"))))

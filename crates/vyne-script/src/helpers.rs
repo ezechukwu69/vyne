@@ -265,6 +265,9 @@ helpers! {
     Context::accept_any_input => "accept-any-input!", "prompts", "cx",
         "Let any text answer the prompt the same command asks, and have RET give what is typed where the candidates for it have not come yet. Without this, a prompt whose candidates a procedure computes takes only one of them, and RET waits for them.",
         "(begin (prompt! cx \"Line: \" \"take-line\" (lambda (typed) (list typed)))\n       (accept-any-input! cx))";
+    Context::suggest_only => "%prompt-suggest!", "internal", "cx",
+        "Let any text answer the prompt the same command asks, as accept-any-input! does, and select none of its candidates until the user moves to one, so that RET gives what is typed even where a candidate matches it.",
+        "(begin (prompt! cx \"Name: \" \"take-name\" (list \"Ada\"))\n       (%prompt-suggest! cx))";
     Context::preview_themes => "preview-themes!", "prompts", "cx",
         "While a prompt is open, draw with the theme its selected candidate names, and with the settings' themes again once it closes. It is for the prompt the same command asks, or else the one the command runs in. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Look: \" \"pick-look\" (theme-names))\n       (preview-themes! cx))";
