@@ -1976,6 +1976,12 @@
             "Take a declared segment off its line."
             "(lambda () (%remove-segment! \"words\"))")
 
+(%document! "%spans?"
+            "internal"
+            "said"
+            "Return whether what a segment's procedure said is a list of spans: each a list of a string and perhaps the name of a face."
+            "(%spans? (list (list \"3\" 'error) (list \" words\")))")
+
 (%document! "%segment-text"
             "internal"
             "name procedure cx"

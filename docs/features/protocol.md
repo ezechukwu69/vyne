@@ -135,8 +135,8 @@ the ones before it and all under the selections and `highlights`. A client that 
 draw either loses nothing else.
 
 `status` lists the parts of the window's [status line](status-line.md), each a `Segment`:
-its `name`, its `text`, whether it stands at the `right` and its `priority`, the highest
-of which gives way first. The text of `buffer`, `position` and `modes` is empty unless a
+its `name`, its `text`, the `spans` of it that have a face each, whether it stands at the
+`right` and its `priority`, the highest of which gives way first. The text of `buffer`, `position` and `modes` is empty unless a
 script gives one: the client writes those from the rest of the window. A client sent no
 segments, as by an older server, shows a line of its own, and one that ignores them
 loses what scripts say there.

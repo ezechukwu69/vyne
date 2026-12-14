@@ -10,7 +10,7 @@ use gpui::{
     StyledText, div, prelude::*, px, relative, rgb, rgba, svg,
 };
 use vyne_client::icons::Icon;
-use vyne_client::look::{Metrics, Palette};
+use vyne_client::look::{LineLook, Metrics, Palette};
 use vyne_client::menu::{self, Grid};
 use vyne_client::status::Words;
 use vyne_client::{
@@ -516,6 +516,12 @@ impl Painter<'_> {
         let current_back = current_back.unwrap_or_else(|| palette.background("raised"));
         let back = palette.own_background("workspace-line");
         let back = back.unwrap_or_else(|| palette.background("surface"));
+        let line = LineLook {
+            text: other,
+            quiet: other,
+            behind: back,
+            coloured: true,
+        };
         let names = workspaces
             .iter()
             .zip(1..)
@@ -563,11 +569,11 @@ impl Painter<'_> {
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
             .text_color(rgb(other))
-            .children(self.drawing.segments(segments, false, &self.editor))
+            .children(self.drawing.segments(segments, false, line, &self.editor))
             .children(names)
             // Room between the names and the segments at the far end.
             .child(div().flex_1())
-            .children(self.drawing.segments(segments, true, &self.editor))
+            .children(self.drawing.segments(segments, true, line, &self.editor))
             .into_any_element()
     }
 
@@ -620,6 +626,12 @@ impl Painter<'_> {
         let other = other.unwrap_or_else(|| palette.foreground("muted"));
         let other_back = palette.own_background("tab");
         let line_back = palette.own_background("tab-line");
+        let look = LineLook {
+            text: other,
+            quiet: other,
+            behind: line_back.unwrap_or_else(|| palette.base()),
+            coloured: line.focused,
+        };
         let tabs = line.shown.iter().map(|tab| {
             let buffer = tab.buffer;
             let (mark, face) = if tab.modified {
@@ -672,12 +684,18 @@ impl Painter<'_> {
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
             .text_color(rgb(other))
-            .children(self.drawing.segments(&line.segments, false, &self.editor))
+            .children(
+                self.drawing
+                    .segments(&line.segments, false, look, &self.editor),
+            )
             .children(more(line.before, "‹"))
             .children(tabs)
             .children(more(line.after, "›"))
             .child(div().flex_1())
-            .children(self.drawing.segments(&line.segments, true, &self.editor))
+            .children(
+                self.drawing
+                    .segments(&line.segments, true, look, &self.editor),
+            )
             .into_any_element()
     }
 
@@ -1428,7 +1446,13 @@ impl Drawing<'_> {
     }
 
     /// The segments of one end of a status line, a tab line or the workspace bar.
-    fn segments(&self, shown: &[status::Shown], right: bool, editor: &Entity<Editor>) -> Vec<Div> {
+    fn segments(
+        &self,
+        shown: &[status::Shown],
+        right: bool,
+        line: LineLook,
+        editor: &Entity<Editor>,
+    ) -> Vec<Div> {
         let Self {
             palette, metrics, ..
         } = *self;
@@ -1469,7 +1493,20 @@ impl Drawing<'_> {
                             .border(px(metrics.border))
                             .border_color(rgb(palette.foreground("border")))
                     })
-                    .child(SharedString::from(one.text.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .children(palette.segment(one, &line).into_iter().map(
+                                |(text, look)| {
+                                    super::surface::dressed(self, text, look)
+                                        .when(look.background.is_some(), |text| {
+                                            text.px(px(metrics.spacing))
+                                        })
+                                        .when(look.underline, |text| text.underline())
+                                        .when(look.strikethrough, |text| text.line_through())
+                                },
+                            )),
+                    )
                     .children(modified)
             })
             .collect()
@@ -1499,6 +1536,12 @@ impl Drawing<'_> {
             .own_background(face)
             .or_else(|| palette.own_background("status-line"))
             .unwrap_or_else(|| palette.background("surface"));
+        let line = LineLook {
+            text: left,
+            quiet: right,
+            behind: back,
+            coloured: status.focused,
+        };
         div()
             .flex_none()
             .flex()
@@ -1518,7 +1561,7 @@ impl Drawing<'_> {
                     .min_w(px(0.))
                     .overflow_hidden()
                     .gap(px(4. * metrics.spacing))
-                    .children(self.segments(&status.segments, false, editor)),
+                    .children(self.segments(&status.segments, false, line, editor)),
             )
             .child(
                 div()
@@ -1526,7 +1569,7 @@ impl Drawing<'_> {
                     .flex()
                     .gap(px(4. * metrics.spacing))
                     .text_color(rgb(right))
-                    .children(self.segments(&status.segments, true, editor)),
+                    .children(self.segments(&status.segments, true, line, editor)),
             )
             .into_any_element()
     }

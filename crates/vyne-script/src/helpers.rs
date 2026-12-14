@@ -863,7 +863,7 @@ helpers! {
         "After the command ends, move the buffer the window shows from your workspace to the one of a name, which is made if there is none. Your windows that showed it show what they showed before. The scratch buffer belongs everywhere and is not moved. A blank name is an error.",
         "(move-buffer-to-workspace! cx \"notes\")";
     Context::set_segment => "set-segment!", "status", "cx name text",
-        "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
+        "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. The text is a string, or a list of spans, each a list of a string and the name of a face, or of a string alone. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
     Context::set_key_row => "set-key-row!", "status", "cx keys",
         "Give the command's buffer a row of keys, each a list of a key as it is typed and what it does, once the command ends. The row is drawn at the foot of the frame while a window on the buffer has the focus and the message area has nothing else to say. An empty list takes it away. A hook of status-hook may set it, as it sets segments.",

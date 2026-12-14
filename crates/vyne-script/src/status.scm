@@ -5,7 +5,7 @@
 (%document! "define-status-segment!"
             "status"
             "name side priority . procedure"
-            "Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; \"buffer\", \"position\", \"modes\", \"progress\" and \"encoding\" are written by Vyne while nothing else is."
+            "Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. The text is a string, or a list of spans, each a list of a string and, if it has a colour of its own, the name of a face. The whole segment is in the face status- and its name, such as status-project, if there is one. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; \"buffer\", \"position\", \"modes\", \"progress\" and \"encoding\" are written by Vyne while nothing else is."
             "(define-status-segment! \"lines\" 'right 5\n  (lambda (cx) (string-append (number->string (line-count cx)) \" lines\")))")
 
 (define (define-status-segment! name side priority . procedure)
@@ -45,13 +45,23 @@
                  (lambda (cx)
                    (set-segment! cx called (%segment-text called (car procedure) cx))))))
 
+;; Whether it is text in faces: a list of spans, each a list of a string and perhaps a face.
+(define (%spans? said)
+  (and (pair? said)
+       (null? (filter (lambda (span)
+                        (not (and (pair? span) (string? (car span))
+                                  (or (null? (cdr span))
+                                      (and (null? (cddr span))
+                                           (or (symbol? (cadr span)) (string? (cadr span))))))))
+                      said))))
+
 ;; What a segment's procedure says. One that fails says so on the line, and leaves the
 ;; others their turn.
 (define (%segment-text name procedure cx)
   (with-handler (lambda (failure) (string-append name ": failed"))
                 (let ([said (procedure cx)])
                   (cond
-                    [(string? said) said]
+                    [(or (string? said) (%spans? said)) said]
                     [(not said) ""]
                     [else (string-append name ": not text")]))))
 
@@ -91,12 +101,13 @@
     (define (counted severity sign)
       (define found
         (length (filter (lambda (one) (equal? (list-ref one 2) severity)) (diagnostics cx))))
-      (if (= found 0) #f (string-append sign " " (number->string found))))
-    (define said (filter string? (list (counted "error" "✖") (counted "warning" "▲"))))
+      (if (= found 0) #f (list (string-append sign " " (number->string found)) severity)))
+    (define errors (counted "error" "✖"))
+    (define warnings (counted "warning" "▲"))
     (cond
-      [(null? said) #f]
-      [(null? (cdr said)) (car said)]
-      [else (string-append (car said) "  " (car (cdr said)))])))
+      [(and errors warnings) (list errors (list "  ") warnings)]
+      [(or errors warnings) (list (or errors warnings))]
+      [else #f])))
 (define-status-segment! "modes" 'right 6)
 (define-status-segment! "server" 'right 7
   (lambda (cx)

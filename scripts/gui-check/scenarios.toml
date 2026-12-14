@@ -121,6 +121,15 @@ fixture = "project"
 keys = "ctrl-x 3 ctrl-x o ctrl-x 2 ctrl-x ctrl-f type(Cargo) enter"
 
 [[scenario]]
+name = "status-line-colours"
+design = "Main.dc.html"
+about = "The status line's colours: Evil's state, changed lines, errors and warnings, a segment in spans and a face of the user's; the other window's line has none"
+fixture = "status-colours"
+size = "1500x500"
+keys = "wait:2500 ctrl-x 3 wait:800 i type(x) wait:2000"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "status-line-hidden"
 design = "Main.dc.html"
 about = "The splits without status lines: windows take the rows, stacked ones parted by a rule"
@@ -728,6 +737,15 @@ about = "TUI: editing a Rust file with M-x completion open"
 fixture = "project"
 size = "36x112"
 keys = "M-x type(ope)"
+
+[[scenario]]
+name = "tui-status-line"
+kind = "tui"
+design = "TuiEditing.dc.html"
+about = "TUI: the status line of Evil's insert state over a changed file with errors"
+fixture = "status-colours"
+size = "20x120"
+keys = "wait:2500 i type(x) wait:2000"
 
 [[scenario]]
 name = "tui-debug"

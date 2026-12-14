@@ -4928,6 +4928,20 @@ Example:
 (hash-keys->list %sources)
 ```
 
+## `%spans?`
+
+```scheme
+(%spans? said)
+```
+
+Return whether what a segment's procedure said is a list of spans: each a list of a string and perhaps the name of a face.
+
+Example:
+
+```scheme
+(%spans? (list (list "3" 'error) (list " words")))
+```
+
 ## `%spell-add-word!`
 
 ```scheme

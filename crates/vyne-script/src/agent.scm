@@ -2161,8 +2161,10 @@
     (define waiting
       (length (filter (lambda (r) (equal? (list-ref r 3) "needs-you")) (acp-sessions))))
     (and (> waiting 0)
-         (string-append "⏸ " (number->string waiting) (if (= waiting 1) " agent needs you" " agents need you")
-                        "  C-c a a"))))
+         (list (list (string-append "⏸ " (number->string waiting)
+                                    (if (= waiting 1) " agent needs you" " agents need you"))
+                     "warning")
+               (list "  C-c a a")))))
 
 ;; "◐ Claude step 3 of 5" in the mode line while the plan runs.
 (define-status-segment! "agent-step" 'right 5

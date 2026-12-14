@@ -1124,6 +1124,10 @@ pub struct Segment {
     /// What it reads. Empty for `buffer`, `position` and `modes`, which a client
     /// writes from the window unless there is text here.
     pub text: String,
+    /// The text cut where its face changes: its stretches as text and face, which is
+    /// empty for the segment's own. Empty if all of it is in that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<(String, String)>,
     /// Whether it stands at the right end of the line.
     #[serde(default)]
     pub right: bool,

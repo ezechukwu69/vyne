@@ -22,7 +22,7 @@ Example:
 (define-status-segment! name side priority . procedure)
 ```
 
-Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; "buffer", "position", "modes", "progress" and "encoding" are written by Vyne while nothing else is.
+Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. The text is a string, or a list of spans, each a list of a string and, if it has a colour of its own, the name of a face. The whole segment is in the face status- and its name, such as status-project, if there is one. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; "buffer", "position", "modes", "progress" and "encoding" are written by Vyne while nothing else is.
 
 Example:
 
@@ -124,7 +124,7 @@ Example:
 (set-segment! cx name text)
 ```
 
-Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.
+Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. The text is a string, or a list of spans, each a list of a string and the name of a face, or of a string alone. It stays until set again. The segment must have been declared: see define-status-segment!.
 
 Example:
 

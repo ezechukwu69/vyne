@@ -368,8 +368,12 @@ pub enum Action {
     /// Do something about workspaces.
     Workspace(WorkspaceAction),
     /// Make a [segment](crate::Segment) of the status line read this for the
-    /// command's buffer. Nothing takes it off the line.
-    SetSegment { name: String, text: String },
+    /// command's buffer: stretches of text, each with the name of a face or none.
+    /// Nothing takes it off the line.
+    SetSegment {
+        name: String,
+        spans: Vec<(String, String)>,
+    },
     /// Give the command's buffer the keys to show, with what each does, at the foot of
     /// the frame while a window on it has the focus and there is nothing else to say.
     /// None takes the row away.

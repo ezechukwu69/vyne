@@ -1464,9 +1464,8 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       defaults for editing state, buffer, position, mode, diagnostics, version
       control, language server and task progress (done 2026-12-01: [the
       segments](docs/site/status-line.md), with the editing state, such as Evil's, the
-      counts of errors and warnings and the buffer's language servers added; the state
-      is not coloured by which it is; tested with a stand-in server, not yet seen in a
-      window)
+      counts of errors and warnings and the buffer's language servers added; tested
+      with a stand-in server)
 - [x] Segments update from events and cached values, never by doing work while painting
       (done 2026-11-29: procedures run beside typing and the text is kept by buffer; a
       test holds one in a loop while keys are handled)
@@ -1501,6 +1500,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       2026-12-01: [writing your lines in
       Scheme](docs/site/status-line.md#writing-your-lines-in-scheme); checked by tests
       and drawn images)
+- [x] Colours on the status line, the editing state's by which it is, as the
+      [design](docs/design/design-scheme.md#status-line) has them, and faces for a segment
+      or parts of its text from Scheme (asked for by the owner on 2026-12-14) (done
+      2026-12-14: [colours](docs/site/status-line.md#colours-and-hiding), in both clients)
 - [x] Segments of your own on the tab line and the workspace bar, as on the status line
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),

@@ -57,7 +57,7 @@ use crate::script::{
 };
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
-use crate::status::{Segment, SegmentChange};
+use crate::status::{Said, Segment, SegmentChange};
 use crate::style::{Setting, Style, StyleChange};
 use crate::syntax::{GRAMMAR_SETTING, ParseJob, Parsing};
 use crate::text::Text;
@@ -960,8 +960,8 @@ pub struct OpenBuffer {
     /// The settings `.editorconfig` files give its file.
     pub(crate) file_settings: Vec<(String, Setting)>,
     changed: BTreeSet<PathBuf>,
-    /// The text that segments of the status line were last given, by name.
-    segments: BTreeMap<String, String>,
+    /// What segments of the status line were last given to read, by name.
+    segments: BTreeMap<String, Said>,
     /// The latest run of each hook beside typing whose segments and key row were kept.
     said: BTreeMap<&'static str, Ticket>,
     /// The keys shown at the foot of the frame for the buffer, with what each does.
@@ -1019,7 +1019,13 @@ impl OpenBuffer {
 
     /// What a segment of the status line was last given to read here.
     pub fn segment(&self, name: &str) -> Option<&str> {
-        self.segments.get(name).map(String::as_str)
+        self.segments.get(name).map(|said| said.text.as_str())
+    }
+
+    /// That text cut where its face changes, each stretch with the name of its face,
+    /// empty for the segment's own. Nothing if all of it is in that.
+    pub fn segment_spans(&self, name: &str) -> &[(String, String)] {
+        self.segments.get(name).map_or(&[], |said| &said.spans)
     }
 
     /// The keys to show at the foot of the frame while the buffer has the focus.
@@ -1068,12 +1074,12 @@ impl OpenBuffer {
             .map_err(|error| error.to_string())
     }
 
-    fn set_segment(&mut self, name: &str, text: &str) {
-        if text.is_empty() {
+    fn set_segment(&mut self, name: &str, spans: &[(String, String)]) {
+        let said = Said::new(spans);
+        if said.text.is_empty() {
             self.segments.remove(name);
         } else {
-            let text = crate::status::text(text);
-            self.segments.insert(name.to_owned(), text);
+            self.segments.insert(name.to_owned(), said);
         }
     }
 
@@ -3959,8 +3965,8 @@ impl Editor {
                     writes.push((buffer, text, echo));
                     continue;
                 }
-                Action::SetSegment { name, text } => {
-                    open.set_segment(&name, &text);
+                Action::SetSegment { name, spans } => {
+                    open.set_segment(&name, &spans);
                     continue;
                 }
                 Action::SetKeyRow(keys) => {

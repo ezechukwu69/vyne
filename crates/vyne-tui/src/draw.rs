@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use unicode_width::UnicodeWidthChar;
 use vyne_client::icons::Icon;
 use vyne_client::layout::{self, CURSOR, HEADING, LENS, PLACE};
-use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
+use vyne_client::look::{CursorLine, CursorShape, LineLook, Look, Metrics, Palette};
 use vyne_client::status::{Shown, Words, one_line};
 use vyne_client::surface::{self, Border, Paint};
 use vyne_client::{
@@ -291,7 +291,14 @@ impl Painter<'_> {
                 .push((self.rect(x, y, end - x, 1), Action::Workspace(id)));
             x = end + 1;
         }
-        self.segments(&frame.workspace_segments, y, self.width, 0, line, true);
+        let quiet = self.palette.foreground("muted");
+        let look = LineLook {
+            text: quiet,
+            quiet,
+            behind: back,
+            coloured: true,
+        };
+        self.segments(&frame.workspace_segments, y, self.width, 0, look, true);
     }
 
     /// Writes a line's segments: those of the left end from `x`, those of the right
@@ -302,50 +309,28 @@ impl Painter<'_> {
         y: usize,
         room: usize,
         x: usize,
-        style: Style,
+        line: LineLook,
         skip_left: bool,
     ) {
-        let text = |one: &Shown| {
-            let text = one_line(&one.text);
-            let text = if one.label { format!(" {text} ") } else { text };
-            if one.modified {
-                format!("{text} ●")
-            } else {
-                text
-            }
+        let size = |one: &Shown| {
+            let label = if one.label { 2 } else { 0 };
+            let mark = if one.modified { 2 } else { 0 };
+            width(&one_line(&one.text)) + label + mark
         };
-        let right: Vec<String> = shown.iter().filter(|one| one.right).map(text).collect();
-        let right_names: Vec<&Shown> = shown.iter().filter(|one| one.right).collect();
-        let right = right.join("  ");
-        let right_x = (x + room).saturating_sub(width(&right) + 1).max(x);
-        let mut at = right_x;
-        if !right.is_empty() {
-            at = self.grid.put(right_x, y, &right, style, 0, x + room);
-        }
-        let _ = at;
-        // Where each segment that can be clicked is, from the widths written.
-        let mut place = right_x;
-        for one in right_names {
-            let size = width(&text(one));
-            if one.action {
-                let rect = self.rect(place, y, size.min((x + room).saturating_sub(place)), 1);
-                self.hits
-                    .hits
-                    .push((rect, Action::Segment(one.name.clone())));
-            }
-            place += size + 2;
-        }
-        if !skip_left {
-            let left: Vec<String> = shown.iter().filter(|one| !one.right).map(text).collect();
-            let limit = if right.is_empty() {
-                x + room
-            } else {
-                right_x.saturating_sub(1)
-            };
-            self.grid.put(x + 1, y, &left.join("  "), style, 0, limit);
-            let mut place = x + 1;
-            for one in shown.iter().filter(|one| !one.right) {
-                let size = width(&text(one));
+        let (right, left): (Vec<&Shown>, Vec<&Shown>) = shown.iter().partition(|one| one.right);
+        let taken = right.iter().map(|one| size(one) + 2).sum::<usize>();
+        let right_x = (x + room).saturating_sub(taken.saturating_sub(1)).max(x);
+        let limit = if right.is_empty() {
+            x + room
+        } else {
+            right_x.saturating_sub(1)
+        };
+        let left = if skip_left { Vec::new() } else { left };
+        for (ones, mut place, limit) in [(right, right_x, x + room), (left, x + 1, limit)] {
+            for one in ones {
+                let size = size(one);
+                self.segment(one, place, y, line, limit);
+                // Where a segment that can be clicked is, from the width written.
                 if one.action {
                     let rect = self.rect(place, y, size.min(limit.saturating_sub(place)), 1);
                     self.hits
@@ -354,6 +339,27 @@ impl Painter<'_> {
                 }
                 place += size + 2;
             }
+        }
+    }
+
+    fn segment(&mut self, one: &Shown, mut x: usize, y: usize, line: LineLook, limit: usize) {
+        if one.label {
+            x += 1;
+        }
+        // The theme's own background is left to the terminal.
+        let back = (line.behind != self.palette.base()).then_some(line.behind);
+        let back = back.or(self.base);
+        for (text, look) in self.palette.segment(one, &line) {
+            let style = Style {
+                foreground: Some(look.foreground),
+                background: look.background.or(back),
+                ..self.look(look)
+            };
+            x = self.grid.put(x, y, &one_line(&text), style, 0, limit);
+        }
+        if one.modified {
+            let mark = self.colours(self.palette.foreground("warning"), back);
+            self.grid.put(x + 1, y, "●", mark, 0, limit);
         }
     }
 
@@ -550,7 +556,14 @@ impl Painter<'_> {
             .filter(|one| one.right)
             .cloned()
             .collect();
-        self.segments(&right, room.y, room.width, room.x, line, true);
+        let quiet = self.palette.foreground("muted");
+        let look = LineLook {
+            text: quiet,
+            quiet,
+            behind: back.unwrap_or_else(|| self.palette.base()),
+            coloured: tabs.focused,
+        };
+        self.segments(&right, room.y, room.width, room.x, look, true);
     }
 
     fn status_line(&mut self, status: &StatusLine<'_>, room: Rect) {
@@ -572,7 +585,13 @@ impl Painter<'_> {
             ..Style::default()
         };
         self.grid.fill(room.x, room.y, room.width, 1, style);
-        self.segments(&status.segments, room.y, room.width, room.x, style, false);
+        let look = LineLook {
+            text: foreground,
+            quiet: text.unwrap_or_else(|| self.palette.foreground("muted")),
+            behind: back,
+            coloured: status.focused,
+        };
+        self.segments(&status.segments, room.y, room.width, room.x, look, false);
     }
 
     fn text_area(&mut self, text: &TextArea<'_>, room: Rect) {

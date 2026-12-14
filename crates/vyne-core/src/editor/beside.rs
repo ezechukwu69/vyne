@@ -292,7 +292,7 @@ impl Editor {
             *latest = ticket;
             for action in &outcome.actions {
                 match action {
-                    Action::SetSegment { name, text } => open.set_segment(name, text),
+                    Action::SetSegment { name, spans } => open.set_segment(name, spans),
                     Action::SetKeyRow(keys) => open.set_key_row(keys),
                     _ => {}
                 }

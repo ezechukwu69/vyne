@@ -9,9 +9,10 @@ How the status line works inside Vyne. What it does for the user is in
 |---|---|
 | `vyne-script/src/status.scm` | `define-status-segment!` and the segments Vyne declares |
 | `vyne-core/src/status.rs` | The segments declared, in order |
-| `vyne-core` `OpenBuffer` | The text each segment was last given for a buffer |
+| `vyne-core` `OpenBuffer` | The text each segment was last given for a buffer, and its spans |
 | `vyne-server/src/view.rs` | The segments sent with each window, `encoding` and `progress` |
 | `vyne-client/src/status.rs` | What the client writes itself, and fitting to the width |
+| `vyne-client/src/look.rs` | `Palette::segment`: the colours of a segment, for both clients |
 | `vyne-gui/src/app/panels.rs` | Drawing |
 
 ## Values
@@ -38,11 +39,19 @@ its buffer was last current.
 
 ## Protocol
 
-`TextWindow.status` is a list of `Segment { name, text, right, priority }`, left out when
-empty. `progress` is the same in every window: the first of the pieces of work a
-language server says it is doing. `buffer`, `position` and `modes` are sent with no text, and the client writes them
+`TextWindow.status` is a list of `Segment { name, text, spans, right, priority }`, left out when
+empty. `spans` is `text` cut where its face changes, and is left out where it does not, so
+that a client that knows nothing of it still has the words. `progress` is the same in
+every window: the first of the pieces of work a language server says it is doing. `buffer`, `position` and `modes` are sent with no text, and the client writes them
 from the window, so that they are right with every key. A client sent no segments shows
 those three. Segments that read nothing are not sent.
+
+## Colours
+
+`Palette::segment` cuts a segment into pieces with a look each. Over the colour of the line
+it lays what the design gives the editing state, the face `status-NAME`, for the state
+`status-state-WORD`, and the face of the span. No theme has to name any of these: the
+defaults are the roles every theme has. The line of a window without the keyboard gets none.
 
 ## Fitting
 

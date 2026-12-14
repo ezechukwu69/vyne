@@ -388,6 +388,7 @@ fn segment() -> Segment {
     Segment {
         name: "é".into(),
         text: "é".into(),
+        spans: vec![("é".into(), "é".into())],
         right: true,
         priority: u8::MAX,
         action: true,

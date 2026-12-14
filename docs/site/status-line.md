@@ -16,7 +16,9 @@ and the rest at the right:
 | `progress` | right | 9 | What a [language server](language-servers.md) is busy with, while it says it is |
 | `encoding` | right | 8 | How the file is written: its charset, `BOM` if it has a byte order mark and its line breaks, such as `UTF-8 LF` or `Latin-1 CRLF` |
 
-The window draws the Git branch and the diagnostics as labels.
+The window draws the Git branch and the diagnostics as labels. On the line of the window
+with the keyboard the editing state, the counts of errors and warnings and those of changed
+lines have [colours](#colours-and-hiding).
 
 Where a window is too narrow for all of them, the segment with the **highest** priority
 number is shortened with `…`, or left out once there would be little of it, and then the
@@ -33,7 +35,16 @@ a procedure that says what it reads:
 ```
 
 The procedure is given a command's context for the buffer, and returns text, or `#f` to
-show nothing. Declaring a name that exists replaces that segment where it stands, so you
+show nothing. Text in more than one colour is a list of spans, each a list of a string and
+the [face](themes.md) to write it in, or of a string alone for the segment's own colour:
+
+```scheme
+(define-status-segment! "lines" 'right 5
+  (lambda (cx)
+    (list (list (number->string (line-count cx)) 'accent) (list " lines"))))
+```
+
+Declaring a name that exists replaces that segment where it stands, so you
 can change one of Vyne's:
 
 ```scheme
@@ -101,6 +112,8 @@ without a procedure and set it from a command or a hook:
   (lambda (cx) (set-segment! cx "seen" "saved")))
 ```
 
+It takes spans too.
+
 What `set-segment!` gives stays on that buffer's line until it is set again; an empty
 string takes it off.
 
@@ -112,11 +125,38 @@ These faces colour the line. What a theme or `set-face!` leaves out stays as usu
 |---|---|
 | `status-line` | The line of the window with the keyboard, its background and text |
 | `status-line-inactive` | The others'. Without a background of its own it takes that of `status-line` |
+| `status-NAME` | The segment of that name, such as `status-project` or one of your own, on whichever line it is |
+| `status-state-WORD` | The editing state while it reads that word, in lower case, such as `status-state-insert` |
 
 ```scheme
 (set-face! 'status-line 'background "#1f3a5f" 'foreground "#ffffff")
 (set-face! 'status-line-inactive 'background "#222833")
+(set-face! 'status-project 'foreground "#c7a0ff" 'italic)
+(set-face! 'status-state-insert 'foreground "#0f1115" 'background "#74b8ff")
 ```
+
+Left alone, the line is in these faces of the [theme](themes.md):
+
+| Part | Face |
+|---|---|
+| `NORMAL` | `accent`, bold |
+| `INSERT`, `EDIT` and `TERM` | `info`, bold |
+| `VISUAL` | `keyword`, bold |
+| `DEBUG` | `warning`, bold |
+| Any other editing state | `muted`, bold |
+| `●` for unsaved changes | `warning` |
+| Errors and warnings | `error` and `warning` |
+| Lines added, changed and removed | `git-added`, `git-changed` and `git-removed` |
+| Agents that need you | `warning` |
+| A terminal that is running | `success` |
+| The buffer, the branch and the position | `text` |
+| The project, and the rest of the right end | `muted` |
+
+- The last two rows take the text colour of `status-line` instead, if it has one.
+- A colour a segment's procedure asks for goes over that of the segment's face.
+- A colour that would hardly show on the line is taken toward the line's text until it
+  does.
+- The line of a window without the keyboard is in one colour, but for `●`.
 
 To do without the line:
 
@@ -136,11 +176,13 @@ status line here, the [tab line](tabs.md) above each window and the [workspace
 bar](workspaces.md) at the top.
 
 ```scheme
-;; The status line: choose its segments, then colour it.
+;; The status line: choose its segments, then colour it and them.
 (remove-status-segment! "encoding")
 (define-status-segment! "lines" 'right 5
-  (lambda (cx) (string-append (number->string (line-count cx)) " lines")))
+  (lambda (cx)
+    (list (list (number->string (line-count cx)) 'accent) (list " lines"))))
 (set-face! 'status-line 'background "#1f3a5f" 'foreground "#ffffff")
+(set-face! 'status-position 'foreground "#ffd166")
 
 ;; The tab line: what each tab reads, then colours.
 (define-tab-label!
@@ -177,9 +219,8 @@ The [terminal client](terminal.md) draws the same three lines from the same segm
 
 ## Limits
 
-- The editing state is not coloured by which state it is.
 - There can be 128 segments on the three lines together, Vyne's own thirty or so among
   them, and 200 characters of each are kept.
-- Segments are text in the line's own colours: no icons, faces or clicks yet.
+- Segments are text: no icons yet. In the window a face's size and font are left out.
 - Two windows on one buffer read the same.
 - Widths are counted in characters, so wide characters may be cut off at the line's end.

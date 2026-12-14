@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use vyne_protocol::{Face, Style, Theme, Value};
 
+use crate::status::Shown;
+
 /// The editor's font if the setting names none: the platform's monospace font. Linux has
 /// no one font everywhere; DejaVu Sans Mono comes with nearly every desktop.
 pub const PLATFORM_FONT: &str = if cfg!(target_os = "macos") {
@@ -66,6 +68,18 @@ pub struct Look {
     pub scale: Option<u16>,
     /// A family instead of the editor's: see [`Palette::family`].
     pub family: Option<u8>,
+}
+
+/// What the segments of a line are drawn on.
+#[derive(Clone, Copy, Debug)]
+pub struct LineLook {
+    pub text: u32,
+    /// The colour of what matters less: the project, and most of the right end.
+    pub quiet: u32,
+    pub behind: u32,
+    /// Whether segments have colours of their own, which those of a window without the
+    /// keyboard do not.
+    pub coloured: bool,
 }
 
 /// The shape of the cursor.
@@ -349,6 +363,52 @@ impl<'a> Palette<'a> {
         let behind = look.background.unwrap_or(behind);
         look.foreground = legible(look.foreground, behind, self.text());
         look
+    }
+
+    /// The text of a segment of a status line, a tab line or the workspace bar, cut
+    /// where its look changes. Laid over the line's colour, the last on top, are what
+    /// Vyne gives the editing state, the face of the segment, `status-NAME`, and those
+    /// its script asked for. A colour that would hardly show on the line is taken toward
+    /// the line's own.
+    pub fn segment(&self, one: &Shown, line: &LineLook) -> Vec<(String, Look)> {
+        let name = one.name.as_str();
+        let quiet = match name {
+            "position" => false,
+            "project" | "repo" => true,
+            _ => one.right,
+        };
+        let plain = if quiet { line.quiet } else { line.text };
+        let state = (name == "state").then(|| one.text.trim().to_lowercase());
+        let usual = state.as_deref().map(|state| match state {
+            "normal" => "accent",
+            "insert" | "edit" | "term" => "info",
+            "visual" => "keyword",
+            "debug" => "warning",
+            _ => "muted",
+        });
+        let own = format!("status-{name}");
+        let of_state = state.map(|state| format!("status-state-{state}"));
+        one.pieces()
+            .into_iter()
+            .map(|(text, face)| {
+                let faces = [
+                    usual.unwrap_or_default(),
+                    &own,
+                    of_state.as_deref().unwrap_or_default(),
+                    face,
+                ];
+                let faces = faces.iter().copied().filter(|_| line.coloured);
+                let mut look = self.look(faces.clone());
+                let colour = faces.rev().find_map(|face| self.own_foreground(face));
+                let behind = look.background.unwrap_or(line.behind);
+                look.foreground = legible(colour.unwrap_or(plain), behind, plain);
+                // The line is as high as it is.
+                look.scale = None;
+                // The state is told apart by its weight too, unless its face has one.
+                look.bold |= line.coloured && usual.is_some() && look.weight.is_none();
+                (text, look)
+            })
+            .collect()
     }
 
     /// The text colour of a face, or of another if the theme gives it none.
@@ -766,6 +826,65 @@ mod tests {
         };
         assert_eq!(global.clone().in_window(&own), wanted);
         assert_eq!(global.clone().in_window(&BTreeMap::new()), global);
+    }
+
+    #[test]
+    fn segments_have_colours_where_the_keyboard_is() {
+        let face = |foreground| Face {
+            foreground: Some(foreground),
+            ..Face::default()
+        };
+        let mut theme = Theme {
+            name: "plain".to_owned(),
+            faces: BTreeMap::new(),
+        };
+        for (name, colour) in [("accent", 0x00ff00), ("error", 0xff8080)] {
+            theme.faces.insert(name.to_owned(), face(colour));
+        }
+        let mut style = Style {
+            dark: Some(theme),
+            ..Style::default()
+        };
+        let mut one = Shown {
+            text: "NORMAL".to_owned(),
+            spans: Vec::new(),
+            right: false,
+            modified: false,
+            label: false,
+            name: "state".to_owned(),
+            action: false,
+        };
+        let mut line = LineLook {
+            text: 0xffffff,
+            quiet: 0xcccccc,
+            behind: 0x000000,
+            coloured: true,
+        };
+        let seen = |style: &Style, one: &Shown, line: &LineLook| {
+            let pieces = Palette::new(style, true).segment(one, line).into_iter();
+            let pieces = pieces.map(|(text, look)| (text, look.foreground, look.bold));
+            pieces.collect::<Vec<_>>()
+        };
+        let said = |text: &str, colour, bold| (text.to_owned(), colour, bold);
+        assert_eq!(seen(&style, &one, &line), [said("NORMAL", 0x00ff00, true)]);
+        // The user's face for the state, then for this one, is laid over that.
+        for (name, colour) in [
+            ("status-state", 0x8080ff),
+            ("status-state-normal", 0xffff00),
+        ] {
+            let theme = style.dark.as_mut().unwrap();
+            theme.faces.insert(name.to_owned(), face(colour));
+            assert_eq!(seen(&style, &one, &line), [said("NORMAL", colour, true)]);
+        }
+        one.name = "size".to_owned();
+        one.right = true;
+        one.spans = vec![("NOR".to_owned(), "error".to_owned())];
+        let wanted = [said("NOR", 0xff8080, false), said("MAL", 0xcccccc, false)];
+        assert_eq!(seen(&style, &one, &line), wanted);
+        // Another window has the keyboard.
+        line.coloured = false;
+        let wanted = wanted.map(|(text, _, _)| (text, 0xcccccc, false));
+        assert_eq!(seen(&style, &one, &line), wanted);
     }
 
     #[test]

@@ -1,11 +1,11 @@
  *scratch* ×   main.rs ×   *processes* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
- Processes Vyne started  3 running · 1% CPU · 133 MiB memory · read every 2 s
+ Processes Vyne started  3 running · 1% CPU · 151 MiB memory · read every 2 s
 
  ╭────────────────────────────────────────────────────╮  ╭────────────────────────────────────────────────────╮
  │⡏                                                   │  │⡏                                                   │
- │⡇CPU 1%                                             │  │⣷Memory 133 MiB⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶│
+ │⡇CPU 1%                                             │  │⣷Memory 151 MiB⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶│
  │⣇                                                   │  │████████████████████████████████████████████████████│
  │⡇                                                   │  │████████████████████████████████████████████████████│
  │⡇                                                   │  │████████████████████████████████████████████████████│
@@ -17,9 +17,9 @@
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │                                                                                                            │
  │ Process      PID    CPU %    Mem MiB    GPU    Kind                  Started by                   For      │
- │ vyne server  23194  1.0      113.8      n/a    server                the first client to need it  holds ev │
- │ └ ps         24443  0.0      1.6        n/a    started by a process  vyne server                           │
- │ vyne client  23192  0.5      18.3       n/a    client                the user                     shows a  │
+ │ vyne server  59684  1.0      128.4      n/a    server                the first client to need it  holds ev │
+ │ └ ps         59785  0.0      1.9        n/a    started by a process  vyne server                           │
+ │ vyne client  59683  0.0      21.6       n/a    client                the user                     shows a  │
  │                                                                                                            │
  │                                                                                                            │
  │                                                                                                            │
@@ -32,5 +32,5 @@
  │                                                                                                            │
  │                                                                                                            │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- *processes*                                                                         1:1  Fundamental  UTF-8 LF
+ *processes*  vyne                                                                   1:1  Fundamental  UTF-8 LF
   RET  stop…            S  sort               TAB  next control

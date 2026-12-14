@@ -70,3 +70,31 @@ pub(crate) fn text(text: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
 }
+
+/// What a segment was last given to read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Said {
+    pub text: String,
+    /// The text cut where its face changes, each stretch with its face, which is empty
+    /// for the segment's own. There are none if all of it is in that.
+    pub spans: Vec<(String, String)>,
+}
+
+impl Said {
+    pub(crate) fn new(spans: &[(String, String)]) -> Self {
+        let mut room = TEXT;
+        let mut kept: Vec<(String, String)> = Vec::new();
+        for (said, face) in spans {
+            let said: String = text(said).chars().take(room).collect();
+            room -= said.chars().count();
+            if !said.is_empty() {
+                kept.push((said, face.clone()));
+            }
+        }
+        let text = kept.iter().map(|(said, _)| said.as_str()).collect();
+        if kept.iter().all(|(_, face)| face.is_empty()) {
+            kept.clear();
+        }
+        Self { text, spans: kept }
+    }
+}

@@ -627,9 +627,15 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
                 None if ["buffer", "position", "modes"].contains(&name) => String::new(),
                 None => return None,
             };
+            let spans = match &told {
+                Some(said) if said.starts_with('⟳') => vec![(said.clone(), "success".to_owned())],
+                Some(_) => Vec::new(),
+                None => open.segment_spans(name).to_vec(),
+            };
             Some(Segment {
                 name: segment.name.clone(),
                 text,
+                spans,
                 right: segment.right,
                 priority: segment.priority,
                 action: editor.segment_action(&segment.name).is_some(),

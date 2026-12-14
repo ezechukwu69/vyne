@@ -169,6 +169,32 @@ fn a_slow_segment_delays_no_key_and_keeps_what_it_said() {
 }
 
 #[test]
+fn a_segment_says_its_text_in_faces() {
+    let mut s = Server::new();
+    s.status = true;
+    s.eval(
+        "(define-status-segment! 'size 'right 5
+           (lambda (cx) (list (list (number->string (buffer-size cx)) 'accent) (list \" long\"))))
+         (define-status-segment! 'wrong 'right 5 (lambda (cx) (list \"one\" 2)))",
+    )
+    .unwrap();
+    let buffer = s.editor.session(A).unwrap().window().buffer;
+    s.press(A, "x");
+    s.send(Event::Paused);
+    while s.editor.buffer(buffer).unwrap().segment("size") != Some("1 long") {
+        s.next_report();
+    }
+    let open = s.editor.buffer(buffer).unwrap();
+    assert_eq!(open.segment("size"), Some("1 long"));
+    let spans = open.segment_spans("size").iter();
+    let spans: Vec<_> = spans.map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(spans, [("1", "accent"), (" long", "")]);
+    // What is neither text nor spans says so, and stops none of the others.
+    assert_eq!(open.segment("wrong"), Some("wrong: not text"));
+    assert!(open.segment_spans("wrong").is_empty());
+}
+
+#[test]
 fn the_wheel_runs_the_hook_for_movement_and_a_hook_may_start_a_task() {
     let mut s = Server::new();
     s.send(Event::Viewport {

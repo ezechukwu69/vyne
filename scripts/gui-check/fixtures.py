@@ -371,6 +371,18 @@ def lsp(base):
     return fx
 
 
+def status_colours(base):
+    """Evil on, a language server, lines changed since the commit and a segment of the user's own."""
+    fx = lsp(base)
+    write(fx["file"], MAIN_RS.replace("    // the server keeps running\n", "").replace("42", "7") + "\nfn more() {}\n")
+    fx["init"] += ("(set-setting! 'evil #t)\n"
+                   "(define-status-segment! \"lines\" 'right 5\n"
+                   "  (lambda (cx) (list (list (number->string (line-count cx)) 'info) (list \" lines\"))))\n"
+                   "(set-face! 'status-project 'foreground \"#c7a0ff\" 'italic)\n"
+                   "(set-face! 'status-state-insert 'foreground \"#0f1115\" 'background \"#74b8ff\")\n")
+    return fx
+
+
 def debugging(base):
     import sys
     fx = lsp(base)
@@ -627,7 +639,7 @@ def names(base):
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

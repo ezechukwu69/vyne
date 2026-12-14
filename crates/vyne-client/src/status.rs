@@ -191,6 +191,9 @@ pub fn modes(window: &TextWindow) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub text: String,
+    /// The text cut where its face changes, each stretch with its face, which is empty
+    /// for the segment's own: see [`Shown::pieces`].
+    pub spans: Vec<(String, String)>,
     /// Whether it stands at the right end of the line.
     pub right: bool,
     /// Whether to mark it as having unsaved changes.
@@ -200,6 +203,39 @@ pub struct Shown {
     /// Its name, and whether a click on it, or `status-items`, runs something.
     pub name: String,
     pub action: bool,
+}
+
+impl Shown {
+    /// The text cut where its face changes, with the face of each piece, which is empty
+    /// for the segment's own. A shortened text has what is left of them.
+    pub fn pieces(&self) -> Vec<(String, &str)> {
+        let mut rest = self.text.chars();
+        let mut pieces: Vec<(String, &str)> = self
+            .spans
+            .iter()
+            .map(|(text, face)| {
+                let piece = rest.by_ref().take(text.chars().count()).collect();
+                (piece, face.as_str())
+            })
+            .collect();
+        pieces.push((rest.collect(), ""));
+        pieces.retain(|(piece, _)| !piece.is_empty());
+        pieces
+    }
+
+    /// Part of it: the characters of `text`, which begins after `before` of them.
+    fn part(&self, text: &str, mut before: usize) -> Self {
+        let spans = self.spans.iter().map(|(span, face)| {
+            let gone = before.min(span.chars().count());
+            before -= gone;
+            (span.chars().skip(gone).collect(), face.clone())
+        });
+        Self {
+            text: text.to_owned(),
+            spans: spans.collect(),
+            ..self.clone()
+        }
+    }
 }
 
 /// The segments drawn as labels, where a renderer has them, and those of the version control
@@ -234,6 +270,7 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
     let usual = |name: &str, right, priority| Segment {
         name: name.to_owned(),
         text: String::new(),
+        spans: Vec::new(),
         right,
         priority,
         action: false,
@@ -273,6 +310,7 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
             let right = segment.right;
             let one = Shown {
                 text,
+                spans: segment.spans.clone(),
                 right,
                 modified,
                 label: LABELS.contains(&name) || name.starts_with("vc-"),
@@ -305,11 +343,17 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
     shown
         .into_iter()
         .flat_map(|(_, one)| {
-            let parts: Vec<String> = one.text.split(CHIP_GAP).map(str::to_owned).collect();
-            parts.into_iter().map(move |text| Shown {
-                text,
-                ..one.clone()
-            })
+            let mut before = 0;
+            let parts: Vec<Shown> = one
+                .text
+                .split(CHIP_GAP)
+                .map(|text| {
+                    let part = one.part(text, before);
+                    before += text.chars().count() + 1;
+                    part
+                })
+                .collect();
+            parts
         })
         .collect()
 }
@@ -372,6 +416,7 @@ mod tests {
         let one = |name: &str, action| Segment {
             name: name.to_owned(),
             text: name.to_owned(),
+            spans: Vec::new(),
             right: true,
             priority: 1,
             action,
@@ -387,6 +432,7 @@ mod tests {
         let segment = |name: &str, text: &str, priority| Segment {
             name: name.to_owned(),
             text: text.to_owned(),
+            spans: Vec::new(),
             right: false,
             priority,
             action: false,
@@ -408,6 +454,36 @@ mod tests {
         assert_eq!(texts(17), ["a", "abcdef…", "3:3"]);
         assert_eq!(texts(13), ["a", "3:3"]);
         assert_eq!(texts(5), ["a"]);
+    }
+
+    #[test]
+    fn a_segments_faces_are_cut_with_its_text() {
+        let span = |text: &str, face: &str| (text.to_owned(), face.to_owned());
+        let said = [Segment {
+            name: "vc-é".to_owned(),
+            text: "é 1\u{2063}ab 22".to_owned(),
+            spans: vec![
+                span("é ", "error"),
+                span("1\u{2063}a", "info"),
+                span("b ", ""),
+            ],
+            right: false,
+            priority: 1,
+            action: false,
+            label: String::new(),
+        }];
+        let pieces = |columns| {
+            let shown = fitted(&said, &window(), columns);
+            let faced = |one: &Shown| {
+                let pieces = one.pieces().into_iter();
+                let pieces = pieces.map(|(text, face)| format!("{face}:{text}"));
+                pieces.collect::<Vec<_>>().join("|")
+            };
+            shown.iter().map(faced).collect::<Vec<_>>()
+        };
+        assert_eq!(pieces(40), ["error:é |info:1", "info:a|:b |:22"]);
+        // Nine characters and a label's sides: two do not fit.
+        assert_eq!(pieces(9), ["error:é |info:1", "info:a|:b…"]);
     }
 
     #[test]

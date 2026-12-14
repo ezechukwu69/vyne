@@ -106,6 +106,33 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
     })
 }
 
+/// Text in the faces it asks for: a string, or a list of spans, each a list of a string
+/// and the name of a face, if it has one.
+pub(crate) fn spans(value: &SteelVal) -> Result<Vec<(String, String)>, String> {
+    let wrong = |value: &SteelVal| format!("{value} is not text, or a list of text and faces");
+    let span = |value: &SteelVal| {
+        let SteelVal::ListV(span) = value else {
+            return Err(wrong(value));
+        };
+        let mut parts = span.iter();
+        let text = match parts.next() {
+            Some(SteelVal::StringV(text)) => text.to_string(),
+            _ => return Err(wrong(value)),
+        };
+        let face = match parts.next() {
+            Some(SteelVal::StringV(face) | SteelVal::SymbolV(face)) => face.to_string(),
+            None => String::new(),
+            Some(_) => return Err(wrong(value)),
+        };
+        Ok((text, face))
+    };
+    match value {
+        SteelVal::StringV(text) => Ok(vec![(text.to_string(), String::new())]),
+        SteelVal::ListV(spans) => spans.iter().map(span).collect(),
+        other => Err(wrong(other)),
+    }
+}
+
 /// Rows of a model, each a list of a key, the key of its parent (empty for none), the
 /// text, an icon, whether it has children and a face (all but the first three optional), then the other cells of a table's row,
 /// each text or a list of its text and its face.

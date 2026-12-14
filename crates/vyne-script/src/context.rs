@@ -2153,8 +2153,9 @@ impl Context {
         self.act(Action::Workspace(WorkspaceAction::Send(name)))
     }
 
-    pub(crate) fn set_segment(self, name: String, text: String) -> Result<(), String> {
-        self.act(Action::SetSegment { name, text })
+    pub(crate) fn set_segment(self, name: String, said: SteelVal) -> Result<(), String> {
+        let spans = crate::ui::spans(&said)?;
+        self.act(Action::SetSegment { name, spans })
     }
 
     /// Each of `keys` is a key and what it does.

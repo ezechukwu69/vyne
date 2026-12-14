@@ -833,6 +833,7 @@ mod tests {
         assert_eq!(seen(1), (Some(2), vec![3], Some(4)));
         // Segments take their room, and no more than half the line.
         window.tab_status = vec![vyne_protocol::Segment {
+            spans: Vec::new(),
             name: "a".to_owned(),
             text: "abcdef".to_owned(),
             right: true,

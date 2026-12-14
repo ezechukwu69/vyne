@@ -1,30 +1,30 @@
 ;; What Git says of files: the status line's part, and the commands for what has
 ;; changed since the last commit. Rust runs Git and compares the texts.
 
-;; How many lines of each kind differ, such as " +3 ~1 -2", or nothing.
+;; How many lines of each kind differ, such as " +3 ~1 -2", as spans, or none.
 (define (%git-counts changes)
   (define (counted kinds field)
     (foldl (lambda (change sum)
              (if (member (car change) kinds) (+ sum (list-ref change field)) sum))
            0
            changes))
-  (define (written sign count)
-    (if (= count 0) "" (string-append " " sign (number->string count))))
-  (string-append (written "+" (counted (list "added") 2))
-                 (written "~" (counted (list "changed") 2))
-                 (written "-" (counted (list "removed" "removed-after") 3))))
+  (define (written sign count face)
+    (if (= count 0) (list) (list (list (string-append " " sign (number->string count)) face))))
+  (append (written "+" (counted (list "added") 2) "git-added")
+          (written "~" (counted (list "changed") 2) "git-changed")
+          (written "-" (counted (list "removed" "removed-after") 3) "git-removed")))
 
 (define-status-segment! "git" 'left 3
   (lambda (cx)
     (define branch (git-branch cx))
     (and branch
          (let ([state (git-file-state cx)])
-           (string-append
-            branch
+           (cons
+            (list branch)
             (cond
-              [(equal? state "added") " new"]
-              [(equal? state "untracked") " untracked"]
-              [(equal? state "ignored") " ignored"]
+              [(equal? state "added") (list (list " new" "git-added"))]
+              [(equal? state "untracked") (list (list " untracked" "git-added"))]
+              [(equal? state "ignored") (list (list " ignored" "muted"))]
               [else (%git-counts (git-changes cx))]))))))
 
 ;; Goes to the change marked past the cursor, the way that is wanted, or else round to

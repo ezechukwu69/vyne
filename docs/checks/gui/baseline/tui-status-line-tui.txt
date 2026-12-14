@@ -1,0 +1,20 @@
+ *scratch* ×   main.rs ●
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     1▎ x//! The vyne editor.
+     2
+     3  use std::collections::HashMap;
+     4  use vyne_core::Editor;
+     5
+     6  /// Where it starts.
+        Run | Debug
+     7  fn main() {
+✖    8      let editor = Editor::new();  mismatched types
+     9▎     editor.open("PLAN.md", 7);
+    10      run(editor);
+    11  }
+    12
+        1 reference
+    13  fn run(editor: Editor) {
+▲   14      let mut seen: HashMap<String, usize> = HashMap::new();  unused variable: `seen`
+ INSERT  main.rs ●  vyne   main +2 ~2                          1:2   ✖ 1  ▲ 2   Rust  rust-analyzer  UTF-8 LF  22 lines
+ fn main()

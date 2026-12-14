@@ -7,6 +7,7 @@ use gpui::{
     Window, canvas, div, fill, point, prelude::*, px, rgb, size, svg,
 };
 use vyne_client::canvas::{Canvas, Shape};
+use vyne_client::look::Look;
 use vyne_client::surface::{self, Border, Paint, Placed, Span};
 
 use super::browser::Pages;
@@ -685,6 +686,11 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
             )
             .into_any_element();
     }
+    dressed(drawing, span.text, look).into_any_element()
+}
+
+/// Text as a face has it.
+pub(super) fn dressed(drawing: &Drawing<'_>, text: String, look: Look) -> gpui::Div {
     div()
         .text_color(rgb(look.foreground))
         // A face with a background is a chip: a key cap on the key bar.
@@ -697,8 +703,7 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
         .when_some(look.scale, |text, scale| {
             text.text_size(px(drawing.metrics.font_size * f32::from(scale) / 100.))
         })
-        .child(SharedString::from(span.text))
-        .into_any_element()
+        .child(SharedString::from(text))
 }
 
 /// Where a point of the data is in a box, with the least y at the bottom.
