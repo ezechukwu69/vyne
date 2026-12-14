@@ -351,6 +351,8 @@ fn run_example(command: &Command) {
             "No code lens on this line",
             "Code lenses off",
             "Inlay hints on",
+            "Tab line off",
+            "Workspace bar off",
             "No language server has logged anything",
             "No changes of yours wait to be made",
             "No differences in this buffer",
