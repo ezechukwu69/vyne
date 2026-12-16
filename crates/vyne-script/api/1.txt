@@ -937,6 +937,10 @@ command register-take-key
 command rego-mode
 command reload-all-views
 command reload-view
+command remote-connect
+command remote-hosts
+command remote-hosts-mode
+command remote-key-ask
 command rename-symbol
 command rescript-mode
 command revert-buffer
@@ -2091,8 +2095,14 @@ function (refresh-markdown-text! cx name markdown)
 function (regexp-lines patterns text)
 function (remember-project! root)
 function (remote-check! host program)
+function (remote-host-remove! key)
+function (remote-host-save! key name transport user host port key-file)
 function (remote-hosts)
+function (remote-key-remember! name key-file)
+function (remote-key-wanted)
 function (remote-prepare! host project folder clone carry branch)
+function (remote-saved-hosts)
+function (remote-target text)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)
@@ -2653,6 +2663,7 @@ mode r-mode major
 mode racket-mode major
 mode regex-mode major
 mode rego-mode major
+mode remote-hosts-mode major
 mode rescript-mode major
 mode ripple-mode major
 mode rmarkdown-mode major

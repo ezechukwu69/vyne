@@ -323,6 +323,17 @@ are.
 
 [Writing to another file](write-file.md) explains `write-file`.
 
+### Other machines
+
+[Files on other machines](remote.md) says how `ssh:user@host` and `remote:NAME` connect.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `remote-connect` |  | Connect to a machine and show its home there: ssh:user@host, with :port when it is not 22, or remote:NAME for a host kept; a bare host is taken as ssh:host. A login that wants a key file asks for it, and keeps it. |
+| `remote-hosts` |  | Show the machines kept for remote:NAME, to add, change and remove them: each has a name, ssh or tailscale ssh, the host, the user, the port and a key file. |
+| `remote-hosts-mode` |  | Keep the machines remote:NAME reaches: TAB moves between the hosts, the fields and the actions, RET presses one. |
+| `remote-key-ask` |  | Ask for the key file of a machine whose ssh login was refused for want of one, keep its path for that machine, and open again what was being opened. Vyne runs it when a login is refused so. |
+
 ## Directories
 
 [Directory listings](dired.md) have keys of their own, which apply only in them.
@@ -440,7 +451,7 @@ list that `C-x r l` shows.
 | `project-switch-buffer` | `C-x p b`, `SPC p b` | Show a buffer chosen from those of the current project. |
 | `project-dired` | `C-x p D` | List the root of the current project. |
 | `project-kill-buffers` | `C-x p k` | Close every buffer of the current project but those with unsaved changes, once you agree. |
-| `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it. |
+| `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it; ssh:user@host or remote:NAME opens the home on that machine. |
 | `project-add` | `C-x p a` | Make a directory a project, even one with no version control or marker in it, and keep it among those known. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
@@ -1046,8 +1057,8 @@ The [list of completions](completion.md) at the cursor. Its keys apply while it 
 
 | Command | Keys | What it does |
 |---|---|---|
-| `execute-extended-command` | `M-x`, `SPC :` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last. |
-| `find-file` | `C-x C-f`, `SPC f f` | Show a file chosen by its path, creating it when first saved if it is not there. |
+| `execute-extended-command` | `M-x`, `SPC :` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last; or connect to a machine typed as ssh:user@host[:port] or chosen as remote:NAME. |
+| `find-file` | `C-x C-f`, `SPC f f` | Show a file chosen by its path, creating it when first saved if it is not there; ssh:user@host and remote:NAME typed after the directory open the home there. |
 | `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
 | `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |
 | `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, flex, then each style you define. |

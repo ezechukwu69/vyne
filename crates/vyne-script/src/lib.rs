@@ -26,6 +26,7 @@ mod projects;
 mod redefine;
 mod remote_directories;
 pub mod remote_forge;
+mod remote_hosts;
 pub mod repository;
 mod review_agent;
 mod runtime;

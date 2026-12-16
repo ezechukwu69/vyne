@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub mod hosts;
+
 /// How long a script may take before it is given up.
 pub const PATIENCE: Duration = Duration::from_secs(60);
 /// How long a login may take, which may wait for a password to be typed.
@@ -257,7 +259,8 @@ pub fn add_method(name: &str, argv: Vec<String>) -> Result<(), String> {
 pub(crate) fn restart(typed: &str, home: &str) -> Option<String> {
     let (before, method) = typed.rsplit_once('/')?;
     let restarts = before.ends_with('/') || format!("{before}/") == home;
-    (restarts && known(method)).then(|| format!("/{method}:"))
+    // `remote:` starts the name of a host kept, which `hosts::target` reads.
+    (restarts && (known(method) || method == "remote")).then(|| format!("/{method}:"))
 }
 
 fn known(method: &str) -> bool {
@@ -297,6 +300,11 @@ fn ssh_argv(name: &Name, extra: &[&str], script: &str) -> Vec<String> {
         options.extend(["-o".to_owned(), option.to_owned()]);
     }
     options.extend(extra.iter().map(|e| (*e).to_owned()));
+    // The key file kept for it; only that one, or a full agent's keys use up the tries.
+    if let Some(key) = hosts::identity_of(name) {
+        options.extend(["-i".to_owned(), key]);
+        options.extend(["-o".to_owned(), "IdentitiesOnly=yes".to_owned()]);
+    }
     if let Some(port) = name.port {
         options.extend(["-p".to_owned(), port.to_string()]);
     }
@@ -436,6 +444,11 @@ pub fn open(name: &Name, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         Ok(())
     } else {
         let said = std::fs::read_to_string(&log.0).unwrap_or_default();
+        // A key it wants and was not given is asked for in the editor, and kept.
+        if name.method == "ssh" && hosts::wants_key(&said) && hosts::identity_of(name).is_none() {
+            hosts::want_key(name);
+            return Err(format!("{}; give its key file", explain(&name.host, &said)));
+        }
         Err(explain(&name.host, &said))
     }
 }

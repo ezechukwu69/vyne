@@ -1226,6 +1226,18 @@
             "Return the candidates M-x offers: the commands chosen lately first, those of what is off last."
             "(%command-menu cx)")
 
+(%document! "%open-place-typed!"
+            "internal"
+            "cx text"
+            "Open the remote name that a place typed stands for (ssh:user@host[:port], remote:NAME, or a file prompt's /ssh:user@host), or say why it names no machine, and return #t; return #f for any other text, which is a name of its own. M-x, find-file and project-switch-project use it."
+            "(%open-place-typed! cx \"/tmp/not-a-machine\")")
+
+(%document! "%remote-candidates"
+            "internal"
+            ""
+            "Return the hosts kept by name as prompt candidates, remote:NAME with how each is reached."
+            "(%remote-candidates)")
+
 (%document! "%off?"
             "internal"
             "cx command"

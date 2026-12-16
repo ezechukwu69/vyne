@@ -15,6 +15,53 @@ it starts with and the input starts again from there.
 
 Nothing needs to be installed on the other machine but a POSIX shell and the usual tools.
 
+## Connecting by name
+
+To open the home directory on a machine, type where a command, a file or a project is
+asked for (`M-x`, `C-x C-f` after the directory it starts with, `C-x p p`, or the start
+screen's tiles for these):
+
+```
+ssh:root@192.0.2.7
+ssh:root@192.0.2.7:2222
+remote:work
+```
+
+`ssh:user@host:PORT` is this short form's way to give a port; in a full name, as above,
+the port follows `#`. `M-x remote-connect` asks for the same, offering the hosts kept.
+
+### A key file
+
+If the machine refuses the login because it wants a key that ssh was not given, Vyne asks
+for the key file's path, with the files of `~/.ssh` to choose from, and opens the place
+again. The path is kept for that user, host and port, and ssh is given it (`-i`, with
+`IdentitiesOnly`) from then on, so the next `ssh:root@192.0.2.7` asks nothing. A port
+given once is kept as well. A password or a passphrase is never kept: ssh-agent or the
+prompt asks for it, as before.
+
+### Hosts kept by name
+
+`M-x remote-hosts` shows the hosts kept and a form to add, change or remove one. Each has:
+
+- a name, which `remote:NAME` uses;
+- a transport: `ssh`, or `tailscale ssh`;
+- the host, the user and the port (the user and port may be left empty for ssh's own);
+- a key file, for ssh, which may be left empty.
+
+`TAB` moves between the hosts, the fields and the actions, and `RET` presses one. The
+names complete after `M-x`, in `M-x remote-connect` and in the project switcher; at `/` in
+a file prompt each is offered as the name it stands for.
+
+The tailscale transport runs `tailscale ssh`, as `/tailscale:` names do. It logs in as
+your tailnet's rules allow, with no key to keep, finds the machine by its tailnet name even
+where your DNS does not, and works in Tailscale's userspace mode. It needs Tailscale SSH on
+at that machine. A machine of your tailnet without it is reached with the `ssh` transport
+and its MagicDNS name, such as `box.tail1234.ts.net`, with a key as for any other.
+
+Hosts and key file paths are kept in `remote-hosts.json` in Vyne's state directory
+(`~/.local/state/vyne` unless `VYNE_STATE_DIR` or `XDG_STATE_HOME` says otherwise). It holds
+names and paths only, never a key, a password or a passphrase.
+
 ## Completing names
 
 In the file prompt, `/` also offers the hosts of `~/.ssh/config` as `ssh:host:/`, the

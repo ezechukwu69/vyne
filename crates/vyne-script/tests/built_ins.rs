@@ -308,6 +308,8 @@ fn run_example(command: &Command) {
             "No agent panel is open",
             "No session is chosen",
             "This agent offers no choice of model",
+            // The key question of a login, asked where none is waiting.
+            "No login is waiting for a key file",
             // The browse-url prompt's answer, run where nothing was asked.
             "Not a web address",
             // A list of bookmarks run where there are none.

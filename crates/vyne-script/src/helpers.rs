@@ -676,6 +676,24 @@ helpers! {
     crate::acp::acp_start => "acp-start!", "agents", "name folder",
         "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
         "(acp-start! \"Claude\" \"/home/ada/work\")";
+    crate::remote_hosts::remote_target => "remote-target", "files", "text",
+        "Return the remote name that a place typed stands for: ssh:user@host, with :port or :path after it (a port given nowhere is the one remembered for that user and host); remote:NAME, a host kept, with :path after it if wanted; or /ssh:user@host as a file prompt makes it, with no path yet. Each is the home there unless a path is given. Return #f for any other text, which is a name already; an error if it names no machine or a host not kept. Nothing is connected.",
+        "(remote-target \"ssh:root@192.0.2.7:2222\")";
+    crate::remote_hosts::remote_saved_hosts => "remote-saved-hosts", "files", "",
+        "Return the hosts kept, in the order they were added, each as a list of its key (its name, or for a key file remembered from a quick ssh: its place, /ssh:user@host#port:), name (\"\" for one remembered), transport (ssh or tailscale), user, host, port and key file, \"\" for those not set. They are kept in remote-hosts.json in the state directory, which holds no password or passphrase.",
+        "(map cadr (remote-saved-hosts))";
+    crate::remote_hosts::remote_host_save => "remote-host-save!", "files", "key name transport user host port key-file",
+        "Keep a host for remote:NAME in the place of the one kept under key (\"\" adds one), and return its key. transport is ssh or tailscale (tailscale ssh, which logs in as the tailnet allows and is given no key file); user, port and key-file may be \"\". An error says why it is refused: a name already used or not of letters, digits, . _ and -, a host or user a command line could take for an option, a port that is not one, or no file at the key file's path. Nothing is connected.",
+        "(remote-host-save! \"\" \"web\" \"ssh\" \"deploy\" \"192.0.2.10\" \"22\" \"\")";
+    crate::remote_hosts::remote_host_remove => "remote-host-remove!", "files", "key",
+        "Forget the host kept under key, as remote-saved-hosts gives it. Return #t, or #f if there was none.",
+        "(remote-host-remove! \"web\")";
+    crate::remote_hosts::remote_key_wanted => "remote-key-wanted", "files", "",
+        "Return the remote name whose ssh login was refused for want of a key file, as the editor is told to ask for one (remote-key-ask), with the folder to look for keys in (~/.ssh/ as a whole path), and forget it; #f if none was.",
+        "(remote-key-wanted)";
+    crate::remote_hosts::remote_key_remember => "remote-key-remember!", "files", "name key-file",
+        "Keep the key file at a path (~/ is the home directory) for the machine of a remote name, in the hosts kept that reach it or as one with no name, so that ssh is given it with -i from then on. Return its whole path, or an error if no file is there. Only the path is kept, never the key or its passphrase.",
+        "(with-handler (lambda (failure) (to-string failure)) (remote-key-remember! \"/ssh:me@192.0.2.7:\" \"~/.ssh/id_ed25519\"))";
     crate::acp::remote_hosts => "remote-hosts", "agents", "",
         "Return the machines an agent can run on, as rows of the host as agent-terminal-launch-on! takes it, a name and what it is: the hosts of ~/.ssh/config, then the tailnet's machines when the tailscale program is there (tailscale: for those with Tailscale SSH on, else ssh: to their MagicDNS name). It runs tailscale status, so call it from a task.",
         "(map car (remote-hosts))";

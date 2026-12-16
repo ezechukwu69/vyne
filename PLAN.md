@@ -3286,6 +3286,12 @@ destroy a file; credentials must not leak; some features expect a local filesyst
 - [x] The file prompt completes names (asked for by the owner on 2026-12-05) (done: ssh
       config hosts, tailnet machines, the `gh` login and an owner's or group's
       repositories; user names and added methods are typed by hand)
+- [x] Quick connections and hosts kept by name (asked for by the owner on 2026-12-16)
+      (done: `ssh:user@host[:port]` and `remote:NAME` after `M-x`, in `C-x C-f`, the
+      project switcher and `M-x remote-connect`; a login refused for want of a key asks
+      for the key file and keeps its path, with the port, in `remote-hosts.json`; `M-x
+      remote-hosts` adds, changes and removes named hosts over ssh or `tailscale ssh`;
+      not tried against a real host, as there is no sshd here)
 
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays

@@ -371,6 +371,28 @@
        (equal? (command-category cx (car command)) "evil")
        (not (equal? (car command) "evil-mode"))))
 
+;; A place typed as ssh:user@host, remote:NAME or a file prompt's /ssh:user@host: opened as
+;; the remote name it stands for (remote-target), or why not said; then #t. #f for other text,
+;; which is a name of its own. A login that wants a key file asks for it (remote.scm).
+(define (%open-place-typed! cx text)
+  (define place
+    (with-handler (lambda (failure)
+                    (message! cx (if (error-object? failure) (error-object-message failure) (to-string failure)))
+                    #t)
+                  (remote-target text)))
+  (when (string? place) (open-file! cx place))
+  (if place #t #f))
+
+;; The hosts kept by name, as M-x and other prompts offer them: remote:NAME.
+(define (%remote-candidates)
+  (map (lambda (host)
+         (list (string-append "remote:" (list-ref host 1))
+               (string-append "connect over " (list-ref host 2) " to "
+                              (if (equal? (list-ref host 3) "") "" (string-append (list-ref host 3) "@"))
+                              (list-ref host 4))
+               "directory"))
+       (filter (lambda (host) (not (equal? (list-ref host 1) ""))) (remote-saved-hosts))))
+
 ;; The commands there are, those chosen lately first, and those of what is off last,
 ;; so that what is typed finds them after the others.
 (define (%command-menu cx)
@@ -384,16 +406,23 @@
     (filter (lambda (command) (not (member (car command) chosen))) commands))
   (define on (filter (lambda (command) (not (%off? cx command))) rest))
   (define off (filter (lambda (command) (%off? cx command)) rest))
-  (map (lambda (command) (%annotated cx command)) (append recent on off)))
+  (append (map (lambda (command) (%annotated cx command)) (append recent on off))
+          (%remote-candidates)))
 
 (define-command "execute-extended-command" "commands"
-  "Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last."
+  "Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first and, while Evil is off, its commands last; or connect to a machine typed as ssh:user@host[:port] or chosen as remote:NAME."
   "M-x"
   (lambda (cx)
     (define chosen (prompt-answer cx))
-    (if chosen
-        (run-command! cx chosen)
-        (prompt! cx "M-x " "execute-extended-command" (%command-menu cx)))))
+    (cond
+      [(not chosen)
+       (prompt! cx "M-x " "execute-extended-command" (%command-menu cx))
+       ;; ssh:user@host is typed, not chosen: any input answers, and a name of no command
+       ;; and no machine is no match.
+       (accept-any-input! cx)]
+      [(%open-place-typed! cx chosen) #t]
+      [(assoc chosen (command-list cx)) (run-command! cx chosen)]
+      [else (message! cx "No match")])))
 (bind-key "M-x" "execute-extended-command")
 
 ;; What the key hints call the prefixes: a key bound to a name after a + runs
@@ -891,14 +920,14 @@
 (bind-key "C-x s" "save-some-buffers")
 
 (define-command "find-file" "files"
-  "Show a file chosen by its path, creating it when first saved if it is not there."
+  "Show a file chosen by its path, creating it when first saved if it is not there; ssh:user@host and remote:NAME typed after the directory open the home there."
   "C-x C-f C-g"
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (cond
       [chosen (%dired-wanted? cx)
               (%leave-explorer! cx)
-              (open-file! cx chosen)]
+              (unless (%open-place-typed! cx chosen) (open-file! cx chosen))]
       [else (prompt-file! cx "Find file: " "find-file" (default-directory cx))])))
 (bind-key "C-x C-f" "find-file")
 

@@ -184,6 +184,90 @@ Example:
 (recover! cx)
 ```
 
+## `remote-host-remove!`
+
+```scheme
+(remote-host-remove! key)
+```
+
+Forget the host kept under key, as remote-saved-hosts gives it. Return #t, or #f if there was none.
+
+Example:
+
+```scheme
+(remote-host-remove! "web")
+```
+
+## `remote-host-save!`
+
+```scheme
+(remote-host-save! key name transport user host port key-file)
+```
+
+Keep a host for remote:NAME in the place of the one kept under key ("" adds one), and return its key. transport is ssh or tailscale (tailscale ssh, which logs in as the tailnet allows and is given no key file); user, port and key-file may be "". An error says why it is refused: a name already used or not of letters, digits, . \_ and -, a host or user a command line could take for an option, a port that is not one, or no file at the key file's path. Nothing is connected.
+
+Example:
+
+```scheme
+(remote-host-save! "" "web" "ssh" "deploy" "192.0.2.10" "22" "")
+```
+
+## `remote-key-remember!`
+
+```scheme
+(remote-key-remember! name key-file)
+```
+
+Keep the key file at a path (~/ is the home directory) for the machine of a remote name, in the hosts kept that reach it or as one with no name, so that ssh is given it with -i from then on. Return its whole path, or an error if no file is there. Only the path is kept, never the key or its passphrase.
+
+Example:
+
+```scheme
+(with-handler (lambda (failure) (to-string failure)) (remote-key-remember! "/ssh:me@192.0.2.7:" "~/.ssh/id_ed25519"))
+```
+
+## `remote-key-wanted`
+
+```scheme
+(remote-key-wanted)
+```
+
+Return the remote name whose ssh login was refused for want of a key file, as the editor is told to ask for one (remote-key-ask), with the folder to look for keys in (~/.ssh/ as a whole path), and forget it; #f if none was.
+
+Example:
+
+```scheme
+(remote-key-wanted)
+```
+
+## `remote-saved-hosts`
+
+```scheme
+(remote-saved-hosts)
+```
+
+Return the hosts kept, in the order they were added, each as a list of its key (its name, or for a key file remembered from a quick ssh: its place, /ssh:user@host#port:), name ("" for one remembered), transport (ssh or tailscale), user, host, port and key file, "" for those not set. They are kept in remote-hosts.json in the state directory, which holds no password or passphrase.
+
+Example:
+
+```scheme
+(map cadr (remote-saved-hosts))
+```
+
+## `remote-target`
+
+```scheme
+(remote-target text)
+```
+
+Return the remote name that a place typed stands for: ssh:user@host, with :port or :path after it (a port given nowhere is the one remembered for that user and host); remote:NAME, a host kept, with :path after it if wanted; or /ssh:user@host as a file prompt makes it, with no path yet. Each is the home there unless a path is given. Return #f for any other text, which is a name already; an error if it names no machine or a host not kept. Nothing is connected.
+
+Example:
+
+```scheme
+(remote-target "ssh:root@192.0.2.7:2222")
+```
+
 ## `revert!`
 
 ```scheme

@@ -30,6 +30,7 @@ mod prompts;
 mod query_replace;
 mod reference;
 mod reload;
+mod remote_hosts;
 mod spelling;
 mod stability;
 mod start;

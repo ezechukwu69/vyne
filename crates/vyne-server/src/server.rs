@@ -864,6 +864,9 @@ impl Core {
                 self.handle(Event::SurfaceTick);
             }
             self.runtime.stop_overdue(OVERRUN);
+            if !self.stopping && vyne_core::remote::hosts::key_question() {
+                self.ask_for_key();
+            }
             // Before the look for a last client, which one let go here may be.
             if !self.stopping && !self.departing.is_empty() {
                 // A formatter that has ended has sent its result already, so that is
@@ -1661,6 +1664,23 @@ impl Core {
                 self.reply(id, text);
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// A login refused for want of a key: the editor asks for the key file, in the window
+    /// of the lowest session that has one (`remote-key-ask`).
+    fn ask_for_key(&mut self) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        if let Some(session) = target {
+            self.handle(Event::Invoke {
+                session: SessionId(session),
+                command: "remote-key-ask".to_owned(),
+            });
         }
     }
 

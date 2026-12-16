@@ -1,6 +1,7 @@
 """Named set-ups for the scenarios: each makes the files, repositories and helper servers a scenario
 needs under its own directory, and says what the window is opened on. Everything is scratch: the
 user's own files, repositories and servers are never touched."""
+import json
 import os
 import shutil
 import subprocess
@@ -483,6 +484,22 @@ def agent_picker_remote(base):
     return fx
 
 
+def remote_hosts(base):
+    """Hosts kept for remote:NAME (never connected to): one over ssh with a key file, one over
+    tailscale ssh, and the key file remembered for a quick ssh:."""
+    fx = project(base)
+    keys = base / "home" / ".ssh"
+    for key in ("work_ed25519", "deploy"):
+        write(keys / key, "not a key: the panel only checks that a file is there\n")
+    write(base / "state" / "remote-hosts.json", json.dumps([
+        {"name": "work", "method": "ssh", "host": "192.0.2.10", "user": "root", "port": 2222,
+         "identity": str(keys / "work_ed25519")},
+        {"name": "box", "method": "tailscale", "host": "box", "user": "ada"},
+        {"method": "ssh", "host": "192.0.2.20", "user": "deploy", "identity": str(keys / "deploy")},
+    ], indent=2))
+    return fx
+
+
 def board_hosts(base):
     """A project the Board knows, and ssh hosts whose names are long, for the Board's Run on
     menu (never connected to)."""
@@ -640,7 +657,7 @@ def names(base):
 
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
-            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
+            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,

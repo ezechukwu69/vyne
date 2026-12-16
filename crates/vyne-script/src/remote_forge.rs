@@ -189,7 +189,8 @@ pub fn list(name: &Name) -> Result<Vec<Entry>, String> {
 }
 
 /// What the file prompt offers at `/`: the hosts of the user's ssh config, the machines
-/// of their tailnet and their GitHub login. Each is a directory's name, without the `/`.
+/// of their tailnet, the hosts kept for `remote:NAME` (as the names they stand for) and
+/// their GitHub login. Each is a directory's name, without the `/`.
 pub fn machines() -> Vec<String> {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let text = |path: &str| std::fs::read_to_string(home.join(path)).unwrap_or_default();
@@ -197,7 +198,12 @@ pub fn machines() -> Vec<String> {
     status.args(["status", "--json"]);
     // No tailscale, or one that does not answer, is no machines of its.
     let status = repository::run(status, MOST, Duration::from_secs(2)).unwrap_or_default();
-    offered(&text(".ssh/config"), &status, &text(".config/gh/hosts.yml"))
+    let mut found = offered(&text(".ssh/config"), &status, &text(".config/gh/hosts.yml"));
+    let kept = vyne_core::remote::hosts::hosts().into_iter();
+    found.extend(kept.filter(|h| !h.name.is_empty()).map(|h| h.place()[1..].to_owned()));
+    found.sort();
+    found.dedup();
+    found
 }
 
 fn offered(ssh: &str, tailscale: &[u8], gh: &str) -> Vec<String> {

@@ -579,7 +579,7 @@
    (list "command" root)))
 
 (define-command "project-switch-project" "projects"
-  "Choose a project that is known, or give the path of another, and then what to do in it."
+  "Choose a project that is known, or give the path of another, and then what to do in it; ssh:user@host or remote:NAME opens the home on that machine."
   "C-x p p C-g"
   (lambda (cx)
     (define chosen (prompt-answer cx))
@@ -592,9 +592,12 @@
            (prompt-with-data!
             cx "Switch to project: " "project-switch-project"
             (append (%known-candidates known)
+                    (%remote-candidates)
                     (list (list %another-project "give its path")))
             (list "project")))]
       [(equal? chosen %another-project) (%ask-another-project cx)]
+      ;; A machine, typed as ssh:user@host or chosen as remote:NAME: its home there.
+      [(and (equal? (car data) "project") (%open-place-typed! cx chosen)) #t]
       [(equal? (car data) "project")
        (define root (project-root chosen))
        (if root

@@ -3289,6 +3289,20 @@ Example:
 (%open-place! cx (definition-place "display-buffer"))
 ```
 
+## `%open-place-typed!`
+
+```scheme
+(%open-place-typed! cx text)
+```
+
+Open the remote name that a place typed stands for (ssh:user@host\[:port], remote:NAME, or a file prompt's /ssh:user@host), or say why it names no machine, and return #t; return #f for any other text, which is a name of its own. M-x, find-file and project-switch-project use it.
+
+Example:
+
+```scheme
+(%open-place-typed! cx "/tmp/not-a-machine")
+```
+
 ## `%ordered`
 
 ```scheme
@@ -4338,6 +4352,20 @@ Example:
 
 ```scheme
 (%remember-answer! "find-file" cx)
+```
+
+## `%remote-candidates`
+
+```scheme
+(%remote-candidates)
+```
+
+Return the hosts kept by name as prompt candidates, remote:NAME with how each is reached.
+
+Example:
+
+```scheme
+(%remote-candidates)
 ```
 
 ## `%remove-display-rule!`

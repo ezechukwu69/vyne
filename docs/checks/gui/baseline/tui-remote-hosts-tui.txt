@@ -1,0 +1,36 @@
+‹ main.rs ×       │ RO  *remote hosts* (Remote hosts)                                                       1:0
+──────────────────│
+ RW  main.rs      │ Remote hosts                                                     TAB   next     RET   press
+     1  //! The vy│ Hosts
+     2            │   ● work              ssh · root@192.0.2.10:2222 · key work_ed25519             remote:work
+     3  use std::c│   ○ box               tailscale ssh · ada@box                                    remote:box
+     4  use vyne_c│   ○ (remembered)      ssh · deploy@192.0.2.20 · key deploy
+     5            │   +  New host
+     6  /// Where │
+     7  fn main() │ Host work
+     8      let ed│ Name       [work                                    ]
+     9      editor│ Transport: ‹ ssh ›
+    10      // the│ Host       [192.0.2.10                              ]
+    11      run(ed│ User       [root                                    ]
+    12  }         │ Port       [2222                                    ]
+    13            │ Key file   [-remote-hosts-tui/home/.ssh/work_ed25519]
+    14  fn run(edi│ No password or passphrase is kept: ssh-agent or the prompt asks for them.
+    15      let mu│
+    16      for li│ Save this host                                                                        RET
+    17          *s│ Save it and connect, as remote:NAME does
+    18      }     │ Remove this host
+    19      printl│ Leave; what is saved stays
+    20  }         │
+    21            │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+
