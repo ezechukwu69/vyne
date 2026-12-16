@@ -295,8 +295,8 @@ pub fn segments(window: &TextWindow, columns: usize, nano: bool) -> Vec<Shown> {
 /// the ones Vyne writes itself being of this window. Where there is too little, the
 /// one of the highest priority number is shortened, or left out once little of it
 /// would be left.
-/// In the nano style a column counts from zero, as Emacs counts it, and nothing is a
-/// label.
+/// In the nano style a column counts from zero, as Emacs counts it, nothing is a
+/// label, and the position stands at the far end.
 pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize, nano: bool) -> Vec<Shown> {
     // A badge says of unsaved changes what the mark would.
     let badged = said.iter().any(|segment| segment.name == "badge");
@@ -325,6 +325,9 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize, nano: bool)
             Some((segment.priority, one))
         })
         .collect();
+    if nano {
+        shown.sort_by_key(|(_, one)| one.name == "position");
+    }
     loop {
         let between = BETWEEN * shown.len().saturating_sub(1);
         let used = shown.iter().map(|(_, one)| wide(one)).sum::<usize>() + between;
@@ -427,7 +430,12 @@ mod tests {
             action,
             label: String::new(),
         };
-        let shown = fitted(&[one("clock", true), one("plain", false)], &window(), 40, false);
+        let shown = fitted(
+            &[one("clock", true), one("plain", false)],
+            &window(),
+            40,
+            false,
+        );
         let named: Vec<_> = shown.iter().map(|s| (s.name.as_str(), s.action)).collect();
         assert_eq!(named, [("clock", true), ("plain", false)]);
     }
@@ -477,8 +485,8 @@ mod tests {
         let said = [
             segment("badge", " ** "),
             segment("buffer", ""),
-            segment("vc-x", "x"),
             segment("position", ""),
+            segment("vc-x", "x"),
         ];
         let shown = fitted(&said, &window, 40, true);
         let texts: Vec<_> = shown.iter().map(|one| one.text.as_str()).collect();
