@@ -917,6 +917,39 @@ fn drawing() -> Capabilities {
 }
 
 #[test]
+fn a_switch_of_the_status_lines_style_is_seen_at_once() {
+    let d = Directory::new();
+    let init = "(define-command \"classic\" \"user\" \"Classic.\" \"C-c t\"
+                  (lambda (cx) (set-setting! 'status-line-style 'classic)))
+                (define-command \"nano\" \"user\" \"Nano.\" \"C-c y\"
+                  (lambda (cx) (set-setting! 'status-line-style 'nano)))
+                (bind-key \"C-c t\" \"classic\")
+                (bind-key \"C-c y\" \"nano\")";
+    let (server, mut a) = started_with(&d, init);
+    let mut b = TestClient::declaring(&server, Attach::New, drawing()).unwrap();
+    fn has(client: &TestClient, name: &str) -> bool {
+        let status = &client.window().status;
+        status.iter().any(|segment| segment.name == name)
+    }
+    assert!(has(&a, "context") && !has(&a, "modes"));
+    for (keys, style, there, gone) in [
+        ("C-c t", "classic", "modes", "context"),
+        ("C-c y", "nano", "context", "modes"),
+    ] {
+        // Nothing more is typed or edited after the command.
+        a.run(keys);
+        assert!(has(&a, there) && !has(&a, gone), "{:?}", a.window().status);
+        b.until(|b| {
+            let told = b.style.as_ref();
+            let written = told.and_then(|told| told.settings.get("status-line-style"));
+            matches!(written, Some(Value::Text(word)) if word == style)
+                && has(b, there)
+                && !has(b, gone)
+        });
+    }
+}
+
+#[test]
 fn a_client_that_draws_is_told_the_style_before_the_first_view() {
     let server = server();
     let mut stream = stream(&server);

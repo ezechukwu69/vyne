@@ -115,8 +115,9 @@ pub struct TabLine<'a> {
 }
 
 impl<'a> Panes<'a> {
-    /// The lines from the top of these windows to the status line at their bottom:
-    /// those of text, and of the status lines above others.
+    /// The lines these windows take but for one status line, which stands above their
+    /// text or below it as the style has it: those of text, of tab lines, and of the
+    /// status lines between windows.
     pub fn rows(&self) -> u32 {
         match self {
             Panes::Window(pane) => {

@@ -382,7 +382,7 @@ impl Painter<'_> {
                 // With status lines above their text, the one at the top edge, of its
                 // own height, is in the first window's room.
                 let bar = match metrics.status_top && edges.top && metrics.status_line > 0. {
-                    true => metrics.status_line - metrics.line_height,
+                    true => (metrics.status_line - metrics.line_height).max(0.),
                     false => 0.,
                 };
                 let high = top + bar + (first.rows() + 1) as f32 * metrics.line_height;
@@ -447,7 +447,7 @@ impl Painter<'_> {
         // in the colour of borders and a surface behind it.
         let card = float.pane.text.window.surface.is_some();
         let bar = match !card && metrics.status_top && metrics.status_line > 0. {
-            true => metrics.status_line - metrics.line_height,
+            true => (metrics.status_line - metrics.line_height).max(0.),
             false => 0.,
         };
         let text = metrics.padding + bar + lines * metrics.line_height;
