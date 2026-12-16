@@ -140,7 +140,9 @@ pub use search::{
 };
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;
-pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange, SegmentLine};
+pub use status::{
+    SEGMENTS, STATUS_HOOK, STYLE_SETTING, Segment, SegmentChange, SegmentLine, USUAL_STYLE,
+};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme, line_weight};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;

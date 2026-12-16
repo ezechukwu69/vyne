@@ -19,7 +19,7 @@ use vyne_client::{
     Clipboard, Event, Float, Frame, Frontend, Pane, Panes, PromptPanel, Renderer, Space,
     StatusLine, TabLine, TextArea,
 };
-use vyne_protocol::{Menu, Popup};
+use vyne_protocol::{Menu, Popup, TAB_ROWS};
 
 use crate::canvas::{self, Image, Mode};
 use crate::colour::Depth;
@@ -297,6 +297,7 @@ impl Painter<'_> {
             quiet,
             behind: back,
             coloured: true,
+            nano: false,
         };
         self.segments(&frame.workspace_segments, y, self.width, 0, look, true);
     }
@@ -317,6 +318,9 @@ impl Painter<'_> {
             let mark = if one.modified { 2 } else { 0 };
             width(&one_line(&one.text)) + label + mark
         };
+        // In the nano style the badge is flush with the line's start, and one column
+        // parts what stands after it.
+        let (start, gap) = if line.nano { (0, 1) } else { (1, 2) };
         let (right, left): (Vec<&Shown>, Vec<&Shown>) = shown.iter().partition(|one| one.right);
         let taken = right.iter().map(|one| size(one) + 2).sum::<usize>();
         let right_x = (x + room).saturating_sub(taken.saturating_sub(1)).max(x);
@@ -326,7 +330,8 @@ impl Painter<'_> {
             right_x.saturating_sub(1)
         };
         let left = if skip_left { Vec::new() } else { left };
-        for (ones, mut place, limit) in [(right, right_x, x + room), (left, x + 1, limit)] {
+        let ends = [(right, right_x, x + room, 2), (left, x + start, limit, gap)];
+        for (ones, mut place, limit, gap) in ends {
             for one in ones {
                 let size = size(one);
                 self.segment(one, place, y, line, limit);
@@ -337,7 +342,7 @@ impl Painter<'_> {
                         .hits
                         .push((rect, Action::Segment(one.name.clone())));
                 }
-                place += size + 2;
+                place += size + gap;
             }
         }
     }
@@ -400,7 +405,16 @@ impl Painter<'_> {
                 } else {
                     let high = (first.rows() as usize + 1).min(room.height.saturating_sub(1));
                     let (from, span) = (room.y, room.height);
-                    let status = self.rect(room.x, room.y + high.saturating_sub(1), room.width, 1);
+                    // The line between the two: the status line of the window above,
+                    // or, where status lines are above their text, of the one below,
+                    // under its tabs.
+                    let between = if self.metrics.status_top && self.metrics.status_line > 0. {
+                        let tabbed = second.windows()[0].tabs.is_some();
+                        room.y + high + if tabbed { TAB_ROWS as usize } else { 0 }
+                    } else {
+                        room.y + high.saturating_sub(1)
+                    };
+                    let status = self.rect(room.x, between, room.width, 1);
                     self.hits.hits.push((
                         status,
                         Action::Divide {
@@ -465,11 +479,13 @@ impl Painter<'_> {
             true => left.saturating_sub(1),
             false => left.min(pane.text.window.rows as usize),
         };
-        let text = self.rect(room.x, y, room.width, high);
+        let top = status && self.metrics.status_top;
+        let text = self.rect(room.x, y + usize::from(top), room.width, high);
         self.text_area(&pane.text, text);
         self.hits.windows.push((text, id));
         if status {
-            self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+            let row = if top { y } else { y + high };
+            self.status_line(&pane.status, self.rect(room.x, row, room.width, 1));
         } else if high < left {
             // The server leaves a line between windows one above the other.
             let (rule, style) = ("─".repeat(room.width), self.border());
@@ -562,6 +578,7 @@ impl Painter<'_> {
             quiet,
             behind: back.unwrap_or_else(|| self.palette.base()),
             coloured: tabs.focused,
+            nano: false,
         };
         self.segments(&right, room.y, room.width, room.x, look, true);
     }
@@ -577,7 +594,12 @@ impl Painter<'_> {
         let foreground = text.unwrap_or_else(|| self.palette.foreground(plain));
         let back = self.palette.own_background(face);
         let back = back.or_else(|| self.palette.own_background("status-line"));
-        let back = back.unwrap_or_else(|| self.palette.background("surface"));
+        let shade = if self.metrics.status_nano {
+            "raised"
+        } else {
+            "surface"
+        };
+        let back = back.unwrap_or_else(|| self.palette.background(shade));
         let style = Style {
             foreground: Some(foreground),
             background: Some(back),
@@ -590,6 +612,7 @@ impl Painter<'_> {
             quiet: text.unwrap_or_else(|| self.palette.foreground("muted")),
             behind: back,
             coloured: status.focused,
+            nano: self.metrics.status_nano,
         };
         self.segments(&status.segments, room.y, room.width, room.x, look, false);
     }

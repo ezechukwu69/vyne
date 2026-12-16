@@ -215,8 +215,10 @@ theme imported from Zed gives no `terminal-on-` faces, so those are drawn in not
 
 ## The status, tab and workspace lines
 
-No theme that comes with Vyne gives these lines faces of their own; yours or `set-face!`
-can. See [the status line](status-line.md#colours-and-hiding), [tabs](tabs.md#colours)
+The themes that come with Vyne give the status line's [nano style](status-line.md) its
+badge, `status-badge`, `status-badge-modified` and `status-badge-read-only`, and the
+`status-name` and `status-branch` of its buffer and branch. They give the lines no other
+faces of their own; yours or `set-face!` can. See [the status line](status-line.md#colours-and-hiding), [tabs](tabs.md#colours)
 and [workspaces](workspaces.md#how-the-bar-looks) for their names.
 
 ## One face of your own

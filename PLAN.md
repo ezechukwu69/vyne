@@ -1510,6 +1510,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [x] Commands that hide and show the tab line and the workspace bar (asked for by the
       owner on 2026-12-14) (done 2026-12-14: `toggle-tab-line` and
       `toggle-workspace-line`; the settings were there)
+- [x] A status line as N Λ N O Emacs has it, the default: a badge (RW, RO or \*\*),
+      the buffer's name in bold, its mode and branch, and line:column, in a quiet bar
+      above the text; `status-line-style` and `status-line-position` choose the classic
+      style and where the line stands (added 2026-12-16)
 - [x] Segments of your own on the tab line and the workspace bar, as on the status line
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),

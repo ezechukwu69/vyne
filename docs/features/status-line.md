@@ -7,10 +7,10 @@ How the status line works inside Vyne. What it does for the user is in
 
 | Part | Holds |
 |---|---|
-| `vyne-script/src/status.scm` | `define-status-segment!` and the segments Vyne declares |
+| `vyne-script/src/status.scm` | `define-status-segment!` and the segments Vyne declares, each of one style or both (`%segment-only!`) |
 | `vyne-core/src/status.rs` | The segments declared, in order |
 | `vyne-core` `OpenBuffer` | The text each segment was last given for a buffer, and its spans |
-| `vyne-server/src/view.rs` | The segments sent with each window, `encoding` and `progress` |
+| `vyne-server/src/view.rs` | The segments sent with each window, those of the other style left out; `badge`, `context`, `encoding` and `progress` |
 | `vyne-client/src/status.rs` | What the client writes itself, and fitting to the width |
 | `vyne-client/src/look.rs` | `Palette::segment`: the colours of a segment, for both clients |
 | `vyne-gui/src/app/panels.rs` | Drawing |
@@ -36,6 +36,14 @@ window's modes when its name is what `state` reads.
 
 Only the buffer a session is on is worked out. Another window keeps what was said when
 its buffer was last current.
+
+## Styles and placement
+
+`status-line-style` and `status-line-position` are style settings, sent to clients with the
+rest. The server alone chooses the segments by style, so both clients follow. The client
+draws the nano bar (flush badge, one column between the left segments, no labels, columns
+from zero) and places the line: a window keeps its one status row, above its text or under
+it, so the server's row counts are the same either way.
 
 ## Protocol
 

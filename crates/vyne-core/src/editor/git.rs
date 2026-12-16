@@ -216,6 +216,11 @@ impl Editor {
         files.flat_map(|(_, file)| file.watched.clone()).collect()
     }
 
+    /// The branch of a buffer's file, where Git is asked about it.
+    pub fn branch_of(&self, buffer: BufferId) -> Option<String> {
+        self.git_file(buffer).map(|file| file.branch.clone())
+    }
+
     /// What Git says of a buffer's file, where it is asked about.
     pub(super) fn git_file(&self, buffer: BufferId) -> Option<Arc<GitFile>> {
         let open = self.buffers.get(&buffer).filter(|_| self.tracks(buffer))?;

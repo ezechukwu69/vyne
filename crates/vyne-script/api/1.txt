@@ -1680,6 +1680,11 @@ face number
 face prompt
 face raised
 face selection
+face status-badge
+face status-badge-modified
+face status-badge-read-only
+face status-branch
+face status-name
 face string
 face subtle
 face success
@@ -2873,6 +2878,8 @@ setting spell-scopes string
 setting start-screen boolean
 setting status-line boolean
 setting status-line-height integer
+setting status-line-position string
+setting status-line-style string
 setting symbol-highlights boolean
 setting tab-line boolean
 setting tab-width integer

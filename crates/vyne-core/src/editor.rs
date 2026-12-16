@@ -1017,6 +1017,11 @@ impl OpenBuffer {
         &self.buffer
     }
 
+    /// Whether only the editor itself changes the text.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// What a segment of the status line was last given to read here.
     pub fn segment(&self, name: &str) -> Option<&str> {
         self.segments.get(name).map(|said| said.text.as_str())

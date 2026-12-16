@@ -127,7 +127,7 @@ fn a_command_is_said_to_be_waited_for_only_after_a_while() {
         let mut frontend = Frontend::new(connection);
         drive(&mut frontend, &mut Characters(draw), &events)
     });
-    seen(&screens, "-- *scratch* 1:1");
+    seen(&screens, "-- *scratch* 1:0");
     let asked = Instant::now();
     send.send(key("t", true, false)).unwrap();
     seen(&screens, "waiting for spin");
@@ -160,7 +160,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
         drive(&mut frontend, &mut Characters(draw), &events)
     });
 
-    seen(&screens, "-- *scratch* 1:1");
+    seen(&screens, "-- *scratch* 1:0");
     send.send(Event::Text("hello".to_owned())).unwrap();
     seen(&screens, "   1 hello");
     send.send(Event::Compose("wor".to_owned())).unwrap();
@@ -172,7 +172,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     for (name, control) in [("x", true), ("2", false)] {
         send.send(key(name, control, false)).unwrap();
     }
-    let screen = seen(&screens, "   *scratch* 2:2");
+    let screen = seen(&screens, "   *scratch* 2:1");
     assert_eq!(screen.matches("   1 helloworld").count(), 2, "{screen}");
     let marked = |start: &str| -> u64 {
         let line = screen.lines().find(|line| line.starts_with(start));
@@ -182,7 +182,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     let (top, bottom) = (marked("-- "), marked("   *scratch*"));
     // A click moves the keyboard, and the wheel moves only the window under it.
     send.send(Event::Focus(bottom)).unwrap();
-    seen(&screens, &format!("-- *scratch* 2:2 #{bottom}"));
+    seen(&screens, &format!("-- *scratch* 2:1 #{bottom}"));
     send.send(Event::Scroll {
         window: Some(top),
         lines: 1.,
@@ -190,7 +190,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     .unwrap();
     seen(
         &screens,
-        &format!("   2 b\n   *scratch* 2:2 #{top}\n   1 helloworlda\n   2 b"),
+        &format!("   2 b\n   *scratch* 2:1 #{top}\n   1 helloworlda\n   2 b"),
     );
     send.send(key("x", false, true)).unwrap();
     seen(&screens, "M-x");

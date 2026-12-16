@@ -379,17 +379,32 @@ impl Painter<'_> {
                 // As high as its lines, of which the status lines between windows are
                 // one each, as the server counts them.
                 let top = if edges.top { metrics.padding } else { 0. };
-                let high = top + (first.rows() + 1) as f32 * metrics.line_height;
+                // With status lines above their text, the one at the top edge, of its
+                // own height, is in the first window's room.
+                let bar = match metrics.status_top && edges.top && metrics.status_line > 0. {
+                    true => metrics.status_line - metrics.line_height,
+                    false => 0.,
+                };
+                let high = top + bar + (first.rows() + 1) as f32 * metrics.line_height;
                 let (above_rows, below_rows) = (first.rows() as f32, second.rows() as f32);
                 let before = second.windows()[0].text.window.id;
                 let line = metrics.line_height;
                 let drag = Drag::new(before, false, below_rows, above_rows + below_rows, line);
-                // Over the line between them, which a click still goes through.
+                // Over the line between them, which a click still goes through: the
+                // status line of the window above, or, where status lines are above
+                // their text, of the one below, under its tabs.
+                let between = match metrics.status_top && metrics.status_line > 0. {
+                    true if second.windows()[0].tabs.is_some() => {
+                        high + TAB_ROWS as f32 * line
+                    }
+                    true => high,
+                    false => high - line,
+                };
                 let grip = self
                     .grip(drag)
                     .left_0()
                     .w_full()
-                    .top(px(high - line))
+                    .top(px(between))
                     .h(px(line))
                     .cursor_row_resize();
                 let above = Edges {
@@ -430,7 +445,11 @@ impl Painter<'_> {
         let lines = (float.pane.text.window.rows + 1) as f32;
         // What is inside has square corners, which this keeps within the round ones.
         let inset = (metrics.popup_radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil();
-        let text = metrics.padding + lines * metrics.line_height;
+        let bar = match metrics.status_top && metrics.status_line > 0. {
+            true => metrics.status_line - metrics.line_height,
+            false => 0.,
+        };
+        let text = metrics.padding + bar + lines * metrics.line_height;
         let high = text + 2. * (metrics.border + inset);
         // A surface floats as a card, as the design draws one: no status line, a border in the
         // colour of borders and a surface behind it.
@@ -521,6 +540,7 @@ impl Painter<'_> {
             quiet: other,
             behind: back,
             coloured: true,
+            nano: false,
         };
         let names = workspaces
             .iter()
@@ -631,6 +651,7 @@ impl Painter<'_> {
             quiet: other,
             behind: line_back.unwrap_or_else(|| palette.base()),
             coloured: line.focused,
+            nano: false,
         };
         let tabs = line.shown.iter().map(|tab| {
             let buffer = tab.buffer;
@@ -752,10 +773,20 @@ impl Painter<'_> {
     fn pane(&self, pane: Pane<'_>, edges: Edges, width: f32) -> AnyElement {
         let metrics = self.drawing.metrics;
         let id = pane.text.window.id;
-        let high = if edges.bottom {
+        // The status line at the edge of the windows' room has its own height; those
+        // between windows take a line, as the server counts them.
+        let top = metrics.status_top;
+        let at_edge = if top { edges.top } else { edges.bottom };
+        let high = if at_edge {
             metrics.status_line
         } else {
             metrics.line_height
+        };
+        let status = (!edges.card && metrics.status_line > 0.)
+            .then(|| self.drawing.status_line(pane.status, high, &self.editor));
+        let (above, below) = match top {
+            true => (status, None),
+            false => (None, status),
         };
         let window = pane.text.window;
         let mark = status::scrollbar(window.first_line, window.rows, window.line_count);
@@ -795,6 +826,7 @@ impl Painter<'_> {
                 cx.stop_propagation();
             })
             .children(pane.tabs.map(|line| self.tab_line(line, id)))
+            .children(above)
             .child(
                 div()
                     .flex_1()
@@ -831,20 +863,18 @@ impl Painter<'_> {
                     )
                     .children(mark),
             )
-            .children(match (edges.card, metrics.status_line > 0.) {
-                (true, _) => None,
-                (false, true) => Some(self.drawing.status_line(pane.status, high, &self.editor)),
-                // The server leaves a line between windows one above the other,
-                // which is left empty but for the division.
-                (false, false) => (!edges.bottom).then(|| {
+            .children(below)
+            // The server leaves a line between windows one above the other, which is
+            // left empty but for the division where there is no status line.
+            .children(
+                (!edges.card && metrics.status_line == 0. && !edges.bottom).then(|| {
                     div()
                         .flex_none()
-                        .h(px(high))
-                        .border_b(px(self.drawing.metrics.border))
+                        .h(px(metrics.line_height))
+                        .border_b(px(metrics.border))
                         .border_color(rgb(self.drawing.palette.foreground("border")))
-                        .into_any_element()
                 }),
-            })
+            )
             .into_any_element()
     }
 }
@@ -1466,10 +1496,17 @@ impl Drawing<'_> {
                         .child("●")
                 });
                 let (name, editor) = (one.name.clone(), editor.clone());
+                // The nano style's badge is a block as high as the bar.
+                let block = (line.nano && one.name == "badge")
+                    .then(|| palette.segment(one, &line).first()?.1.background)
+                    .flatten();
                 div()
                     .flex_none()
                     .flex()
                     .gap(px(2. * metrics.spacing))
+                    .when_some(block, |badge, back| {
+                        badge.h_full().items_center().bg(rgb(back))
+                    })
                     .when(one.action, |segment| {
                         segment.cursor_pointer().on_mouse_down(
                             MouseButton::Left,
@@ -1532,15 +1569,23 @@ impl Drawing<'_> {
         let plain = if status.focused { "text" } else { "muted" };
         let left = text.unwrap_or_else(|| palette.foreground(plain));
         let right = text.unwrap_or_else(|| palette.foreground("muted"));
+        // The nano style's bar is a shade apart from the text, with no rule by it.
+        let (nano, top) = (metrics.status_nano, metrics.status_top);
         let back = palette
             .own_background(face)
             .or_else(|| palette.own_background("status-line"))
-            .unwrap_or_else(|| palette.background("surface"));
+            .unwrap_or_else(|| palette.background(if nano { "raised" } else { "surface" }));
         let line = LineLook {
             text: left,
             quiet: right,
             behind: back,
             coloured: status.focused,
+            nano,
+        };
+        // In the nano style one column parts what stands at the left.
+        let gap = match nano {
+            true => self.cell,
+            false => px(4. * metrics.spacing),
         };
         div()
             .flex_none()
@@ -1549,18 +1594,27 @@ impl Drawing<'_> {
             .justify_between()
             .h(px(high))
             .text_color(rgb(left))
-            .px(px(2. * metrics.spacing))
+            .pr(px(2. * metrics.spacing))
+            // The nano style's badge is flush with the bar's end.
+            .pl(px(if nano { 0. } else { 2. * metrics.spacing }))
             .gap(px(4. * metrics.spacing))
             .bg(rgb(back))
-            .border_t(px(metrics.border))
-            .border_color(rgb(palette.foreground("border")))
+            .when(!nano, |bar| {
+                let bar = match top {
+                    true => bar.border_b(px(metrics.border)),
+                    false => bar.border_t(px(metrics.border)),
+                };
+                bar.border_color(rgb(palette.foreground("border")))
+            })
             .whitespace_nowrap()
             .child(
                 div()
                     .flex()
+                    .h_full()
+                    .items_center()
                     .min_w(px(0.))
                     .overflow_hidden()
-                    .gap(px(4. * metrics.spacing))
+                    .gap(gap)
                     .children(self.segments(&status.segments, false, line, editor)),
             )
             .child(

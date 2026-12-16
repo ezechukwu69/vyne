@@ -37,17 +37,18 @@ fn words(text: impl Into<String>, face: &'static str) -> Words {
     }
 }
 
-/// Where the cursor is, as `line:column`, both counting from one, and how many
+/// Where the cursor is, as `line:column`, the line counting from one and the column from
+/// `from`, and how many
 /// selections there are if more than one. The column counts characters; of a line
 /// that is not shown whole it cannot be known, and bytes are counted.
-pub fn position(window: &TextWindow) -> String {
+pub fn position(window: &TextWindow, from: u64) -> String {
     let cursor = window.cursor;
     let column = numbered(window)
         .find(|&(number, line)| number == cursor.line && line.start == 0)
         .map(|(_, line)| line)
         .and_then(|line| line.text.get(..usize::try_from(cursor.column).ok()?))
         .map_or(cursor.column, |before| before.chars().count() as u64);
-    let mut shown = format!("{}:{}", cursor.line + 1, column + 1);
+    let mut shown = format!("{}:{}", cursor.line + 1, column + from);
     let selected = window.selected.max(window.selections.len() as u64);
     if selected > 1 {
         shown.push_str(&format!("  {selected} sel"));
@@ -266,7 +267,7 @@ fn wide(one: &Shown) -> usize {
 
 /// The segments of a window's status line that there is room for in so many columns,
 /// as [`fitted`] chooses them.
-pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
+pub fn segments(window: &TextWindow, columns: usize, nano: bool) -> Vec<Shown> {
     let usual = |name: &str, right, priority| Segment {
         name: name.to_owned(),
         text: String::new(),
@@ -287,23 +288,27 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
     } else {
         &window.status
     };
-    fitted(said, window, columns)
+    fitted(said, window, columns, nano)
 }
 
 /// Those of a line's segments that there is room for in so many columns, in order,
 /// the ones Vyne writes itself being of this window. Where there is too little, the
 /// one of the highest priority number is shortened, or left out once little of it
 /// would be left.
-pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Shown> {
+/// In the nano style a column counts from zero, as Emacs counts it, and nothing is a
+/// label.
+pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize, nano: bool) -> Vec<Shown> {
+    // A badge says of unsaved changes what the mark would.
+    let badged = said.iter().any(|segment| segment.name == "badge");
     let mut shown: Vec<(u8, Shown)> = said
         .iter()
         .filter_map(|segment| {
             let name = segment.name.as_str();
-            let modified = name == "buffer" && window.modified;
+            let modified = name == "buffer" && window.modified && !badged;
             let text = match name {
                 _ if !segment.text.is_empty() => one_line(&segment.text),
                 "buffer" => one_line(&window.name),
-                "position" => position(window),
+                "position" => position(window, u64::from(!nano)),
                 "modes" => modes(window)?,
                 _ => return None,
             };
@@ -313,7 +318,7 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
                 spans: segment.spans.clone(),
                 right,
                 modified,
-                label: LABELS.contains(&name) || name.starts_with("vc-"),
+                label: !nano && (LABELS.contains(&name) || name.starts_with("vc-")),
                 name: segment.name.clone(),
                 action: segment.action,
             };
@@ -422,7 +427,7 @@ mod tests {
             action,
             label: String::new(),
         };
-        let shown = fitted(&[one("clock", true), one("plain", false)], &window(), 40);
+        let shown = fitted(&[one("clock", true), one("plain", false)], &window(), 40, false);
         let named: Vec<_> = shown.iter().map(|s| (s.name.as_str(), s.action)).collect();
         assert_eq!(named, [("clock", true), ("plain", false)]);
     }
@@ -446,7 +451,7 @@ mod tests {
         ];
         window.modified = true;
         let texts = |columns| {
-            let shown = segments(&window, columns);
+            let shown = segments(&window, columns, false);
             shown.into_iter().map(|one| one.text).collect::<Vec<_>>()
         };
         // "a" and its mark, ten more and "3:3", with two between each.
@@ -454,6 +459,31 @@ mod tests {
         assert_eq!(texts(17), ["a", "abcdef…", "3:3"]);
         assert_eq!(texts(13), ["a", "3:3"]);
         assert_eq!(texts(5), ["a"]);
+    }
+
+    #[test]
+    fn the_nano_style_has_a_badge_for_the_mark_and_no_labels() {
+        let segment = |name: &str, text: &str| Segment {
+            name: name.to_owned(),
+            text: text.to_owned(),
+            spans: Vec::new(),
+            right: false,
+            priority: 1,
+            action: false,
+            label: String::new(),
+        };
+        let mut window = window();
+        window.modified = true;
+        let said = [
+            segment("badge", " ** "),
+            segment("buffer", ""),
+            segment("vc-x", "x"),
+            segment("position", ""),
+        ];
+        let shown = fitted(&said, &window, 40, true);
+        let texts: Vec<_> = shown.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(texts, [" ** ", "a", "x", "3:2"]);
+        assert!(shown.iter().all(|one| !one.modified && !one.label));
     }
 
     #[test]
@@ -473,7 +503,7 @@ mod tests {
             label: String::new(),
         }];
         let pieces = |columns| {
-            let shown = fitted(&said, &window(), columns);
+            let shown = fitted(&said, &window(), columns, false);
             let faced = |one: &Shown| {
                 let pieces = one.pieces().into_iter();
                 let pieces = pieces.map(|(text, face)| format!("{face}:{text}"));
@@ -489,7 +519,9 @@ mod tests {
     #[test]
     fn the_position_counts_characters_from_one() {
         let mut window = window();
-        assert_eq!(position(&window), "3:3");
+        assert_eq!(position(&window, 1), "3:3");
+        // The nano style counts the column from zero.
+        assert_eq!(position(&window, 0), "3:2");
         let at = window.cursor;
         let selected = Selected {
             anchor: at,
@@ -497,15 +529,15 @@ mod tests {
             primary: true,
         };
         window.selections = vec![selected, selected];
-        assert_eq!(position(&window), "3:3  2 sel");
+        assert_eq!(position(&window, 1), "3:3  2 sel");
         // Those out of sight count too.
         window.selected = 7;
-        assert_eq!(position(&window), "3:3  7 sel");
+        assert_eq!(position(&window, 1), "3:3  7 sel");
         window.selected = 0;
         // Off the lines shown there is only the byte to go by.
         window.cursor = Position { line: 0, column: 3 };
         window.selections.clear();
-        assert_eq!(position(&window), "1:4");
+        assert_eq!(position(&window, 1), "1:4");
     }
 
     #[test]

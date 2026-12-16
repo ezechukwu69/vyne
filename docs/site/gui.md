@@ -51,7 +51,7 @@ building a new one, [stop it](running.md#the-server) to see the change.
   [tab line](tabs.md).
 - A bar of [workspaces](workspaces.md) under the title bar, once there are two.
 - The matches of a [search](search.md), and the search under the status line.
-- A [status line](status-line.md) under each window.
+- A [status line](status-line.md) above each window, or under it in the classic style.
 - A [prompt](prompts.md) such as `M-x`: how many choices there are, what is asked and what
   you typed, then the choices. Each has an icon for what it is (a command, folder, buffer,
   or a kind of file), its name and keys, and a description. What you typed is marked in each

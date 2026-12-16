@@ -12,6 +12,11 @@ pub const SEGMENTS: usize = 128;
 /// The most characters of a segment's text that are kept.
 const TEXT: usize = 200;
 
+/// The setting that says how the status line looks, `nano` or `classic`, and the first of
+/// those, which it is when nothing is said.
+pub const STYLE_SETTING: &str = "status-line-style";
+pub const USUAL_STYLE: &str = "nano";
+
 /// The line a segment stands on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SegmentLine {
@@ -34,6 +39,9 @@ pub struct Segment {
     /// How soon it is shortened or left out where there is too little room: the
     /// higher the number, the sooner.
     pub priority: u8,
+    /// The status line style it stands in, where it is one of Vyne's own that has no
+    /// place in the other. A script's segment stands in both.
+    pub only: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,19 +49,26 @@ pub enum SegmentChange {
     /// Declares a segment, in the place of any of its name.
     Add(Segment),
     Remove(String),
+    /// Keeps the segment of a name to one style: see [`Segment::only`].
+    Only(String, String),
 }
 
 impl SegmentChange {
     pub(crate) fn name(&self) -> &str {
         match self {
             Self::Add(segment) => &segment.name,
-            Self::Remove(name) => name,
+            Self::Remove(name) | Self::Only(name, _) => name,
         }
     }
 }
 
 pub(crate) fn apply(segments: &mut Vec<Segment>, change: SegmentChange) {
     match change {
+        SegmentChange::Only(name, style) => {
+            if let Some(one) = segments.iter_mut().find(|one| one.name == name) {
+                one.only = Some(style);
+            }
+        }
         SegmentChange::Add(new) => match segments.iter().position(|old| old.name == new.name) {
             Some(at) => segments[at] = new,
             None if segments.len() < SEGMENTS => segments.push(new),

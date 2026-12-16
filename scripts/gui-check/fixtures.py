@@ -375,7 +375,9 @@ def status_colours(base):
     """Evil on, a language server, lines changed since the commit and a segment of the user's own."""
     fx = lsp(base)
     write(fx["file"], MAIN_RS.replace("    // the server keeps running\n", "").replace("42", "7") + "\nfn more() {}\n")
-    fx["init"] += ("(set-setting! 'evil #t)\n"
+    # The classic style, whose segments these colours are of.
+    fx["init"] += ("(set-setting! 'status-line-style 'classic)\n"
+                   "(set-setting! 'evil #t)\n"
                    "(define-status-segment! \"lines\" 'right 5\n"
                    "  (lambda (cx) (list (list (number->string (line-count cx)) 'info) (list \" lines\"))))\n"
                    "(set-face! 'status-project 'foreground \"#c7a0ff\" 'italic)\n"

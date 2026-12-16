@@ -4536,6 +4536,20 @@ Example:
 (%scale-text! cx 0)
 ```
 
+## `%segment-only!`
+
+```scheme
+(%segment-only! name style)
+```
+
+Keep one of Vyne's own segments to the status line of one style, "nano" or "classic". A segment a script declares stands in both.
+
+Example:
+
+```scheme
+(lambda () (%segment-only! "project" "classic"))
+```
+
 ## `%segment-text`
 
 ```scheme

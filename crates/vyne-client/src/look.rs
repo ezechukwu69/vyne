@@ -80,6 +80,8 @@ pub struct LineLook {
     /// Whether segments have colours of their own, which those of a window without the
     /// keyboard do not.
     pub coloured: bool,
+    /// Whether it is a status line in the nano style.
+    pub nano: bool,
 }
 
 /// The shape of the cursor.
@@ -164,6 +166,9 @@ pub struct Metrics {
     /// How round the corners of what floats over the windows are.
     pub popup_radius: f32,
     pub status_line: f32,
+    /// Whether status lines are in the nano style, and whether above their text.
+    pub status_nano: bool,
+    pub status_top: bool,
     /// What a workspace reads in the bar, with `{number}` and `{name}`.
     pub workspace_label: String,
     pub message_area: f32,
@@ -386,6 +391,8 @@ impl<'a> Palette<'a> {
             "debug" => "warning",
             _ => "muted",
         });
+        // The nano style's name is in a face of its own, so the classic one is as it was.
+        let usual = usual.or((line.nano && name == "buffer").then_some("status-name"));
         let own = format!("status-{name}");
         let of_state = state.map(|state| format!("status-state-{state}"));
         one.pieces()
@@ -397,7 +404,10 @@ impl<'a> Palette<'a> {
                     of_state.as_deref().unwrap_or_default(),
                     face,
                 ];
-                let faces = faces.iter().copied().filter(|_| line.coloured);
+                // The nano style's badge is the one mark of unsaved changes, so it keeps
+                // its colour in every window.
+                let coloured = line.coloured || (line.nano && name == "badge");
+                let faces = faces.iter().copied().filter(|_| coloured);
                 let mut look = self.look(faces.clone());
                 let colour = faces.rev().find_map(|face| self.own_foreground(face));
                 let behind = look.background.unwrap_or(line.behind);
@@ -585,6 +595,12 @@ impl<'a> Palette<'a> {
             status_line: match self.switch("status-line", true) {
                 true => fits(self.size("status-line-height", 32., 0., 200.), interface),
                 false => 0.,
+            },
+            status_nano: self.written("status-line-style") != Some("classic"),
+            status_top: match self.written("status-line-position") {
+                Some("top") => true,
+                Some("bottom") => false,
+                _ => self.written("status-line-style") != Some("classic"),
             },
             workspace_label: self
                 .written("workspace-label")
@@ -859,6 +875,7 @@ mod tests {
             quiet: 0xcccccc,
             behind: 0x000000,
             coloured: true,
+            nano: false,
         };
         let seen = |style: &Style, one: &Shown, line: &LineLook| {
             let pieces = Palette::new(style, true).segment(one, line).into_iter();

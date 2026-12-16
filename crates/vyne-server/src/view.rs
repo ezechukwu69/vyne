@@ -5,12 +5,13 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
+use vyne_core::USUAL_STYLE;
 use vyne_core::change_mark;
 use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
-    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, SearchStatus, SegmentLine,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, STYLE_SETTING, SearchStatus, SegmentLine,
     Session, SessionId, Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES,
     Window, columns, percent_of, syntax_faces, token_face,
 };
@@ -600,9 +601,18 @@ fn tabs(editor: &Editor, window: &Window) -> Vec<Tab> {
 fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLine) -> Vec<Segment> {
     // A terminal says what it is and how it stands, not what a file would.
     let terminal = editor.terminal_state(buffer);
+    let style = match editor.style().setting(STYLE_SETTING) {
+        Some(Setting::Text(style)) => style.as_str(),
+        _ => USUAL_STYLE,
+    };
     let segments = editor.segments().iter();
     segments
         .filter(|segment| segment.line == line)
+        // A terminal's modes say whether it still runs, which every style shows.
+        .filter(|segment| {
+            (terminal.is_some() && segment.name == "modes")
+                || segment.only.as_deref().is_none_or(|only| only == style)
+        })
         .filter_map(|segment| {
             let name = segment.name.as_str();
             if terminal.is_some() && name == "encoding" {
@@ -615,7 +625,14 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
                 "modes" => Some("⟳ running".to_owned()),
                 _ => None,
             });
-            let text = match told.as_deref().or_else(|| open.segment(name)) {
+            let said = open.segment(name);
+            // Vyne's words for the nano style, while nothing else is set on them.
+            let written = match name {
+                "badge" if said.is_none() => Some(badge(open)),
+                "context" if said.is_none() => context(editor, open, buffer),
+                _ => None,
+            };
+            let text = match told.as_deref().or(said) {
                 Some(text) => text.to_owned(),
                 // A mode's setting, so that it is right as soon as the mode is.
                 None if name == "state" => match editor.local_settings(open).get(STATE_SETTING) {
@@ -624,13 +641,14 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
                 },
                 None if name == "encoding" => encoding(open.buffer().format()),
                 None if name == "progress" => editor.progress()?.to_owned(),
+                None if written.is_some() => written.iter().flatten().map(|(text, _)| &**text).collect(),
                 None if ["buffer", "position", "modes"].contains(&name) => String::new(),
                 None => return None,
             };
             let spans = match &told {
                 Some(said) if said.starts_with('⟳') => vec![(said.clone(), "success".to_owned())],
                 Some(_) => Vec::new(),
-                None => open.segment_spans(name).to_vec(),
+                None => written.unwrap_or_else(|| open.segment_spans(name).to_vec()),
             };
             Some(Segment {
                 name: segment.name.clone(),
@@ -646,6 +664,36 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
             })
         })
         .collect()
+}
+
+/// The nano style's badge: whether the buffer has changes to save, or may be changed.
+fn badge(open: &OpenBuffer) -> Vec<(String, String)> {
+    let (text, face) = if open.buffer().is_modified() {
+        (" ** ", "status-badge-modified")
+    } else if open.is_read_only() {
+        (" RO ", "status-badge-read-only")
+    } else {
+        (" RW ", "status-badge")
+    };
+    vec![(text.to_owned(), face.to_owned())]
+}
+
+/// The nano style's "(Rust, #main)": the major mode and the branch, or either alone.
+fn context(editor: &Editor, open: &OpenBuffer, buffer: BufferId) -> Option<Vec<(String, String)>> {
+    let major = open.modes().major.as_deref();
+    let mode = major.and_then(|name| editor.modes().get(name));
+    let mode = mode.map(|mode| mode.title.replace(['\r', '\n'], " "));
+    let branch = editor.branch_of(buffer);
+    if mode.is_none() && branch.is_none() {
+        return None;
+    }
+    let comma = mode.is_some() && branch.is_some();
+    let comma = if comma { ", " } else { "" };
+    let opening = format!("({}{comma}", mode.unwrap_or_default());
+    let mut spans = vec![(opening, String::new())];
+    spans.extend(branch.map(|branch| (format!("#{branch}"), "status-branch".to_owned())));
+    spans.push((")".to_owned(), String::new()));
+    Some(spans)
 }
 
 /// How a buffer's file is written.

@@ -158,6 +158,8 @@ This changes every window of the server.
 | `scrollbar` | `#f` | Whether a window [marks which lines it shows](gui.md#scrollbars-dividers-and-prompts) |
 | `tab-line` | `#t` | Whether each window has a [line of tabs](tabs.md) |
 | `status-line` | `#t` | Whether each window has its [status line](status-line.md) |
+| `status-line-style` | `'nano` | How [the status line looks](status-line.md#the-classic-style-and-where-the-line-stands): `'nano` or `'classic` |
+| `status-line-position` | `'auto` | Where it stands: `'top`, `'bottom`, or `'auto` for what its style has |
 | `workspace-line` | `#t` | Whether the [bar of workspaces](workspaces.md) is shown |
 | `workspace-label` | `"{number} {name}"` | What a [workspace](workspaces.md) reads in the bar |
 | `prompt-position` | `'bottom` | Where [prompts are](gui.md#scrollbars-dividers-and-prompts): `'bottom` or `'top` |

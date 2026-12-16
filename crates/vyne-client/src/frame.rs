@@ -509,7 +509,13 @@ impl Frontend {
                         focused: window.focused,
                         name: &window.name,
                         // Less the margins at the line's ends.
-                        segments: status::segments(window, columns.saturating_sub(2)),
+                        segments: status::segments(
+                            window,
+                            columns.saturating_sub(2),
+                            Palette::new(&self.model().style, false)
+                                .metrics()
+                                .status_nano,
+                        ),
                     },
                 })));
             }
@@ -597,7 +603,7 @@ impl Frontend {
             .filter(|window| window.focused)
             .or_else(|| panes.as_ref().map(|panes| panes.focused().text.window));
         let workspace_segments = view.zip(focused).map_or_else(Vec::new, |(view, window)| {
-            status::fitted(&view.workspace_status, window, columns / 2)
+            status::fitted(&view.workspace_status, window, columns / 2, false)
         });
         Frame {
             workspaces: view.map_or(&[], |view| &view.workspaces),
@@ -657,7 +663,7 @@ fn tab_line(window: &TextWindow, columns: usize) -> Option<TabLine<'_>> {
         return None;
     }
     // The segments of the line have at most half of it, and the tabs the rest.
-    let segments = status::fitted(&window.tab_status, window, columns / 2);
+    let segments = status::fitted(&window.tab_status, window, columns / 2, false);
     let taken = match status::width(&segments) {
         0 => 0,
         taken => taken + AROUND_SEGMENTS,

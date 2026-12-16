@@ -162,15 +162,17 @@ impl Terminal {
 fn a_window_a_status_line_and_a_message_area_are_drawn_and_edited() {
     let terminal = start(60, 12, Depth::True);
     let screen = terminal.seen("*scratch*");
-    // The status line is the second row from the bottom, and the window above it.
+    // The status line is under the tab line, above the window's text, with its badge
+    // flush at the left.
     let rows: Vec<&str> = screen.split('\n').collect();
     assert_eq!(rows.len(), 12);
-    assert!(rows[10].contains("*scratch*"), "{screen}");
+    assert!(rows[2].starts_with(" RW "), "{screen}");
+    assert!(rows[2].contains("*scratch*"), "{screen}");
     terminal.send.send(Event::Text("hello".to_owned())).unwrap();
     let screen = terminal.seen("hello");
-    // Under the tab line, which takes two rows.
+    // Under the tab line, which takes two rows, and the status line.
     assert!(
-        screen.split('\n').nth(2).unwrap().contains("hello"),
+        screen.split('\n').nth(3).unwrap().contains("hello"),
         "{screen}"
     );
     terminal.leave();
@@ -207,7 +209,7 @@ fn splits_are_drawn_side_by_side_and_a_click_moves_the_keyboard() {
     terminal.key("3", false, false);
     // Two windows with a division between them, each with its own status line.
     let screen = terminal.seen("│");
-    let status = screen.split('\n').nth(12).unwrap();
+    let status = screen.split('\n').nth(2).unwrap();
     assert_eq!(status.matches("*scratch*").count(), 2, "{screen}");
     // The left window has the keyboard; a click in the right one moves it.
     let mut mouse = Mouse::default();
@@ -291,7 +293,7 @@ fn a_resize_redraws_everything_at_the_new_size() {
         }
     };
     assert!(
-        screen.lines().nth(6).unwrap().contains("*scratch*"),
+        screen.lines().nth(2).unwrap().contains("*scratch*"),
         "{screen}"
     );
     terminal.leave();
@@ -307,8 +309,8 @@ fn a_click_in_the_text_puts_the_cursor_there() {
         .unwrap();
     terminal.seen("hello world");
     let mut mouse = Mouse::default();
-    // Row 2 is the first of text; the gutter is 8 columns, so "world" starts at 14.
-    for event in mouse.handle(&terminal.shared, Pointer::Press, 14, 2) {
+    // Row 3 is the first of text; the gutter is 8 columns, so "world" starts at 14.
+    for event in mouse.handle(&terminal.shared, Pointer::Press, 14, 3) {
         terminal.send.send(event).unwrap();
     }
     terminal.send.send(Event::Text("X".to_owned())).unwrap();
@@ -364,16 +366,16 @@ fn a_surface_is_drawn_in_cells_with_its_canvas_in_braille() {
     terminal.key("u", false, false);
     let screen = terminal.seen("Processes");
     let rows: Vec<&str> = screen.split('\n').collect();
-    // Under the tab line, which takes two rows: the heading, a rounded box with its
-    // title, and the two texts side by side.
-    assert!(rows[2].contains("Processes"), "{screen}");
+    // Under the tab line, which takes two rows, and the status line: the heading, a
+    // rounded box with its title, and the two texts side by side.
+    assert!(rows[3].contains("Processes"), "{screen}");
     assert!(
-        rows[3].contains("╭") && rows[3].contains("Load"),
+        rows[4].contains("╭") && rows[4].contains("Load"),
         "{screen}"
     );
-    assert!(rows[4].contains("all fine"), "{screen}");
+    assert!(rows[5].contains("all fine"), "{screen}");
     assert!(
-        rows[6].contains("left") && rows[6].contains("right"),
+        rows[7].contains("left") && rows[7].contains("right"),
         "{screen}"
     );
     // The canvas is braille dots, as the screen is set to draw it.

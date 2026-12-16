@@ -264,7 +264,7 @@ fn the_examples_of_the_status_line_guide_run() {
         .into_iter()
         .filter(|block| block.starts_with('('))
         .collect();
-    assert_eq!(scheme.len(), 8);
+    assert_eq!(scheme.len(), 10);
     for block in scheme {
         s.eval(block).unwrap();
     }

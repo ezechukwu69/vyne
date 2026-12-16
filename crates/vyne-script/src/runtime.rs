@@ -1232,10 +1232,17 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
                 line,
                 right,
                 priority,
+                only: None,
             }));
             Ok::<(), String>(())
         },
     );
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%segment-only!", move |name: String, style: String| {
+        lock(&theirs)
+            .segments
+            .push(SegmentChange::Only(name, style));
+    });
     let theirs = Arc::clone(declared);
     engine.register_fn("%remove-segment!", move |name: String| {
         let mut declared = lock(&theirs);

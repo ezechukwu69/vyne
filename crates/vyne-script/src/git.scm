@@ -26,6 +26,8 @@
               [(equal? state "untracked") (list (list " untracked" "git-added"))]
               [(equal? state "ignored") (list (list " ignored" "muted"))]
               [else (%git-counts (git-changes cx))]))))))
+;; The nano style has the branch beside the mode.
+(%segment-only! "git" "classic")
 
 ;; Goes to the change marked past the cursor, the way that is wanted, or else round to
 ;; the first that way.

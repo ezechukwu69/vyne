@@ -236,6 +236,8 @@
 (define-setting 'tab-line #t)
 ;; Whether each window has its status line, and the bar of workspaces is shown.
 (define-setting 'status-line #t)
+(define-setting 'status-line-style 'nano)
+(define-setting 'status-line-position 'auto)
 (define-setting 'workspace-line #t)
 ;; What a workspace reads in the bar.
 (define-setting 'workspace-label "{number} {name}")
@@ -444,6 +446,11 @@
         (list "terminal-bold" "bold")
         (%fore "mention" "#ff9ecf" "bold")
         (%fore "ui-heading" "#e4e7ee" "bold")
+        (list "status-badge" "foreground" "#0f1115" "background" "#6f788a")
+        (list "status-badge-modified" "foreground" "#0f1115" "background" "#f2c97d")
+        (list "status-badge-read-only" "foreground" "#0f1115" "background" "#74b8ff")
+        (list "status-name" "bold")
+        (%fore "status-branch" "#6f788a")
         (list "vc-keycap" "foreground" "#ffab7a" "background" "#1c2029")
         ;; A state as a chip with a border in its own colour, as the design's lists have them.
         (list "chip-success" "foreground" "#6ee7a8" "background" "#132b22")
@@ -551,6 +558,11 @@
         (list "terminal-bold" "bold")
         (%fore "mention" "#96135f" "bold")
         (%fore "ui-heading" "#1a1e27" "bold")
+        (list "status-badge" "foreground" "#ffffff" "background" "#737c8d")
+        (list "status-badge-modified" "foreground" "#ffffff" "background" "#805000")
+        (list "status-badge-read-only" "foreground" "#ffffff" "background" "#1857b0")
+        (list "status-name" "bold")
+        (%fore "status-branch" "#737c8d")
         (list "vc-keycap" "foreground" "#9a420a" "background" "#eef0f4")
         (list "chip-success" "foreground" "#0f7048" "background" "#e2f5ea")
         (list "chip-warning" "foreground" "#805000" "background" "#fbf3df")
@@ -596,6 +608,13 @@
 (define-face 'chip-info 'foreground "#74b8ff" 'background "#142439")
 (define-face 'chip-error 'foreground "#ff7a85" 'background "#2a1a20")
 (define-face 'chip-muted 'foreground "#868fa2" 'background "#1c2029")
+;; The nano status line's faces, for a theme that has none of its own: a badge dark enough
+;; for white, and a grey that reads on light and dark.
+(define-face 'status-badge 'foreground "#ffffff" 'background "#6f788a")
+(define-face 'status-badge-modified 'foreground "#0f1115" 'background "#f2c97d")
+(define-face 'status-badge-read-only 'foreground "#0f1115" 'background "#74b8ff")
+(define-face 'status-name 'bold)
+(define-face 'status-branch 'foreground "#7b8496")
 ;; The agenda's faces, and those of a heading's keyword in notes and Org files, for a theme
 ;; that has none of its own: the colours of the night theme.
 (define-face 'agenda-todo 'foreground "#ff7a85" 'bold)
@@ -725,7 +744,11 @@
 (document-setting! 'tab-line
                    "Whether each window has a line of tabs above its text, one for each buffer it has shown, in a client that draws them. toggle-tab-line turns it off or on.")
 (document-setting! 'status-line
-                   "Whether each window has a status line under its text. Without it, a line is still left between windows one above the other.")
+                   "Whether each window has a status line. Without it, a line is still left between windows one above the other.")
+(document-setting! 'status-line-style
+                   "How the status line looks: nano, a quiet bar as N Λ N O Emacs has it, with a badge (RW, RO or **), the buffer's name, its mode and branch, and the cursor's line and column, counted from 0; or classic, with the project, the Git changes, the language server and the encoding too.")
+(document-setting! 'status-line-position
+                   "Where each window's status line is: top, bottom, or auto, which is top for the nano style and bottom for the classic one.")
 (document-setting! 'workspace-line
                    "Whether the bar of workspaces is shown, once there are two or more, in a client that draws it. toggle-workspace-line turns it off or on.")
 (document-setting! 'workspace-label

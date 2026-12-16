@@ -130,6 +130,13 @@ keys = "wait:2500 ctrl-x 3 wait:800 i type(x) wait:2000"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "status-line-nano"
+about = "The usual status line, as N Λ N O Emacs has it, above each window's text: a badge for unsaved changes (**), read-only (RO) and neither (RW), the name in bold, the mode and branch, and line:column"
+fixture = "project"
+keys = "wait:2500 type(x) ctrl-x 2 ctrl-x o ctrl-x ctrl-f type(Cargo.toml) enter ctrl-x ctrl-q ctrl-x 3 ctrl-x o ctrl-x ctrl-f type(PLAN.md) enter wait:1200"
+appearances = ["dark", "light"]
+
+[[scenario]]
 name = "status-line-hidden"
 design = "Main.dc.html"
 about = "The splits without status lines: windows take the rows, stacked ones parted by a rule"
@@ -759,6 +766,14 @@ about = "TUI: the status line of Evil's insert state over a changed file with er
 fixture = "status-colours"
 size = "20x120"
 keys = "wait:2500 i type(x) wait:2000"
+
+[[scenario]]
+name = "tui-status-line-nano"
+kind = "tui"
+about = "TUI: the usual status line above each window's text: a modified buffer and a read-only one, each with its mode and branch"
+fixture = "project"
+size = "20x120"
+keys = "wait:2500 type(x) C-x 2 C-x o C-x C-f type(Cargo.toml) RET C-x C-q wait:1200"
 
 [[scenario]]
 name = "tui-eval-history"

@@ -1,24 +1,58 @@
 # The status line
 
-Each window has a line under its text. It is made of **segments**, some at the left end
-and the rest at the right:
+Each window has a status line. As it comes it is a quiet bar above the text, as
+[N Λ N O Emacs](https://github.com/rougier/nano-emacs) has it:
 
-| Segment | End | Priority | Reads |
-|---|---|---|---|
-| `state` | left | 1 | The editing state, such as `NORMAL` with [Evil](evil.md) |
-| `buffer` | left | 1 | The buffer's name, and `●` if it has unsaved changes |
-| `project` | left | 4 | The [project](projects.md) you are in |
-| `position` | right | 2 | The cursor's line and column, and how many selections there are if more than one |
-| `diagnostics` | right | 3 | The errors (`✖ 1`) and warnings (`▲ 2`) [language servers](language-servers.md) report |
-| `modes` | right | 6 | The [modes](modes.md) that are on, less one `state` already names |
-| `server` | right | 7 | The buffer's language server, and how many more it has |
-| `tasks` | right | 7 | The task running, or how many are, while any is |
-| `progress` | right | 9 | What a [language server](language-servers.md) is busy with, while it says it is |
-| `encoding` | right | 8 | How the file is written: its charset, `BOM` if it has a byte order mark and its line breaks, such as `UTF-8 LF` or `Latin-1 CRLF` |
+```text
+ RW  README.org (Org, #master)                                              1:0
+```
 
-The window draws the Git branch and the diagnostics as labels. On the line of the window
-with the keyboard the editing state, the counts of errors and warnings and those of changed
-lines have [colours](#colours-and-hiding).
+The badge reads `**` while there are changes to save, else `RO` for a buffer you may not
+change, else `RW`. After the buffer's name come its major mode and Git branch, and at the
+far end the cursor's line, counted from 1, and column, counted from 0 as Emacs counts it.
+
+The line is made of **segments**, some at the left end and the rest at the right:
+
+| Segment | End | Priority | Style | Reads |
+|---|---|---|---|---|
+| `badge` | left | 1 | nano | `RW`, `RO` or `**` |
+| `state` | left | 1 | both | The editing state, such as `NORMAL` with [Evil](evil.md) |
+| `buffer` | left | 1 | both | The buffer's name; in the classic style `●` too if it has unsaved changes |
+| `context` | left | 4 | nano | The major mode and branch, such as `(Org, #master)` |
+| `git` | left | 3 | classic | The branch, and how many lines differ from the last commit |
+| `project` | left | 4 | classic | The [project](projects.md) you are in |
+| `position` | right | 2 | both | The cursor's line and column, and how many selections there are if more than one |
+| `diagnostics` | right | 3 | both | The errors (`✖ 1`) and warnings (`▲ 2`) [language servers](language-servers.md) report |
+| `modes` | right | 6 | classic | The [modes](modes.md) that are on, less one `state` already names |
+| `server` | right | 7 | classic | The buffer's language server, and how many more it has |
+| `tasks` | right | 7 | both | The task running, or how many are, while any is |
+| `progress` | right | 9 | both | What a [language server](language-servers.md) is busy with, while it says it is |
+| `encoding` | right | 8 | classic | How the file is written: its charset, `BOM` if it has a byte order mark and its line breaks, such as `UTF-8 LF` or `Latin-1 CRLF` |
+
+A terminal's `modes` say whether it still runs, in either style. A segment of your own
+stands in both styles, and so does one of Vyne's that you declare again.
+
+## The classic style, and where the line stands
+
+For the line under the text with the project, the Git changes, the language server and
+the encoding on it:
+
+```scheme
+(set-setting! 'status-line-style 'classic)
+```
+
+`status-line-style` is `'nano` or `'classic`. Where the line stands is
+`status-line-position`: `'top`, `'bottom`, or `'auto`, which is how it starts and means
+the top for the nano style and the bottom for the classic one. A window with [tabs](tabs.md)
+has them above its status line.
+
+```scheme
+(set-setting! 'status-line-position 'bottom)
+```
+
+In the classic style the window draws the Git branch and the diagnostics as labels. On the
+line of the window with the keyboard the editing state, the counts of errors and warnings
+and those of changed lines have [colours](#colours-and-hiding).
 
 Where a window is too narrow for all of them, the segment with the **highest** priority
 number is shortened with `…`, or left out once there would be little of it, and then the
@@ -124,6 +158,9 @@ These faces colour the line. What a theme or `set-face!` leaves out stays as usu
 | Face | Colours |
 |---|---|
 | `status-line` | The line of the window with the keyboard, its background and text |
+| `status-badge`, `status-badge-modified`, `status-badge-read-only` | The nano style's badge as it reads `RW`, `**` and `RO` |
+| `status-name` | The buffer's name in the nano style |
+| `status-branch` | The branch in the nano style's `context` |
 | `status-line-inactive` | The others'. Without a background of its own it takes that of `status-line` |
 | `status-NAME` | The segment of that name, such as `status-project` or one of your own, on whichever line it is |
 | `status-state-WORD` | The editing state while it reads that word, in lower case, such as `status-state-insert` |
@@ -133,6 +170,7 @@ These faces colour the line. What a theme or `set-face!` leaves out stays as usu
 (set-face! 'status-line-inactive 'background "#222833")
 (set-face! 'status-project 'foreground "#c7a0ff" 'italic)
 (set-face! 'status-state-insert 'foreground "#0f1115" 'background "#74b8ff")
+(set-face! 'status-badge 'foreground "#ffffff" 'background "#673ab7")
 ```
 
 Left alone, the line is in these faces of the [theme](themes.md):
@@ -144,7 +182,10 @@ Left alone, the line is in these faces of the [theme](themes.md):
 | `VISUAL` | `keyword`, bold |
 | `DEBUG` | `warning`, bold |
 | Any other editing state | `muted`, bold |
-| `●` for unsaved changes | `warning` |
+| The nano style's bar | `raised` behind it |
+| Its badge | `status-badge` and the two like it |
+| Its buffer's name and branch | `status-name`, bold, and `status-branch`, muted |
+| `●` for unsaved changes, in the classic style | `warning` |
 | Errors and warnings | `error` and `warning` |
 | Lines added, changed and removed | `git-added`, `git-changed` and `git-removed` |
 | Agents that need you | `warning` |
@@ -203,8 +244,9 @@ bar](workspaces.md) at the top.
 
 The [terminal client](terminal.md) draws the same three lines from the same segments:
 
-- **Status line.** One row under each window, in the faces `status-line` and
-  `status-line-inactive` (the theme's surface colour if they set none). Segments are
+- **Status line.** One row above or under each window, as `status-line-position` says,
+  in the faces `status-line` and `status-line-inactive` (the theme's `raised` colour in
+  the nano style and `surface` in the classic one, if they set none). Segments are
   cut at the row's end by priority, as in the window.
 - **Tab line.** Two rows: the tabs, then a rule. A tab shows its label, then `×` to close it
   (`●` instead when modified). The active tab is in `tab-current`, or

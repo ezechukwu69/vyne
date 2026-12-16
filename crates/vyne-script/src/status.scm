@@ -5,7 +5,7 @@
 (%document! "define-status-segment!"
             "status"
             "name side priority . procedure"
-            "Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. The text is a string, or a list of spans, each a list of a string and, if it has a colour of its own, the name of a face. The whole segment is in the face status- and its name, such as status-project, if there is one. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; \"buffer\", \"position\", \"modes\", \"progress\" and \"encoding\" are written by Vyne while nothing else is."
+            "Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. The text is a string, or a list of spans, each a list of a string and, if it has a colour of its own, the name of a face. The whole segment is in the face status- and its name, such as status-project, if there is one. It is run beside typing, as the hook status-hook, when the text changes, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; \"badge\", \"buffer\", \"context\", \"position\", \"modes\", \"progress\" and \"encoding\" are written by Vyne while nothing else is."
             "(define-status-segment! \"lines\" 'right 5\n  (lambda (cx) (string-append (number->string (line-count cx)) \" lines\")))")
 
 (define (define-status-segment! name side priority . procedure)
@@ -88,13 +88,21 @@
              (lambda (cx)
                (set-segment! cx "tab-label" (%segment-text "tab-label" procedure cx)))))
 
+;; The nano style's badge: RW, RO or ** for unsaved changes. Vyne writes it, as it does the
+;; context below.
+(define-status-segment! "badge" 'left 1)
+(%segment-only! "badge" "nano")
 ;; Reads the editing-state setting, which Evil sets for its states' modes.
 (define-status-segment! "state" 'left 1)
 (define-status-segment! "buffer" 'left 1)
+;; The nano style's "(Rust, #main)": the major mode and the Git branch.
+(define-status-segment! "context" 'left 4)
+(%segment-only! "context" "nano")
 (define-status-segment! "project" 'left 4
   (lambda (cx)
     (define root (current-project cx))
     (and root (project-name root))))
+(%segment-only! "project" "classic")
 (define-status-segment! "position" 'right 2)
 (define-status-segment! "diagnostics" 'right 3
   (lambda (cx)
@@ -109,6 +117,7 @@
       [(or errors warnings) (list (or errors warnings))]
       [else #f])))
 (define-status-segment! "modes" 'right 6)
+(%segment-only! "modes" "classic")
 (define-status-segment! "server" 'right 7
   (lambda (cx)
     (define names (buffer-language-servers cx))
@@ -116,6 +125,7 @@
       [(null? names) #f]
       [(null? (cdr names)) (car names)]
       [else (string-append (car names) " +" (number->string (length (cdr names))))])))
+(%segment-only! "server" "classic")
 (define-status-segment! "tasks" 'right 7
   (lambda (cx)
     (define tasks (running-tasks))
@@ -125,6 +135,7 @@
       [else (string-append (number->string (length tasks)) " tasks…")])))
 (define-status-segment! "progress" 'right 9)
 (define-status-segment! "encoding" 'right 8)
+(%segment-only! "encoding" "classic")
 
 ;;; The row of keys at the foot of the frame (set-key-row!), for views that have no mode
 ;;; of their own to set it: each is found by its buffer's name or a test of the buffer.

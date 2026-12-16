@@ -1964,6 +1964,12 @@
             "Declare a segment of the \"status\", \"tab\" or \"workspace\" line, at the right end if right is #t."
             "(lambda () (%declare-segment! \"words\" \"status\" #t 5))")
 
+(%document! "%segment-only!"
+            "internal"
+            "name style"
+            "Keep one of Vyne's own segments to the status line of one style, \"nano\" or \"classic\". A segment a script declares stands in both."
+            "(lambda () (%segment-only! \"project\" \"classic\"))")
+
 (%document! "%define-segment!"
             "internal"
             "function line name side priority procedure"
