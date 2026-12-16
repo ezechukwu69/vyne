@@ -252,19 +252,22 @@ pub(super) fn identity_of(name: &Name) -> Option<String> {
         .map(|h| h.identity)
 }
 
-/// The remote name that a place typed as `ssh:user@host[:port]`, `remote:NAME[:path]`, or a
-/// file prompt's `/ssh:user@host` (no path yet) stands for; `None` for any other text,
-/// which is a name of its own. `ssh:` with no port takes the one remembered for that
-/// user and host. A `remote:` name that is not kept is an error.
-/// Whether text typed in a prompt names a machine, as `ssh:user@host` or `remote:NAME`:
-/// a prompt of a fixed list takes it, though nothing listed matches.
-pub fn is_place(text: &str) -> bool {
+/// Whether the prompt of a command takes text typed as `ssh:user@host` or `remote:NAME`
+/// though nothing it lists matches: only those that open what is typed, not every list.
+pub fn takes_place(command: &str, text: &str) -> bool {
     let text = text.trim();
-    ["ssh:", "remote:", "/remote:"]
+    matches!(
+        command,
+        "execute-extended-command" | "project-switch-project"
+    ) && ["ssh:", "remote:", "/remote:"]
         .iter()
         .any(|form| text.starts_with(form))
 }
 
+/// The remote name that a place typed as `ssh:user@host[:port]`, `remote:NAME[:path]`, or a
+/// file prompt's `/ssh:user@host` (no path yet) stands for; `None` for any other text,
+/// which is a name of its own. `ssh:` with no port takes the one remembered for that
+/// user and host. A `remote:` name that is not kept is an error.
 pub fn target(text: &str) -> Result<Option<String>, String> {
     let text = text.trim();
     if let Some(rest) = text
@@ -450,6 +453,14 @@ mod tests {
         std::fs::write(&public, "ssh-ed25519 AAAA not a key").unwrap();
         assert!(remember(&quick, &text(&public)).is_err(), "a public key");
         assert!(remove("/ssh:me@box:").unwrap());
+    }
+
+    #[test]
+    fn only_prompts_that_open_a_place_take_one_typed() {
+        assert!(takes_place("execute-extended-command", "ssh:me@192.0.2.7"));
+        assert!(takes_place("project-switch-project", " remote:work"));
+        assert!(!takes_place("execute-extended-command", "sshx"));
+        assert!(!takes_place("load-theme", "ssh:me@192.0.2.7"));
     }
 
     #[test]

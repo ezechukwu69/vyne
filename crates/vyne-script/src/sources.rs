@@ -234,6 +234,7 @@ pub(crate) fn rust_file(name: &str) -> Option<&'static str> {
         "monitor.rs" => Some(include_str!("monitor.rs")),
         "acp.rs" => Some(include_str!("acp.rs")),
         "terminals.rs" => Some(include_str!("terminals.rs")),
+        "remote_hosts.rs" => Some(include_str!("remote_hosts.rs")),
         _ => None,
     }
 }
