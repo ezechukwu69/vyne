@@ -200,7 +200,10 @@ pub fn machines() -> Vec<String> {
     let status = repository::run(status, MOST, Duration::from_secs(2)).unwrap_or_default();
     let mut found = offered(&text(".ssh/config"), &status, &text(".config/gh/hosts.yml"));
     let kept = vyne_core::remote::hosts::hosts().into_iter();
-    found.extend(kept.filter(|h| !h.name.is_empty()).map(|h| h.place()[1..].to_owned()));
+    found.extend(
+        kept.filter(|h| !h.name.is_empty())
+            .map(|h| h.place()[1..].to_owned()),
+    );
     found.sort();
     found.dedup();
     found

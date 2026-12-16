@@ -82,7 +82,11 @@ pub fn hosts() -> Vec<Host> {
     let Some(path) = file() else {
         return Vec::new();
     };
-    held(&mut HOSTS.lock().unwrap_or_else(PoisonError::into_inner), &path).clone()
+    held(
+        &mut HOSTS.lock().unwrap_or_else(PoisonError::into_inner),
+        &path,
+    )
+    .clone()
 }
 
 /// Changes the hosts and keeps them, all under one lock, so that two changes at once
@@ -119,7 +123,10 @@ fn identity(text: &str) -> Result<String, String> {
     }
     // Picked from ~/.ssh beside the private key, the likeliest wrong answer.
     if path.extension().is_some_and(|e| e == "pub") {
-        return Err(format!("{} is a public key: give the private key beside it", path.display()));
+        return Err(format!(
+            "{} is a public key: give the private key beside it",
+            path.display()
+        ));
     }
     path.into_os_string()
         .into_string()
@@ -339,8 +346,7 @@ mod tests {
     fn state() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
-            let directory =
-                std::env::temp_dir().join(format!("vyne-hosts-{}", std::process::id()));
+            let directory = std::env::temp_dir().join(format!("vyne-hosts-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&directory);
             crate::keep_state_in(directory);
         });
@@ -354,13 +360,19 @@ mod tests {
     fn places_typed_become_remote_names() {
         state();
         let of = |typed| target(typed).unwrap();
-        assert_eq!(of("ssh:root@1.2.3.4"), Some("/ssh:root@1.2.3.4:".to_owned()));
+        assert_eq!(
+            of("ssh:root@1.2.3.4"),
+            Some("/ssh:root@1.2.3.4:".to_owned())
+        );
         assert_eq!(
             of("ssh:root@1.2.3.4:2222"),
             Some("/ssh:root@1.2.3.4#2222:".to_owned())
         );
         assert_eq!(of("ssh:box:/etc"), Some("/ssh:box:/etc".to_owned()));
-        assert_eq!(of("/ssh:root@1.2.3.4"), Some("/ssh:root@1.2.3.4:".to_owned()));
+        assert_eq!(
+            of("/ssh:root@1.2.3.4"),
+            Some("/ssh:root@1.2.3.4:".to_owned())
+        );
         // A name with its path is a name already: `22` is a file in the home there.
         assert_eq!(of("/ssh:host:22"), None);
         assert_eq!(of("/home/me/file"), None);

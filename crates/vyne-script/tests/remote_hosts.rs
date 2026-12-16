@@ -26,7 +26,12 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
     s.asked.clear();
     s.run("M-x s s h : m e @ 1 9 2 . 0 . 2 . 4 5 : 2 2 2 2 RET");
     let heard = s.heard();
-    assert_eq!(opened(&s).as_deref(), Some("/ssh:me@192.0.2.45#2222:"), "{:?} {heard:?}", s.asked);
+    assert_eq!(
+        opened(&s).as_deref(),
+        Some("/ssh:me@192.0.2.45#2222:"),
+        "{:?} {heard:?}",
+        s.asked
+    );
 
     // A file prompt makes /ssh:user@host of ssh: typed: the home there, not a local file.
     s.run("C-x C-f C-a C-k");
@@ -91,5 +96,6 @@ fn a_login_that_wants_a_key_asks_for_it_keeps_it_and_opens_again() {
             .any(|h| h.host == "192.0.2.46" && h.identity == key.to_string_lossy()),
         "{kept:?}"
     );
-    s.eval(r#"(remote-host-remove! "/ssh:ada@192.0.2.46:")"#).unwrap();
+    s.eval(r#"(remote-host-remove! "/ssh:ada@192.0.2.46:")"#)
+        .unwrap();
 }

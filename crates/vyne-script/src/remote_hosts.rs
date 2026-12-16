@@ -61,7 +61,10 @@ pub fn remote_host_remove(key: String) -> Result<bool, String> {
 pub fn remote_key_wanted() -> Option<Vec<String>> {
     let name = hosts::key_wanted()?;
     let folder = std::env::var("HOME").map_or("/".to_owned(), |home| format!("{home}/.ssh/"));
-    Some(vec![name.at(&name.path).to_string_lossy().into_owned(), folder])
+    Some(vec![
+        name.at(&name.path).to_string_lossy().into_owned(),
+        folder,
+    ])
 }
 
 /// Keeps a key file for the machine of a remote name. Returns its whole path.
