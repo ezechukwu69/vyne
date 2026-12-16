@@ -187,8 +187,12 @@
     (if chosen
         (unless (%open-place-typed! cx chosen)
           (%open-place-typed! cx (string-append "ssh:" chosen)))
-        (prompt! cx "Connect to: " "remote-connect"
-                 (append (%remote-candidates) (%remote-remembered))))))
+        (begin
+          (prompt! cx "Connect to: " "remote-connect"
+                   (append (%remote-candidates) (%remote-remembered)))
+          ;; What is typed is what RET connects to, until a host listed is moved to: typed
+          ;; ssh:root@1.2.3.4 is not the ssh:root@1.2.3.40 it would match.
+          (%prompt-suggest! cx)))))
 
 (define-command "remote-key-ask" "files"
   "Ask for the key file of a machine whose ssh login was refused for want of one, keep its path for that machine, and open again what was being opened. Vyne runs it when a login is refused so."

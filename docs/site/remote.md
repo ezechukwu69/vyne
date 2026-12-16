@@ -27,8 +27,9 @@ ssh:root@192.0.2.7:2222
 remote:work
 ```
 
-`ssh:user@host:PORT` is this short form's way to give a port; in a full name, as above,
-the port follows `#`. `M-x remote-connect` asks for the same, offering the hosts kept.
+`ssh:user@host:PORT` is this short form's way to give a port in `M-x`, `C-x p p` and
+`M-x remote-connect`. In `C-x C-f`, as in a full name, the port follows `#`:
+`ssh:root@192.0.2.7#2222`. `M-x remote-connect` asks for the same, offering the hosts kept.
 
 ### A key file
 

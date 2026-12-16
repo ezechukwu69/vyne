@@ -444,8 +444,9 @@ pub fn open(name: &Name, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         Ok(())
     } else {
         let said = std::fs::read_to_string(&log.0).unwrap_or_default();
-        // A key it wants and was not given is asked for in the editor, and kept.
-        if name.method == "ssh" && hosts::wants_key(&said) && hosts::identity_of(name).is_none() {
+        // A key it wants and was not given, or one kept that it refused, is asked for in
+        // the editor, and kept in place of the old.
+        if name.method == "ssh" && hosts::wants_key(&said) {
             hosts::want_key(name);
             return Err(format!("{}; give its key file", explain(&name.host, &said)));
         }

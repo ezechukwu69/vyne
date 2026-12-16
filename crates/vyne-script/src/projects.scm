@@ -589,12 +589,15 @@
        (define known (known-projects))
        (if (null? known)
            (%ask-another-project cx)
-           (prompt-with-data!
-            cx "Switch to project: " "project-switch-project"
-            (append (%known-candidates known)
-                    (%remote-candidates)
-                    (list (list %another-project "give its path")))
-            (list "project")))]
+           (begin
+             (prompt-with-data!
+              cx "Switch to project: " "project-switch-project"
+              (append (%known-candidates known)
+                      (%remote-candidates)
+                      (list (list %another-project "give its path")))
+              (list "project"))
+             ;; ssh:user@host is typed, not chosen.
+             (accept-any-input! cx)))]
       [(equal? chosen %another-project) (%ask-another-project cx)]
       ;; A machine, typed as ssh:user@host or chosen as remote:NAME: its home there.
       [(and (equal? (car data) "project") (%open-place-typed! cx chosen)) #t]

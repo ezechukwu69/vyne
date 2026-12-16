@@ -62,30 +62,36 @@ fn file() -> Option<PathBuf> {
     crate::state_directory().map(|directory| directory.join(FILE))
 }
 
+/// The hosts held for `path`, read from it unless they are held already.
+fn held<'a>(held: &'a mut Option<(PathBuf, Vec<Host>)>, path: &PathBuf) -> &'a mut Vec<Host> {
+    if held.as_ref().is_none_or(|(from, _)| from != path) {
+        // A file that cannot be read is no hosts; it is not written over until a change.
+        let hosts: Vec<Host> = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let hosts = hosts.into_iter().filter(|h| check(h).is_ok()).collect();
+        *held = Some((path.clone(), hosts));
+    }
+    &mut held.as_mut().expect("just filled").1
+}
+
 /// The hosts kept, in the order they were added.
 #[must_use]
 pub fn hosts() -> Vec<Host> {
     let Some(path) = file() else {
         return Vec::new();
     };
-    let mut held = HOSTS.lock().unwrap_or_else(PoisonError::into_inner);
-    match held.as_ref() {
-        Some((from, hosts)) if *from == path => hosts.clone(),
-        _ => {
-            // A file that cannot be read is no hosts; it is not written over until a change.
-            let hosts: Vec<Host> = std::fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default();
-            let hosts: Vec<Host> = hosts.into_iter().filter(|h| check(h).is_ok()).collect();
-            *held = Some((path, hosts.clone()));
-            hosts
-        }
-    }
+    held(&mut HOSTS.lock().unwrap_or_else(PoisonError::into_inner), &path).clone()
 }
 
-fn write(hosts: Vec<Host>) -> Result<(), String> {
+/// Changes the hosts and keeps them, all under one lock, so that two changes at once
+/// lose neither. Nothing is written if `edit` fails.
+fn change<T>(edit: impl FnOnce(&mut Vec<Host>) -> Result<T, String>) -> Result<T, String> {
     let path = file().ok_or("there is no state directory to keep hosts in")?;
+    let mut lock = HOSTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut hosts = held(&mut lock, &path).clone();
+    let out = edit(&mut hosts)?;
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     }
@@ -94,8 +100,8 @@ fn write(hosts: Vec<Host>) -> Result<(), String> {
     let new = path.with_extension("json.new");
     std::fs::write(&new, text).map_err(|e| format!("cannot keep the hosts: {e}"))?;
     std::fs::rename(&new, &path).map_err(|e| format!("cannot keep the hosts: {e}"))?;
-    *HOSTS.lock().unwrap_or_else(PoisonError::into_inner) = Some((path, hosts));
-    Ok(())
+    *lock = Some((path, hosts));
+    Ok(out)
 }
 
 /// The key file as a whole path, `~/` taken from the home directory, if it is a file.
@@ -110,6 +116,10 @@ fn identity(text: &str) -> Result<String, String> {
     }
     if !path.is_file() {
         return Err(format!("there is no key file at {}", path.display()));
+    }
+    // Picked from ~/.ssh beside the private key, the likeliest wrong answer.
+    if path.extension().is_some_and(|e| e == "pub") {
+        return Err(format!("{} is a public key: give the private key beside it", path.display()));
     }
     path.into_os_string()
         .into_string()
@@ -161,28 +171,28 @@ pub fn save(key: &str, mut host: Host) -> Result<Host, String> {
     } else {
         host.identity = identity(&host.identity)?;
     }
-    let mut hosts = hosts();
-    if hosts.iter().any(|h| h.name == host.name && h.key() != key) {
-        return Err(format!("there is already a host named {}", host.name));
-    }
-    match hosts.iter().position(|h| h.key() == key) {
-        Some(at) => hosts[at] = host.clone(),
-        None => hosts.push(host.clone()),
-    }
-    write(hosts)?;
-    Ok(host)
+    change(|hosts| {
+        if hosts.iter().any(|h| h.name == host.name && h.key() != key) {
+            return Err(format!("there is already a host named {}", host.name));
+        }
+        match hosts.iter().position(|h| h.key() == key) {
+            Some(at) => hosts[at] = host.clone(),
+            None => hosts.push(host.clone()),
+        }
+        Ok(host)
+    })
 }
 
 /// Forgets the host kept under `key`. Whether there was one.
 pub fn remove(key: &str) -> Result<bool, String> {
-    let mut hosts = hosts();
-    let before = hosts.len();
-    hosts.retain(|h| h.key() != key);
-    if hosts.len() == before {
+    if !hosts().iter().any(|h| h.key() == key) {
         return Ok(false);
     }
-    write(hosts)?;
-    Ok(true)
+    change(|hosts| {
+        let before = hosts.len();
+        hosts.retain(|h| h.key() != key);
+        Ok(hosts.len() < before)
+    })
 }
 
 /// The machine of a remote name, without the path.
@@ -199,26 +209,26 @@ fn place_of(name: &Name) -> String {
 pub fn remember(name: &Name, key_file: &str) -> Result<String, String> {
     let path = identity(key_file)?;
     let place = place_of(name);
-    let mut hosts = hosts();
-    let mut found = false;
-    for host in hosts.iter_mut().filter(|h| h.place() == place) {
-        host.identity.clone_from(&path);
-        found = true;
-    }
-    if !found {
-        let host = Host {
-            method: name.method.clone(),
-            host: name.host.clone(),
-            user: name.user.clone().unwrap_or_default(),
-            port: name.port,
-            identity: path.clone(),
-            ..Host::default()
-        };
-        check(&host)?;
-        hosts.push(host);
-    }
-    write(hosts)?;
-    Ok(path)
+    change(|hosts| {
+        let mut found = false;
+        for host in hosts.iter_mut().filter(|h| h.place() == place) {
+            host.identity.clone_from(&path);
+            found = true;
+        }
+        if !found {
+            let host = Host {
+                method: name.method.clone(),
+                host: name.host.clone(),
+                user: name.user.clone().unwrap_or_default(),
+                port: name.port,
+                identity: path.clone(),
+                ..Host::default()
+            };
+            check(&host)?;
+            hosts.push(host);
+        }
+        Ok(path)
+    })
 }
 
 /// The key file kept for the machine of a remote name, if any. Only for ssh: `tailscale
@@ -415,6 +425,9 @@ mod tests {
         remember(&quick, &text(&key)).unwrap();
         assert_eq!(identity_of(&quick), Some(text(&key)));
         assert!(remember(&quick, "/no/such/key").is_err());
+        let public = key.with_extension("pub");
+        std::fs::write(&public, "ssh-ed25519 AAAA not a key").unwrap();
+        assert!(remember(&quick, &text(&public)).is_err(), "a public key");
         assert!(remove("/ssh:me@box:").unwrap());
     }
 

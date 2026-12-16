@@ -20,11 +20,11 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
     s.eval(r#"(remote-host-save! "" "rh-test" "ssh" "root" "192.0.2.44" "2200" "")"#)
         .unwrap();
     s.asked.clear();
-    s.run("M-x r e m o t e : r h - t e s t M-RET");
+    s.run("M-x r e m o t e : r h - t e s t RET");
     assert_eq!(opened(&s).as_deref(), Some("/ssh:root@192.0.2.44#2200:"));
 
     s.asked.clear();
-    s.run("M-x s s h : m e @ 1 9 2 . 0 . 2 . 4 5 : 2 2 2 2 M-RET");
+    s.run("M-x s s h : m e @ 1 9 2 . 0 . 2 . 4 5 : 2 2 2 2 RET");
     let heard = s.heard();
     assert_eq!(opened(&s).as_deref(), Some("/ssh:me@192.0.2.45#2222:"), "{:?} {heard:?}", s.asked);
 
@@ -40,9 +40,30 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
     // A host that is not kept is said, and nothing is opened.
     s.asked.clear();
     s.heard();
-    s.run("M-x r e m o t e : n o p e M-RET");
+    s.run("M-x r e m o t e : n o p e RET");
     assert_eq!(opened(&s), None);
     said(&mut s, "no remote host named");
+
+    // M-x remote-connect takes what is typed, a bare host as ssh:host.
+    s.asked.clear();
+    s.run("M-x r e m o t e - c o n n e c t RET s s h : m e @ 1 9 2 . 0 . 2 . 4 9 : 2 2 0 0 RET");
+    assert_eq!(opened(&s).as_deref(), Some("/ssh:me@192.0.2.49#2200:"));
+    s.asked.clear();
+    s.run("M-x r e m o t e - c o n n e c t RET b o x RET");
+    assert_eq!(opened(&s).as_deref(), Some("/ssh:box:"));
+
+    // The project switcher, with a project known, takes a machine typed.
+    let root = std::env::temp_dir().join(format!("vyne-rh-project-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("state")).unwrap();
+    s.eval(&format!(
+        "(begin (set-setting! 'project-state-directory \"{}\") (remember-project! \"{}\"))",
+        root.join("state").display(),
+        root.display()
+    ))
+    .unwrap();
+    s.asked.clear();
+    s.run("C-x p p s s h : m e @ 1 9 2 . 0 . 2 . 4 8 RET");
+    assert_eq!(opened(&s).as_deref(), Some("/ssh:me@192.0.2.48:"));
 
     s.eval(r#"(remote-host-remove! "rh-test")"#).unwrap();
 }
