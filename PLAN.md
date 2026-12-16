@@ -3292,6 +3292,12 @@ destroy a file; credentials must not leak; some features expect a local filesyst
       for the key file and keeps its path, with the port, in `remote-hosts.json`; `M-x
       remote-hosts` adds, changes and removes named hosts over ssh or `tailscale ssh`;
       not tried against a real host, as there is no sshd here)
+- [x] A workspace for each machine and each project chosen, and agents that run on the
+      machine a project is on (asked for by the owner on 2026-12-16) (done: connecting
+      goes to the machine's workspace, named after the host kept or `user@host`;
+      `C-x p p` runs what is chosen in the project's workspace, as `C-x t P` does; in
+      a project on another machine a terminal agent runs there through Vyne's own
+      connection, with its port and key file, and an ACP agent is refused with a note)
 
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays

@@ -451,7 +451,7 @@ list that `C-x r l` shows.
 | `project-switch-buffer` | `C-x p b`, `SPC p b` | Show a buffer chosen from those of the current project. |
 | `project-dired` | `C-x p D` | List the root of the current project. |
 | `project-kill-buffers` | `C-x p k` | Close every buffer of the current project but those with unsaved changes, once you agree. |
-| `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it; ssh:user@host or remote:NAME opens the home on that machine. |
+| `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it, in the project's own workspace, made the first time; ssh:user@host or remote:NAME opens the home on that machine, in a workspace of that machine's. |
 | `project-add` | `C-x p a` | Make a directory a project, even one with no version control or marker in it, and keep it among those known. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |

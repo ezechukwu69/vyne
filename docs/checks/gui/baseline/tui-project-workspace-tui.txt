@@ -1,0 +1,36 @@
+  0 main   1 vyne
+ main.rs ×   vyne/ ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  /private/tmp/vgc/tui-project-workspace-tui/vyne/ (Dired)                                               1:0
+     1    /private/tmp/vgc/tui-project-workspace-tui/vyne/:
+     2    drwxr-xr-x         -  just now        .git
+     3    -rw-r--r--       7 B  just now        .gitignore
+     4    -rw-r--r--      59 B  just now        Cargo.toml
+     5    -rw-r--r--      77 B  just now        PLAN.md
+     6    drwxr-xr-x         -  just now        src
+     7
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

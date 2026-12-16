@@ -531,6 +531,39 @@ fn a_host_that_cannot_be_reached_is_said_in_the_picker() {
 }
 
 #[test]
+fn an_agent_in_a_project_on_another_machine_runs_there_in_a_terminal() {
+    let _turn = terminals_turn();
+    let mut s = Server::new();
+    // An ACP agent runs on this machine, so it is not started for a project there.
+    s.eval(
+        r#"(let ([state (%agent-begin! #f (hash 'agents (list (list "acp" "x (ACP)" "agent panel" #t "x" "x" "" #f)) 'agent 0
+                                              'project "/ssh:me@vyne-test.invalid:/srv/app/" 'prompt "" 'note "" 'worktree #f 'branch ""
+                                              'host "" 'hosts (list) 'folder "" 'clone #f 'carry #f))])
+             (unless (string-contains? (hash-ref state 'note) "runs in a terminal there") (error (hash-ref state 'note))))"#,
+    )
+    .unwrap();
+    // A terminal one is started in the project's folder, which runs it on that machine,
+    // though the program is not on this machine's PATH.
+    s.command(
+        "t-remote",
+        "C-c 1",
+        r#"(ui-open! cx "agent-picker" %agent-picker)
+           (ui-set-state! cx %agent-picker
+             (%agent-begin! cx (hash 'agents (list (list "terminal" "Claude Code (terminal)" "terminal" #f "claude" "Claude Code" "" #f)) 'agent 0
+                                     'project "/ssh:me@vyne-test.invalid:/srv/app/" 'prompt "" 'note ""
+                                     'worktree #f 'branch "" 'host "" 'hosts (list) 'folder "" 'clone #f 'carry #f)))"#,
+    );
+    s.run("C-c 1");
+    let heard = s.heard();
+    assert!(
+        heard
+            .iter()
+            .any(|said| said.contains("Started Claude Code on me@vyne-test.invalid in")),
+        "{heard:?}"
+    );
+}
+
+#[test]
 fn a_terminal_agent_a_task_readied_on_a_host_is_started_by_agent_started() {
     let _turn = terminals_turn();
     let mut s = Server::new();

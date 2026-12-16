@@ -500,6 +500,13 @@ def remote_hosts(base):
     return fx
 
 
+def project_known(base):
+    """The project, known to C-x p p."""
+    fx = project(base)
+    fx["init"] = f'(add-project! "{fx["cwd"]}")\n'
+    return fx
+
+
 def board_hosts(base):
     """A project the Board knows, and ssh hosts whose names are long, for the Board's Run on
     menu (never connected to)."""
@@ -657,7 +664,7 @@ def names(base):
 
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
-            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
+            "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,

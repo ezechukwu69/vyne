@@ -4,6 +4,22 @@
 use crate::common::*;
 use vyne_core::*;
 
+/// The name and directory of the workspace the session is on, and how many there are.
+fn workspace(s: &Server) -> (String, String, usize) {
+    let here = s.editor.workspace_of(A);
+    let spaces = s.editor.workspaces();
+    let space = spaces.iter().find(|space| Some(space.id) == here).unwrap();
+    let directory = space
+        .directory
+        .as_ref()
+        .map(|d| d.to_string_lossy().into_owned());
+    (
+        space.name.clone(),
+        directory.unwrap_or_default(),
+        spaces.len(),
+    )
+}
+
 /// The path that opening asked the server to read or list, if it did.
 fn opened(s: &Server) -> Option<String> {
     s.asked.iter().rev().find_map(|effect| match effect {
@@ -22,6 +38,12 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
     s.asked.clear();
     s.run("M-x r e m o t e : r h - t e s t RET");
     assert_eq!(opened(&s).as_deref(), Some("/ssh:root@192.0.2.44#2200:"));
+    // In a workspace of that machine's, named after the host kept.
+    let (name, directory, count) = workspace(&s);
+    assert_eq!(
+        (name.as_str(), directory.as_str()),
+        ("rh-test", "/ssh:root@192.0.2.44#2200:")
+    );
 
     s.asked.clear();
     s.run("M-x s s h : m e @ 1 9 2 . 0 . 2 . 4 5 : 2 2 2 2 RET");
@@ -32,6 +54,10 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
         "{:?} {heard:?}",
         s.asked
     );
+    assert_eq!(workspace(&s).0, "me@192.0.2.45");
+    // Connecting again goes back to the machine's workspace, making none.
+    s.run("M-x r e m o t e : r h - t e s t RET");
+    assert_eq!(workspace(&s), (name, directory, count + 1));
 
     // A file prompt makes /ssh:user@host of ssh: typed: the home there, not a local file.
     s.run("C-x C-f C-a C-k");
@@ -69,6 +95,22 @@ fn a_host_kept_and_ssh_typed_open_the_home_there() {
     s.asked.clear();
     s.run("C-x p p s s h : m e @ 1 9 2 . 0 . 2 . 4 8 RET");
     assert_eq!(opened(&s).as_deref(), Some("/ssh:me@192.0.2.48:"));
+
+    // A project chosen there is worked on in its own workspace.
+    s.eval(&format!("(add-project! \"{}\")", root.display()))
+        .unwrap();
+    let project = format!("vyne-rh-project-{}", std::process::id());
+    s.run("C-x p p");
+    for c in project.chars() {
+        s.run(&c.to_string());
+    }
+    s.run("RET d i r e d RET");
+    let (name, directory, _) = workspace(&s);
+    assert_eq!(name, project);
+    assert!(
+        directory.trim_end_matches('/').ends_with(&project),
+        "{directory}"
+    );
 
     s.eval(r#"(remote-host-remove! "rh-test")"#).unwrap();
 }

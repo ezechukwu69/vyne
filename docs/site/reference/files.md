@@ -254,6 +254,20 @@ Example:
 (remote-key-wanted)
 ```
 
+## `remote-machine`
+
+```scheme
+(remote-machine place)
+```
+
+Return the machine a place is on, when it is another reached over ssh or tailscale ssh, as a list of its home there (/ssh:user@host#port:) and what its workspace is called: the name of the host kept for it, else user@host. Return #f for a place on this machine or of GitHub or GitLab. Nothing is connected.
+
+Example:
+
+```scheme
+(remote-machine "/ssh:root@192.0.2.7#2222:/srv/app/")
+```
+
 ## `remote-saved-hosts`
 
 ```scheme

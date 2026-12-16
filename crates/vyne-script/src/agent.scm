@@ -1480,7 +1480,12 @@
   (cond
     [(null? agents) (hash-insert state 'note "No agent is set up.")]
     [(equal? (hash-ref state 'project) "") (hash-insert state 'note "Say which project the agent works in.")]
-    [(and (equal? (%agent-host state) "") (not (list-ref (list-ref agents (hash-ref state 'agent)) 3)))
+    ;; A project on another machine is worked on there, by a terminal agent run in it.
+    [(and (remote-machine (hash-ref state 'project))
+          (not (equal? (car (list-ref agents (hash-ref state 'agent))) "terminal")))
+     (hash-insert state 'note "In a project on another machine an agent runs in a terminal there: choose one that does.")]
+    [(and (equal? (%agent-host state) "") (not (remote-machine (hash-ref state 'project)))
+          (not (list-ref (list-ref agents (hash-ref state 'agent)) 3)))
      (hash-insert state 'note "That program is not on the PATH, so it cannot start.")]
     [(and (hash-ref state 'worktree) (equal? (trim (hash-ref state 'branch)) ""))
      (hash-insert state 'note "Name the branch of the new worktree.")]
@@ -1517,7 +1522,7 @@
            (let ([started (%agent-terminals-start! cx)])
              (when (pair? started)
                (display-buffer cx (car (reverse started)))
-               (message! cx (string-append "Started " name " in " (car (reverse started)) "; it reports to the Board"))))
+               (message! cx (%agent-started-text name (car (reverse started)) dir))))
            state))]
        [else
         (ui-task! cx %agent-picker "agent" "agent-started"
@@ -2232,7 +2237,16 @@
          (define started (%agent-terminals-start! cx))
          (when (pair? started)
            (display-buffer cx (car (reverse started)))
-           (message! cx (string-append "Started " (car agent) " in " (car (reverse started)) "; it reports to the Board"))))))))
+           (message! cx (%agent-started-text (car agent) (car (reverse started))
+                                             (or (current-project cx) (default-directory cx))))))))))
+
+;; What is said of a terminal agent started in a folder: one on another machine runs
+;; there, and reports to the Board only if Vyne is there for it.
+(define (%agent-started-text name tab dir)
+  (define machine (remote-machine dir))
+  (if machine
+      (string-append "Started " name " on " (cadr machine) " in " tab)
+      (string-append "Started " name " in " tab "; it reports to the Board")))
 
 (define-command "agent-terminal-start-queued" "agents"
   "Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last."

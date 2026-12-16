@@ -688,6 +688,9 @@ helpers! {
     crate::remote_hosts::remote_target => "remote-target", "files", "text",
         "Return the remote name that a place typed stands for: ssh:user@host, with :port or :path after it (a port given nowhere is the one remembered for that user and host); remote:NAME, a host kept, with :path after it if wanted; or /ssh:user@host as a file prompt makes it, with no path yet. Each is the home there unless a path is given. Return #f for any other text, which is a name already; an error if it names no machine or a host not kept. Nothing is connected.",
         "(remote-target \"ssh:root@192.0.2.7:2222\")";
+    crate::remote_hosts::remote_machine => "remote-machine", "files", "place",
+        "Return the machine a place is on, when it is another reached over ssh or tailscale ssh, as a list of its home there (/ssh:user@host#port:) and what its workspace is called: the name of the host kept for it, else user@host. Return #f for a place on this machine or of GitHub or GitLab. Nothing is connected.",
+        "(remote-machine \"/ssh:root@192.0.2.7#2222:/srv/app/\")";
     crate::remote_hosts::remote_saved_hosts => "remote-saved-hosts", "files", "",
         "Return the hosts kept, in the order they were added, each as a list of its key (its name, or for a key file remembered from a quick ssh: its place, /ssh:user@host#port:), name (\"\" for one remembered), transport (ssh or tailscale), user, host, port and key file, \"\" for those not set. They are kept in remote-hosts.json in the state directory, which holds no password or passphrase.",
         "(map cadr (remote-saved-hosts))";

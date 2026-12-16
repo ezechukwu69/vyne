@@ -193,7 +193,7 @@ command of these names that exists, so that it starts in the root: a terminal na
 status named `vc-dir`, `git-status` or `vc-status`. Until there is one, they say so.
 Choosing a project with `C-x p p` offers the same things (`run-command`, `compile`,
 `shell`, `search`, `vc-status`, `dired`, `kill-buffers`), and `define-project-command!`
-adds more.
+adds more. Each runs in the project's own [workspace](workspaces.md), made the first time.
 
 ## For scripts
 

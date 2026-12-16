@@ -380,8 +380,23 @@
                     (message! cx (if (error-object? failure) (error-object-message failure) (to-string failure)))
                     #t)
                   (remote-target text)))
-  (when (string? place) (open-file! cx place))
+  (when (string? place)
+    ;; Each machine has a workspace of its own, which what is opened there opens in.
+    (let ([machine (remote-machine place)])
+      (when machine (%workspace-for! cx (cadr machine) (car machine))))
+    (open-file! cx place))
   (if place #t #f))
+
+;; Goes to the workspace whose directory is root, or makes one of a name for it, once the
+;; command ends: what the command opens is opened there. #t when one was made.
+(define (%workspace-for! cx name root)
+  (define found
+    (filter (lambda (space) (equal? (workspace-directory cx space) root))
+            (workspace-names cx)))
+  (cond
+    [(null? found) (new-workspace! cx name root) #t]
+    [(equal? (car found) (workspace-name cx)) #f]
+    [else (switch-workspace! cx (car found)) #f]))
 
 ;; The hosts kept by name, as M-x and other prompts offer them: remote:NAME.
 (define (%remote-candidates)

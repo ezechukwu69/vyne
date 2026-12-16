@@ -31,6 +31,10 @@ remote:work
 `M-x remote-connect`. In `C-x C-f`, as in a full name, the port follows `#`:
 `ssh:root@192.0.2.7#2222`. `M-x remote-connect` asks for the same, offering the hosts kept.
 
+Each machine has a [workspace](workspaces.md) of its own, made the first time you connect,
+named after the host kept or else `user@host`, so what you open there is kept apart from
+your work here. Connecting again goes back to it.
+
 ### A key file
 
 If the machine refuses the login because it wants a key that ssh was not given, Vyne asks
@@ -106,6 +110,10 @@ From a buffer or a directory listing on another machine:
 - [Version control](vc.md) runs Git there: status, differences, history, staging and
   committing. Git there uses its own keys and helpers, and asks you nothing.
 - A [terminal](terminal.md) is a shell there.
+- An [agent](agent-panel.md) that runs in a terminal (`C-c a t`, or one chosen in
+  `C-c a s`) runs there, in the project's folder, when the project is there. It must be
+  installed there. An agent of the agent panel runs on this machine, so it is not started
+  for such a project.
 
 A command run there uses the connection that opening a file made. If it has closed, open
 or save a file on that machine to connect again.

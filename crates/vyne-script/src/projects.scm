@@ -579,7 +579,7 @@
    (list "command" root)))
 
 (define-command "project-switch-project" "projects"
-  "Choose a project that is known, or give the path of another, and then what to do in it; ssh:user@host or remote:NAME opens the home on that machine."
+  "Choose a project that is known, or give the path of another, and then what to do in it, in the project's own workspace, made the first time; ssh:user@host or remote:NAME opens the home on that machine, in a workspace of that machine's."
   "C-x p p C-g"
   (lambda (cx)
     (define chosen (prompt-answer cx))
@@ -606,7 +606,10 @@
       [else
        (define entry (%project-entry %project-commands chosen))
        (if entry
-           ((list-ref entry 2) cx (list-ref data 1))
+           (begin
+             ;; In the project's own workspace, made the first time.
+             (%workspace-for! cx (project-name (list-ref data 1)) (list-ref data 1))
+             ((list-ref entry 2) cx (list-ref data 1)))
            (message! cx (string-append "Nothing for a project is named " chosen)))])))
 (bind-key "C-x p p" "project-switch-project")
 

@@ -98,15 +98,7 @@
     (cond
       [(not root)
        (message! cx (string-append (default-directory cx) " is in no project"))]
-      [else
-       (define found
-         (filter (lambda (name) (equal? (workspace-directory cx name) root))
-                 (workspace-names cx)))
-       (cond
-         [(null? found)
-          (new-workspace! cx (project-name root) root)
-          (run-command! cx "project-find-file")]
-         [else (switch-workspace! cx (car found))])])))
+      [(%workspace-for! cx (project-name root) root) (run-command! cx "project-find-file")])))
 (bind-key "C-x t P" "workspace-for-project")
 
 (define-command "toggle-workspace-line" "workspaces"

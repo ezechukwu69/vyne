@@ -1041,3 +1041,18 @@ about = "TUI: C-c d O shows the program's output in a pane at the bottom"
 fixture = "debugging"
 size = "36x112"
 keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-c d d wait:800 RET wait:4000 C-c d p wait:800 C-g C-c d : type(print 20) RET wait:1500 C-c d O wait:1000 C-f wait:500"
+
+[[scenario]]
+name = "project-workspace"
+about = "C-x p p, the project chosen and dired run in it: the project's own workspace is made and gone to, beside the one started in"
+fixture = "project-known"
+size = "900x500"
+keys = "wait:2500 ctrl-x p p wait:600 enter wait:600 type(dired) enter wait:1200"
+
+[[scenario]]
+name = "tui-project-workspace"
+kind = "tui"
+about = "TUI: C-x p p, the project chosen and dired run in it: the project's own workspace is made and gone to"
+fixture = "project-known"
+size = "36x112"
+keys = "wait:1500 C-x p p wait:600 RET wait:600 type(dired) RET wait:1200"

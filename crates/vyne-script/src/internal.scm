@@ -1229,8 +1229,14 @@
 (%document! "%open-place-typed!"
             "internal"
             "cx text"
-            "Open the remote name that a place typed stands for (ssh:user@host[:port], remote:NAME, or a file prompt's /ssh:user@host), or say why it names no machine, and return #t; return #f for any other text, which is a name of its own. M-x, find-file and project-switch-project use it."
+            "Open the remote name that a place typed stands for (ssh:user@host[:port], remote:NAME, or a file prompt's /ssh:user@host), in that machine's workspace (made the first time and named after the host kept, else user@host), or say why it names no machine, and return #t; return #f for any other text, which is a name of its own. M-x, find-file and project-switch-project use it."
             "(%open-place-typed! cx \"/tmp/not-a-machine\")")
+
+(%document! "%workspace-for!"
+            "internal"
+            "cx name root"
+            "Go to the workspace whose directory is root, or make one of the name for it, once the command ends. Return #t when one was made."
+            "(%workspace-for! cx \"notes\" \"/tmp/\")")
 
 (%document! "%remote-candidates"
             "internal"

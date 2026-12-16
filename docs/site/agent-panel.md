@@ -82,6 +82,12 @@ Deliverables and Settings panels below the text of the window; press them again 
 
 ## Agents on another machine
 
+When the project is itself on another machine (opened as `/ssh:…` or connected to with
+`ssh:user@host` or `remote:NAME`), an agent that runs in a terminal runs there, in the
+project's folder, with the port and key file kept for that machine; nothing needs choosing
+under **Machine**. The program must be installed there. An agent of the panel runs on this
+machine, so the picker asks for a terminal one instead.
+
 An agent that runs in a terminal (Claude Code, Codex and the others of `C-c a t`) can run on
 another machine, reached with your own `ssh`, so your
 `~/.ssh/config`, keys, ssh agent and jump hosts apply. In the picker (`C-c a s`), **Machine**

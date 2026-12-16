@@ -36,7 +36,13 @@ are forgotten when you leave a workspace.
 ## A workspace for each project
 
 `C-x t P` goes to the workspace of the project you are in, making one the first time,
-named after the project, and asks for a file of it.
+named after the project, and asks for a file of it. Choosing a project with `C-x p p` does
+the same: what you then do in it (open a file, list it, start a shell) happens in its
+workspace. The workspace you started in stays beside it.
+
+Connecting to another machine (`ssh:user@host` or `remote:NAME`, see
+[remote files](remote.md)) goes to that machine's workspace in the same way, named after
+the host kept, else `user@host`. Connecting again goes back to it.
 
 ## Sending buffers to a workspace
 

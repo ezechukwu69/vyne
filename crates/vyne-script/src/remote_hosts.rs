@@ -10,6 +10,29 @@ pub fn remote_target(text: String) -> Result<Option<String>, String> {
     hosts::target(&text)
 }
 
+/// The machine of a place on ssh or tailscale, as its home there (`/ssh:user@host#port:`)
+/// and what its workspace is called: a kept host's name, else `user@host`. `None` for a
+/// place of this machine or of a forge, which has no shell.
+pub fn remote_machine(place: String) -> Option<Vec<String>> {
+    let name = Name::parse(&place).filter(|n| matches!(n.method.as_str(), "ssh" | "tailscale"))?;
+    let home = Name {
+        path: String::new(),
+        ..name.clone()
+    }
+    .prefix();
+    let called = hosts::hosts()
+        .into_iter()
+        .find(|h| !h.name.is_empty() && h.place() == home)
+        .map_or_else(
+            || {
+                name.user
+                    .map_or(name.host.clone(), |u| format!("{u}@{}", name.host))
+            },
+            |h| h.name,
+        );
+    Some(vec![home, called])
+}
+
 /// The hosts kept, each as its key, name, transport, user, host, port and key file.
 pub fn remote_saved_hosts() -> Vec<Vec<String>> {
     hosts::hosts()
