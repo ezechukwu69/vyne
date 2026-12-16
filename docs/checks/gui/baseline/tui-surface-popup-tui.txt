@@ -1,5 +1,6 @@
  *scratch* ×   main.rs ×
 ────────────────────────────────────────────────────────────────────────────────
+ RW  main.rs (Rust, #main)                                                  4:2
      1  //! The vyne editor.
      2
      3  use std::collections::HashMap;
@@ -16,5 +17,4 @@
     14  fn run(editor: Editor) {
     15      let mut seen: HashMap<String, usize> = HashMap::new();
     16      for line in editor.lines() {
- main.rs  vyne   main                        4:3  Rust  rust-analyzer  UTF-8 LF
 

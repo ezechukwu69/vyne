@@ -1,0 +1,20 @@
+ *scratch* ×   main.rs ●
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ **  main.rs (Rust, #main)                                                                                          1:1
+     1▎ x//! The vyne editor.
+     2
+     3  use std::collections::HashMap;
+     4  use vyne_core::Editor;
+     5
+     6  /// Where it starts.
+     7  fn main() {
+ *scratch* ×   main.rs ●   Cargo.toml ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  Cargo.toml (TOML, #main)                                                                                       1:0
+     1
+
+
+
+
+
+ This buffer is read-only

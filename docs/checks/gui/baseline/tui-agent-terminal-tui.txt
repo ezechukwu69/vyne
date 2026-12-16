@@ -1,6 +1,6 @@
  *scratch* ×   main.rs ×   ❯ *Claude Code* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-    ░░░   ░░░░░░░░░░                      ███▓░
+ RO  TERM *Claude Code* (Fundamental)                                                         ⟳ running  112×32
    ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
                                              ░▓▓███▓▓░
  *                                 ░░░░
@@ -30,7 +30,7 @@
   2 +  console.log("Hello, Claude!");
   3  }
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-  Syntax theme: Monokai Extended (ctrl+t to disable)
 
- TERM  *Claude Code*  vyne                                                                    112×32  ⟳ running
+ ↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting
+
  Started Claude Code in *Claude Code*; it reports to the Board

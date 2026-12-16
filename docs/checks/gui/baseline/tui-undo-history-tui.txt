@@ -1,5 +1,6 @@
  *scratch* ×   order.rs ●   *undo history* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *undo history* (Undo history)                                                              1:0
 
   Undo history  order.rs  ·  4 states
 
@@ -20,5 +21,4 @@
                                                   │
 ────────────────────────────────────────────────────────────────────────────────────────────────────
    RET   take  g   read again  q   leave as it was                           4 states  Undo history
- *undo history*                                                         1:1  Undo history  UTF-8 LF
 

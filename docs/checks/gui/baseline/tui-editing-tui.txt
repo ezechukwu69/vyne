@@ -1,5 +1,6 @@
  *scratch* ×   main.rs ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RW  main.rs (Rust, #main)                                                                                  1:0
      1  //! The vyne editor.
      2
      3  use std::collections::HashMap;
@@ -21,7 +22,6 @@
     19      println!("{} distinct lines", seen.len());
     20  }
     21
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ▸ ▣ open-link                    browser: Ask whether to open the web address under the cursor, else th C-c RET
   ▣ open-link-clicked            browser: Ask where to open the web address a click in a read-only buffer landed

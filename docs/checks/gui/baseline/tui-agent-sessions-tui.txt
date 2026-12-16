@@ -1,5 +1,6 @@
  *scratch* ×   main.rs ×   *agents* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *agents* (Agent)                                                         ⏸ 1 agent needs you  C-c a a  1:0
 
  Agent sessions   1 running · 1 needs you · 2 idle · 1 failed
 
@@ -32,5 +33,4 @@
 
 
 
- *agents*  vyne                                            1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you  C-c a a
   RET  open             s  start another      k  stop…              x  close              TAB  next control

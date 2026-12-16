@@ -1,10 +1,10 @@
  *scratch* ×   notes.txt ×
 ────────────────────────────────────────────────────────────────────────────────
+ RW  notes.txt (Text)                                                       3:0
      1  Notes on spelling in this editor.
      2
      3  The quik brown fox jumps over the lazy dog.
      4  A lien of ordinary lenth, such as cats running and edited files have.
-     5  Words like speling_error, camelCaseWrd and HTTPX are left alone.
 ────────────────────────────────────────────────────────────────────────────────
  Corrections
 ▸ · quirk

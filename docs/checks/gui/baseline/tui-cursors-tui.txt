@@ -1,5 +1,6 @@
  *scratch* ×   order.rs ×
 ────────────────────────────────────────────────────────────────────────────────
+ RW  order.rs (Rust)                                                4:14  3 sel
      1  fn order() {
      2      let count = first();
      3      let total = count * 2;
@@ -16,5 +17,4 @@
 
 
 
- order.rs                            4:15  3 sel  Rust  rust-analyzer  UTF-8 LF
 

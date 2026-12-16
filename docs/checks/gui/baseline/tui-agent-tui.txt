@@ -1,5 +1,6 @@
- *scratch* ×   main.rs ×   *agents* ×     │
-──────────────────────────────────────────│ fake  0.0.1   ○ idle    C-c C-k  stop
+ *scratch* ×   main.rs ×   *agents* ×     │ RO  *agent* (Agent)                         ◐ fake step 2 of 3  1:0
+──────────────────────────────────────────│
+ RO  *agents* (Agent)                 1:0 │ fake  0.0.1   ○ idle    C-c C-k  stop
                                           │
  Agent sessions   1 idle                  │ Plan  1 done · 1 in progress · 1 to go
                                           │ Plan progress ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
@@ -32,5 +33,4 @@
                                           │
                                           │
                                           │
- *agents*  vyne      1:1  Agent  UTF-8 LF │ *agent*  vyne              1:1  Agent  UTF-8 LF  ◐ fake step 2 of 3
   C-c a a  agent panel  C-c C-k  stop         TAB  fold a step      C-c m  model          C-c j  sessions

@@ -1,5 +1,6 @@
  *scratch* ×   *start* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *start* (Start)                                                                            1:0
 
 
                   ◆     Vyne
@@ -26,5 +27,4 @@
 
 
 
- *start*  vyne                                                                 1:1  Start  UTF-8 LF
   TAB  move               RET  press              1–9  open a project     q  close

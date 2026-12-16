@@ -1,5 +1,6 @@
- *scratch* ×   main.rs ×   *agents* ×     │
-──────────────────────────────────────────│ fake  0.0.1   ⏸ waiting for you    C-c C-k  stop
+ *scratch* ×   main.rs ×   *agents* ×     │ RO  *agent* (Agent)               ⏸ 1 agent needs you  C-c a a  1:0
+──────────────────────────────────────────│
+ RO  *agents* (Agent)    ⏸ 1 agent …  1:0 │ fake  0.0.1   ⏸ waiting for you    C-c C-k  stop
                                           │
  Agent sessions   1 needs you             │
                                           │ YOU
@@ -32,5 +33,4 @@
                                           │
                                           │
                                           │
- *agents*  vyne 1:1  Agent   ⏸ 1 agent …  │ *agent*  vyne  1:1  Agent  UTF-8 LF   ⏸ 1 agent needs you  C-c a a
   C-c a a  agent panel  C-c C-k  stop         TAB  fold a step      C-c m  model          C-c j  sessions

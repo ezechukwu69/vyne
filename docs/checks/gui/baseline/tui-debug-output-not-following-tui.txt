@@ -1,6 +1,6 @@
  *scratch* ×   main.rs ×   *debug lldb: default* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- RO  *debug lldb: default* (Fundamental)                                                    63:1  not following
+ RO  *debug lldb: default* (Fundamental)                                                    not following  63:1
     32  printed line 30
     33  printed line 31
     34  printed line 32
