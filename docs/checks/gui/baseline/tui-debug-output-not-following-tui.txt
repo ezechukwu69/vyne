@@ -33,4 +33,4 @@
     61  printed line 59
     62  printed line 60
     63  printed line 1
-  C-c d f  follow   C-c d p  panel
+  C-c d O  pane     C-c d f  follow   C-c d p  panel
