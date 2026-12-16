@@ -1190,19 +1190,27 @@ fn connect(
 /// The next message, or none at the end.
 pub(crate) fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut length = None;
+    let mut headed = false;
     loop {
         let mut line = String::new();
         if input.by_ref().take(HEADING).read_line(&mut line)? == 0 {
             return Ok(None);
         }
         let line = line.trim_end();
+        // What a program prints before a message's heading, as Flutter's notice of a
+        // new version, is passed over.
         if line.is_empty() {
-            break;
+            if headed {
+                break;
+            }
+            continue;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("Content-Length")
-        {
-            length = value.trim().parse::<usize>().ok();
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("Content-Length") {
+                length = value.trim().parse::<usize>().ok();
+            }
+            headed |= name.eq_ignore_ascii_case("Content-Length")
+                || name.eq_ignore_ascii_case("Content-Type");
         }
     }
     let wrong = || io::Error::other("a message of no length that can be read");
@@ -2415,6 +2423,19 @@ impl Servers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_printed_before_a_message_is_passed_over() {
+        // As Flutter's debug adapter wrote when a new version was out.
+        let said = "\n┌──┐\n│ A new version of Flutter is available! │\n\n└──┘\n\
+                    Content-Length: 2\r\nContent-Type: x\r\n\r\n{}";
+        let mut input = io::Cursor::new(said.as_bytes());
+        assert_eq!(read(&mut input).unwrap(), Some(serde_json::json!({})));
+        assert_eq!(read(&mut input).unwrap(), None);
+        // A heading without a length is still wrong.
+        let mut input = io::Cursor::new(b"Content-Type: x\r\n\r\n{}".as_slice());
+        assert!(read(&mut input).is_err());
+    }
 
     #[test]
     fn lldb_dap_is_asked_of_xcrun_on_macos_only_when_the_path_lacks_it() {
