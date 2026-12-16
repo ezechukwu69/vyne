@@ -194,6 +194,8 @@
 (define (%debug-start-in! cx name adapter request arguments root file)
   (define found (hash-try-get %debug-adapters adapter))
   (define expanded (%debug-expand arguments root file))
+  ;; Before it says anything, so that what it failed with is this project's too.
+  (when found (%debug-remember! name root))
   (cond
     [(not found) (error (string-append "No debug adapter is called " adapter))]
     [(and (pair? (car found)) (equal? (car (car found)) "tcp"))
@@ -264,14 +266,21 @@
 ;; The project of each panel, by its name.
 (define %debug-surfaces (hash))
 
-;; The project a command is about: that of the panel or the session's output it is run
-;; in, which have no directory of their own, else the buffer's.
+;; The project of each session's output and console, by buffer name, kept after the
+;; session ends.
+(define %debug-printed (hash))
+
+(define (%debug-remember! name root)
+  (define (kept all kind) (hash-insert all (string-append kind name "*") root))
+  (set! %debug-printed (kept (kept %debug-printed "*debug ") "*debug console ")))
+
+;; The project a command is about: that of the panel, the session's output or its
+;; console it is run in, which have no directory of their own, else the buffer's.
 (define (%debug-root cx)
   (define name (buffer-name cx))
-  (define (printed-there one) (equal? (list-ref one 7) name))
-  (hash-ref-or %debug-surfaces name
-               (let ([mine (filter printed-there (debug-sessions cx))])
-                 (if (pair? mine) (%fourth (car mine)) (project-directory cx)))))
+  (or (hash-try-get %debug-surfaces name)
+      (hash-try-get %debug-printed name)
+      (project-directory cx)))
 
 ;; A session's list, as debug-sessions gives it, or #f.
 (define (%debug-session cx id)
@@ -656,6 +665,8 @@
   (define id (string->number (car data)))
   (define event (cadr data))
   (define one (%debug-session cx id))
+  ;; One attached to with debug-connect is learnt of here.
+  (when one (%debug-remember! (cadr one) (%fourth one)))
   (cond
     [(equal? event "stopped")
      (%debug-clear-values! cx id)
@@ -1105,10 +1116,10 @@
 (define-status-segment! "follow" 'right 6)
 
 (define-command "debug-toggle-follow" "debugging"
-  "Turn following the output on or off, for this buffer of a session's output or else that of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading."
+  "Turn following the output on or off, for this buffer of a session's output or console, or else the output of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading."
   "C-c d f"
   (lambda (cx)
-    (if (%debug-output-name? (buffer-name cx))
+    (if (starts-with? (buffer-name cx) "*debug ")
         (toggle-buffer-follow! cx (buffer-name cx))
         (%with-debug cx
           (lambda (id) (toggle-buffer-follow! cx (list-ref (%debug-session cx id) 7)))))))
@@ -1121,12 +1132,14 @@
       (lambda (id) (display-buffer cx (list-ref (%debug-session cx id) 7))))))
 
 ;; The buffers of the pane at the bottom: those of the session in focus, or with none,
-;; those of the sessions there were.
+;; those of the sessions this project had.
 (define (%debug-pane-names cx)
   (define id (%debug-current cx))
+  (define root (%debug-root cx))
   (if id
       (list (list-ref (%debug-session cx id) 7) (%debug-console-name cx id))
-      (filter (lambda (name) (starts-with? name "*debug ")) (buffer-names cx))))
+      (filter (lambda (name) (equal? (hash-try-get %debug-printed name) root))
+              (buffer-names cx))))
 
 (define-command "debug-toggle-console" "debugging"
   "Show the output of the debug session in focus in a panel at the bottom, or put that panel away if it shows it or the session's console. It comes back at the size it was closed with."
@@ -1211,4 +1224,4 @@
   (list (list "C-c d O" "pane") (list "C-c d f" "follow") (list "C-c d p" "panel")))
 
 (define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*debug console "))
-  (list (list "C-c d O" "pane") (list "C-c d p" "panel")))
+  (list (list "C-c d O" "pane") (list "C-c d f" "follow") (list "C-c d p" "panel")))

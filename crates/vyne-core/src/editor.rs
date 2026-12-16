@@ -3284,6 +3284,8 @@ impl Editor {
                 .expect("a change made for the text as it is fits");
             report(id, applied, effects);
         };
+        // Where the old end is once what was added has replaced what was from `from`.
+        let old_end = end.min(from + added.len());
         let changes = ChangeSet::replace(from..end, added).expect("within the text");
         apply(buffer, changes, effects);
         let cut = cut(buffer.text());
@@ -3292,7 +3294,9 @@ impl Editor {
             apply(buffer, changes, effects);
         }
         buffer.mark_saved(&buffer.snapshot());
-        let stayed = end.saturating_sub(cut).min(buffer.text().len());
+        let stayed = buffer
+            .text()
+            .floor_char_boundary(old_end.saturating_sub(cut));
         for view in stayers {
             buffer
                 .set_selection(view, buffer.version(), Selection::cursor(stayed))
@@ -3319,7 +3323,7 @@ impl Editor {
 
     /// Turns follow mode of a log on or off, marks its status line while it is off, and
     /// says which it is now.
-    fn toggle_following(&mut self, name: &str) -> Result<&'static str, String> {
+    fn toggle_following(&mut self, name: &str) -> Result<String, String> {
         let found = self
             .buffers
             .iter_mut()
@@ -3332,7 +3336,7 @@ impl Editor {
         let mark = if on { "" } else { "not following" };
         open.set_segment("follow", &[(mark.to_owned(), "warning".to_owned())]);
         if !on {
-            return Ok("Not following the output");
+            return Ok(format!("Not following the output of {name}"));
         }
         let windows = self.sessions.iter().flat_map(|(&session, state)| {
             state
@@ -3342,7 +3346,7 @@ impl Editor {
         });
         let windows = windows.collect();
         self.put_at_end(id, windows);
-        Ok("Following the output")
+        Ok(format!("Following the output of {name}"))
     }
 
     /// Whether a key that nothing is bound to types its character: into a prompt,
@@ -4660,7 +4664,7 @@ impl Editor {
         }
         for name in toggles {
             let text = match self.toggle_following(&name) {
-                Ok(said) => said.to_owned(),
+                Ok(said) => said,
                 Err(why) => why,
             };
             effects.push(Effect::Message { session, text });
@@ -5515,7 +5519,7 @@ impl Editor {
                     None if prompt.files
                         || prompt.free
                         || prompt.candidates.iter().any(|c| c.text == typed)
-                        || crate::remote::hosts::is_place(&typed) =>
+                        || crate::remote::hosts::takes_place(&prompt.command, &typed) =>
                     {
                         typed
                     }
@@ -7170,6 +7174,8 @@ impl Editor {
                 let id = self.add_buffer(name, None, Text::new(), FileFormat::default());
                 let open = self.buffers.get_mut(&id).expect("it was just added");
                 open.read_only = true;
+                // A debug console is followed from the start, as a session's output is.
+                open.following = name.starts_with("*debug console ").then_some(true);
                 effects.push(Effect::Opened {
                     buffer: id,
                     snapshot: open.buffer.snapshot(),
@@ -7181,6 +7187,11 @@ impl Editor {
             return Err(format!("{name} is not for Vyne to write in"));
         }
         let open = self.buffers.get_mut(&id).expect("it was just found");
+        // A log no longer followed is left where each window is reading it.
+        let (to, keep_lines) = match open.following {
+            Some(false) => (None, true),
+            _ => (to, keep_lines),
+        };
         let buffer = &mut open.buffer;
         let text = as_stored(text, buffer.format());
         let views = self

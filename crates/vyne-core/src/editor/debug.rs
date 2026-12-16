@@ -215,8 +215,15 @@ impl Editor {
             } => {
                 let output = format!("*debug {name}*");
                 if !self.buffers.values().any(|open| open.name == output) {
-                    let id = self.add_log(&output);
-                    self.buffers.get_mut(&id).expect("just added").following = Some(true);
+                    self.add_log(&output);
+                }
+                // A session starts followed, whatever was turned off for the one before
+                // it of its name.
+                let console = format!("*debug console {name}*");
+                let printed = self.buffers.values_mut();
+                for open in printed.filter(|open| open.name == output || open.name == console) {
+                    open.following = Some(true);
+                    open.set_segment("follow", &[]);
                 }
                 let view = Arc::make_mut(&mut self.debugger.view);
                 view.sessions.push(DebugSession {

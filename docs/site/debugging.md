@@ -67,8 +67,8 @@ shows the one in focus.
 [panel](display-rules.md#panels) across the bottom, the keyboard staying where it is, and
 puts it away again. The console, `*debug console name*`, shares that pane: `C-c d C`
 shows it there, and `C-c d O` puts it away or brings back whichever of the two was there
-last. The pane comes back at the size it was closed with, also after you resized it, until
-Vyne is restarted. To put the console under your window instead, as a rule of your own:
+last. The pane comes back at the size it was closed with, also after you resized it; each
+window of Vyne keeps that size for itself, and it is not saved between runs. To put the console under your window instead, as a rule of your own:
 
 ```scheme
 (display-rule! 'debug-console (list 'pattern "^\\*debug console ") (list 'split-below) (list 'lines 8) #f)
@@ -80,9 +80,9 @@ A session's output buffer starts in follow mode: every window that shows it goes
 end, and stays there as text arrives, wherever its cursor was. `C-c d f`
 (`debug-toggle-follow`) turns that off, and the windows stay where you are reading, even
 one that was at the end; its status line says `not following`. `C-c d f` again turns it
-on and goes to the end. The command acts on the output buffer you are in, or else on
-that of the session in focus. The console's buffer, `*debug console name*`, always
-follows.
+on and goes to the end. The command acts on the output or console buffer you are in, or
+else on the output of the session in focus. The console's buffer, `*debug console name*`,
+is followed in the same way, and every new session starts followed.
 
 ### From a code lens
 

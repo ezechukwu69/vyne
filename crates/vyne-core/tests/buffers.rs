@@ -1233,3 +1233,50 @@ fn random_kills_keep_the_state_sound() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn a_log_not_followed_keeps_its_cursor_through_a_line_written_over() {
+    let mut e = two();
+    let program = Program {
+        buffer: "*log*".to_owned(),
+        command: vec!["run".to_owned()],
+        directory: PathBuf::from("/"),
+        then: String::new(),
+        follow: false,
+        input: false,
+        terminal: false,
+    };
+    let effects = act(&mut e, A, vec![Action::StartProcess(program)]);
+    let started = effects.iter().find_map(|effect| match effect {
+        Effect::Process(ProcessJob::Start {
+            buffer, process, ..
+        }) => Some((*buffer, *process)),
+        _ => None,
+    });
+    let (buffer, process) = started.unwrap();
+    act(&mut e, A, vec![Action::Show("*log*".to_owned())]);
+    let print = |e: &mut Editor, text: &str, rewind| {
+        let printed = Printed {
+            text: text.to_owned(),
+            faces: Vec::new(),
+            rewind,
+        };
+        e.handle(Event::ProcessOutput {
+            buffer,
+            process,
+            printed,
+        });
+    };
+    print(&mut e, "1234", false);
+    // On, then off: the cursor is at the end, and stays where it is.
+    for _ in 0..2 {
+        act(&mut e, A, vec![Action::ToggleFollow("*log*".to_owned())]);
+    }
+    let at = |e: &Editor| cursor(e, A);
+    assert_eq!((shown(&e, A), at(&e)), (buffer, 4));
+    // Written over by a shorter line, then by one in which that place is within a letter.
+    print(&mut e, "12", true);
+    assert_eq!(at(&e), 2);
+    print(&mut e, "1é", true);
+    assert_eq!(at(&e), 1);
+}

@@ -1460,7 +1460,10 @@ impl Editor {
         let heir = if state.is_aside(gone) {
             if let Some(edge) = state.edge_of(gone) {
                 let panel = state.panels.remove(&edge);
-                if edge == Edge::Bottom {
+                // Only a followed log, such as a debug session's output, says what
+                // size the pane of those comes back at.
+                let shown = self.buffers.get(&state.window.buffer);
+                if edge == Edge::Bottom && shown.is_some_and(|open| open.following.is_some()) {
                     state.shut = panel.map(|panel| (state.window.buffer, panel.size));
                 }
             } else {

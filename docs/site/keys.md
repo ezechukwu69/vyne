@@ -1650,7 +1650,7 @@ See [Git](git.md).
 | `debug-panel-breakpoints` | `5` | In the debugging panel, go to the breakpoints. |
 | `debug-panel-leave` | `C-g` | Go from the debugging panel back to the window of code you came from. |
 | `debug-toggle-console` | `C-c d O` | Show the output of the debug session in focus in a panel at the bottom, or put that panel away if it shows it or the session's console. It comes back at the size it was closed with. |
-| `debug-toggle-follow` | `C-c d f` | Turn following the output on or off, for this buffer of a session's output or else that of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading. |
+| `debug-toggle-follow` | `C-c d f` | Turn following the output on or off, for this buffer of a session's output or console, or else the output of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading. |
 | `debug-output` | `C-c d o` | Show the output of the debug session in focus: what the program and the adapter printed. |
 | `flutter-hot-reload` | `C-c d r` | Hot reload the Flutter apps being debugged in this project. |
 | `flutter-hot-restart` | `C-c d S` | Hot restart the Flutter apps being debugged in this project, losing their state. |

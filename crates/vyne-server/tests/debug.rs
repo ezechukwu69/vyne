@@ -687,6 +687,125 @@ fn a_key_shows_the_output_in_a_panel_at_the_bottom_and_brings_it_back_at_its_siz
     a.until(|client| pane(client, console).is_some_and(|(now, ..)| now == tall));
 }
 
+/// The adapter of the tests, and a client that draws splits, with a program stopped.
+fn split(d: &Directory, scheme: &str) -> (Server, TestClient) {
+    let adapter = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(format!("{adapter}{scheme}"));
+    let split = Capabilities {
+        elements: vec![vyne_protocol::SPLIT.to_owned()],
+        ..Capabilities::default()
+    };
+    let client = stopped(d, &server, split);
+    (server, client)
+}
+
+const OUTPUT: &str = "*debug lldb: default*";
+const CONSOLE: &str = "*debug console lldb: default*";
+
+/// Whether a window of a buffer shows a line with a text in it.
+fn shows(client: &TestClient, name: &str, text: &str) -> bool {
+    let window = window_of(client, name);
+    window.is_some_and(|window| window.lines.iter().any(|line| line.text.contains(text)))
+}
+
+#[test]
+fn the_console_is_followed_until_following_is_turned_off_there() {
+    let d = Directory::new();
+    let (_server, mut a) = split(&d, "");
+    // The console's prompt comes back once what was asked is answered and written.
+    let asking = |client: &TestClient| {
+        let view = client.view.as_ref();
+        view.and_then(|view| view.prompt.as_ref())
+            .is_some_and(|prompt| prompt.label == "Debug> " && prompt.input.is_empty())
+    };
+    a.run("C-c d C");
+    a.until(asking);
+    let ask = |a: &mut TestClient, letter: char| {
+        a.run(&format!("{letter} RET"));
+        a.until(asking);
+    };
+    for letter in "abcdefg".chars() {
+        ask(&mut a, letter);
+    }
+    // More than the pane holds, and the end of it is what shows.
+    a.until(|client| shows(client, CONSOLE, "g is 42"));
+    // Scrolled up, it goes to the end again with the next.
+    a.run("C-g C-x o M-< C-x o");
+    a.until(|client| shows(client, CONSOLE, "a is 42"));
+    a.run("C-c d C");
+    ask(&mut a, 'h');
+    a.until(|client| shows(client, CONSOLE, "h is 42"));
+    // Turned off from within it, it stays where it is read.
+    a.run("C-g C-x o C-c d f");
+    a.hear(&format!("Not following the output of {CONSOLE}"));
+    a.run("M-< C-x o C-c d C");
+    ask(&mut a, 'i');
+    a.run("C-g");
+    a.settle();
+    assert!(shows(&a, CONSOLE, "a is 42"), "{:?}", a.view);
+    assert!(!shows(&a, CONSOLE, "i is 42"), "{:?}", a.view);
+    // The panel reached from it is its own project's.
+    a.run("C-x o C-c d p");
+    a.until(|client| client.window().name.starts_with("*debug: "));
+    let project = d.0.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        a.window().name.ends_with(&format!("{project}*")),
+        "{}",
+        a.window().name
+    );
+}
+
+#[test]
+fn a_new_session_starts_followed_though_the_last_of_its_name_was_not() {
+    let d = Directory::new();
+    let (_server, mut a) = split(&d, "");
+    a.run("C-c d f");
+    a.hear("Not following the output");
+    a.run("C-c d q");
+    a.hear("Debug session ended");
+    a.run("C-c d O");
+    a.until(|client| window_of(client, OUTPUT).is_some());
+    let marked = |a: &TestClient| format!("{:?}", window_of(a, OUTPUT)).contains("not following");
+    assert!(marked(&a));
+    a.run("C-c d d");
+    a.run("l l d b : SPC d e f a u l t RET");
+    a.hear("Stopped: breakpoint");
+    a.until(|client| shows(client, OUTPUT, "stopping at 2"));
+    assert!(!marked(&a), "{:?}", a.view);
+}
+
+#[test]
+fn the_pane_keeps_its_size_from_other_bottom_panels_and_shows_its_own_project() {
+    let d = Directory::new();
+    let logs = r#"(display-rule! 'logs (list 'name "*messages*") (list 'panel-bottom) 70 #t)"#;
+    let (_server, mut a) = split(&d, logs);
+    let rows = |a: &TestClient| window_of(a, OUTPUT).map(|window| window.rows);
+    a.run("C-c d O");
+    a.until(|client| window_of(client, OUTPUT).is_some());
+    let usual = rows(&a).unwrap();
+    a.run("C-c d O");
+    a.until(|client| window_of(client, OUTPUT).is_none());
+    // Another panel at the bottom, taller, comes and goes.
+    a.run("C-x b * m e s s a g e s * RET");
+    a.until(|client| client.window().name == "*messages*");
+    a.run("C-x 0");
+    a.until(|client| window_of(client, "*messages*").is_none());
+    a.run("C-c d O");
+    a.until(|client| window_of(client, OUTPUT).is_some());
+    assert_eq!(rows(&a), Some(usual));
+    // Once the session has ended its output is this project's still, and no other's.
+    a.run("C-c d O C-c d q");
+    a.hear("Debug session ended");
+    let other = Directory::new();
+    other.file("Cargo.toml", "[package]\nname = \"other\"\n");
+    a.show(&other.file("other.rs", "fn main() {}\n"));
+    a.run("C-c d O");
+    a.hear("No debug session in this project");
+    assert!(window_of(&a, OUTPUT).is_none(), "{:?}", a.view);
+    a.run("C-x b m a i n . r s RET C-c d O");
+    a.until(|client| window_of(client, OUTPUT).is_some());
+}
+
 #[test]
 fn a_session_outlives_the_client_that_started_it() {
     let d = Directory::new();
