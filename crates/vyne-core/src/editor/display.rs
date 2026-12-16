@@ -723,6 +723,17 @@ impl Editor {
         };
         let state = self.sessions.get_mut(&session);
         let line = state.and_then(|state| state.line.take());
+        let state = self.sessions.get_mut(&session);
+        let beside = state.is_some_and(|state| std::mem::take(&mut state.beside));
+        let code = beside.then(|| self.code_window(session, id)).flatten();
+        if let Some(window) = code {
+            self.in_window(session, window, |editor| editor.show(session, id));
+            if let Some(line) = line {
+                self.go_to_line(session, id, line);
+                self.in_window(session, window, |editor| editor.follow(session));
+            }
+            return;
+        }
         let _ = self.display(session, id, how, effects);
         if let Some(state) = self.sessions.get_mut(&session) {
             if std::mem::take(&mut state.preview) {
@@ -737,6 +748,19 @@ impl Editor {
         if let Some(line) = line {
             self.go_to_line(session, id, line);
         }
+    }
+
+    /// The window of code a file opened from a panel goes to: one that shows it, else
+    /// the first. None where the keyboard is in no panel or popup.
+    fn code_window(&self, session: SessionId, id: BufferId) -> Option<WindowId> {
+        let state = self.sessions.get(&session)?;
+        if !state.is_aside(state.window.id) {
+            return None;
+        }
+        let shows = state
+            .windows()
+            .find(|window| window.buffer == id && !state.is_aside(window.id));
+        shows.map(|window| window.id).or_else(|| state.next_main())
     }
 
     /// Puts the cursor at a place of a buffer, in the session's window that shows it,

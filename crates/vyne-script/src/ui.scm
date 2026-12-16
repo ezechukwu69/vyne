@@ -418,6 +418,15 @@
 (define (ui-model-view! cx surface model cursor open)
   (%ui-view! cx surface model cursor open))
 
+(%document! "ui-focus!"
+            "ui"
+            "cx surface model"
+            "After the command ends, give the keyboard of the surface of a name to the list, tree or table that shows the model of a name, with its cursor on the first row if it is on none. A surface whose root has 'cursor-on-focus #t shows its cursor in the element with the keyboard alone, and puts it on the first row there when TAB brings the keyboard or the rows are replaced."
+            "(ui-focus! cx \"*files*\" \"files\")")
+
+(define (ui-focus! cx surface model)
+  (%ui-focus! cx surface model))
+
 ;;; Tables and progress.
 
 (%document! "ui-table"

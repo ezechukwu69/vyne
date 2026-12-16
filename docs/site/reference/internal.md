@@ -5783,6 +5783,20 @@ Example:
 (%ui-filter! cx "procs" "procs" "vyne")
 ```
 
+## `%ui-focus!`
+
+```scheme
+(%ui-focus! cx surface model)
+```
+
+Give the keyboard to the element of a surface that shows a model.
+
+Example:
+
+```scheme
+(%ui-focus! cx "panel" "files")
+```
+
 ## `%ui-focused-kind`
 
 ```scheme

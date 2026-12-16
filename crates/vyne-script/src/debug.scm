@@ -259,7 +259,19 @@
 
 ;; The session a command acts on: the one in focus in its project, or #f.
 (define (%debug-current cx)
-  (debug-focused cx (project-directory cx)))
+  (debug-focused cx (%debug-root cx)))
+
+;; The project of each panel, by its name.
+(define %debug-surfaces (hash))
+
+;; The project a command is about: that of the panel or the session's output it is run
+;; in, which have no directory of their own, else the buffer's.
+(define (%debug-root cx)
+  (define name (buffer-name cx))
+  (define (printed-there one) (equal? (list-ref one 7) name))
+  (hash-ref-or %debug-surfaces name
+               (let ([mine (filter printed-there (debug-sessions cx))])
+                 (if (pair? mine) (%fourth (car mine)) (project-directory cx)))))
 
 ;; A session's list, as debug-sessions gives it, or #f.
 (define (%debug-session cx id)
@@ -297,9 +309,6 @@
   (set! %debug-surfaces (hash-insert %debug-surfaces name root))
   name)
 
-;; The project of each panel, by its name.
-(define %debug-surfaces (hash))
-
 ;; The project of the panel a row's command came from, as command-data names it, or #f.
 (define (%debug-panel-root cx)
   (define data (command-data cx))
@@ -317,7 +326,7 @@
 ;; Beside the code, as the design draws it, not in place of it.
 (display-rule! 'debug-panel (list 'pattern "^\\*debug: ") (list 'panel-right) 38 #t)
 ;; A session's console is under the code it debugs, as the design has it, and keeps the typing where it was.
-(display-rule! 'debug-console (list 'pattern "^\\*debug console ") (list 'split-below) (list 'lines 8) #f)
+(display-rule! 'debug-console (list 'pattern "^\\*debug console ") (list 'panel-bottom) (list 'lines 8) #f)
 
 ;; A section of the panel as the design draws it: a bold heading with a mark, a rule over it,
 ;; no box.
@@ -330,14 +339,16 @@
 ;; The rows of each list are few, so that all five sections fit a window of thirty rows.
 (define-component "debug"
   (lambda (state)
-    (column (list 'gap 0)
+    ;; The section with the keyboard always shows which row it is on.
+    (column (list 'gap 0 'cursor-on-focus #t)
       (text (hash-ref state 'title) 'face 'ui-heading)
       (%debug-section "Sessions"
         (ui-list "sessions" 'label "Debug sessions" 'rows 2 'on-activate "debug-focus-session"))
       (%debug-section "Call stack"
         (ui-list "stack" 'label "Call stack" 'rows 4 'on-activate "debug-go-to-frame"))
       (%debug-section "Variables"
-        (ui-tree "variables" 'label "Variables" 'rows 6 'on-expand "debug-expand-variable"))
+        (ui-tree "variables" 'label "Variables" 'rows 6 'on-expand "debug-expand-variable"
+                 'activate-opens #t))
       (%debug-section "Watches"
         (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 3))
       (%debug-section "Breakpoints"
@@ -351,7 +362,10 @@
 
 ;; Draws the sessions and breakpoints of a project in its panel, if it is open.
 (define (%debug-refresh! cx root)
-  (when (%debug-shown? cx root) (let ()
+  (when (%debug-shown? cx root) (%debug-draw! cx root)))
+
+;; As %debug-refresh!, for a panel that is open or that this command opens.
+(define (%debug-draw! cx root)
     (define surface (%debug-surface root))
     (define focused (debug-focused cx root))
     (define (session-row one)
@@ -375,7 +389,28 @@
     (ui-model-set! cx surface "watches"
                    (map (lambda (one) (ui-table-row (car one) (car one) (cadr one))) watched))
     (ui-set-state! cx surface
-                   (hash 'title (string-append "Debugging " (project-name root)))))))
+                   (hash 'title (string-append "Debugging " (project-name root)))))
+
+(define (%debug-frame-row frame)
+  (list (%number-text (car frame)) ""
+        (string-append (cadr frame) "  " (%base-name (caddr frame)) ":"
+                       (%number-text (%fourth frame)))))
+
+;; Fills the stack and variables of a panel with those of a session that had stopped
+;; before they were last drawn, or empties them: a stop draws them only in a panel
+;; already open.
+(define (%debug-draw-stop! cx root id)
+  (define surface (%debug-surface root))
+  (define one (and id (%debug-session cx id)))
+  (define frames (if (and one (equal? (list-ref one 4) "stopped"))
+                     (hash-ref-or %debug-frames id (list))
+                     (list)))
+  (ui-model-set! cx surface "stack" (map %debug-frame-row frames))
+  (ui-model-set! cx surface "variables" (list))
+  (define frame (and (pair? frames) (hash-ref-or %debug-frame id #f)))
+  (when frame
+    (debug-request! cx id "scopes" (%json (hash 'frameId frame)) "debug--scopes")
+    (%debug-ask-watches! cx id)))
 
 (define (hash-ref-or table key default)
   (define found (hash-try-get table key))
@@ -401,7 +436,9 @@
     (when (and one (caddr answer)) (let ()
       (define root (%fourth one))
       (define (frame value)
-        (list (%dap-get value "id") (or (%dap-get value "name") "?")
+        ;; Numbers come as 7.0, which the key of a row chosen does not equal.
+        (list (string->number (%number-text (or (%dap-get value "id") 0)))
+              (or (%dap-get value "name") "?")
               (or (%dap-get value "source" "path") "")
               ;; JSON gives whole numbers as 2.0, which show-at-line! does not take.
               (string->number (%number-text (or (%dap-get value "line") 0)))))
@@ -410,13 +447,7 @@
       (when (pair? frames)
         (%debug-choose-frame! cx id (car frames)))
       (when (%debug-shown? cx root)
-        (ui-model-set! cx (%debug-surface root) "stack"
-                       (map (lambda (frame)
-                              (list (%number-text (car frame)) ""
-                                    (string-append (cadr frame) "  "
-                                                   (%base-name (caddr frame)) ":"
-                                                   (%number-text (%fourth frame)))))
-                            frames)))))))
+        (ui-model-set! cx (%debug-surface root) "stack" (map %debug-frame-row frames)))))))
 
 ;; Shows a frame's place and asks for its variables and the watches in it.
 (define (%debug-choose-frame! cx id frame)
@@ -424,7 +455,8 @@
   (%debug-clear-values! cx id)
   (set! %debug-inline (hash-insert %debug-inline id (list (caddr frame) (%fourth frame))))
   (unless (equal? (caddr frame) "")
-    (open-file! cx (caddr frame))
+    ;; Beside, so that stepping with the panel's keys leaves the keyboard there.
+    (open-file-beside! cx (caddr frame))
     (show-at-line! cx (%fourth frame)))
   (debug-request! cx id "scopes" (%json (hash 'frameId (car frame))) "debug--scopes")
   (%debug-ask-watches! cx id))
@@ -544,13 +576,25 @@
 (define (%debug-short text limit)
   (if (> (string-length text) limit) (string-append (substring text 0 limit) "…") text))
 
+;; The name and number of the open buffer of a file, or #f.
+(define (%debug-buffer-of cx path)
+  (define (of name)
+    (define id (buffer-id cx name))
+    (and id (equal? (buffer-file cx id) path) (list name id)))
+  (define found (filter (lambda (one) one) (map of (buffer-names cx))))
+  (and (pair? found) (car found)))
+
 (define-command "debug--values" "debugging" "Show the values of the locals of a stop at the ends of the lines near it."
   "M-x d e b u g - - v a l u e s RET"
   (lambda (cx)
     (define answer (%debug-answer cx))
     (define id (and answer (car answer)))
     (define place (and id (hash-ref-or %debug-inline id #f)))
-    (when (and place (caddr answer) %debug-inline-values (equal? (buffer-path cx) (car place))) (let ()
+    ;; Of the file's buffer, which need not be the one with the keyboard.
+    (define found (and place (%debug-buffer-of cx (car place))))
+    (when (and found (caddr answer) %debug-inline-values) (let ()
+      (define name (car found))
+      (define buffer (cadr found))
       (define (pair-of variable)
         (list (or (%dap-get variable "name") "")
               (%debug-short (or (%dap-get variable "value") "") 40)))
@@ -559,13 +603,15 @@
       (define stop (max 0 (- (string->number (%number-text (cadr place))) 1)))
       (define first (max 0 (- stop %debug-inline-around)))
       ;; Only lines that have run: below the stop, a value is not yet the line's.
-      (define last (min (- (line-count cx) 1) stop))
-      (define name (buffer-name cx))
+      (define last stop)
       (for-each
         (lambda (line)
-          (define text (%debug-code-of
-                         (%debug-short (buffer-substring cx (line-start cx line) (line-end cx line))
-                                       %debug-inline-scan)))
+          (define span (buffer-line-range-of cx buffer line))
+          (define text (if span
+                           (%debug-code-of
+                             (%debug-short (buffer-substring-of cx buffer (car span) (cadr span))
+                                           %debug-inline-scan))
+                           ""))
           (define here (filter (lambda (one) (%debug-mentions? text (car one))) all))
           (when (pair? here)
             (decorate-line! cx name 'debug-value line 'end
@@ -760,7 +806,7 @@
   "Stop the debug session in focus and start the configuration this project ran last again."
   "C-c d R"
   (lambda (cx)
-    (define last (hash-ref-or %debug-last (project-directory cx) #f))
+    (define last (hash-ref-or %debug-last (%debug-root cx) #f))
     (when (%debug-current cx) (debug-stop! cx (%debug-current cx)))
     (if last (%debug-run! cx last) (message! cx "Nothing was debugged here yet"))))
 
@@ -829,7 +875,7 @@
   "Choose the debug session of this project that commands act on."
   "C-c d s"
   (lambda (cx)
-    (define root (project-directory cx))
+    (define root (%debug-root cx))
     (define mine (filter (lambda (one) (equal? (%fourth one) root)) (debug-sessions cx)))
     (define answer (prompt-answer cx))
     (cond
@@ -890,7 +936,8 @@
         (define chosen (string->number key))
         (when chosen
           (debug-focus! cx chosen)
-          (%debug-refresh! cx root))))))
+          (%debug-refresh! cx root)
+          (%debug-draw-stop! cx root chosen))))))
 
 (define-command "debug-go-to-frame" "debugging"
   "In the debugging panel, go to the place of the frame of the row chosen, and show its variables."
@@ -911,7 +958,7 @@
       (lambda (root id key)
         (define at (%last-colon key))
         (when at
-          (open-file! cx (substring key 0 at))
+          (open-file-beside! cx (substring key 0 at))
           (show-at-line! cx (string->number (substring key (+ at 1) (string-length key)))))))))
 
 (define-command "debug-add-watch" "debugging"
@@ -919,7 +966,7 @@
   "C-c d w C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
-    (define root (project-directory cx))
+    (define root (%debug-root cx))
     (cond
       [answer
        (set! %debug-watches
@@ -1003,13 +1050,68 @@
                                           "\n"))
       (prompt-text! cx "Debug> " "debug-console" ""))))
 
+(define-major-mode "debug-panel-mode" "Debug"
+  "Keys of the debugging panel: c continue, n over, i into, o out, r restart, q stop, w watch, 1 to 5 go to a section, C-g goes back to the code."
+  (list))
+
+;; By project: the window debug-panel was last run from, which C-g goes back to.
+(define %debug-came-from (hash))
+
 (define-command "debug-panel" "debugging"
-  "Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints."
+  "Go to the debugging panel of this project, showing it if it is not: its sessions, the stack and variables of the one in focus, watches and breakpoints."
   "C-c d p"
   (lambda (cx)
-    (define root (project-directory cx))
-    (ui-open! cx "debug" (%debug-surface root))
-    (%debug-refresh! cx root)))
+    (define root (%debug-root cx))
+    (define surface (%debug-surface root))
+    (define new (not (%debug-shown? cx root)))
+    (unless (starts-with? (buffer-name cx) "*debug: ")
+      (set! %debug-came-from (hash-insert %debug-came-from root (current-window cx))))
+    ;; The panel's name has the project's in it, so its mode is declared as it is made.
+    (%declare-mode-files! surface "debug-panel-mode")
+    (ui-open! cx "debug" surface)
+    (%debug-draw! cx root)
+    (when new
+      (%debug-draw-stop! cx root (debug-focused cx root))
+      (ui-focus! cx surface "stack"))))
+
+(define-command "debug-panel-leave" "debugging"
+  "Go from the debugging panel back to the window of code you came from."
+  "C-c d p C-g"
+  (lambda (cx)
+    (define (code? window)
+      (define name (window-buffer cx window))
+      (and name (not (starts-with? name "*debug"))))
+    (define came (hash-ref-or %debug-came-from (%debug-root cx) #f))
+    (define windows (filter code? (if came (cons came (window-ids cx)) (window-ids cx))))
+    (if (pair? windows)
+        (select-window! cx (car windows))
+        (message! cx "No window of code to go back to"))))
+
+;; A command that gives a section of the panel the keyboard.
+(define (%debug-section-command name model key what)
+  (define-command name "debugging" what (string-append "C-c d p " key)
+    (lambda (cx) (ui-focus! cx (%debug-surface (%debug-root cx)) model))))
+
+(%debug-section-command "debug-panel-sessions" "sessions" "1" "In the debugging panel, go to the sessions.")
+(%debug-section-command "debug-panel-stack" "stack" "2" "In the debugging panel, go to the call stack.")
+(%debug-section-command "debug-panel-variables" "variables" "3" "In the debugging panel, go to the variables.")
+(%debug-section-command "debug-panel-watches" "watches" "4" "In the debugging panel, go to the watches.")
+(%debug-section-command "debug-panel-breakpoints" "breakpoints" "5" "In the debugging panel, go to the breakpoints.")
+
+;; Whether a buffer holds what a session printed.
+(define (%debug-output-name? name)
+  (and (starts-with? name "*debug ") (not (starts-with? name "*debug console "))))
+
+(define-status-segment! "follow" 'right 6)
+
+(define-command "debug-toggle-follow" "debugging"
+  "Turn following the output on or off, for this buffer of a session's output or else that of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading."
+  "C-c d f"
+  (lambda (cx)
+    (if (%debug-output-name? (buffer-name cx))
+        (toggle-buffer-follow! cx (buffer-name cx))
+        (%with-debug cx
+          (lambda (id) (toggle-buffer-follow! cx (list-ref (%debug-session cx id) 7)))))))
 
 (define-command "debug-output" "debugging"
   "Show the output of the debug session in focus: what the program and the adapter printed."
@@ -1018,13 +1120,30 @@
     (%with-debug cx
       (lambda (id) (display-buffer cx (list-ref (%debug-session cx id) 7))))))
 
+;; The buffers of the pane at the bottom: those of the session in focus, or with none,
+;; those of the sessions there were.
+(define (%debug-pane-names cx)
+  (define id (%debug-current cx))
+  (if id
+      (list (list-ref (%debug-session cx id) 7) (%debug-console-name cx id))
+      (filter (lambda (name) (starts-with? name "*debug ")) (buffer-names cx))))
+
+(define-command "debug-toggle-console" "debugging"
+  "Show the output of the debug session in focus in a panel at the bottom, or put that panel away if it shows it or the session's console. It comes back at the size it was closed with."
+  "C-c d O"
+  (lambda (cx)
+    (define names (%debug-pane-names cx))
+    (if (null? names)
+        (message! cx "No debug session in this project")
+        (toggle-bottom-panel! cx names))))
+
 ;;; Flutter.
 
 ;; Sends a Flutter session of the project a custom request: hotReload or hotRestart,
 ;; as the Flutter SDK's adapter names them (packages/flutter_tools/lib/src/
 ;; debug_adapters/flutter_adapter.dart), with why, "save" or "manual".
 (define (%flutter-request! cx request reason)
-  (define root (project-directory cx))
+  (define root (%debug-root cx))
   (define mine (filter (lambda (one) (and (equal? (%fourth one) root) (equal? (caddr one) "flutter")))
                        (debug-sessions cx)))
   (for-each (lambda (one) (debug-request! cx (car one) request (%json (hash 'reason reason)) ""))
@@ -1071,8 +1190,25 @@
                 (list "C-c d C" "debug-console")
                 (list "C-c d w" "debug-add-watch") (list "C-c d :" "debug-evaluate")
                 (list "C-c d p" "debug-panel") (list "C-c d o" "debug-output")
+                (list "C-c d f" "debug-toggle-follow") (list "C-c d O" "debug-toggle-console")
                 (list "C-c d r" "flutter-hot-reload") (list "C-c d S" "flutter-hot-restart")))
 
+;; The panel's own keys, those of the design first. TAB, RET and SPC are every surface's.
+(for-each (lambda (pair) (bind-key-in "debug-panel-mode" (car pair) (cadr pair)))
+          (list (list "c" "debug-continue") (list "n" "debug-next") (list "i" "debug-step-in")
+                (list "o" "debug-step-out") (list "r" "debug-restart") (list "q" "debug-stop")
+                (list "w" "debug-add-watch") (list "C-g" "debug-panel-leave")
+                (list "1" "debug-panel-sessions") (list "2" "debug-panel-stack")
+                (list "3" "debug-panel-variables") (list "4" "debug-panel-watches")
+                (list "5" "debug-panel-breakpoints")))
+
 (define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*debug: "))
-  (list (list "C-c d SPC" "continue") (list "C-c d n" "over") (list "C-c d i" "into") (list "C-c d u" "out")
-        (list "C-c d R" "restart") (list "C-c d q" "stop") (list "C-c d w" "watch")))
+  (list (list "c" "continue") (list "n" "over") (list "i" "into") (list "o" "out")
+        (list "r" "restart") (list "q" "stop") (list "w" "watch") (list "RET" "go, open")
+        (list "TAB" "next") (list "1-5" "section") (list "C-g" "code")))
+
+(define-key-row! (lambda (cx) (%debug-output-name? (buffer-name cx)))
+  (list (list "C-c d O" "pane") (list "C-c d f" "follow") (list "C-c d p" "panel")))
+
+(define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*debug console "))
+  (list (list "C-c d O" "pane") (list "C-c d p" "panel")))

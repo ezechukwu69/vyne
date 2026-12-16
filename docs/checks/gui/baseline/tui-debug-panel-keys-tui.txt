@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×                                             │ RO  *debug: vyne* (Debug)            1:0
+─────────────────────────────────────────────────────────────────────│Debugging vyne
+ RW  main.rs (Rust, #main)                             9:0  ✖ 1  ▲ 2 │──────────────────────────────────────────
+     1  //! The vyne editor.                                         │▾ Sessions
+     2                                                               │  ▶ lldb: default  (lldb)  stopped: break…
+     3  use std::collections::HashMap;                               │
+     4  use vyne_core::Editor;                                       │──────────────────────────────────────────
+     5                                                               │▾ Call stack
+     6  /// Where it starts.                                         │  Counter.increment  main.rs:9
+        Run | Debug                                                  │  _HomeState.onTap  main.rs:1
+     7  fn main() {                                                  │  GestureRecognizer.invoke  main.rs:1
+✖    8      let editor = Editor::new();    editor = Editor  mismatche│
+●    9      editor.open("PLAN.md", 42);    editor = Editor           │──────────────────────────────────────────
+    10      // the server keeps running                              │▾ Variables
+    11      run(editor);                                             │▾ Locals
+    12  }                                                            │  ▸ editor = Editor
+    13                                                               │    seen = 41
+        1 reference                                                  │    by = 1
+    14  fn run(editor: Editor) {                                     │
+▲   15      let mut seen: HashMap<String, usize> = HashMap::new();  u│
+    16      for line in editor.lines() {                             │──────────────────────────────────────────
+▲   17          *seen.entry(line.to_string()).or_default() += 1;  red│▾ Watches
+    18      }                                                        │Expression    Value
+●   19      println!("{} distinct lines", seen.len());  prefer const │(empty)
+    20  }                                                            │
+    21                                                               │
+                                                                     │──────────────────────────────────────────
+                                                                     │▾ Breakpoints
+                                                                     │  main.rs:9
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+  c  continue       n  over           i  into           o  out            r  restart        q  stop
+  w  watch          RET  go, open     TAB  next         1-5  section      C-g  code

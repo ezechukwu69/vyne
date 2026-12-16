@@ -378,6 +378,14 @@ pub enum Action {
     /// the frame while a window on it has the focus and there is nothing else to say.
     /// None takes the row away.
     SetKeyRow(Vec<(String, String)>),
+    /// Turn follow mode of the log buffer of this name on or off.
+    ToggleFollow(String),
+    /// Close the panel at the bottom if it shows a buffer of one of these names, else
+    /// show one of them there.
+    ToggleBottomPanel(Vec<String>),
+    /// As [`Self::Open`], but from a panel in a window of code, which the keyboard does
+    /// not go to.
+    OpenBeside(String),
     /// Open, change or end a [surface](crate::ui::Surface), once the command ends.
     Ui(crate::ui::UiAction),
     /// Let the user type in the command's buffer, or not. Before any

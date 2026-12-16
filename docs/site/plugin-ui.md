@@ -89,6 +89,12 @@ Keys while an element has the keyboard: `TAB` and `M-TAB` move between elements;
 The handler is given each event as `(ui-event-name event)`, `(ui-event-key event)` and
 `(ui-event-value event)`.
 
+Keys alone can say where they are. With `'cursor-on-focus #t` on the component's outer
+element, the element that has the keyboard shows a row under its cursor, the first one
+when none was chosen, and the others show none. With `'activate-opens #t` on a tree,
+`RET` on a row with children opens or closes it. `(ui-focus! cx surface model)` gives the
+keyboard to the element of a model.
+
 ```scheme
 (define-component "files"
   (lambda (state)

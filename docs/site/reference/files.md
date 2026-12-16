@@ -156,6 +156,20 @@ Example:
 (open-file! cx "/etc/hosts")
 ```
 
+## `open-file-beside!`
+
+```scheme
+(open-file-beside! cx path)
+```
+
+As open-file!, for a command run in a panel or a popup: the file is shown in a window of code, one that shows it already before others, and the keyboard stays in the panel. show-at-line! applies to it. Elsewhere it is open-file!.
+
+Example:
+
+```scheme
+(open-file-beside! cx "/etc/hosts")
+```
+
 ## `planned-file-changes`
 
 ```scheme

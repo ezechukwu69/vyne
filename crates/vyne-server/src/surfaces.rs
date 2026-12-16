@@ -147,7 +147,11 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
             element: *id as u64,
             first: first as u64,
             total: shown.len() as u64,
-            cursor: cursor.map(|n| n as u64),
+            // With `cursor-on-focus`, the one row shown as chosen says where the
+            // keyboard is.
+            cursor: cursor
+                .filter(|_| !surface.lands() || surface.focus == Some(*id as u64))
+                .map(|n| n as u64),
             sort: surface.sorts.get(model).map(|&(column, _)| column as u32),
             descending: surface.sorts.get(model).is_some_and(|&(_, down)| down),
             rows,

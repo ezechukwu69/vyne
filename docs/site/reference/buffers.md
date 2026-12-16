@@ -608,6 +608,20 @@ Example:
 (text-size cx "é")
 ```
 
+## `toggle-buffer-follow!`
+
+```scheme
+(toggle-buffer-follow! cx name)
+```
+
+After the command ends, turn follow mode of the log buffer of a name, such as a debug session's output, on or off, and say which. While it is on, every window showing the buffer goes to the end as text is added; while it is off, none moves, and the status line of the buffer says not following. A debug session's output is followed from the start.
+
+Example:
+
+```scheme
+(toggle-buffer-follow! cx "*debug app*")
+```
+
 ## `word-at`
 
 ```scheme

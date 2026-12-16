@@ -1625,23 +1625,32 @@ See [Git](git.md).
 |---|---|---|
 | `debug-start` | `C-c d d` | Choose a launch or attach configuration of this project and start debugging with it: the project's .vyne-launch.json and .vscode/launch.json, those declared with define-debug-configuration!, and one for each adapter of the buffer's major mode. |
 | `debug-connect` | `C-c d c` | Attach to a debug adapter already listening on a host and port, on this machine or another, asking for host:port and the adapter it is. |
-| `debug-restart` | `C-c d R` | Stop the debug session in focus and start the configuration this project ran last again. |
-| `debug-stop` | `C-c d q` | End the debug session in focus. |
-| `debug-continue` | `C-c d SPC` | Let the program in the session in focus run on. |
+| `debug-restart` | `C-c d R`, `r` | Stop the debug session in focus and start the configuration this project ran last again. |
+| `debug-stop` | `C-c d q`, `q` | End the debug session in focus. |
+| `debug-continue` | `C-c d SPC`, `c` | Let the program in the session in focus run on. |
 | `debug-pause` | `C-c d P` | Pause the program in the session in focus. |
-| `debug-next` | `C-c d n` | Step over the line the session in focus stopped at. |
-| `debug-step-in` | `C-c d i` | Step into what the line the session stopped at calls. |
-| `debug-step-out` | `C-c d u` | Run until the function the session stopped in returns. |
+| `debug-next` | `C-c d n`, `n` | Step over the line the session in focus stopped at. |
+| `debug-step-in` | `C-c d i`, `i` | Step into what the line the session stopped at calls. |
+| `debug-step-out` | `C-c d u`, `o` | Run until the function the session stopped in returns. |
 | `debug-toggle-breakpoint` | `C-c d b` | Put a breakpoint on the cursor's line, or take away the one there. |
 | `debug-conditional-breakpoint` | `C-c d B` | Put a breakpoint on the cursor's line that stops only where an expression holds. |
 | `debug-log-point` | `C-c d l` | Put a log point on the cursor's line: a message, with expressions in braces, printed each time it is passed, without stopping. |
 | `debug-exception-breakpoints` | `C-c d e` | Choose the exceptions to stop at in this project, as filters the adapter names, such as raised or uncaught, separated by spaces. |
 | `debug-switch-session` | `C-c d s` | Choose the debug session of this project that commands act on. |
 | `debug-switch-thread` | `C-c d t` | Choose the thread of the session in focus whose stack is shown and which steps act on, until the session stops again. |
-| `debug-add-watch` | `C-c d w` | Watch an expression in this project: it is evaluated each time the session in focus stops, and shown in the debugging panel. |
+| `debug-add-watch` | `C-c d w`, `w` | Watch an expression in this project: it is evaluated each time the session in focus stops, and shown in the debugging panel. |
 | `debug-console` | `C-c d C` | Type expressions to the session in focus, one after another, as its debug console takes them: each is evaluated in the frame it stopped in, and it and what it came to are kept in the buffer *debug console name*. C-g ends the typing. |
 | `debug-evaluate` | `C-c d :` | Evaluate an expression in the frame the session in focus stopped in, as its debug console does, and say what it came to. |
-| `debug-panel` | `C-c d p` | Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints. |
+| `debug-panel` | `C-c d p` | Go to the debugging panel of this project, showing it if it is not: its sessions, the stack and variables of the one in focus, watches and breakpoints. |
+| `debug-panel-mode` |  | Keys of the debugging panel: c continue, n over, i into, o out, r restart, q stop, w watch, 1 to 5 go to a section, C-g goes back to the code. |
+| `debug-panel-sessions` | `1` | In the debugging panel, go to the sessions. |
+| `debug-panel-stack` | `2` | In the debugging panel, go to the call stack. |
+| `debug-panel-variables` | `3` | In the debugging panel, go to the variables. |
+| `debug-panel-watches` | `4` | In the debugging panel, go to the watches. |
+| `debug-panel-breakpoints` | `5` | In the debugging panel, go to the breakpoints. |
+| `debug-panel-leave` | `C-g` | Go from the debugging panel back to the window of code you came from. |
+| `debug-toggle-console` | `C-c d O` | Show the output of the debug session in focus in a panel at the bottom, or put that panel away if it shows it or the session's console. It comes back at the size it was closed with. |
+| `debug-toggle-follow` | `C-c d f` | Turn following the output on or off, for this buffer of a session's output or else that of the session in focus: while on, as at first, its windows go to the end as text arrives; while off they stay where you are reading. |
 | `debug-output` | `C-c d o` | Show the output of the debug session in focus: what the program and the adapter printed. |
 | `flutter-hot-reload` | `C-c d r` | Hot reload the Flutter apps being debugged in this project. |
 | `flutter-hot-restart` | `C-c d S` | Hot restart the Flutter apps being debugged in this project, losing their state. |

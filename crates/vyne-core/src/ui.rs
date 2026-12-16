@@ -202,6 +202,11 @@ pub enum UiAction {
         cursor: String,
         open: Vec<String>,
     },
+    /// Give the keyboard to the element that shows a model.
+    Focus {
+        name: String,
+        model: String,
+    },
     /// Sort a table's rows by a column, from zero.
     Sort {
         name: String,
@@ -720,6 +725,38 @@ impl Surface {
         }
     }
 
+    /// Gives the keyboard to the element that shows a model.
+    pub fn focus_model(&mut self, model: &str) {
+        let found = self.focusable().into_iter().find(|(.., of)| of == model);
+        if let Some((id, ..)) = found {
+            self.focus = Some(id);
+            self.land();
+            self.revision += 1;
+        }
+    }
+
+    /// Puts the cursor of the focused list, tree or table on its first row, if it is on
+    /// none that is shown.
+    fn land(&mut self) {
+        let Some((_, kind, model)) = self.focused() else {
+            return;
+        };
+        let shown = self.shown(&kind, &model);
+        if self.cursor_at(&shown, &model).is_some() {
+            return;
+        }
+        if let Some(first) = shown.first().map(|one| one.row.key.clone()) {
+            self.cursors.insert(model, first);
+        }
+    }
+
+    /// Whether the root asks for a cursor wherever the keyboard is (`cursor-on-focus`).
+    #[must_use]
+    pub fn lands(&self) -> bool {
+        let asked = self.tree.attributes.get("cursor-on-focus");
+        matches!(asked, Some(UiData::Bool(true)))
+    }
+
     /// What to say when the element that has the keyboard changes: its label, what it
     /// is, and where it stands (a toggle's setting, a field's text, a choice's option).
     #[must_use]
@@ -911,6 +948,9 @@ impl Surface {
             held.truncate(MAX_ROWS);
             return Err(format!("a model holds at most {MAX_ROWS} rows"));
         }
+        if self.lands() {
+            self.land();
+        }
         self.revision += 1;
         Ok(())
     }
@@ -956,6 +996,9 @@ impl Surface {
                     _ => 0,
                 };
                 self.focus = Some(order[to].0);
+                if self.lands() {
+                    self.land();
+                }
                 self.revision += 1;
                 return Pressed {
                     taken: true,
@@ -1120,6 +1163,12 @@ impl Surface {
             value: String::new(),
         };
         let opening = (model.clone(), key.clone());
+        // A tree with `activate-opens` opens and closes on RET too.
+        let opens = matches!(self.attr(id, "activate-opens"), Some(UiData::Bool(true)));
+        let movement = match movement {
+            Move::Activate if opens && kind == "tree" && has_children => Move::Toggle,
+            other => other,
+        };
         match movement {
             Move::Activate => Pressed {
                 taken: true,

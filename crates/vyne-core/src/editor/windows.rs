@@ -1359,6 +1359,74 @@ impl Editor {
         }
     }
 
+    /// Closes the panel at the bottom if it shows a buffer of one of these names, else
+    /// shows one of them there, leaving the keyboard where it is: the one the panel
+    /// showed when it was closed, at the share it had then, else the first there is.
+    pub(super) fn toggle_bottom_panel(
+        &mut self,
+        session: SessionId,
+        names: &[String],
+    ) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        // Nothing but the window with the keyboard would be seen.
+        if state.one_window {
+            return Err("This client draws one window, so it has no panels");
+        }
+        let shut = state.shut;
+        let there = state.panels.get(&Edge::Bottom).map(|panel| panel.window);
+        let shown = state.windows().find(|window| Some(window.id) == there);
+        let named = |id: BufferId| {
+            let open = self.buffers.get(&id);
+            open.is_some_and(|open| names.contains(&open.name))
+        };
+        if let Some(window) = shown
+            && named(window.buffer)
+        {
+            let window = window.id;
+            self.close_one(session, window);
+            return Ok(());
+        }
+        let found = |name: &String| {
+            let mut buffers = self.buffers.iter();
+            buffers.find_map(|(&id, open)| (open.name == *name).then_some(id))
+        };
+        let last = shut.map(|(id, _)| id).filter(|&id| named(id));
+        let buffer = last.or_else(|| names.iter().find_map(found));
+        let buffer = buffer.ok_or("There is nothing to show yet")?;
+        let window = match there {
+            Some(window) => {
+                self.in_window(session, window, |editor| editor.show(session, buffer));
+                window
+            }
+            None => {
+                let made = self.make_panel(session, Edge::Bottom, None, buffer);
+                let window = made.ok_or("There is no room for a panel")?;
+                if let Some((_, share)) = shut
+                    && let Some(state) = self.sessions.get_mut(&session)
+                    && let Some(panel) = state.panels.get_mut(&Edge::Bottom)
+                {
+                    panel.size = share;
+                    self.arrange(session);
+                }
+                window
+            }
+        };
+        let follows = self.buffers.get(&buffer).and_then(|open| open.following);
+        let state = self.sessions.get(&session);
+        let view = state.and_then(|state| {
+            let mut windows = state.windows();
+            windows.find_map(|one| (one.id == window).then_some(one.view))
+        });
+        if follows == Some(true)
+            && let Some(view) = view
+        {
+            self.to_end(buffer, vec![(session, window, view)]);
+        }
+        Ok(())
+    }
+
     /// Closes a window of a session, which need not have the focus. The only window
     /// stays.
     pub(super) fn close_one(&mut self, session: SessionId, id: WindowId) {
@@ -1391,7 +1459,10 @@ impl Editor {
         let gone = state.window.id;
         let heir = if state.is_aside(gone) {
             if let Some(edge) = state.edge_of(gone) {
-                state.panels.remove(&edge);
+                let panel = state.panels.remove(&edge);
+                if edge == Edge::Bottom {
+                    state.shut = panel.map(|panel| (state.window.buffer, panel.size));
+                }
             } else {
                 state.popups.up = None;
             }

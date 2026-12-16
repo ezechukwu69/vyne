@@ -4056,6 +4056,15 @@ follow edits, and launching a program runs code.
 - [x] Guides to adding a language: its major mode, its tree-sitter grammar and its
       language server (asked for by the owner on 2026-12-01) (done 2026-12-01:
       [Adding a language](docs/site/adding-a-language.md))
+- [x] Follow mode for a session's output, on at first and turned off and on with a key
+      (asked for by the owner on 2026-12-16) (done 2026-12-16: `C-c d f`;
+      [Following the output](docs/site/debugging.md#following-the-output))
+- [x] The debugging panel worked by the keyboard: going to it and back, its sections and
+      rows, and its steps as single keys (asked for by the owner on 2026-12-16) (done
+      2026-12-16: [In the panel](docs/site/debugging.md#in-the-panel))
+- [x] A key that shows the session's output in a pane docked at the bottom, and puts it
+      away (asked for by the owner on 2026-12-16) (done 2026-12-16: `C-c d O`, the console
+      sharing the pane; [The pane at the bottom](docs/site/debugging.md#the-pane-at-the-bottom))
 
 Design: [docs/m16-debugging-plan.md](docs/m16-debugging-plan.md). Built ahead of the rest
 of M26, at the owner's request on 2026-12-01.

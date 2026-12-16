@@ -190,6 +190,12 @@ impl Editor {
                 }
                 Ok(())
             }
+            UiAction::Focus { name, model } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.focus_model(&model);
+                }
+                Ok(())
+            }
             UiAction::Sort {
                 name,
                 model,

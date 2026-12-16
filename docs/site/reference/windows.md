@@ -310,6 +310,20 @@ Example:
 (split-window! cx "right")
 ```
 
+## `toggle-bottom-panel!`
+
+```scheme
+(toggle-bottom-panel! cx names)
+```
+
+After the command ends, put the panel at the bottom away if it shows a buffer of one of these names; else show one of them there, the keyboard staying where it is: the one the panel showed when it was last closed, if among them, else the first there is. It comes at the size the panel was closed with.
+
+Example:
+
+```scheme
+(toggle-bottom-panel! cx (list "*messages*"))
+```
+
 ## `toggle-popup!`
 
 ```scheme

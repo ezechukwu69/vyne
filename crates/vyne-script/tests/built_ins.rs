@@ -395,6 +395,9 @@ fn run_example(command: &Command) {
             "No debug configuration or adapter for this buffer",
             "Nothing was debugged here yet",
             "No Flutter app is being debugged here",
+            "Following the output",
+            "Not following the output",
+            "No window of code to go back to",
             // Nothing is declared in a server that has no plugins.
             "no context menu entries here",
             "no status item can be clicked",

@@ -13,6 +13,7 @@ use std::thread;
 
 use common::{Directory, Silent, TestClient};
 use serde_json::{Value, json};
+use vyne_protocol::{Attach, Capabilities};
 use vyne_server::{Options, Process, Server, Spawn};
 
 /// Runs `fake-dap` here, and any other program as a silent language server.
@@ -173,7 +174,14 @@ pub fn adapter(stream: Box<dyn Duplex>) {
                     "variables" => {
                         json!({"variables": [{"name": "x", "value": "42", "variablesReference": 0}]})
                     }
-                    _ => json!({"result": format!("{path} is 42"), "variablesReference": 0}),
+                    _ => {
+                        // `print N` has the program print that many lines.
+                        let lines = path.strip_prefix("print ").and_then(|n| n.parse().ok());
+                        for n in 1..=lines.unwrap_or(0_u32) {
+                            send(said("stdout", format!("printed {n}\n")));
+                        }
+                        json!({"result": format!("{path} is 42"), "variablesReference": 0})
+                    }
                 };
                 send(respond(body))
             }
@@ -486,6 +494,196 @@ fn a_stop_shows_the_locals_inline_and_running_on_takes_them_away() {
             .iter()
             .any(|note| note.text.contains("x = 42"))
     });
+}
+
+/// A client with a program stopped at a breakpoint on the second line of `main.rs`.
+fn stopped(d: &Directory, server: &Server, capabilities: Capabilities) -> TestClient {
+    d.file("Cargo.toml", "[package]\nname = \"app\"\n");
+    let file = d.file("main.rs", "fn main() {\n    let x = 42;\n    run();\n}\n");
+    let mut a = TestClient::declaring(server, Attach::New, capabilities).unwrap();
+    a.show(&file);
+    a.run("C-n C-c d b");
+    a.run("C-c d d");
+    a.run("l l d b : SPC d e f a u l t RET");
+    a.hear("Stopped: breakpoint");
+    a.until(|client| {
+        let notes = &client.window().notes;
+        notes.iter().any(|note| note.text.contains("x = 42"))
+    });
+    a
+}
+
+/// The row under the cursor and the rows of the debugging panel's section of a label,
+/// and whether it has the keyboard.
+fn section(client: &TestClient, label: &str) -> Option<(Option<u64>, Vec<String>, bool)> {
+    fn element(node: &vyne_protocol::Node, label: &str) -> Option<u64> {
+        let named = matches!(
+            node.attributes.get("label"),
+            Some(vyne_protocol::Value::Text(found)) if found == label
+        );
+        if let (true, Some(vyne_protocol::Value::Integer(id))) = (named, node.attributes.get("id")) {
+            return u64::try_from(*id).ok();
+        }
+        node.children.iter().find_map(|child| match child {
+            vyne_protocol::Element::Node(node) => element(node, label),
+            vyne_protocol::Element::Window(_) => None,
+        })
+    }
+    client.surfaces.values().find_map(|surface| {
+        let id = element(&surface.root, label)?;
+        let page = surface.pages.iter().find(|page| page.element == id)?;
+        let rows = page.rows.iter().map(|row| row.cells[0].text.clone());
+        Some((page.cursor, rows.collect(), surface.focus == Some(id)))
+    })
+}
+
+/// The window that shows the buffer of a name, whether or not it has the keyboard.
+fn window_of<'a>(client: &'a TestClient, name: &str) -> Option<&'a vyne_protocol::TextWindow> {
+    fn find<'a>(
+        element: &'a vyne_protocol::Element,
+        name: &str,
+    ) -> Option<&'a vyne_protocol::TextWindow> {
+        match element {
+            vyne_protocol::Element::Window(window) => (window.name == name).then_some(window),
+            vyne_protocol::Element::Node(node) => {
+                node.children.iter().find_map(|child| find(child, name))
+            }
+        }
+    }
+    find(&client.view.as_ref()?.root, name)
+}
+
+#[test]
+fn a_panel_opened_after_a_stop_is_filled_and_walked_by_keys_that_leave_it_focused() {
+    let d = Directory::new();
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let surfaces = Capabilities {
+        elements: vec!["surface".to_owned(), vyne_protocol::SPLIT.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut a = stopped(&d, &server, surfaces);
+    a.run("C-n");
+    assert_eq!(a.window().cursor.line, 2);
+    a.run("C-c d p");
+    // What the stop found is there, and the keyboard is on the call stack's first
+    // row, the only one shown as chosen.
+    a.until(|client| {
+        section(client, "Call stack").is_some_and(|(cursor, rows, focused)| {
+            focused && cursor == Some(0) && rows == ["main  main.rs:2"]
+        })
+    });
+    assert_eq!(
+        section(&a, "Debug sessions").map(|(cursor, ..)| cursor),
+        Some(None)
+    );
+    // RET on a frame goes there in the code's window; the panel keeps the keyboard.
+    a.run("RET");
+    a.until(|client| window_of(client, "main.rs").is_some_and(|code| code.cursor.line == 1));
+    assert!(!window_of(&a, "main.rs").unwrap().focused, "the code took the keyboard");
+    a.run("3");
+    a.until(|client| {
+        section(client, "Variables").is_some_and(|(_, rows, focused)| {
+            focused && rows == ["Locals"]
+        })
+    });
+    a.run("RET");
+    a.until(|client| {
+        section(client, "Variables")
+            .is_some_and(|(_, rows, _)| rows == ["Locals", "x = 42"])
+    });
+    a.run("5");
+    a.until(|client| section(client, "Breakpoints").is_some_and(|(.., focused)| focused));
+    a.run("C-g");
+    a.until(|client| client.window().focused && client.window().name == "main.rs");
+}
+
+#[test]
+fn output_is_followed_until_following_is_turned_off() {
+    let d = Directory::new();
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let mut a = stopped(&d, &server, Capabilities::default());
+    a.run("C-c d o");
+    a.until(|client| client.window().name == "*debug lldb: default*");
+    // The window starts at the end of what is there.
+    a.until(|client| client.text().contains("stopping at 2"));
+    let print = |a: &mut TestClient, lines: u32| {
+        let typed: Vec<String> = lines.to_string().chars().map(String::from).collect();
+        let all = a.window().line_count + u64::from(lines);
+        a.run(&format!("C-c d : p r i n t SPC {} RET", typed.join(" ")));
+        a.hear(&format!("print {lines} is 42"));
+        // The message may be sent before the view that holds the lines.
+        a.until(|client| client.window().line_count == all);
+    };
+    let last = |a: &TestClient| a.window().cursor.line;
+    print(&mut a, 60);
+    let end = last(&a);
+    assert!(a.text().contains("printed 60"), "{:?}", a.window());
+    // Followed: back at the end though the cursor was moved away.
+    a.run("M-<");
+    print(&mut a, 3);
+    assert_eq!(last(&a), end + 3);
+    // Not followed: neither a cursor at the start nor one at the end is moved.
+    a.run("C-c d f");
+    a.hear("Not following the output");
+    assert!(format!("{:?}", a.window()).contains("not following"));
+    a.run("M-<");
+    print(&mut a, 2);
+    assert_eq!(last(&a), 0);
+    a.run("M->");
+    let end = last(&a);
+    print(&mut a, 2);
+    assert_eq!(last(&a), end);
+    // On again, it goes to the end at once, and the mark goes.
+    a.run("C-c d f");
+    a.hear("Following the output");
+    assert_eq!(last(&a), end + 2);
+    assert!(!format!("{:?}", a.window()).contains("not following"));
+}
+
+#[test]
+fn a_key_shows_the_output_in_a_panel_at_the_bottom_and_brings_it_back_at_its_size() {
+    let d = Directory::new();
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let split = Capabilities {
+        elements: vec![vyne_protocol::SPLIT.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut a = stopped(&d, &server, split);
+    let output = "*debug lldb: default*";
+    let console = "*debug console lldb: default*";
+    // The pane: its rows, and whether it is at the end of what it holds.
+    let pane = |a: &TestClient, name: &str| {
+        window_of(a, name).map(|window| {
+            let at_end = window.cursor.line + 1 == window.line_count;
+            (window.rows, window.focused, at_end)
+        })
+    };
+    a.run("C-c d O");
+    a.until(|client| window_of(client, output).is_some());
+    let (rows, focused, at_end) = pane(&a, output).unwrap();
+    assert!(!focused, "the code lost the keyboard");
+    assert!(at_end, "the output is not followed: {:?}", a.view);
+    // Made taller from inside it, and put away with the same key.
+    a.run("C-x o C-u 3 C-x ^");
+    a.until(|client| pane(client, output).is_some_and(|(now, ..)| now > rows));
+    let tall = pane(&a, output).unwrap().0;
+    a.run("C-c d O");
+    a.until(|client| window_of(client, output).is_none());
+    assert!(window_of(&a, "main.rs").unwrap().focused);
+    a.run("C-c d O");
+    a.until(|client| pane(client, output).is_some_and(|(now, ..)| now == tall));
+    // The console takes the same pane, and the key puts that away too and brings the
+    // console back.
+    a.run("C-c d C");
+    a.until(|client| window_of(client, console).is_some());
+    assert!(window_of(&a, output).is_none(), "{:?}", a.view);
+    a.run("C-g C-c d O");
+    a.until(|client| window_of(client, console).is_none());
+    a.run("C-c d O");
+    a.until(|client| pane(client, console).is_some_and(|(now, ..)| now == tall));
 }
 
 #[test]

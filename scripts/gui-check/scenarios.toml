@@ -993,3 +993,51 @@ about = "TUI: M-x remote-hosts, the tailscale host box chosen and removed"
 fixture = "remote-hosts"
 size = "36x112"
 keys = "wait:1500 M-x type(remote-hosts) RET wait:800 TAB RET wait:400 TAB TAB TAB TAB TAB TAB TAB TAB TAB TAB RET wait:800"
+
+[[scenario]]
+name = "debug-panel-keys"
+design = "Debug.dc.html"
+about = "The panel opened after a stop and walked by its own keys: 3 goes to the variables, RET opens Locals"
+fixture = "debugging"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d d wait:800 enter wait:4000 ctrl-c d p wait:1500 3 wait:300 enter wait:1500"
+
+[[scenario]]
+name = "debug-output-not-following"
+design = "Debug.dc.html"
+about = "A program's output with follow mode turned off: the window stays where it was and the status line says so"
+fixture = "debugging"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d d wait:800 enter wait:4000 ctrl-c d o wait:800 ctrl-c d : type(print 60) enter wait:1500 ctrl-c d f wait:500 ctrl-c d : type(print 5) enter wait:1500 ctrl-f wait:500"
+
+[[scenario]]
+name = "tui-debug-panel-keys"
+kind = "tui"
+design = "TuiDebug.dc.html"
+about = "TUI: the panel opened after a stop, 3 to the variables and RET to open Locals"
+fixture = "debugging"
+size = "36x112"
+keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-c d d wait:800 RET wait:4000 C-c d p wait:1500 3 wait:300 RET wait:1500"
+
+[[scenario]]
+name = "tui-debug-output-not-following"
+kind = "tui"
+design = "TuiDebug.dc.html"
+about = "TUI: a program's output with follow mode turned off"
+fixture = "debugging"
+size = "36x112"
+keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-c d d wait:800 RET wait:4000 C-c d o wait:800 C-c d : type(print 60) RET wait:1500 C-c d f wait:500 C-c d : type(print 5) RET wait:1500 C-f wait:500"
+
+[[scenario]]
+name = "debug-output-pane"
+design = "Debug.dc.html"
+about = "C-c d O: the program's output in a pane docked at the bottom, the keyboard staying in the code"
+fixture = "debugging"
+keys = "down down down down down down down down ctrl-c d b ctrl-c d d wait:800 enter wait:4000 ctrl-c d p wait:800 ctrl-g ctrl-c d : type(print 20) enter wait:1500 ctrl-c d O wait:1000 ctrl-f wait:500"
+
+[[scenario]]
+name = "tui-debug-output-pane"
+kind = "tui"
+design = "TuiDebug.dc.html"
+about = "TUI: C-c d O shows the program's output in a pane at the bottom"
+fixture = "debugging"
+size = "36x112"
+keys = "wait:1500 C-n C-n C-n C-n C-n C-n C-n C-n C-c d b C-c d d wait:800 RET wait:4000 C-c d p wait:800 C-g C-c d : type(print 20) RET wait:1500 C-c d O wait:1000 C-f wait:500"

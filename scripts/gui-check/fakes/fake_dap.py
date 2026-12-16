@@ -79,6 +79,10 @@ while True:
         else:
             ok({"variables": [{"name": "lines", "value": "[]", "variablesReference": 0}]})
     elif command == "evaluate":
+        said = msg["arguments"].get("expression", "")
+        if said.startswith("print "):
+            for n in range(int(said.split()[1])):
+                event("output", {"category": "stdout", "output": f"printed line {n + 1}\n"})
         ok({"result": "false", "variablesReference": 0})
     elif command == "disconnect":
         ok()

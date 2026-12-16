@@ -1437,6 +1437,11 @@ impl Context {
         self.act(Action::Open(path))
     }
 
+    pub(crate) fn open_file_beside(self, path: String) -> Result<(), String> {
+        absolute(&path)?;
+        self.act(Action::OpenBeside(path))
+    }
+
     pub(crate) fn show_at_line(self, line: usize) -> Result<(), String> {
         self.act(Action::ShowAtLine(line))
     }
@@ -2250,6 +2255,18 @@ impl Context {
     pub(crate) fn ui_popup(self, name: String, above: bool, back: isize) -> Result<(), String> {
         let back = u32::try_from(back).unwrap_or(0);
         self.act(Action::Ui(UiAction::Popup { name, above, back }))
+    }
+
+    pub(crate) fn toggle_follow(self, name: String) -> Result<(), String> {
+        self.act(Action::ToggleFollow(name))
+    }
+
+    pub(crate) fn toggle_bottom_panel(self, names: Vec<String>) -> Result<(), String> {
+        self.act(Action::ToggleBottomPanel(names))
+    }
+
+    pub(crate) fn ui_focus(self, name: String, model: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Focus { name, model }))
     }
 
     pub(crate) fn ui_focused_kind(self) -> Result<String, String> {

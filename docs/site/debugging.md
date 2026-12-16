@@ -61,6 +61,29 @@ and the configuration (it may be cut off: read the file before agreeing).
 The adapter's output, and the program's, goes to the buffer `*debug name*`; `C-c d o`
 shows the one in focus.
 
+### The pane at the bottom
+
+`C-c d O` (`debug-toggle-console`) shows the output of the session in focus in a
+[panel](display-rules.md#panels) across the bottom, the keyboard staying where it is, and
+puts it away again. The console, `*debug console name*`, shares that pane: `C-c d C`
+shows it there, and `C-c d O` puts it away or brings back whichever of the two was there
+last. The pane comes back at the size it was closed with, also after you resized it, until
+Vyne is restarted. To put the console under your window instead, as a rule of your own:
+
+```scheme
+(display-rule! 'debug-console (list 'pattern "^\\*debug console ") (list 'split-below) (list 'lines 8) #f)
+```
+
+### Following the output
+
+A session's output buffer starts in follow mode: every window that shows it goes to the
+end, and stays there as text arrives, wherever its cursor was. `C-c d f`
+(`debug-toggle-follow`) turns that off, and the windows stay where you are reading, even
+one that was at the end; its status line says `not following`. `C-c d f` again turns it
+on and goes to the end. The command acts on the output buffer you are in, or else on
+that of the session in focus. The console's buffer, `*debug console name*`, always
+follows.
+
 ### From a code lens
 
 `rust-analyzer` puts a `Debug` lens above each test and `main`, as it does `Run`;
@@ -111,9 +134,11 @@ adapter so, declare it with `(list "tcp" host port)` as its command (below).
 | `C-c d t` | `debug-switch-thread` | Choose the thread whose stack is shown and which steps act on, until the session stops again |
 | `C-c d w` | `debug-add-watch` | Watch an expression |
 | `C-c d :` | `debug-evaluate` | Evaluate an expression where the program stopped |
-| `C-c d C` | `debug-console` | Type one expression after another at `Debug>`, kept with their values in `*debug console name*`; `C-g` ends it |
-| `C-c d p` | `debug-panel` | Show the panel |
+| `C-c d C` | `debug-console` | Type one expression after another at `Debug>`, kept with their values in `*debug console name*`, shown in the pane at the bottom; `C-g` ends it |
+| `C-c d p` | `debug-panel` | Go to the panel, showing it if it is not |
 | `C-c d o` | `debug-output` | Show the output |
+| `C-c d O` | `debug-toggle-console` | Show the output in a pane at the bottom, or put it away |
+| `C-c d f` | `debug-toggle-follow` | Follow the output, or stop following it |
 | `C-c d r` | `flutter-hot-reload` | Hot reload this project's Flutter apps |
 | `C-c d S` | `flutter-hot-restart` | Hot restart them |
 
@@ -127,9 +152,27 @@ project has its breakpoints for this run only. Forgetting a project forgets its 
 
 When a session stops, Vyne shows the place, and the panel (`C-c d p`, a sidebar to the right of the code) shows the
 project's sessions, the stack, the variables of the frame (open a row to see what is
-in it), the watches and the breakpoints. `RET` on a session puts it in focus, on a frame
-goes there, and on a breakpoint goes to it. In a terminal the panel is drawn in cells,
-worked by the same keys.
+in it), the watches and the breakpoints.
+
+## In the panel
+
+`C-c d p` goes to the panel, on the call stack when it has just been shown. The row
+under the cursor is highlighted in the section that has the keyboard. These keys apply
+there, and the key row at the bottom of the window lists them:
+
+| Keys | Does |
+|---|---|
+| `c`, `n`, `i`, `o` | Continue, step over, into, out |
+| `r`, `q` | Restart; stop the session |
+| `w` | Watch an expression |
+| `1` to `5` | Go to the sessions, call stack, variables, watches, breakpoints |
+| `TAB`, `M-TAB` | The next section, the one before |
+| `C-n`, `C-p`, arrows | Move between rows |
+| `RET` | Put a session in focus, go to a frame or a breakpoint, open or close a variable |
+| `C-g` | Go back to the code |
+
+Going to a frame or a breakpoint shows it in the window of code and leaves the keyboard
+in the panel. In a terminal the panel is drawn in cells, worked by the same keys.
 
 ## Inline values
 

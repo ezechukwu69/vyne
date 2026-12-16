@@ -956,6 +956,9 @@ pub struct OpenBuffer {
     faces: Option<(Version, markdown::Faces)>,
     /// The directories whose changes the buffer's hook is told of.
     watched: Vec<PathBuf>,
+    /// For a log: `true`, every window showing it goes to what is added; `false`, none
+    /// does; unset, those whose cursor is at the end.
+    following: Option<bool>,
     /// Those that have changed, and no session has been told of yet.
     /// The settings `.editorconfig` files give its file.
     pub(crate) file_settings: Vec<(String, Setting)>,
@@ -1366,6 +1369,10 @@ pub struct Session {
     elsewhere: bool,
     /// Where to put the cursor once that file is shown.
     line: Option<Spot>,
+    /// Whether that file is for a window of code, the keyboard staying in a panel.
+    beside: bool,
+    /// What the panel at the bottom showed and its share, when it was last closed.
+    shut: Option<(BufferId, u16)>,
     /// The commands of tasks that have ended, with their results, yet to be run.
     finished: VecDeque<(String, Vec<String>)>,
     /// The keys of a sequence not yet complete.
@@ -3238,8 +3245,8 @@ impl Editor {
     }
 
     /// Puts more in a log in place of what it holds from `from` on, then takes from
-    /// its start what `cut` says is too much, and returns how much that was. A window
-    /// whose cursor is at the end stays there.
+    /// its start what `cut` says is too much, and returns how much that was. Which
+    /// windows go to the end is the log's `following`.
     fn extend_log(
         &mut self,
         id: BufferId,
@@ -3249,15 +3256,22 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) -> usize {
         let open = self.buffers.get_mut(&id).expect("the log is there");
+        let following = open.following;
         let buffer = &mut open.buffer;
         let end = buffer.text().len();
-        // The windows showing the end of the log, which go on doing so.
+        // The windows to go to the end, and, where the log is not followed, those whose
+        // cursor was at it, which adding there is not to carry along.
         let mut followers = Vec::new();
+        let mut stayers = Vec::new();
         for (&session, state) in &self.sessions {
             for window in state.windows().filter(|window| window.buffer == id) {
                 let selection = buffer.selection(window.view);
-                if selection.is_some_and(|selection| selection.primary().head == end) {
-                    followers.push((session, window.id, window.view));
+                let at_end = selection.is_some_and(|selection| selection.primary().head == end);
+                match following {
+                    Some(true) => followers.push((session, window.id, window.view)),
+                    None if at_end => followers.push((session, window.id, window.view)),
+                    Some(false) if at_end => stayers.push(window.view),
+                    Some(false) | None => {}
                 }
             }
         }
@@ -3278,17 +3292,57 @@ impl Editor {
             apply(buffer, changes, effects);
         }
         buffer.mark_saved(&buffer.snapshot());
+        let stayed = end.saturating_sub(cut).min(buffer.text().len());
+        for view in stayers {
+            buffer
+                .set_selection(view, buffer.version(), Selection::cursor(stayed))
+                .expect("where it was is within the text");
+        }
+        // Other windows stay where they were scrolled to.
+        self.to_end(id, followers);
+        cut
+    }
+
+    /// Puts the cursor of these windows of a log at its end and keeps it in sight.
+    fn to_end(&mut self, id: BufferId, windows: Vec<(SessionId, WindowId, ViewId)>) {
+        let buffer = &mut self.buffers.get_mut(&id).expect("the log is there").buffer;
         let end = buffer.text().len();
-        for &(_, _, view) in &followers {
+        for &(_, _, view) in &windows {
             buffer
                 .set_selection(view, buffer.version(), Selection::cursor(end))
                 .expect("the end is within the text");
         }
-        // Other windows stay where they were scrolled to.
-        for (session, window, _) in followers {
+        for (session, window, _) in windows {
             self.in_window(session, window, |editor| editor.follow(session));
         }
-        cut
+    }
+
+    /// Turns follow mode of a log on or off, marks its status line while it is off, and
+    /// says which it is now.
+    fn toggle_following(&mut self, name: &str) -> Result<&'static str, String> {
+        let found = self
+            .buffers
+            .iter_mut()
+            .find(|(_, open)| open.name == name && open.read_only && open.path.is_none());
+        let Some((&id, open)) = found else {
+            return Err(format!("{name} has no output to follow"));
+        };
+        let on = open.following != Some(true);
+        open.following = Some(on);
+        let mark = if on { "" } else { "not following" };
+        open.set_segment("follow", &[(mark.to_owned(), "warning".to_owned())]);
+        if !on {
+            return Ok("Not following the output");
+        }
+        let windows = self.sessions.iter().flat_map(|(&session, state)| {
+            state
+                .windows()
+                .filter(|window| window.buffer == id)
+                .map(move |window| (session, window.id, window.view))
+        });
+        let windows = windows.collect();
+        self.to_end(id, windows);
+        Ok("Following the output")
     }
 
     /// Whether a key that nothing is bound to types its character: into a prompt,
@@ -3892,6 +3946,9 @@ impl Editor {
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
         let mut debugging = Vec::new();
+        let mut toggles = Vec::new();
+        let mut panels = Vec::new();
+        let mut beside = false;
         let mut writes = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
@@ -3976,6 +4033,14 @@ impl Editor {
                 }
                 Action::SetKeyRow(keys) => {
                     open.set_key_row(&keys);
+                    continue;
+                }
+                Action::ToggleFollow(name) => {
+                    toggles.push(name);
+                    continue;
+                }
+                Action::ToggleBottomPanel(names) => {
+                    panels.push(names);
                     continue;
                 }
                 Action::Ui(action) => {
@@ -4171,6 +4236,12 @@ impl Editor {
                 }
                 Action::Open(path) => {
                     opened = Some(path);
+                    beside = false;
+                    continue;
+                }
+                Action::OpenBeside(path) => {
+                    opened = Some(path);
+                    beside = true;
                     continue;
                 }
                 Action::Revert => {
@@ -4359,6 +4430,8 @@ impl Editor {
                 Action::Show(_)
                 | Action::Prompt(_)
                 | Action::Open(_)
+                | Action::ToggleBottomPanel(_)
+                | Action::OpenBeside(_)
                 | Action::Revert
                 | Action::ShowAtLine(_)
                 | Action::ShowAtPlace { .. }
@@ -4395,6 +4468,7 @@ impl Editor {
                 | Action::SetReadOnly(_)
                 | Action::SetSegment { .. }
                 | Action::SetKeyRow(_)
+                | Action::ToggleFollow(_)
                 | Action::Ui(_)
                 | Action::SetMarker { .. }
                 | Action::Watch { .. }
@@ -4584,6 +4658,19 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
         }
+        for name in toggles {
+            let text = match self.toggle_following(&name) {
+                Ok(said) => said.to_owned(),
+                Err(why) => why,
+            };
+            effects.push(Effect::Message { session, text });
+        }
+        for names in panels {
+            if let Err(why) = self.toggle_bottom_panel(session, &names) {
+                let text = why.to_owned();
+                effects.push(Effect::Message { session, text });
+            }
+        }
         // After the programs, which may be what is to read it.
         for (name, text, echo) in writes {
             if let Err(text) = self.write_process(&name, text, echo, effects) {
@@ -4644,6 +4731,9 @@ impl Editor {
         if let Some(path) = opened {
             let path = PathBuf::from(path);
             if path.is_absolute() {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.beside = beside;
+                }
                 self.open(session, path, (elsewhere, at_line, preview), effects);
             } else {
                 let text = format!("{} is not an absolute path", path.display());
@@ -4870,6 +4960,8 @@ impl Editor {
                 width: 0,
                 one_window: false,
                 elsewhere: false,
+                beside: false,
+                shut: None,
                 line: None,
                 finished: VecDeque::new(),
                 window,
@@ -5041,6 +5133,7 @@ impl Editor {
                 follows: Vec::new(),
                 faces: None,
                 watched: Vec::new(),
+                following: None,
                 segments: BTreeMap::new(),
                 said: BTreeMap::new(),
                 key_row: Vec::new(),
@@ -6961,6 +7054,14 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("the buffer is open");
         open.buffer.attach_view(state.window.view);
         open.buffer.attach_view(state.window.anchor);
+        // A followed log is come to at its end.
+        if left != id && open.following == Some(true) {
+            let end = Selection::cursor(open.buffer.text().len());
+            let version = open.buffer.version();
+            open.buffer
+                .set_selection(state.window.view, version, end)
+                .expect("the end is within the text");
+        }
         state.window.buffer = id;
         state.window.goal = None;
         state.typing = None;
@@ -7016,6 +7117,7 @@ impl Editor {
                 follows: Vec::new(),
                 faces: None,
                 watched: Vec::new(),
+                following: None,
                 segments: BTreeMap::new(),
                 said: BTreeMap::new(),
                 key_row: Vec::new(),

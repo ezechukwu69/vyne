@@ -301,6 +301,9 @@ helpers! {
     Context::open_file => "open-file!", "files", "cx path",
         "Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.",
         "(open-file! cx \"/etc/hosts\")";
+    Context::open_file_beside => "open-file-beside!", "files", "cx path",
+        "As open-file!, for a command run in a panel or a popup: the file is shown in a window of code, one that shows it already before others, and the keyboard stays in the panel. show-at-line! applies to it. Elsewhere it is open-file!.",
+        "(open-file-beside! cx \"/etc/hosts\")";
     Context::show_at_line => "show-at-line!", "files", "cx line",
         "Put the cursor at the start of a line, counted from one, of what the command shows with display-buffer or opens with open-file!, once it is shown. A line past the end is the last. A command that shows and opens nothing is not moved.",
         "(begin (open-file! cx \"/etc/hosts\") (show-at-line! cx 2))";
@@ -439,9 +442,15 @@ helpers! {
     Context::follow_link => "%follow-link!", "internal", "cx",
         "Run the command of the link at the cursor after the command ends, if it is on one that set-linked-text! wrote.",
         "(%follow-link! cx)";
+    Context::toggle_follow => "toggle-buffer-follow!", "buffers", "cx name",
+        "After the command ends, turn follow mode of the log buffer of a name, such as a debug session's output, on or off, and say which. While it is on, every window showing the buffer goes to the end as text is added; while it is off, none moves, and the status line of the buffer says not following. A debug session's output is followed from the start.",
+        "(toggle-buffer-follow! cx \"*debug app*\")";
     Context::show_previous => "show-previous-buffer!", "buffers", "cx",
         "Show what the window showed before the buffer it shows now, after the command ends. If there is nothing, nothing happens.",
         "(show-previous-buffer! cx)";
+    Context::toggle_bottom_panel => "toggle-bottom-panel!", "windows", "cx names",
+        "After the command ends, put the panel at the bottom away if it shows a buffer of one of these names; else show one of them there, the keyboard staying where it is: the one the panel showed when it was last closed, if among them, else the first there is. It comes at the size the panel was closed with.",
+        "(toggle-bottom-panel! cx (list \"*messages*\"))";
     Context::split_window => "split-window!", "windows", "cx side",
         "Split the window in two after the command ends, \"below\" or to the \"right\". Both show the buffer at the same place, and the one split keeps the keyboard. A window too short to split below is left, with a message.",
         "(split-window! cx \"right\")";
@@ -895,6 +904,9 @@ helpers! {
     Context::ui_focused_kind => "%ui-focused-kind", "internal", "cx",
         "The kind of the element that had the keyboard in the command's buffer when it began, such as tree or button, or an empty string.",
         "(%ui-focused-kind cx)";
+    Context::ui_focus => "%ui-focus!", "internal", "cx surface model",
+        "Give the keyboard to the element of a surface that shows a model.",
+        "(%ui-focus! cx \"panel\" \"files\")";
     Context::ui_view => "%ui-view!", "internal", "cx surface model cursor open",
         "Set the cursor and the open nodes of a model of a surface, once the command ends.",
         "(%ui-view! cx \"panel\" \"files\" \"a\" (list))";

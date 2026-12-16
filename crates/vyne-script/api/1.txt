@@ -212,6 +212,13 @@ command debug-log-point
 command debug-next
 command debug-output
 command debug-panel
+command debug-panel-breakpoints
+command debug-panel-leave
+command debug-panel-mode
+command debug-panel-sessions
+command debug-panel-stack
+command debug-panel-variables
+command debug-panel-watches
 command debug-pause
 command debug-restart
 command debug-start
@@ -222,6 +229,8 @@ command debug-switch-session
 command debug-switch-thread
 command debug-thread-chosen
 command debug-toggle-breakpoint
+command debug-toggle-console
+command debug-toggle-follow
 command delete-backward-char
 command delete-char
 command delete-other-windows
@@ -2023,6 +2032,7 @@ function (next-word cx position)
 function (offer-key! cx key command)
 function (open-external! cx address)
 function (open-file! cx path)
+function (open-file-beside! cx path)
 function (open-link! cx address)
 function (open-projects cx)
 function (other-window! cx count)
@@ -2203,6 +2213,8 @@ function (text content . options)
 function (text-matches cx text start end words limit)
 function (text-size cx text)
 function (theme-names)
+function (toggle-bottom-panel! cx names)
+function (toggle-buffer-follow! cx name)
 function (toggle-minor-mode! cx name)
 function (toggle-popup! cx)
 function (typed-text cx)
@@ -2217,6 +2229,7 @@ function (ui-event-value event)
 function (ui-every! cx surface seconds event)
 function (ui-every-hidden! cx surface seconds event)
 function (ui-field label value . options)
+function (ui-focus! cx surface model)
 function (ui-grid columns . elements)
 function (ui-link label target . options)
 function (ui-list model . options)
@@ -2446,6 +2459,7 @@ mode d-mode major
 mode dart-mode major
 mode dbml-mode major
 mode debian-mode major
+mode debug-panel-mode major
 mode devicetree-mode major
 mode dhall-mode major
 mode diagnostics-mode major
