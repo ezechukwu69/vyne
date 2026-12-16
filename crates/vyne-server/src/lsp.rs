@@ -1191,29 +1191,40 @@ fn connect(
 pub(crate) fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut length = None;
     let mut headed = false;
+    // What the heading held, for saying what was wrong with it.
+    let mut seen = String::new();
     loop {
-        let mut line = String::new();
-        if input.by_ref().take(HEADING).read_line(&mut line)? == 0 {
+        let mut line = Vec::new();
+        if input.by_ref().take(HEADING).read_until(b'\n', &mut line)? == 0 {
             return Ok(None);
         }
+        let line = String::from_utf8_lossy(&line);
         let line = line.trim_end();
         // What a program prints before a message's heading, as Flutter's notice of a
-        // new version, is passed over.
+        // new version, is passed over, even when the heading follows it on its line.
         if line.is_empty() {
             if headed {
                 break;
             }
             continue;
         }
+        if seen.len() < 200 {
+            seen.extend(line.chars().take(200).chain(['\n']));
+        }
         if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("Content-Length") {
+            let name = name.to_ascii_lowercase();
+            if name.ends_with("content-length") {
                 length = value.trim().parse::<usize>().ok();
             }
-            headed |= name.eq_ignore_ascii_case("Content-Length")
-                || name.eq_ignore_ascii_case("Content-Type");
+            headed |= name.ends_with("content-length") || name.ends_with("content-type");
         }
     }
-    let wrong = || io::Error::other("a message of no length that can be read");
+    let wrong = || {
+        let seen = seen.trim_end().escape_debug();
+        io::Error::other(format!(
+            "a message of no length that can be read; it began {seen}"
+        ))
+    };
     let length = length.filter(|&length| length <= BODY).ok_or_else(wrong)?;
     let mut body = vec![0; length];
     input.read_exact(&mut body)?;
@@ -2432,9 +2443,14 @@ mod tests {
         let mut input = io::Cursor::new(said.as_bytes());
         assert_eq!(read(&mut input).unwrap(), Some(serde_json::json!({})));
         assert_eq!(read(&mut input).unwrap(), None);
-        // A heading without a length is still wrong.
+        // Even when the heading follows it on its line, or it is not UTF-8.
+        let said = b"Waiting\xff...Content-Length: 2\r\nContent-Type: x\r\n\r\n{}";
+        let mut input = io::Cursor::new(said.as_slice());
+        assert_eq!(read(&mut input).unwrap(), Some(serde_json::json!({})));
+        // A heading without a length is still wrong, and says what it held.
         let mut input = io::Cursor::new(b"Content-Type: x\r\n\r\n{}".as_slice());
-        assert!(read(&mut input).is_err());
+        let wrong = read(&mut input).unwrap_err().to_string();
+        assert!(wrong.ends_with("it began Content-Type: x"), "{wrong}");
     }
 
     #[test]
