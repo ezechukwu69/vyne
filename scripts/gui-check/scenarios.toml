@@ -934,65 +934,65 @@ keys = "wait:500"
 [[scenario]]
 name = "remote-hosts"
 design = "AgentPicker.dc.html"
-about = "M-x remote-hosts: the hosts kept for remote:NAME, the first chosen to change in the form"
+about = "M-x remote-hosts-edit: the hosts kept for remote:NAME, the first chosen to change in the form"
 fixture = "remote-hosts"
-keys = "wait:2500 alt-x type(remote-hosts) enter wait:800 enter wait:800"
+keys = "wait:2500 alt-x type(remote-hosts-edit) enter wait:800 enter wait:800"
 
 [[scenario]]
 name = "remote-hosts-tailscale"
-about = "M-x remote-hosts with the tailscale ssh host chosen: no key file, and what Tailscale SSH needs"
+about = "M-x remote-hosts-edit with the tailscale ssh host chosen: no key file, and what Tailscale SSH needs"
 fixture = "remote-hosts"
-keys = "wait:2500 alt-x type(remote-hosts) enter wait:800 TAB enter wait:800"
+keys = "wait:2500 alt-x type(remote-hosts-edit) enter wait:800 TAB enter wait:800"
 
 [[scenario]]
 name = "tui-remote-hosts"
 kind = "tui"
-about = "TUI: M-x remote-hosts, the hosts kept for remote:NAME, the first chosen to change in the form"
+about = "TUI: M-x remote-hosts-edit, the hosts kept for remote:NAME, the first chosen to change in the form"
 fixture = "remote-hosts"
 size = "36x112"
-keys = "wait:1500 M-x type(remote-hosts) RET wait:800 RET wait:800"
+keys = "wait:1500 M-x type(remote-hosts-edit) RET wait:800 RET wait:800"
 
 [[scenario]]
 name = "remote-hosts-added"
-about = "M-x remote-hosts with none kept: a host typed in the form and saved with RET, now in the list"
+about = "M-x remote-hosts-edit with none kept: a host typed in the form and saved with RET, now in the list"
 fixture = "project"
-keys = "wait:2500 alt-x type(remote-hosts) enter wait:800 tab type(web) tab tab type(192.0.2.30) tab type(deploy) enter wait:800"
+keys = "wait:2500 alt-x type(remote-hosts-edit) enter wait:800 tab type(web) tab tab type(192.0.2.30) tab type(deploy) enter wait:800"
 
 [[scenario]]
 name = "remote-hosts-edited"
-about = "M-x remote-hosts: the port of the host work changed to 2200 and saved"
+about = "M-x remote-hosts-edit: the port of the host work changed to 2200 and saved"
 fixture = "remote-hosts"
-keys = "wait:2500 alt-x type(remote-hosts) enter wait:800 enter wait:400 tab tab tab tab tab tab tab tab backspace backspace backspace backspace type(2200) enter wait:800"
+keys = "wait:2500 alt-x type(remote-hosts-edit) enter wait:800 enter wait:400 tab tab tab tab tab tab tab tab backspace backspace backspace backspace type(2200) enter wait:800"
 
 [[scenario]]
 name = "remote-hosts-removed"
-about = "M-x remote-hosts: the tailscale host box chosen and removed"
+about = "M-x remote-hosts-edit: the tailscale host box chosen and removed"
 fixture = "remote-hosts"
-keys = "wait:2500 alt-x type(remote-hosts) enter wait:800 tab enter wait:400 tab tab tab tab tab tab tab tab tab tab enter wait:800"
+keys = "wait:2500 alt-x type(remote-hosts-edit) enter wait:800 tab enter wait:400 tab tab tab tab tab tab tab tab tab tab enter wait:800"
 
 [[scenario]]
 name = "tui-remote-hosts-added"
 kind = "tui"
-about = "TUI: M-x remote-hosts with none kept: a host typed in the form and saved with RET"
+about = "TUI: M-x remote-hosts-edit with none kept: a host typed in the form and saved with RET"
 fixture = "project"
 size = "36x112"
-keys = "wait:1500 M-x type(remote-hosts) RET wait:800 TAB type(web) TAB TAB type(192.0.2.30) TAB type(deploy) RET wait:800"
+keys = "wait:1500 M-x type(remote-hosts-edit) RET wait:800 TAB type(web) TAB TAB type(192.0.2.30) TAB type(deploy) RET wait:800"
 
 [[scenario]]
 name = "tui-remote-hosts-edited"
 kind = "tui"
-about = "TUI: M-x remote-hosts, the port of the host work changed to 2200 and saved"
+about = "TUI: M-x remote-hosts-edit, the port of the host work changed to 2200 and saved"
 fixture = "remote-hosts"
 size = "36x112"
-keys = "wait:1500 M-x type(remote-hosts) RET wait:800 RET wait:400 TAB TAB TAB TAB TAB TAB TAB TAB DEL DEL DEL DEL type(2200) RET wait:800"
+keys = "wait:1500 M-x type(remote-hosts-edit) RET wait:800 RET wait:400 TAB TAB TAB TAB TAB TAB TAB TAB DEL DEL DEL DEL type(2200) RET wait:800"
 
 [[scenario]]
 name = "tui-remote-hosts-removed"
 kind = "tui"
-about = "TUI: M-x remote-hosts, the tailscale host box chosen and removed"
+about = "TUI: M-x remote-hosts-edit, the tailscale host box chosen and removed"
 fixture = "remote-hosts"
 size = "36x112"
-keys = "wait:1500 M-x type(remote-hosts) RET wait:800 TAB RET wait:400 TAB TAB TAB TAB TAB TAB TAB TAB TAB TAB RET wait:800"
+keys = "wait:1500 M-x type(remote-hosts-edit) RET wait:800 TAB RET wait:400 TAB TAB TAB TAB TAB TAB TAB TAB TAB TAB RET wait:800"
 
 [[scenario]]
 name = "debug-panel-keys"

@@ -163,9 +163,9 @@
       (%remote-state (remote-saved-hosts) #f
                      (string-append "Removed " (hash-ref state 'name)) #f)))
 
-(define-command "remote-hosts" "files"
+(define-command "remote-hosts-edit" "files"
   "Show the machines kept for remote:NAME, to add, change and remove them: each has a name, ssh or tailscale ssh, the host, the user, the port and a key file."
-  "M-x r e m o t e - h o s t s RET"
+  "M-x r e m o t e - h o s t s - e d i t RET"
   (lambda (cx)
     (ui-open! cx "remote-hosts" %remote-surface)
     (ui-set-state! cx %remote-surface (%remote-state (remote-saved-hosts) #f "" #f))))

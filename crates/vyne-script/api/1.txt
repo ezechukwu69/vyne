@@ -947,7 +947,7 @@ command rego-mode
 command reload-all-views
 command reload-view
 command remote-connect
-command remote-hosts
+command remote-hosts-edit
 command remote-hosts-mode
 command remote-key-ask
 command rename-symbol

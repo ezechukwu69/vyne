@@ -3290,7 +3290,7 @@ destroy a file; credentials must not leak; some features expect a local filesyst
       (done: `ssh:user@host[:port]` and `remote:NAME` after `M-x`, in `C-x C-f`, the
       project switcher and `M-x remote-connect`; a login refused for want of a key asks
       for the key file and keeps its path, with the port, in `remote-hosts.json`; `M-x
-      remote-hosts` adds, changes and removes named hosts over ssh or `tailscale ssh`;
+      remote-hosts-edit` adds, changes and removes named hosts over ssh or `tailscale ssh`;
       not tried against a real host, as there is no sshd here)
 - [x] A workspace for each machine and each project chosen, and agents that run on the
       machine a project is on (asked for by the owner on 2026-12-16) (done: connecting

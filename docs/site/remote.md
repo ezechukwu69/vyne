@@ -46,7 +46,7 @@ prompt asks for it, as before.
 
 ### Hosts kept by name
 
-`M-x remote-hosts` shows the hosts kept and a form to add, change or remove one. Each has:
+`M-x remote-hosts-edit` shows the hosts kept and a form to add, change or remove one. Each has:
 
 - a name, which `remote:NAME` uses;
 - a transport: `ssh`, or `tailscale ssh`;
