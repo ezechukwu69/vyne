@@ -1422,7 +1422,7 @@ impl Editor {
         if follows == Some(true)
             && let Some(view) = view
         {
-            self.to_end(buffer, vec![(session, window, view)]);
+            self.put_at_end(buffer, vec![(session, window, view)]);
         }
         Ok(())
     }

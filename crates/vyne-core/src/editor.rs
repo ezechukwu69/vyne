@@ -3299,12 +3299,12 @@ impl Editor {
                 .expect("where it was is within the text");
         }
         // Other windows stay where they were scrolled to.
-        self.to_end(id, followers);
+        self.put_at_end(id, followers);
         cut
     }
 
     /// Puts the cursor of these windows of a log at its end and keeps it in sight.
-    fn to_end(&mut self, id: BufferId, windows: Vec<(SessionId, WindowId, ViewId)>) {
+    fn put_at_end(&mut self, id: BufferId, windows: Vec<(SessionId, WindowId, ViewId)>) {
         let buffer = &mut self.buffers.get_mut(&id).expect("the log is there").buffer;
         let end = buffer.text().len();
         for &(_, _, view) in &windows {
@@ -3341,7 +3341,7 @@ impl Editor {
                 .map(move |window| (session, window.id, window.view))
         });
         let windows = windows.collect();
-        self.to_end(id, windows);
+        self.put_at_end(id, windows);
         Ok("Following the output")
     }
 

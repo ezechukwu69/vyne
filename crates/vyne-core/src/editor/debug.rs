@@ -216,10 +216,7 @@ impl Editor {
                 let output = format!("*debug {name}*");
                 if !self.buffers.values().any(|open| open.name == output) {
                     let id = self.add_log(&output);
-                    self.buffers
-                        .get_mut(&id)
-                        .expect("just added")
-                        .following = Some(true);
+                    self.buffers.get_mut(&id).expect("just added").following = Some(true);
                 }
                 let view = Arc::make_mut(&mut self.debugger.view);
                 view.sessions.push(DebugSession {

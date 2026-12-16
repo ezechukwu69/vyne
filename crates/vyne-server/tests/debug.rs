@@ -521,7 +521,8 @@ fn section(client: &TestClient, label: &str) -> Option<(Option<u64>, Vec<String>
             node.attributes.get("label"),
             Some(vyne_protocol::Value::Text(found)) if found == label
         );
-        if let (true, Some(vyne_protocol::Value::Integer(id))) = (named, node.attributes.get("id")) {
+        if let (true, Some(vyne_protocol::Value::Integer(id))) = (named, node.attributes.get("id"))
+        {
             return u64::try_from(*id).ok();
         }
         node.children.iter().find_map(|child| match child {
@@ -580,17 +581,17 @@ fn a_panel_opened_after_a_stop_is_filled_and_walked_by_keys_that_leave_it_focuse
     // RET on a frame goes there in the code's window; the panel keeps the keyboard.
     a.run("RET");
     a.until(|client| window_of(client, "main.rs").is_some_and(|code| code.cursor.line == 1));
-    assert!(!window_of(&a, "main.rs").unwrap().focused, "the code took the keyboard");
+    assert!(
+        !window_of(&a, "main.rs").unwrap().focused,
+        "the code took the keyboard"
+    );
     a.run("3");
     a.until(|client| {
-        section(client, "Variables").is_some_and(|(_, rows, focused)| {
-            focused && rows == ["Locals"]
-        })
+        section(client, "Variables").is_some_and(|(_, rows, focused)| focused && rows == ["Locals"])
     });
     a.run("RET");
     a.until(|client| {
-        section(client, "Variables")
-            .is_some_and(|(_, rows, _)| rows == ["Locals", "x = 42"])
+        section(client, "Variables").is_some_and(|(_, rows, _)| rows == ["Locals", "x = 42"])
     });
     a.run("5");
     a.until(|client| section(client, "Breakpoints").is_some_and(|(.., focused)| focused));
