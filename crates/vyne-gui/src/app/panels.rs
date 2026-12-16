@@ -445,15 +445,15 @@ impl Painter<'_> {
         let lines = (float.pane.text.window.rows + 1) as f32;
         // What is inside has square corners, which this keeps within the round ones.
         let inset = (metrics.popup_radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil();
-        let bar = match metrics.status_top && metrics.status_line > 0. {
+        // A surface floats as a card, as the design draws one: no status line, a border
+        // in the colour of borders and a surface behind it.
+        let card = float.pane.text.window.surface.is_some();
+        let bar = match !card && metrics.status_top && metrics.status_line > 0. {
             true => metrics.status_line - metrics.line_height,
             false => 0.,
         };
         let text = metrics.padding + bar + lines * metrics.line_height;
         let high = text + 2. * (metrics.border + inset);
-        // A surface floats as a card, as the design draws one: no status line, a border in the
-        // colour of borders and a surface behind it.
-        let card = float.pane.text.window.surface.is_some();
         let inside = Edges {
             top: true,
             bottom: false,
