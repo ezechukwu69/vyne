@@ -256,6 +256,15 @@ pub(super) fn identity_of(name: &Name) -> Option<String> {
 /// file prompt's `/ssh:user@host` (no path yet) stands for; `None` for any other text,
 /// which is a name of its own. `ssh:` with no port takes the one remembered for that
 /// user and host. A `remote:` name that is not kept is an error.
+/// Whether text typed in a prompt names a machine, as `ssh:user@host` or `remote:NAME`:
+/// a prompt of a fixed list takes it, though nothing listed matches.
+pub fn is_place(text: &str) -> bool {
+    let text = text.trim();
+    ["ssh:", "remote:", "/remote:"]
+        .iter()
+        .any(|form| text.starts_with(form))
+}
+
 pub fn target(text: &str) -> Result<Option<String>, String> {
     let text = text.trim();
     if let Some(rest) = text

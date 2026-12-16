@@ -416,10 +416,8 @@
     (define chosen (prompt-answer cx))
     (cond
       [(not chosen)
-       (prompt! cx "M-x " "execute-extended-command" (%command-menu cx))
-       ;; ssh:user@host is typed, not chosen: any input answers, and a name of no command
-       ;; and no machine is no match.
-       (accept-any-input! cx)]
+       ;; ssh:user@host typed answers too, though nothing listed matches it.
+       (prompt! cx "M-x " "execute-extended-command" (%command-menu cx))]
       [(%open-place-typed! cx chosen) #t]
       [(assoc chosen (command-list cx)) (run-command! cx chosen)]
       [else (message! cx "No match")])))

@@ -5514,7 +5514,8 @@ impl Editor {
                     Some(chosen) => chosen,
                     None if prompt.files
                         || prompt.free
-                        || prompt.candidates.iter().any(|c| c.text == typed) =>
+                        || prompt.candidates.iter().any(|c| c.text == typed)
+                        || crate::remote::hosts::is_place(&typed) =>
                     {
                         typed
                     }
