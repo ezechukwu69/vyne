@@ -11,9 +11,9 @@ use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
-    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, STYLE_SETTING, SearchStatus, SegmentLine,
-    Session, SessionId, Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES,
-    Window, columns, percent_of, syntax_faces, token_face,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, STYLE_SETTING, SearchStatus,
+    SegmentLine, Session, SessionId, Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text,
+    WRAPPED_BYTES, Window, columns, percent_of, syntax_faces, token_face,
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, Conceal, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight,
@@ -641,7 +641,9 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
                 },
                 None if name == "encoding" => encoding(open.buffer().format()),
                 None if name == "progress" => editor.progress()?.to_owned(),
-                None if written.is_some() => written.iter().flatten().map(|(text, _)| &**text).collect(),
+                None if written.is_some() => {
+                    written.iter().flatten().map(|(text, _)| &**text).collect()
+                }
                 None if ["buffer", "position", "modes"].contains(&name) => String::new(),
                 None => return None,
             };

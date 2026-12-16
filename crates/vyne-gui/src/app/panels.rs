@@ -394,9 +394,7 @@ impl Painter<'_> {
                 // status line of the window above, or, where status lines are above
                 // their text, of the one below, under its tabs.
                 let between = match metrics.status_top && metrics.status_line > 0. {
-                    true if second.windows()[0].tabs.is_some() => {
-                        high + TAB_ROWS as f32 * line
-                    }
+                    true if second.windows()[0].tabs.is_some() => high + TAB_ROWS as f32 * line,
                     true => high,
                     false => high - line,
                 };
