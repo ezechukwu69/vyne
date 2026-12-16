@@ -143,7 +143,7 @@ fn a_server_is_told_what_changes_and_what_it_says_is_shown() {
     let d = Directory::new();
     d.file("Cargo.toml", "");
     let path = d.file("a.rs", "// 😀 x\nfn main() {}\n");
-    let (server, started) = faked("");
+    let (server, started) = faked("(set-setting! 'status-line-style 'classic)");
     let mut a = TestClient::new(&server);
     a.show(&path);
 
@@ -2322,7 +2322,7 @@ fn a_files_editorconfig_says_how_it_is_written() {
     let old = d.file("a.txt", "one\ntwo\n");
     let new = std::path::Path::new(&old).with_file_name("new.txt");
     let new = new.to_str().unwrap().to_owned();
-    let (server, _started) = faked("");
+    let (server, _started) = faked("(set-setting! 'status-line-style 'classic)");
     let mut a = TestClient::new(&server);
     a.show(&old);
     // The status line says how it is to be written.

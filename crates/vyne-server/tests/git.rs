@@ -7,10 +7,12 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use common::*;
+use vyne_server::Options;
 
 /// Runs Git as a user with no settings of their own would.
 fn git(directory: &Path, arguments: &[&str]) {
@@ -117,7 +119,13 @@ fn changes_are_counted_gone_between_shown_and_put_back() {
     let Some((_d, file)) = repository("a\nb\nc\nd\ne\nf\n") else {
         return;
     };
-    let server = server();
+    // The counts are the classic style's to show.
+    let server = isolated(Options {
+        spawn: Arc::new(Silent),
+        scheme: Some("(set-setting! 'status-line-style 'classic)".to_owned()),
+        ..Options::default()
+    })
+    .unwrap();
     let mut client = TestClient::new(&server);
     client.show(&file);
     client.until(|client| status(client).contains("main"));
