@@ -10,8 +10,9 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 41] = [
+const ADDED: [(&str, &str); 42] = [
     ("ui-heading", "text"),
+    ("status-branch", "subtle"),
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
@@ -135,6 +136,8 @@ fn the_themes_are_the_colours_of_the_design() {
                 name.starts_with("syntax.") || name.starts_with("vc-") || name.starts_with("chip-");
             // The agenda's faces, each with a colour of its own in every theme.
             let sized = sized || name.starts_with("agenda-");
+            // The nano status line's badge, of white or dark on a colour, and its name in bold.
+            let sized = sized || name.starts_with("status-badge") || name == "status-name";
             !(name.starts_with("markdown-")
                 || name == "help-heading"
                 || sized
@@ -376,7 +379,21 @@ fn a_script_can_define_themes_and_change_settings() {
                 },
             ),
             ("markdown-heading".to_owned(), strong.clone()),
-            ("markdown-strong".to_owned(), strong),
+            ("markdown-strong".to_owned(), strong.clone()),
+            ("status-name".to_owned(), strong),
+            ("status-badge".to_owned(), chip(0xffffff, 0x6f788a)),
+            ("status-badge-modified".to_owned(), chip(0x0f1115, 0xf2c97d)),
+            (
+                "status-badge-read-only".to_owned(),
+                chip(0x0f1115, 0x74b8ff)
+            ),
+            (
+                "status-branch".to_owned(),
+                Face {
+                    foreground: Some(0x7b8496),
+                    ..Face::default()
+                },
+            ),
             ("syntax.title.markup.h1".to_owned(), sized(140)),
             ("syntax.title.markup.h2".to_owned(), sized(120)),
             ("vc-section".to_owned(), section),
@@ -409,7 +426,8 @@ fn a_script_can_define_themes_and_change_settings() {
                 let sized = name.starts_with("syntax.")
                     || name.starts_with("vc-")
                     || name.starts_with("agenda-")
-                    || name.starts_with("chip-");
+                    || name.starts_with("chip-")
+                    || name.starts_with("status-");
                 name.starts_with("markdown-")
                     || name == "help-heading"
                     || name == "deprecated"
