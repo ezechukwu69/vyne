@@ -982,7 +982,12 @@ fn place(
             let share = width.saturating_sub(fixed + gaps) / stretching.max(1);
             let mut at = x;
             for (child, &(w, h)) in children.iter().zip(&sizes) {
-                let w = if stretches(child) { share } else { w };
+                // Nothing is placed past the row's own right edge; what does not fit is cut.
+                let w =
+                    if stretches(child) { share } else { w }.min((x + width).saturating_sub(at));
+                if w == 0 {
+                    break;
+                }
                 let h = if matches!(child.kind.as_str(), "separator" | "box") || grows_tall(child) {
                     height
                 } else {
@@ -1287,6 +1292,15 @@ mod tests {
         let empty = node("column", &gap, vec![nothing()]);
         let tree = node("row", &gap, vec![text("a"), nothing(), empty, text("b")]);
         assert_eq!(at(&layout(&tree, 40, 10, count), "b"), (2, 0, 1, 1));
+    }
+
+    #[test]
+    fn a_row_too_wide_is_cut_at_its_edge() {
+        let gap = [("gap", Value::Integer(2))];
+        let tree = node("row", &gap, vec![text("abcdef"), text("ghij"), text("kl")]);
+        let placed = layout(&tree, 10, 1, count);
+        assert_eq!(at(&placed, "ghij"), (8, 0, 2, 1));
+        assert!(placed.iter().all(|one| one.x + one.width <= 10));
     }
 
     #[test]

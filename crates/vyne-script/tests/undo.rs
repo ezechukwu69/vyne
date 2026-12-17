@@ -46,7 +46,7 @@ fn the_history_lists_the_states_shows_one_and_takes_it() {
         [
             "●|now|+ two",
             " |other branch|+ one",
-            " |undo 1  saved|the text as it was",
+            " |undo 1 · saved|the text as it was",
         ]
     );
     let pane = |s: &Server| {
@@ -75,7 +75,7 @@ fn the_history_tells_changes_in_several_places_apart_and_moves_by_letters() {
         rows(&s),
         [
             "●|now|− ab ab  + xy xy",
-            " |undo 1  saved|the text as it was"
+            " |undo 1 · saved|the text as it was"
         ]
     );
     s.run("j n k p j RET");
