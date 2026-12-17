@@ -6038,9 +6038,6 @@ impl Editor {
         {
             return;
         }
-        let Some(state) = self.sessions.get_mut(&session) else {
-            return;
-        };
         if let Some(map) = repeating
             && let Some(command) = self.repeat_key(session, &map, key)
         {
