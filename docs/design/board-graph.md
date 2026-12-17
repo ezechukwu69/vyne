@@ -11,6 +11,17 @@ The screens are drawn on the owner's design canvas, which is kept privately like
 are on the **Agents** page, in the row under the kanban, at y 3080: `BoardNewTask.dc.html`,
 `BoardGraph.dc.html` (the goal, its master and the swarm) and `BoardAgents.dc.html`.
 
+## Two rules for every screen (asked for by the owner)
+
+1. **In the editor, as buffers.** Every screen is a buffer in the editor's own window: there is no
+   Board window. The canvases show it in the tab line beside a code buffer (`session.rs`,
+   `*goal: session restore*`). It opens in the current window, splits like any buffer, and is found
+   with `C-x b`. `vyne board` and the launcher entry open the buffer in the running editor.
+2. **The keyboard always works.** Every element can be reached and used from the keyboard at all
+   times. Every action has a key drawn as a keycap. Focus is always visible and never lost to a live
+   update. There are no modal dialogs, and `C-g` always cancels. The global editor keys stay
+   available. The mouse is optional.
+
 ## Statuses: a glyph, a word and a face **(chosen)**
 
 | Status | Chip | Face |

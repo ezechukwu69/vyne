@@ -397,12 +397,55 @@ in `board-ui`. The reasons:
 - The owner wants package-like features written in Scheme on Rust APIs.
 - The toolkit's look is what the owner pointed to.
 - The terminal client gets the screens too. Today it says the board needs the window.
+- The screens become buffers in the editor, as the owner asked (Rule 1 below), and no longer a
+  window of their own.
 - The layout of the graph (layers, the order within each layer, the routes of the edges) is
   Rust in `board-core`, with tests, because it is the critical logic. Scheme only draws it.
 
 The board crates still depend on no Vyne crate. `vyne-script` depends on them, as it already
-does for `TerminalLauncher`. `vyne board` and the launcher entry open a Vyne frame on
-the `*board*` buffer.
+does for `TerminalLauncher`.
+
+### Rule 1: the board is in the editor, in buffers **(asked for by the owner, 2026-12-17)**
+
+The board has **no window of its own**. Every screen is an ordinary buffer in the editor's own
+window. It opens in the window you are in, like any other buffer, and you can split it, switch to
+it with `C-x b`, kill it, or keep it beside code.
+
+- **The buffers.** `*board: goals*`, `*board: new goal*`, `*goal: <name>*` (one for each goal) and
+  `*board: agents*`. An agent's terminal is a normal terminal buffer, `*agent: <goal> · <node>*`, and
+  the master's is `*master: <goal>*`.
+- **Opening one.** `C-c b t`, `C-c b n` and `C-c b a`, or `M-x board-goals`, `board-new-goal`,
+  `board-goal` (which completes a goal's name) and `board-agents`. Each opens the buffer in the
+  current window, or switches to it if it is already open. `C-u` first opens it in another
+  window, as `C-x 4 b` does. The buffers follow the display rules in Scheme like any other.
+- **From outside the editor.** `vyne board [--goal NAME]`, a `vyne://board/...` link and the
+  *Vyne Board* launcher entry all ask the running editor to open the buffer in its main window,
+  and they start the editor first if it is not running. **None of them opens a separate Board
+  window.** This changes the spec's "the board launches directly" requirement: the launcher entry
+  stays, but it leads to a buffer. The spec is rewritten in M57.
+- **Buffers survive like agents do.** A board buffer holds no state of its own. Closing it, or
+  closing every window, changes nothing for the master or the workers, and opening it again
+  draws the goal from the store.
+
+### Rule 2: the keyboard always works **(asked for by the owner, 2026-12-02; restated 2026-12-17)**
+
+Every element of every board buffer can be reached and used from the keyboard, **at all times**.
+
+- **Every action has a key,** shown on screen as a keycap and listed by which-key and `C-h m`.
+  There is no action that only the mouse can do. The mouse is optional and does the same things.
+- **Focus is always visible,** with the `accent` ring of the toolkit, and it is never lost. After
+  a refresh, a new node or a worker ending, focus stays on the same item, or moves to its nearest
+  neighbour.
+- **Nothing traps the keys.** There are no modal dialogs: questions use the minibuffer, and
+  `C-g` always cancels and returns. Live updates (the peek, the timeline, statuses) never move
+  focus or take keys. While a live view is updating, the keys still act at once.
+- **Every screen is the same buffer in the terminal client,** with the same keys. The outline
+  view (`v`) gives the graph as rows for narrow terminals and screen readers.
+- **The rest of the editor stays one key away:** `C-x b`, `C-x o`, `M-x` and the global keys all
+  work in a board buffer. Only the single-letter keys are the board's.
+- **It is tested.** M56 adds a scripted keyboard-only run through every screen: make a goal,
+  approve its plan, move through the graph, message the master and a worker, accept, send back,
+  pause and stop. It runs in the window and in the terminal client, with no pointer events.
 
 There are four screens, drawn in the [design](../design/board-graph.md): **New goal**, **Goals**,
 the **Goal** screen and **Agents**. The Goal screen puts the **master** at the centre: its panel and
@@ -414,7 +457,7 @@ a keycap. Focus is always visible, and the mouse is optional.
 
 | Where | Keys |
 |---|---|
-| Anywhere | `C-c b t` goals, `C-c b n` new goal, `C-c b a` agents, `C-c b m` message the master of the goal you are in; the mode line chip `● master + 3 workers · 1 needs you` opens the list of what needs you |
+| Anywhere (each opens a buffer in the current window; `C-u` first for another window) | `C-c b t` goals, `C-c b n` new goal, `C-c b a` agents, `C-c b g` a goal by name, `C-c b m` message the master of the goal you are in; the mode line chip `● master + 3 workers · 1 needs you` opens the list of what needs you |
 | New goal | `TAB`/`S-TAB` fields; from any field `C-c f` add a file, `C-c s` add the selection you came from, `C-c l` link, `C-c n` note, `C-c p` master agent; in the context list, where nothing is typed, the same without `C-c`, and `x` removes the item at point; `C-c C-c` create and plan, `C-c C-k` cancel |
 | Goals | `j`/`k` move, `RET` open the goal, `n` new, `A` approve the plan, `D` drop the goal (asks first) |
 | Goal | `M` focus the master panel, `TAB` between the master, the graph and the swarm; `m` message the master or the worker at point, `p` pause or resume a worker, `H` hold or release the master, `R` replace the master; `h`/`l` follow edges to what a node needs and what needs it, `j`/`k` the next node in a layer, `RET` detail, `o` open the agent's terminal, `SPC` peek, `a` accept, `b` send back with a note, `r` retry, `K` stop (asks first), `P` ask the master to re-plan this node, `F` fix a conflict, `e` edit, `+` add a node, `=` add an edge, `-` remove an edge, `v` switch between the graph and an outline, `A` approve the plan, `g` refresh |
@@ -448,8 +491,8 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 5. **M55: agent terminals and peek.** Vyne terminals backed by a host, attach and detach, the
    headless emulator and peek.
 6. **M56: the board's screens in Scheme.** The Rust layout, the Rust functions, the four screens
-   with the master at the centre, messages, the keys, the mode-line chip, and `vyne board`
-   opening them.
+   with the master at the centre, as buffers in the editor's own window, messages, the keys and
+   the keyboard-only test, the mode-line chip, and `vyne board` opening a buffer.
 7. **M57: cut over.** Delete the kanban, rewrite the spec, wiring and design docs, run agents on
    remotes, and turn the `board` feature back on (with the owner's yes).
 

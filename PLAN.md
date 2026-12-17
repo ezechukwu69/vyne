@@ -3394,20 +3394,36 @@ terminal.
       and an outline view on `v`
 - [ ] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
       pause, stop (which asks first), restart and adopt
-- [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b t`, `C-c b n`, `C-c b a`
-      and `C-c b m`. `vyne board` and the launcher entry open the `*board*` buffer (S)
+- [ ] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
+      Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
+      in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
+      like; with `C-u`, in another window) and can be split, switched to with `C-x b` and killed
+      like any buffer. `vyne board`, `vyne://board` links and the launcher entry open the buffer in
+      the running editor's main window, starting it first if it is not running
+- [ ] The keyboard always works (S), asked for by the owner on 2026-12-02 and again on
+      2026-12-17. Every element can be reached and used from the keyboard at any time, with
+      visible focus that is never lost, no modal dialogs, `C-g` always cancelling, and live
+      updates that never take focus. The global keys stay available, and every key is shown as a
+      keycap and listed by which-key
+- [ ] A keyboard-only test of every screen (S), in the window and the terminal client, with no
+      pointer events: make a goal, approve its plan, move through the graph, message the master
+      and a worker, accept, send back, pause and stop
+- [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
+      of the goal you are in (S)
 
-**Done when:** the screens are built as designed, they work from the keyboard alone in the
-window and the terminal, and the owner has seen them.
+**Done when:** the screens are built as designed, as buffers in the editor's own window and with
+no window of their own, they pass the keyboard-only test in the window and the terminal, and the
+owner has seen them.
 
 ### M57 — Board graph 7: cut over
 
 **Bucket B, step 4.** Depends on M56.
 
-- [ ] Delete the kanban (M): the `board-ui` crate, the Plan, Build and Test lanes, `Stage`, and
-      card positions. The import review screen goes with them
+- [ ] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
+      Plan, Build and Test lanes, `Stage`, and card positions. The import review screen goes with
+      them
 - [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
-      surface as the owner decides, [the wiring](docs/board/wiring.md),
+      surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
       [the design](docs/design/board.md) and a site page for the Board
 - [ ] Agents on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and the
       engine reaches its socket through the SSH tunnel
