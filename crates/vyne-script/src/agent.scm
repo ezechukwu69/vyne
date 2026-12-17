@@ -163,9 +163,10 @@
        (if (and (> going 0) (not (equal? said "")))
            (framed (list 'border 'rounded)
                    (text "NOW" 'face 'ui-muted)
-                   (text (string-append (string-join (split-many said "\n") " ")
-                                        (if (null? (%agent-of "ask" rows)) " Nothing here needs your approval." ""))
-                         'wrap #t))
+                   (text (string-join (split-many said "\n") " ") 'wrap #t)
+                   (if (null? (%agent-of "ask" rows))
+                       (text "Nothing here needs your approval." 'face 'ui-muted)
+                       (spacer 0)))
            (spacer 0))
        (row (list 'gap 1)
             (%agent-button "C-c C-k" "Stop" "stop")
@@ -996,11 +997,14 @@
   (lambda (cx) (%agent-undraw! cx) (ui-close! cx %agent-panel)))
 
 ;; The one or two commands every key of the panel goes through.
+;; In the sessions list the keys act on the session of the row the cursor is on, with no panel.
 (define (%agent-with-state cx procedure)
-  (define state (ui-state %agent-panel))
-  (if (and state (> (hash-ref state 'sid) 0))
-      (ui-set-state! cx %agent-panel (%agent-refresh (procedure state)))
-      (message! cx "No agent panel is open")))
+  (define listed (and (equal? (buffer-name cx) %agent-list) (%agent-session-of cx)))
+  (define state (if listed (%agent-refresh (%agent-fresh listed)) (ui-state %agent-panel)))
+  (cond [(not (and state (> (hash-ref state 'sid) 0)))
+         (message! cx (if (equal? (buffer-name cx) %agent-list) "No session is chosen" "No agent panel is open"))]
+        [listed (procedure state) (ui-set-state! cx %agent-list (%agent-sessions-refresh cx (ui-state %agent-list)))]
+        [else (ui-set-state! cx %agent-panel (%agent-refresh (procedure state)))]))
 
 (define (%agent-first-ask state)
   (define asks (%agent-of "ask" (hash-ref state 'rows)))
@@ -1059,7 +1063,27 @@
 (define-command "agent-full-output" "agents"
   "Show the whole output of the agent's tool calls, or only the first lines."
   "M-x a g e n t - f u l l - o u t p u t RET"
-  (lambda (cx) (%agent-with-state cx (lambda (state) (%agent-act cx state "full")))))
+  (lambda (cx)
+    (define listed (and (equal? (buffer-name cx) %agent-list) (%agent-session-of cx)))
+    (cond [listed (%agent-open! cx listed)
+                  (ui-update! cx %agent-panel (lambda (state) (hash-insert state 'full #t)))]
+          [else (%agent-with-state cx (lambda (state) (%agent-act cx state "full")))])))
+
+(define-command "agent-session-retry" "agents"
+  "Start the agent of the failed session of the row the cursor is on again, in the same folder, and forget the failed one."
+  "M-x a g e n t - s e s s i o n - r e t r y RET"
+  (lambda (cx)
+    (define sid (%agent-session-of cx))
+    (define found (if sid (filter (lambda (r) (equal? (list-ref r 0) (number->string sid))) (acp-sessions)) (list)))
+    (cond
+      [(null? found) (message! cx "No session is chosen")]
+      [(not (equal? (list-ref (car found) 3) "ended")) (message! cx "That session has not failed")]
+      [else
+       (with-handler
+        (lambda (failure) (%agent-say cx failure))
+        (let ([row (car found)])
+          (acp-stop! sid)
+          (%agent-open! cx (acp-start! (list-ref row 1) (list-ref row 4)))))])))
 
 (define-command "agent-send" "agents"
   "Send what is typed in the panel's message field to the agent."
@@ -1763,9 +1787,11 @@
                     (text (list (list (if (= n 0) " no agent needs you now " (string-append " ⏸ " (number->string n) (if (= n 1) " agent needs you " " agents need you ")))
                                       (if (= n 0) "chip-muted" "chip-warning")))))
                   (text (%ui-keycaps "C-c j"))
-                  (text "opens this list" 'face 'ui-muted)))
+                  (text "opens this list · y allow once, a always, n deny answer here without jumping" 'face 'ui-muted)))
      (row (list 'gap 1)
-          (ui-button "Open (RET)" 'key "open")
+          (ui-button "Jump (RET)" 'key "open")
+          (ui-button "Diff (d)" 'key "diff")
+          (ui-button "Retry (r)" 'key "retry")
           (ui-button "Start another (s)" 'key "start")
           (ui-button "Stop (k)" 'key "stop")
           (ui-button "Close (x)" 'key "close"))))
@@ -1776,6 +1802,8 @@
       [(equal? name "tick") (%agent-sessions-refresh cx state)]
       [(and (equal? name "activate") (equal? (ui-event-key event) "start")) (run-command! cx "agent-start") state]
       [(and (equal? name "activate") (equal? (ui-event-key event) "open")) (run-command! cx "agent-session-open") state]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "diff")) (run-command! cx "agent-full-output") state]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "retry")) (run-command! cx "agent-session-retry") state]
       [(and (equal? name "activate") (equal? (ui-event-key event) "stop")) (run-command! cx "agent-session-stop") state]
       [(and (equal? name "activate") (equal? (ui-event-key event) "close")) (run-command! cx "agent-session-close") state]
       [else state]))
@@ -1815,12 +1843,14 @@
       (list (string-append "▭ " (list-ref (car held) 2)) "ui-text")]))
 
 ;; The Actions cell: each key as a cap beside its label, only keys that do it in this list.
-(define (%agent-actions ended)
+(define (%agent-actions ended failed)
   (apply append
          (map (lambda (action)
                 (list (list (string-append " " (car action) " ") "vc-keycap")
                       (list (string-append " " (cadr action) "  ") "ui-muted")))
-              (list (list "RET" "open") (if ended (list "x" "close") (list "k" "stop"))))))
+              (if failed
+                  (list (list "r" "retry") (list "d" "diff") (list "x" "close"))
+                  (list (list "RET" "jump") (list "d" "diff") (if ended (list "x" "close") (list "k" "stop")))))))
 
 (define (%agent-session-row cards cells)
   (define state (%agent-state-cell (list-ref cells 3)))
@@ -1836,12 +1866,12 @@
                    (%agent-age (or (string->number (list-ref cells 8)) 0))))
         (plain (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7)))
         (%agent-card-cell cards (list-ref cells 4) "")
-        (%agent-actions (equal? (list-ref cells 3) "ended"))))
+        (%agent-actions (equal? (list-ref cells 3) "ended") (not (equal? (list-ref cells 7) "")))))
 
 (define (%agent-terminal-row cards t)
   (ui-table-row (string-append "t:" (car t))
                 (if (equal? (cadr t) "running") "● running" "✕ ended")
-                (car t) "terminal" (%agent-at-host "" (if (> (length t) 2) (list-ref t 2) "")) "" "" "" (%agent-card-cell cards "" (car t)) (%agent-actions (not (equal? (cadr t) "running")))))
+                (car t) "terminal" (%agent-at-host "" (if (> (length t) 2) (list-ref t 2) "")) "" "" "" (%agent-card-cell cards "" (car t)) (%agent-actions (not (equal? (cadr t) "running")) #f)))
 
 ;; A project as the list shows it, with the host it is on when not this machine.
 (define (%agent-at-host folder host)
@@ -1862,12 +1892,14 @@
               (list (string-append "SELECTED · " (who r))
                     (cond [(not (equal? (list-ref r 6) "")) (string-append "Wants to " (list-ref r 6) ".")]
                           [else (string-append (%agent-chip (list-ref r 3)) ".")])
-                    (list (list "RET" (if (equal? (list-ref r 6) "") "open its panel" "answer it in its panel")))))
+                    (if (equal? (list-ref r 6) "")
+                        (list (list "RET" "jump") (list "d" "diff") (list "k" "stop"))
+                        (list (list "y" "allow once") (list "a" "always") (list "n" "deny") (list "RET" "jump")))))
             #f)
         (if (pair? failed)
             (list (string-append "✖ ERROR · " (who (car failed)))
                   (list-ref (car failed) 7)
-                  (list (list "x" "close it") (list "RET" "open its panel")))
+                  (list (list "r" "retry") (list "x" "close it") (list "RET" "jump")))
             #f)))
 
 ;; A card: a rounded box with a heading in the muted face, its body, and its keys as caps.
@@ -2325,6 +2357,7 @@
        (list "f" "agent-fold-step")
        (list "@" "agent-mention")
        (list "k" "agent-session-stop")
+       (list "r" "agent-session-retry")
        (list "x" "agent-session-close")
        (list "s" "agent-start")
        (list "C-c C-k" "agent-stop")
@@ -2378,4 +2411,5 @@
   (list (list "1-9" "pick an agent") (list "p" "project") (list "w" "worktree") (list "m" "approval") (list "t" "prompt")
         (list "h" "host") (list "i" "how to install") (list "RET" "start")))
 (define-key-row! %agent-list
-  (list (list "RET" "open") (list "s" "start another") (list "k" "stop…") (list "x" "close") (list "TAB" "next control")))
+  (list (list "RET" "jump") (list "d" "diff") (list "y/a/n" "answer") (list "r" "retry") (list "k" "stop…") (list "x" "close")
+        (list "s" "start another")))

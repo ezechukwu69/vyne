@@ -52,6 +52,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |
 | `agent-session-open` |  | Open the panel of the agent session of the row the cursor is on; for an agent in a terminal, show its terminal. |
+| `agent-session-retry` | `r` | Start the agent of the failed session of the row the cursor is on again, in the same folder, and forget the failed one. |
 | `agent-session-stop` | `k` | Ask whether to end the agent session of the row the cursor is on. |
 | `agent-session-stopped` |  | End the agent session that agent-session-stop asked about, if the answer was yes. |
 | `agent-sessions` | `C-c j` | Show every agent session, what each is doing and which wait for you. |
