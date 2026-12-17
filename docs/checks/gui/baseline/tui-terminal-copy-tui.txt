@@ -17,4 +17,4 @@ sh-3.2$
 
 
 
-  C-]  editor key n  C-] [  copy: hjkl  C-] C-y  paste     C-] k  end proces
+  C-]  editor key …  C-] [  copy: hjk…  C-] C-y  paste     C-] k  end proce…

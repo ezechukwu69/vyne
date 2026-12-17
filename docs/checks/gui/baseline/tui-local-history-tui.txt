@@ -21,4 +21,4 @@
 
 
 
-  n  next         p  previous     RET  show       d  diff with b  r  restore      q  leave
+  n  next         p  previous     RET  show       d  diff with …  r  restore      q  leave
