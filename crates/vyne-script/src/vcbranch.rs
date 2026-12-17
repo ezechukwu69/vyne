@@ -607,6 +607,21 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-worktrees", |root: String| {
         git_worktrees(full(&root)?)
     });
+    engine.register_fn("vc-git-worktree-paths", |root: String| {
+        let root = full(&root)?;
+        let here = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        Ok::<_, String>(
+            list_trees(root)?
+                .into_iter()
+                .filter(|tree| !tree.bare && tree.prunable.is_none())
+                .map(|tree| {
+                    let there = std::fs::canonicalize(&tree.path).unwrap_or_default();
+                    let same = if there == here { "1" } else { "" };
+                    vec![tree.path, tree.branch, same.to_owned()]
+                })
+                .collect::<Vec<_>>(),
+        )
+    });
     engine.register_fn(
         "vc-git-branch-act",
         |root: String, action: String, name: String, other: String, track: bool| {

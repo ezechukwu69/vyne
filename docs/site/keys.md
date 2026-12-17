@@ -475,6 +475,7 @@ list that `C-x r l` shows.
 | Command | Keys | What it does |
 |---|---|---|
 | `project-find-file` | `C-x p f`, `SPC SPC`, `SPC p f` | Open a file of the current project, chosen from all that its .gitignore files do not leave out. |
+| `project-find-matching-file` | `C-x p m` | Open this buffer's file as it is in another worktree of its repository or another known project, chosen from those that have it: its path from the root, at the same line if the file has it. |
 | `project-find-dir` | `C-x p d`, `SPC p d` | List a directory chosen from those of the current project. |
 | `project-switch-buffer` | `C-x p b`, `SPC p b` | Show a buffer chosen from those of the current project. |
 | `project-dired` | `C-x p D` | List the root of the current project. |

@@ -4418,8 +4418,9 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 - [x] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
       are pressed (Emacs `view-lossage`) (XS) (done 2026-12-17, see
       [Recent keys](docs/site/recent-keys.md); `C-h l`)
-- [ ] The same file in a sibling worktree or project (Emacs 31
-      `project-find-matching-buffer`) (S)
+- [x] The same file in a sibling worktree or project (Emacs 31
+      `project-find-matching-buffer`) (S) (done 2026-12-17, see
+      [The same file elsewhere](docs/site/projects.md#the-same-file-elsewhere); `C-x p m`)
 - [x] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
       `virtual_lines`, Flymake `fancy`) (M) (done 2026-12-17, see
       [Diagnostics](docs/site/language-servers.md#diagnostics); wide characters and wrapped

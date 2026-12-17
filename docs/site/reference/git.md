@@ -1038,6 +1038,20 @@ Example:
 (lambda () (vc-git-worktree-act "/work/vyne" "add" "vyne-spike" "spike" ""))
 ```
 
+## `vc-git-worktree-paths`
+
+```scheme
+(vc-git-worktree-paths root)
+```
+
+Return the worktrees of the Git repository at a full path, the main one first, as a list of lists of three strings: the full path, the branch ("" if detached) and "1" for the one at root. One that is bare or can be pruned is left out. Unlike vc-git-worktrees it asks Git once, for no state of the files.
+
+Example:
+
+```scheme
+(lambda () (vc-git-worktree-paths "/work/vyne"))
+```
+
 ## `vc-git-worktrees`
 
 ```scheme

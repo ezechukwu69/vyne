@@ -282,6 +282,12 @@
             "Return the worktrees of the Git repository at a full path, from `git worktree list --porcelain -z`, as a list of lists of strings, the main one first: its full path, short HEAD, branch (\"\" if detached), \"1\" for the main worktree, \"1\" if it is locked, why it is (\"\" for no reason), why it can be pruned (\"\" if it cannot; \"prunable\" when Git gives no reason), how many files have changed or are untracked in it (\"\" when that cannot be said) and \"1\" for the one at root. It asks Git in each worktree: call it in a task."
             "(lambda () (vc-git-worktrees \"/work/vyne\"))")
 
+(%document! "vc-git-worktree-paths"
+            "git"
+            "root"
+            "Return the worktrees of the Git repository at a full path, the main one first, as a list of lists of three strings: the full path, the branch (\"\" if detached) and \"1\" for the one at root. One that is bare or can be pruned is left out. Unlike vc-git-worktrees it asks Git once, for no state of the files."
+            "(lambda () (vc-git-worktree-paths \"/work/vyne\"))")
+
 (%document! "vc-git-branch-act"
             "git"
             "root action name other track"
