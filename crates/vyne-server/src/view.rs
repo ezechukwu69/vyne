@@ -814,6 +814,12 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
         entries: menu
             .entries
             .iter()
+            // The header says what ? does, so a row of it shows only while it is on.
+            .filter(|entry| {
+                entry.active
+                    || entry.group != "Menu"
+                    || !matches!(entry.keys.as_slice(), [key] if key.to_string() == "?")
+            })
             .take(HINTS)
             .map(|entry| {
                 let keys: Vec<String> = entry.keys.iter().map(ToString::to_string).collect();

@@ -667,7 +667,7 @@ fn begin(root: &Path, base: &str, flags: &[String]) -> Result<Vec<String>, Strin
         .collect();
     let count = known.commits.len() + known.merges.len();
     let mut text = format!(
-        "# Rebase {count} commit{} of {} onto {} · oldest first · edit the words or use the keys\n",
+        "# Rebase {count} commit{} of {} onto {} · oldest first\n",
         if count == 1 { "" } else { "s" },
         if branch.is_empty() { "HEAD" } else { &branch },
         if target == onto { &short } else { target },
@@ -679,13 +679,15 @@ fn begin(root: &Path, base: &str, flags: &[String]) -> Result<Vec<String>, Strin
     } else {
         text.push_str(&git_todo(root, &onto, &ours, &file)?);
     }
-    // Short lines: a comment is read in a window of 100 columns or so.
-    text.push_str("#\n# fixup folds a commit into the one above it, keeping its message · squash joins the messages\n");
-    text.push_str("# fixup -C keeps the message of the commit folded in · fixup -c does too, and opens it to edit\n");
-    text.push_str("# reword stops to edit the message: C-c C-c amends it and goes on, C-c C-k goes on as it is\n");
-    text.push_str("# edit stops at the commit so that it is changed · drop leaves it out\n");
+    // Short lines: a comment is read in a window of half a screen.
+    text.push_str("#\n# fixup folds a commit into the one above it\n");
+    text.push_str("# squash joins its message to the one above\n");
+    text.push_str("# fixup -C keeps the folded message, -c edits it\n");
+    text.push_str("# reword stops to edit the message\n");
+    text.push_str("# edit stops at the commit to change it\n");
+    text.push_str("# drop leaves the commit out\n");
     if !ours.is_empty() {
-        text.push_str("# label, reset, merge and update-ref give the rebase the shape of the merges: move them with care\n");
+        text.push_str("# label, reset, merge, update-ref: move with care\n");
     }
     // What a todo of these lines comes to must pass the check, or the buffer is wrong.
     check(&text, &known)?;

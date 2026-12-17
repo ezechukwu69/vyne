@@ -258,7 +258,7 @@ fn what_actions_were_given_is_recalled() {
     assert_eq!(s.heard().last().unwrap(), "Nothing used after");
     // ? says what these keys do, without doing it.
     s.run("? M-p");
-    assert_eq!(s.heard().last().unwrap(), "M-p: Used before");
+    assert_eq!(s.heard().last().unwrap(), "M-p: used before");
     assert!(!entry(&s, "Name").1);
 }
 

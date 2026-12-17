@@ -1052,7 +1052,12 @@ fn place(
 /// what reaches over the edge is cut to it.
 pub fn layout(root: &Node, columns: u32, rows: u32, measure: Measure) -> Vec<Placed> {
     let mut out = Vec::new();
-    let (_, height) = natural(root, columns, false, measure);
+    // A root marked `inset` stands that many columns in from the edge, as a window's text does.
+    let inset = match root.attributes.get("inset") {
+        Some(Value::Integer(inset)) => u32::try_from(*inset).unwrap_or(0).min(columns / 2),
+        _ => 0,
+    };
+    let (_, height) = natural(root, columns - inset, false, measure);
     // A root marked `follow` that is taller than the surface shows its end, as a chat or a
     // terminal does: what is above the top is left out whole.
     let follow = root.attributes.get("follow") == Some(&Value::Bool(true));
@@ -1070,7 +1075,7 @@ pub fn layout(root: &Node, columns: u32, rows: u32, measure: Measure) -> Vec<Pla
     } else {
         height.min(rows)
     };
-    place(root, (0, 0, columns, height), measure, &mut out);
+    place(root, (inset, 0, columns - inset, height), measure, &mut out);
     out.retain_mut(|placed| {
         if placed.y < over {
             return false;
