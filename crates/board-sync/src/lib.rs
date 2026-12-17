@@ -39,6 +39,8 @@ mod import;
 mod orchestrator;
 mod polish;
 mod rules;
+mod runs;
+pub use runs::{Action, Observed, RunStart, decide};
 
 pub use polish::CommitWatch;
 mod schema;
@@ -348,6 +350,15 @@ pub enum Command {
     },
     #[serde(rename = "board.import_status")]
     ImportStatus { project: String },
+    /// Starts an agent on a node under a host that outlives Vyne (M51).
+    #[serde(rename = "board.run_start")]
+    RunStart(RunStart),
+    /// Every agent run, after reconciling, and run directories with no row.
+    #[serde(rename = "board.runs")]
+    Runs {},
+    /// The last lines a run's agent printed.
+    #[serde(rename = "board.run_tail")]
+    RunTail { run: i64, lines: Option<usize> },
     /// The candidates, all or of one state (`pending`, `accepted`, `rejected`, ...), and
     /// the pending ones grouped by heading or module.
     #[serde(rename = "board.import_candidates")]
@@ -574,6 +585,9 @@ impl Command {
                 | Command::RemoveRemote { .. }
                 | Command::ImportScan { .. }
                 | Command::ImportStatus { .. }
+                | Command::RunStart(_)
+                | Command::Runs {}
+                | Command::RunTail { .. }
                 | Command::ImportCandidates { .. }
                 | Command::ImportAccept { .. }
                 | Command::ImportAcceptAbove { .. }
@@ -650,6 +664,10 @@ pub struct Engine {
     jobs: Arc<import::Jobs>,
     /// The program that stands for `ssh` (tests); `ssh` itself when absent.
     ssh: Option<PathBuf>,
+    /// Where each agent run has its directory (M51): beside the store.
+    runs: Option<PathBuf>,
+    /// The `vyne` binary, which hosts each agent.
+    vyne: Option<PathBuf>,
 }
 
 impl Engine {
@@ -674,6 +692,8 @@ impl Engine {
             timing,
             jobs: Arc::default(),
             ssh: None,
+            runs: None,
+            vyne: None,
         }
     }
 
@@ -694,12 +714,13 @@ impl Engine {
     /// An engine over the store in `path`, with the system's clock.
     pub fn open(path: &Path, registry: Option<Arc<dyn ProjectRegistry>>) -> Result<Self> {
         let store = Store::open(path)?;
-        Ok(Self::new(
-            store,
-            registry,
-            system_clock(),
-            Timing::default(),
-        ))
+        let mut engine = Self::new(store, registry, system_clock(), Timing::default());
+        engine.runs = path.parent().map(|dir| dir.join("runs"));
+        engine.vyne = std::env::current_exe().ok();
+        // Before any command, and so before lease expiry: a claim whose agent still runs
+        // under its host is not stale.
+        engine.reconcile()?;
+        Ok(engine)
     }
 
     fn lock(&self) -> MutexGuard<'_, Store> {
@@ -729,6 +750,9 @@ impl Engine {
                 return self.start_scan(project, remote.clone(), root.clone(), *depth);
             }
             Command::ImportStatus { project } => return self.import_status(project),
+            Command::RunStart(start) => return self.start_run(start),
+            Command::Runs {} => return self.list_runs(),
+            Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
             Command::ImportWriteBack { project } => return self.write_back(project),
             _ => {}
         }
@@ -1031,6 +1055,10 @@ impl Context<'_> {
     fn expire_leases(&self, tx: &Tx<'_>) -> board_store::Result<()> {
         for mut card in tx.read().claimed_cards()? {
             let holder = card.claim.map(|claim| claim.session);
+            // A node whose agent runs under a host keeps its claim: the host's life holds it.
+            if tx.read().has_live_run(card.id)? {
+                continue;
+            }
             if card.expire(self.now) {
                 tx.withdraw_questions(card.id)?;
                 tx.save_card(&card)?;
@@ -1520,6 +1548,9 @@ impl Context<'_> {
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
             Command::ImportScan { .. }
             | Command::ImportStatus { .. }
+            | Command::RunStart(_)
+            | Command::Runs {}
+            | Command::RunTail { .. }
             | Command::ImportWriteBack { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
             }

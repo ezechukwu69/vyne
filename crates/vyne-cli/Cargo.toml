@@ -26,6 +26,8 @@ board-mcp = { path = "../board-mcp" }
 # `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
 board-integrations = { path = "../board-integrations", optional = true }
 board-tray = { path = "../board-tray", optional = true }
+# `vyne agent-host`, which runs each agent of the board outside every other Vyne process (M51).
+board-host = { path = "../board-host", optional = true }
 # Where the HTTP endpoint keeps its token and the grants are: the state directory.
 vyne-core = { path = "../vyne-core" }
 serde_json = "1.0.150"
@@ -42,6 +44,7 @@ board = [
     "vyne-gui?/board",
     "dep:board-integrations",
     "dep:board-tray",
+    "dep:board-host",
 ]
 # Draws the window to a PNG file: see `vyne --capture`.
 capture = ["gui", "vyne-gui/capture"]

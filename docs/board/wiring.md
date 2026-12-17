@@ -21,7 +21,8 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry`, `VyneAcpAgent`, the orchestrator's settings, outputs and JSON Schemas | `serde`, `thiserror` |
 | `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
-| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec` |
+| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40); agent runs and their reconciler (M51) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec`, `board-host` |
+| `board-host` | `vyne agent-host`: one agent on a PTY of its own, outside every Vyne process; its socket protocol and client (M51) | `rustix`, `serde_json`, `base64`, `thiserror` |
 | `board-import` | The scanners of the initial sync, `ImportCandidate`, grouping, re-scan diffing, write-back (M40) | `board-core`, `board-exec`, `sha2` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
@@ -74,6 +75,48 @@ requests a Board window with `request_window`, as `vyne board` does.
 `vyne_server::serve(socket, keep)`: with `keep` the server does not quit when its last
 client leaves. `vyne server` passes it in a build with the `board` feature, unless
 `--no-keep` is given or `VYNE_NO_KEEP` is set (the server's own tests use it). `vyne stop` stops it; the tray's Quit comes in M37.
+
+## Agent hosts (M51)
+
+Every agent the engine starts runs under a host of its own, `vyne agent-host <run-dir>`, so
+killing `vyne server`, the window or the engine, even with `kill -9`, leaves it running. The
+plan is [graph-plan.md](graph-plan.md); the code is `board-host` and `board-sync/src/runs.rs`.
+
+- **Starting.** `board.run_start {node, program, args, cwd, env?, role?, agent?}` writes the
+  `agent_runs` row (`starting`), then `<state>/board/runs/<id>/run.json`, then runs `vyne
+  agent-host <dir>` with no stdio and waits for it. That process starts `vyne agent-host
+  --detached <dir>` and exits, so the host's parent is gone; the detached host calls `setsid`.
+  This is the double fork done by running the binary again, as `unsafe` is forbidden. The agent
+  gets `VYNE_BOARD_RUN=<id>`.
+- **The host** writes `host.pid`, opens a PTY and starts the agent on it through the
+  `__pty-exec` helper, which gives the agent a session of its own, so its pid is its process
+  group. It writes `agent.pid`, logs to `output.log` (8 MiB, rotated once to `output.1.log`),
+  keeps the last 256 KiB in memory and serves `host.sock` (`0700`): one line of JSON per
+  message, `{"type":"hello"|"attach"|"input"|"resize"|"tail"|"status"|"signal"|"detach",...}`.
+  Input and output are base64. An attached client that falls behind is dropped, so it never
+  holds the agent up. When the agent ends the host writes `exit.json`, keeps the socket for a
+  minute, and quits. It touches no store, Scheme or GPUI. Every JSON file is written to a
+  temporary name and renamed.
+- **Start times.** `host.pid` and `agent.pid` hold the pid and the process's start time as
+  `LC_ALL=C ps -o lstart=` gives it, the same on macOS and Linux without `unsafe`. A pid is
+  taken for the agent only if its start time matches, so a pid used again is never killed.
+- **The reconciler** runs in `Engine::open`, before any command and so before lease expiry; the
+  server's board loop runs it again every ten seconds, and `board.runs` before it answers.
+  The decision is the pure `decide` (table-tested); for each live run: `exit.json` or the
+  host's own answer gives an exit → *exited*; the host answers → *running* (reattached); the
+  agent lives with no host → its group is killed and the run is *lost* (`run.orphan_killed`);
+  still `starting` within 30 s → wait; `starting` with no `host.pid` → *failed*; otherwise
+  *lost*. `board.runs` also lists run directories that have no row (`strays`).
+- **Claims.** A node with a live run keeps its claim with no heartbeat: `expire_leases` skips it.
+- **`board.run_tail {run, lines?}`** gives the last lines from the host, or from `output.log`
+  once the host is gone.
+- **Linux.** A desktop may run Vyne in a systemd user scope (`app-….scope`) that is stopped when
+  the app quits, which `setsid` does not leave. There `spawn` starts the host with `systemd-run
+  --user --scope --quiet --collect`. Not yet tried on a Linux desktop.
+- **Tests.** `crates/vyne-cli/tests/agent_host.rs` (headless: `cargo test -p vyne-cli
+  --no-default-features --features board --test agent_host`) starts a counting shell loop under
+  a real server, kills the server with `kill -9`, finds the agent still counting, and has a new
+  server reattach with the count gone on. Killing the host instead ends the run *lost*.
 
 ## The engine (M37)
 

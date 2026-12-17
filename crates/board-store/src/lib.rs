@@ -18,6 +18,9 @@ use board_core::{
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
 
+mod runs;
+pub use runs::{NewRun, RunRow, RunState};
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("the store failed: {0}")]
@@ -218,6 +221,34 @@ CREATE INDEX card_needs_needs ON card_needs(needs);
 ",
     // The machine a card's agent runs on, over its deliverable's and the setting's.
     "ALTER TABLE cards ADD COLUMN host TEXT;",
+    // Agent runs (M51): one start of one agent on one node, under a host that outlives Vyne.
+    // `agent_started` is the agent's start time as `ps` gives it, so a pid used again is not
+    // taken for the agent.
+    "
+CREATE TABLE agent_runs (
+    id INTEGER PRIMARY KEY,
+    node INTEGER NOT NULL REFERENCES cards(id),
+    role TEXT NOT NULL,
+    cursor INTEGER,
+    agent TEXT NOT NULL,
+    model TEXT,
+    host TEXT,
+    dir TEXT NOT NULL,
+    worktree TEXT NOT NULL,
+    state TEXT NOT NULL,
+    host_pid INTEGER,
+    agent_pid INTEGER,
+    agent_started TEXT,
+    session INTEGER REFERENCES sessions(id),
+    resume TEXT,
+    exit_code INTEGER,
+    exit_signal INTEGER,
+    started_ms INTEGER NOT NULL,
+    ended_ms INTEGER
+);
+CREATE INDEX agent_runs_live ON agent_runs(state);
+CREATE INDEX agent_runs_node ON agent_runs(node);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -1644,7 +1675,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 11);
+        assert_eq!(MIGRATIONS.len(), 12);
     }
 
     #[test]

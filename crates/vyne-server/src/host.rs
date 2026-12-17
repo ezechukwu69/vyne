@@ -71,6 +71,10 @@ pub fn start(
                 // New commits on deliverable branches become steps, every few ticks: it runs git.
                 if ticks.is_multiple_of(COMMIT_TICKS) {
                     commits.tick(&engine);
+                    // Agent runs (M51): hosts that came up, agents that ended, hosts lost.
+                    if let Err(error) = engine.reconcile() {
+                        eprintln!("vyne: the board's agent runs: {error}");
+                    }
                 }
                 ticks = ticks.wrapping_add(1);
                 if let Some(done) = host.tick(&stop) {
