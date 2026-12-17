@@ -1199,7 +1199,7 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     assert!(
         buffer_text(&s, "*vc-review: #7*")
             .unwrap()
-            .contains("▾ Summary message (e writes it)\n  Ship it\n")
+            .contains("▾ Summary message\n  Ship it\n")
     );
     assert!(writes(&bodies).is_empty());
     // Approving sends the reply, then one review of the stored commit.

@@ -3607,7 +3607,7 @@ fn a_conflict_that_is_not_text_opens_the_conflicts_buffer_and_not_the_merge_edit
     }
     let text = named_text(&s, &conflicts_name(&r)).unwrap();
     for wanted in [
-        "Merging Merge branch 'side' · 3 conflicts",
+        "Merging branch 'side' · 3 conflicts",
         "deleted by them  ",
         "a.txt: deleted by them, changed by us",
         "changed, 2 lines",

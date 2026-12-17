@@ -244,9 +244,9 @@
 
 ;; The keys a menu has besides its entries', each with what it does.
 (define %own-keys
-  (list (list "C-x s" "Save as defaults")
-        (list "M-p" "Used before")
-        (list "M-n" "Used after")))
+  (list (list "C-x s" "save as defaults")
+        (list "M-p" "used before")
+        (list "M-n" "used after")))
 
 (define (%menu-open cx command stack help values)
   (define name (car stack))
@@ -264,8 +264,9 @@
             (%entries-of name)))
   (define own
     (append
-      (list (list "Menu" "?" (if help "Choose a key to hear what it is" "What a key is") "" help))
-      (if (null? (cdr stack)) (list) (list (list "Menu" "DEL" "Back" "" "")))
+      ;; The header's ? already says what it does; only its being on needs a row.
+      (if help (list (list "Menu" "?" "choose a key to hear what it is" "" help)) (list))
+      (if (null? (cdr stack)) (list) (list (list "Menu" "DEL" "back" "" "")))
       (if (null? settable)
           (list)
           (map (lambda (key) (list "Menu" (car key) (car (cdr key)) "" "")) %own-keys))))
