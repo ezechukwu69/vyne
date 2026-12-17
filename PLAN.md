@@ -3302,10 +3302,15 @@ engine that comes back, in the window or headless, reattaches to it.
 **Bucket B, step 4.** Depends on M51. It reuses deliverables as goals, cards as nodes,
 `card_needs` as edges, attachments as context and the event log as the master's feed.
 
-- [ ] Node statuses in `board-core` (M). Pending and ready come from the edges; running, blocked,
+- [x] Node statuses in `board-core` (M). Pending and ready come from the edges; running, blocked,
       needs review, done and failed are stored. `node::next` follows the plan's table, and
       table-driven tests also cover who may act: the master or the user, and the master while it
-      is held. `Stage` and the lanes leave the state machine
+      is held. `Stage` and the lanes leave the state machine. *Done 2026-12-17 in
+      `board-core/src/node.rs`, beside the old card machine rather than in its place: `board-ui`
+      alone uses the old statuses and stages 111 times, and it goes in M57. A card keeps both
+      statuses in step (`Card::node_go`, and the old actions set the node status), so the claim
+      tools drive nodes. The 4th lost run blocks a node (`LOST_LIMIT` = 3 attempts behind it);
+      the attempt counts sends back and retries too. Pause is not a status*
 - [ ] A migration (S) that adds `attachments.task`, `cards.kind`, `cards.review`, `cards.handoff`,
       `agent_runs.cursor` and `messages`, and maps the old card statuses onto the new ones
 - [ ] Edges and event kinds (S). Adding an edge that would make a cycle is refused. A goal's
