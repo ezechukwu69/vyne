@@ -384,7 +384,7 @@
                             'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
        (ui-model-set! cx %board-new-buffer "context" (list))])))
 
-(%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c f"
+(%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c b n C-c f"
   (lambda (cx)
     (define path (prompt-answer cx))
     (if path
@@ -393,27 +393,27 @@
 
 (%board-command "board-new-goal-selection" "board"
   "Add the region of the buffer you came from to the new goal's context."
-  "C-c s"
+  "C-c b n C-c s"
   (lambda (cx)
     (if %board-came-from
         (%board-add-context! cx "text" (string-append "selection " (car %board-came-from)) (cadr %board-came-from))
         (message! cx "No region was selected where you came from"))))
 
-(%board-command "board-new-goal-link" "board" "Add a link to the new goal's context." "C-c l"
+(%board-command "board-new-goal-link" "board" "Add a link to the new goal's context." "C-c b n C-c l"
   (lambda (cx)
     (define link (prompt-answer cx))
     (if link
         (unless (equal? (trim link) "") (%board-add-context! cx "link" (trim link) (trim link)))
         (prompt-text! cx "Link: " "board-new-goal-link" ""))))
 
-(%board-command "board-new-goal-note" "board" "Add a note to the new goal's context." "C-c n"
+(%board-command "board-new-goal-note" "board" "Add a note to the new goal's context." "C-c b n C-c n"
   (lambda (cx)
     (define note (prompt-answer cx))
     (if note
         (unless (equal? (trim note) "") (%board-add-context! cx "text" "note" (trim note)))
         (prompt-text! cx "Note: " "board-new-goal-note" ""))))
 
-(%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c p"
+(%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c b n C-c p"
   (lambda (cx)
     (ui-update! cx %board-new-buffer
                 (lambda (state) (hash-insert state 'agent (modulo (+ 1 (hash-ref state 'agent)) (length %board-agents)))))))

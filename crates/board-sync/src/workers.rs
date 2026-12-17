@@ -89,6 +89,8 @@ struct Start {
     agent: String,
     model: Option<String>,
     program: String,
+    /// The machine it runs on, empty for this one (M57).
+    host: String,
 }
 
 /// Pairs of a goal's nodes that may run side by side (neither needs the other, however far)
@@ -157,7 +159,26 @@ impl Context<'_> {
     /// What accepting a node does: a node of a goal with a master is merged into the goal's
     /// branch first, and a conflict blocks it instead (`MergeConflict`). Others are accepted.
     pub(crate) fn accepting(&self, tx: &Tx<'_>, card: &Card) -> Result<NodeAction> {
-        let (Some(goal), Some(root)) = (mastered(tx, card)?, self.root_of(&card.project)) else {
+        let Some(goal) = mastered(tx, card)? else {
+            return Ok(NodeAction::Accept);
+        };
+        // Work done on another machine is there, not in the node's branch here.
+        if let Some(host) = tx
+            .read()
+            .runs()?
+            .into_iter()
+            .rev()
+            .find(|run| run.node == card.id)
+            .and_then(|run| run.host)
+        {
+            return Err(Error::refused(format!(
+                "node #{} was worked on {host}: its work is in the project's folder there, and \
+                 must be brought into {} before the node is accepted",
+                card.id.0,
+                board_git::goal_branch(&goal)
+            )));
+        }
+        let Some(root) = self.root_of(&card.project) else {
             return Ok(NodeAction::Accept);
         };
         // A node worked outside its worktree (an external agent's) has nothing to merge.
@@ -408,6 +429,7 @@ impl Engine {
                         agent,
                         model,
                         program,
+                        host: context.host_of(tx, card)?,
                     });
                     room -= 1;
                 }
@@ -417,6 +439,10 @@ impl Engine {
         let mut started = Vec::new();
         for start in starts {
             let id = start.node.id;
+            if !start.host.is_empty() {
+                started.extend(self.start_remote_worker(&start)?);
+                continue;
+            }
             let worktree = match board_git::ensure_node(&start.root, &start.goal, id.0) {
                 Ok(worktree) => worktree,
                 Err(error) => {
@@ -445,12 +471,45 @@ impl Engine {
                 role: Some("worker".to_owned()),
                 agent: Some(start.agent.clone()),
                 model: start.model.clone(),
+                host: None,
             }) {
                 Ok(said) => started.extend(said["run"].as_i64()),
                 Err(error) => self.note_failed(id, &start.goal, &error.to_string())?,
             }
         }
         Ok(started)
+    }
+
+    /// A worker on another machine (M57): in the project's folder there, readied by
+    /// `Remotes::start`, which also gives it the board's tools.
+    /// shortcut: no worktree of its own there, so its work stays in that folder and accepting
+    /// it is refused until remote work can be brought back into the goal's branch.
+    fn start_remote_worker(&self, start: &Start) -> Result<Option<i64>> {
+        let id = start.node.id;
+        let mut args = Vec::new();
+        if let Some(model) = start.model.as_deref().filter(|model| !model.is_empty()) {
+            args.extend(["--model".to_owned(), model.to_owned()]);
+        }
+        args.push(prompt(&start.goal, &start.node));
+        let mut env = BTreeMap::new();
+        env.insert("VYNE_BOARD_ROLE".to_owned(), "worker".to_owned());
+        match self.start_run(&RunStart {
+            node: id.0,
+            program: start.program.clone(),
+            args,
+            cwd: start.root.to_string_lossy().into_owned(),
+            env,
+            role: Some("worker".to_owned()),
+            agent: Some(start.agent.clone()),
+            model: start.model.clone(),
+            host: Some(start.host.clone()),
+        }) {
+            Ok(said) => Ok(said["run"].as_i64()),
+            Err(error) => {
+                self.note_failed(id, &start.goal, &error.to_string())?;
+                Ok(None)
+            }
+        }
     }
 
     /// A worker that could not be started: an event for the master, and nothing else.

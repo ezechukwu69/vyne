@@ -134,6 +134,7 @@ fn running(tx: &board_store::Tx<'_>, node: i64, role: &str) -> i64 {
             dir: "/nowhere".to_owned(),
             worktree: "/nowhere".to_owned(),
             started_ms: 1_000,
+            host: None,
         })
         .unwrap();
     tx.set_run_state(run, RunState::Running, 1_000, None)

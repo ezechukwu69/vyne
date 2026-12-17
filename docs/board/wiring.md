@@ -251,6 +251,33 @@ claimed only by that worker's session.
   `with_peek(peek)`, and `board.run_tail` on a live run answers `{run, text, screen: true}`
   from it, or the raw tail without.
 
+## Agents on other machines, and the cut-over (M57)
+
+A node whose host is another machine (its own, its goal's, else the *Agents run on* setting,
+`Context::host_of`) gets its worker there. `dispatch` hands it to `start_remote_worker`, which
+calls `start_run` with `host`: the row is written with the host, then
+`board_sync::Remotes::start` runs outside the store's lock. The server gives the engine its
+`Remotes` (`vyne-server/src/remote_board.rs`, `Agents`): it readies the project in the
+*Agents run on* folder there (`vyne_script::ready_remote_project`, which clones it), installs
+this build and tunnels the engine's socket for the agent's tools (`with_tools`, M41's
+`board_exec::Session`), writes `run.json` to `~/.vyne/runs/<run>` there and runs
+`vyne agent-host` on it over `ssh`, its output to `start.err` so that `ssh` returns. The row is
+then told that directory. Each beat (`board.tick`, 10 s) `watch_remote` asks every live remote
+run's directory, one `ssh` each, for `exit.json` and whether `host.pid` still runs; the
+reconciles the screens ask for read what the last beat saw and never `ssh`. A host that does
+not answer leaves its runs as they are. Accepting a node worked on another machine is refused
+(`accepting`): its work is in the project's folder there, not in a node branch here.
+
+Shortcuts, each a follow-up: the master always runs here; a remote worker has no worktree of its
+own, and its work is brought back by hand; a remote run cannot be peeked, tailed or opened from
+here (that wants a tunnel to its `host.sock`); a pid reused after the remote's reboot reads as
+alive.
+
+The kanban's last pieces went in M57: `place_card` (cards list in the order made; the store's
+`position` column stays), and `WindowKind::Board` now carries a goal, not a card
+(`vyne board --goal`). `Stage` stays: routing rules match on it, and deliverables without a
+master still go Build then Test; in a goal with a master it does nothing (`follow` stops there).
+
 ## The engine (M37)
 
 `vyne-server` (feature `board`) opens the store at `<state dir>/board/board.db` and passes

@@ -45,7 +45,7 @@ mod orchestrator;
 mod polish;
 mod rules;
 mod runs;
-pub use runs::{Action, Observed, RunStart, decide};
+pub use runs::{Action, Observed, RemoteSeen, Remotes, RunStart, decide};
 
 pub use polish::CommitWatch;
 mod schema;
@@ -561,6 +561,10 @@ pub struct Engine {
     beat: Mutex<()>,
     /// The last rows of a live run's screen (M55), from the process that hosts the engine.
     peek: Option<Peek>,
+    /// What starts and watches agents on other machines (M57).
+    remotes: Option<Arc<dyn runs::Remotes>>,
+    /// What the last beat saw of each live run on another machine, by run.
+    remote_seen: Mutex<std::collections::BTreeMap<i64, runs::RemoteSeen>>,
 }
 
 /// What reads the last `lines` rows of the screen of the run in a directory, as text: the
@@ -603,6 +607,8 @@ impl Engine {
             overlaps: Mutex::new(std::collections::BTreeSet::new()),
             beat: Mutex::new(()),
             peek: None,
+            remotes: None,
+            remote_seen: Mutex::new(std::collections::BTreeMap::new()),
         }
     }
 
@@ -612,6 +618,12 @@ impl Engine {
     /// Reads a live run's screen with `peek`, over the raw tail of its output (M55).
     pub fn with_peek(mut self, peek: Peek) -> Self {
         self.peek = Some(peek);
+        self
+    }
+
+    /// Starts and watches agents on other machines with `remotes` (M57).
+    pub fn with_remotes(mut self, remotes: Arc<dyn runs::Remotes>) -> Self {
+        self.remotes = Some(remotes);
         self
     }
 
@@ -1408,7 +1420,7 @@ impl Context<'_> {
     /// The machine a card's agent runs on, empty for this one: the card's own host, else its
     /// deliverable's, else the Agents run on setting. `local` names this machine over the
     /// setting.
-    fn host_of(&self, tx: &Tx<'_>, card: &Card) -> Result<String> {
+    pub(crate) fn host_of(&self, tx: &Tx<'_>, card: &Card) -> Result<String> {
         let own = card.host.clone().filter(|h| !h.is_empty());
         let chosen = match own {
             Some(host) => Some(host),

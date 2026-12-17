@@ -53,6 +53,36 @@ pub enum Action {
     Wait,
 }
 
+/// Starts and watches agents on other machines (M57). The process that hosts the engine gives
+/// one: it readies the project there, installs this build and runs `vyne agent-host` over
+/// `ssh`. The engine calls it outside its lock.
+pub trait Remotes: Send + Sync {
+    /// Readies `project` (a folder here) on `host`, in `root` there (the *Agents run on*
+    /// folder, empty for the home folder), writes `run` to the run directory named `id` there
+    /// (its `cwd` the project's folder there, its arguments given the board's tools) and
+    /// starts the host on it. Returns that directory.
+    fn start(
+        &self,
+        host: &str,
+        project: &str,
+        root: &str,
+        id: i64,
+        run: board_host::Run,
+    ) -> std::result::Result<String, String>;
+    /// What the run directory `dir` on `host` shows.
+    fn observe(&self, host: &str, dir: &str) -> std::result::Result<RemoteSeen, String>;
+}
+
+/// A run directory on another machine, as `Remotes::observe` found it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteSeen {
+    pub exit: Option<Exit>,
+    /// Its host still runs.
+    pub alive: bool,
+    /// Its host wrote `host.pid`.
+    pub started: bool,
+}
+
 /// The reconciler's decision, from what was observed alone.
 pub fn decide(seen: &Observed) -> Action {
     if let Some(exit) = &seen.exit {
@@ -108,13 +138,57 @@ impl Engine {
         self.runs.as_deref()
     }
 
+    /// Looks at the live runs on other machines, one `ssh` each, outside the lock: the beat
+    /// does, so that the reconciles every screen asks for stay quick.
+    pub(crate) fn watch_remote(&self) -> Result<()> {
+        let Some(remotes) = &self.remotes else {
+            return Ok(());
+        };
+        let live = self.lock().read().live_runs()?;
+        let mut seen = BTreeMap::new();
+        for run in live {
+            let Some(host) = run.host.as_deref() else {
+                continue;
+            };
+            // A host that cannot be reached says nothing: the run waits for the next beat.
+            if let Ok(found) = remotes.observe(host, &run.dir) {
+                seen.insert(run.id, found);
+            }
+        }
+        *self
+            .remote_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = seen;
+        Ok(())
+    }
+
     /// Finds every live run again: reattaches, records exits, kills orphans and marks the
     /// lost. Returns the run directories that have no row.
     pub fn reconcile(&self) -> Result<Vec<PathBuf>> {
         let live = self.lock().read().live_runs()?;
         let now = (self.clock)();
+        let remote_seen = self
+            .remote_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let mut decided = Vec::new();
         for run in live {
+            if run.host.is_some() {
+                // A run on another machine is decided from what the last beat saw there.
+                let action = remote_seen.get(&run.id).map_or(Action::Wait, |found| {
+                    decide(&Observed {
+                        state: run.state,
+                        exit: found.exit.clone(),
+                        answers: found.alive,
+                        agent_alive: false,
+                        host_started: found.started,
+                        age_ms: now.saturating_sub(run.started_ms),
+                    })
+                });
+                decided.push((run, action, None, None, None));
+                continue;
+            }
             let (seen, host, agent, output_ms) = observe(&run, now);
             let action = decide(&seen);
             if action == Action::Orphan
@@ -224,6 +298,18 @@ impl Engine {
     /// Starts an agent on a node under a host of its own. The row and `run.json` are written
     /// before the host starts.
     pub(crate) fn start_run(&self, start: &RunStart) -> Result<Value> {
+        let remote = match start.host.as_deref() {
+            Some(host) => match &self.remotes {
+                Some(remotes) => Some((host, remotes)),
+                None => {
+                    return Err(Error::refused(format!(
+                        "this engine cannot start agents on {host}: it has no way to reach \
+                         other machines"
+                    )));
+                }
+            },
+            None => None,
+        };
         let (Some(runs), Some(vyne)) = (self.runs_dir(), self.vyne.as_deref()) else {
             return Err(Error::refused(
                 "this engine has no place for runs: it was not opened over a store file",
@@ -270,6 +356,7 @@ impl Engine {
                 dir: String::new(),
                 worktree: start.cwd.clone(),
                 started_ms: now,
+                host: start.host.clone(),
             })?;
             let dir = runs.join(id.to_string());
             tx.set_run_dir(id, &dir.to_string_lossy())?;
@@ -286,12 +373,31 @@ impl Engine {
             cols: 120,
             rows: 40,
         };
-        let started = fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&dir)
-            .and_then(|()| board_host::write_json(&dir.join(board_host::RUN), &run))
-            .and_then(|()| board_host::spawn(vyne, &dir));
+        let started = match remote {
+            // There, the run directory is the remote's: the row is told it once it is made.
+            Some((host, remotes)) => {
+                // Read on its own: the store's lock must be let go before `ssh`, and before
+                // the row is told the directory.
+                let root = self.lock().read().setting(crate::AGENT_ROOT);
+                root.map_err(std::io::Error::other)
+                    .and_then(|root| {
+                        remotes
+                            .start(host, &start.cwd, &root.unwrap_or_default(), id, run)
+                            .map_err(std::io::Error::other)
+                    })
+                    .and_then(|there| {
+                        self.lock()
+                            .transaction(|tx| tx.set_run_dir(id, &there))
+                            .map_err(std::io::Error::other)
+                    })
+            }
+            None => fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)
+                .and_then(|()| board_host::write_json(&dir.join(board_host::RUN), &run))
+                .and_then(|()| board_host::spawn(vyne, &dir)),
+        };
         if let Err(error) = started {
             self.lock().transaction(|tx| {
                 if !tx.set_run_state(id, RunState::Failed, now, None)? {
@@ -401,6 +507,10 @@ pub struct RunStart {
     pub agent: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// The machine it runs on (M57), `None` for this one: `cwd` is then the project here,
+    /// which `Remotes::start` readies there.
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 #[cfg(test)]
@@ -456,6 +566,7 @@ mod tests {
             dir: dir.to_string_lossy().into_owned(),
             worktree: "/p".to_owned(),
             started_ms: 1,
+            host: None,
         })?;
         tx.set_run_state(id, RunState::Running, 1, None)?;
         Ok(id)
@@ -464,6 +575,144 @@ mod tests {
     fn node_of(engine: &Engine, node: CardId) -> (NodeStatus, u32) {
         let card = engine.lock().read().card(node).unwrap().unwrap();
         (card.node, card.attempt)
+    }
+
+    /// A stand-in for the server's `ssh`: what it was asked to start, and what it says it sees.
+    #[derive(Default)]
+    struct Elsewhere {
+        started: std::sync::Mutex<Vec<(String, String, i64, String)>>,
+        seen: std::sync::Mutex<Option<RemoteSeen>>,
+    }
+
+    impl Remotes for Elsewhere {
+        fn start(
+            &self,
+            host: &str,
+            project: &str,
+            _root: &str,
+            id: i64,
+            run: board_host::Run,
+        ) -> std::result::Result<String, String> {
+            let asked = (host.to_owned(), project.to_owned(), id, run.program);
+            self.started.lock().unwrap().push(asked);
+            Ok(format!("/home/u/runs/{id}"))
+        }
+
+        fn observe(&self, _host: &str, _dir: &str) -> std::result::Result<RemoteSeen, String> {
+            self.seen
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or("no answer".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_run_on_another_machine_starts_there_is_watched_on_the_beat_and_is_not_accepted_here() {
+        let elsewhere = Arc::new(Elsewhere::default());
+        let mut engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| START_GRACE_MS * 10),
+            Timing::default(),
+        )
+        .with_remotes(elsewhere.clone());
+        let here = std::env::temp_dir().join(format!("vremote-{}", std::process::id()));
+        fs::create_dir_all(&here).unwrap();
+        engine.runs = Some(here.join("runs"));
+        engine.vyne = Some(PathBuf::from("/usr/bin/false"));
+        let p = json!(here.to_string_lossy());
+        engine
+            .call(
+                "board.set_deliverable",
+                json!({"project": p, "deliverable": {"title": "Auth", "slug": "auth"}}),
+            )
+            .unwrap();
+        let add = |title: &str, kind: Option<&str>| {
+            engine
+                .call(
+                    "board.add_node",
+                    json!({"project": p, "goal": "auth", "title": title, "kind": kind}),
+                )
+                .unwrap()["node"]["id"]
+                .as_i64()
+                .unwrap()
+        };
+        add("Plan", Some("plan"));
+        let node = add("Schema", None);
+
+        let started = engine
+            .start_run(&RunStart {
+                node,
+                program: "claude".to_owned(),
+                args: Vec::new(),
+                cwd: here.to_string_lossy().into_owned(),
+                env: BTreeMap::new(),
+                role: None,
+                agent: None,
+                model: None,
+                host: Some("ssh:devbox".to_owned()),
+            })
+            .unwrap();
+        let id = started["run"].as_i64().unwrap();
+        let asked = elsewhere.started.lock().unwrap().clone();
+        assert_eq!(
+            asked,
+            [(
+                "ssh:devbox".to_owned(),
+                here.to_string_lossy().into_owned(),
+                id,
+                "claude".to_owned()
+            )]
+        );
+        let row = |engine: &Engine| engine.lock().read().run(id).unwrap().unwrap();
+        assert_eq!(row(&engine).host.as_deref(), Some("ssh:devbox"));
+        assert_eq!(row(&engine).dir, format!("/home/u/runs/{id}"));
+        // Nothing here for it: a reconcile between beats leaves it, far past the grace.
+        assert!(!here.join("runs").join(id.to_string()).exists());
+        engine.reconcile().unwrap();
+        assert_eq!(row(&engine).state, RunState::Starting);
+        // A host that does not answer leaves it too.
+        engine.watch_remote().unwrap();
+        engine.reconcile().unwrap();
+        assert_eq!(row(&engine).state, RunState::Starting);
+
+        *elsewhere.seen.lock().unwrap() = Some(RemoteSeen {
+            exit: None,
+            alive: true,
+            started: true,
+        });
+        engine.watch_remote().unwrap();
+        engine.reconcile().unwrap();
+        assert_eq!(row(&engine).state, RunState::Running);
+
+        // Its work is there, not in a branch here: accepting it is refused.
+        let context = engine.context();
+        let refused = engine
+            .lock()
+            .transaction(|tx| {
+                let card = tx.read().card(CardId(node))?.unwrap();
+                context.accepting(tx, &card)
+            })
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("worked on ssh:devbox"),
+            "{refused}"
+        );
+
+        *elsewhere.seen.lock().unwrap() = Some(RemoteSeen {
+            exit: Some(Exit {
+                code: Some(0),
+                signal: None,
+                at_ms: 5,
+            }),
+            alive: false,
+            started: true,
+        });
+        engine.watch_remote().unwrap();
+        engine.reconcile().unwrap();
+        assert_eq!(row(&engine).state, RunState::Exited);
+        let _ = fs::remove_dir_all(&here);
     }
 
     #[test]

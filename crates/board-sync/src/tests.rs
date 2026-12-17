@@ -289,6 +289,7 @@ fn a_claim_whose_agent_runs_under_a_host_does_not_lapse() {
                 dir: "/runs/1".to_owned(),
                 worktree: "/p".to_owned(),
                 started_ms: 1_000,
+                host: None,
             })
         })
         .unwrap();
@@ -1576,6 +1577,7 @@ fn an_agent_started_under_a_host_is_bound_to_its_run_and_reports_its_live_state(
                 dir: "/runs/1".to_owned(),
                 worktree: "/p".to_owned(),
                 started_ms: 1_000,
+                host: None,
             })
         })
         .unwrap();
