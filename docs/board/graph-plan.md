@@ -505,7 +505,8 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 
 1. **Talking to agents.** The spec says "no chat surface". This plan lets you send one-line
    messages to the master and to workers, and open their terminals, but shows no conversation
-   view. Is that the kind of talking you want, or do you want a full conversation panel?
+   view. Is that the kind of talking you want, or do you want a full conversation panel? *Answered
+   2026-12-17: no conversation panel; one-line messages and the agent's own terminal stay.*
 2. **Who accepts nodes.** You by default, with the master's verdict shown as a recommendation. Or
    should it be the master, or the master except for paths you list?
 3. **The UI in Scheme rather than GPUI.** On 2026-12-02 you made `board-ui` an exception that
@@ -516,4 +517,5 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 5. **Import.** The import review screen goes with `board-ui`. Should imported TODOs become draft
    goals, or should import be dropped for now? *Answered 2026-12-17: dropped; `board-import` is
    deleted.*
-6. **Turning the board back on.** Should M57 put `board` back into the default features?
+6. **Turning the board back on.** Should M57 put `board` back into the default features? *Answered
+   2026-12-17: yes, in M58, which also removes `Stage` and gives remote nodes worktrees.*
