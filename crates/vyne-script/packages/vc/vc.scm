@@ -1052,11 +1052,11 @@
          (menu-switch "- w" "ignore whitespace" "-w"))
    (list "Diff"
          (menu-action "d" "the change at point" (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-point! cx)))
-         (menu-action "u" "unstaged (worktree against the index)"
+         (menu-action "u" "unstaged changes"
                       (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "unstaged")))
-         (menu-action "s" "staged (the index against HEAD)"
+         (menu-action "s" "staged changes"
                       (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "staged")))
-         (menu-action "w" "the worktree against HEAD"
+         (menu-action "w" "worktree against HEAD"
                       (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "worktree")))
          (menu-action "c" "a commit..."
                       (lambda (cx arguments)
@@ -1070,7 +1070,7 @@
                         (when root
                           (set! vc-diff-pending (hash "root" root "options" arguments))
                           (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
-         (menu-action "f" "the history of the file at point"
+         (menu-action "f" "history of this file"
                       (lambda (cx arguments) (vc-fh-open-here! cx))))))
 
 (bind-key-in "vc-status-mode" "d" "vc-diff-menu")
@@ -1857,7 +1857,7 @@
 (define-component "vc-branches"
   (lambda (state)
     (column
-     (list 'gap 1)
+     (list 'gap 1 'inset 2)
      (text (hash-ref state 'title) 'face 'ui-muted)
      (ui-table "branches" (list "Branch" "Upstream" "↑ ↓" "Last commit" "When")
                'label "Branches" 'rows 22 'on-activate "vc-branch-activate")
@@ -2229,8 +2229,8 @@
 (define-menu 'vc-branch-menu "Branch" "Check out, create, rename and delete branches."
   (list
    (list "Arguments"
-         (menu-switch "- t" "a new branch follows the branch it starts from" "--track")
-         (menu-switch "- f" "force: a check out throws away uncommitted changes (asked first)" "--force"))
+         (menu-switch "- t" "a new branch follows its start point" "--track")
+         (menu-switch "- f" "force: discard uncommitted changes" "--force"))
    (list "Check out"
          (menu-action "b" "branch..."
                       (lambda (cx arguments)
@@ -2239,7 +2239,7 @@
                           (prompt-with-data! cx (if (member "--force" arguments) "Check out branch, throwing away changes: " "Check out branch: ")
                                              "vc-g7-picked" (vc-g7-source root "local" (list))
                                              (list (if (member "--force" arguments) "checkout-force" "checkout") root)))))
-         (menu-action "l" "local branch from a remote one..."
+         (menu-action "l" "track a remote branch..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root
@@ -2253,14 +2253,14 @@
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root (vc-g7-new! cx root "create" (member "--track" arguments)))))
-         (menu-action "s" "new spin-off: the commits beyond the upstream move to it..."
+         (menu-action "s" "spin-off from upstream..."
                       (lambda (cx arguments) (run-command! cx "vc-branch-spin-off"))))
    (list "Do"
          (menu-action "m" "rename..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "rename")))
          (menu-destructive (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset"))))
          (menu-action "u" "set upstream..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "upstream")))
-         (menu-destructive (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete"))))
-         (menu-destructive (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force")))))
+         (menu-destructive (menu-action "k" "delete..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete"))))
+         (menu-destructive (menu-action "D" "force delete..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force")))))
    (list "Show"
          (menu-action "B" "branch list"
                       (lambda (cx arguments)
@@ -2330,7 +2330,7 @@
 (define-component "vc-worktrees"
   (lambda (state)
     (column
-     (list 'gap 1)
+     (list 'gap 1 'inset 2)
      (text (hash-ref state 'title) 'face 'ui-muted)
      (ui-table "worktrees" (list "Path" "Branch" "State")
                'label "Worktrees" 'rows 14 'on-activate "vc-worktree-activate")
@@ -2998,7 +2998,11 @@
       (vc-g7-after! cx root)
       (vc-process-draw! cx root (if (equal? state "ok") #f (list "entry" (hash-ref run "id"))))
       (unless (equal? state "ok") (display-buffer cx (vc-process-name root)))
-      (message! cx (string-append (hash-ref run "shown") ": " summary))
+      ;; A rejected push waits for r, l or f, which are keys of the process pane: one line says so, and
+      ;; that pane's key bar has them.
+      (message! cx (if (equal? hint "rejected")
+                       "push rejected: C-x o to the process pane, then r pulls with rebase, l shows their commits, f forces"
+                       (string-append (hash-ref run "shown") ": " summary)))
       (when (and ok (equal? hint "reword")) (set! vc-reword-want (list root (list-ref data 8))))
       (when (equal? after "bisect") (vc-bisect-load! cx root #t))
       (when (equal? state "ok")
@@ -4095,10 +4099,12 @@
   (add! "" (list "blank"))
   (when (null? rows)
     (add! "  Nothing is stashed: z stashes the changes now" (list "note")))
+  ;; The date follows the longest subject, up to 44, so that it is not left far across a narrow pane.
+  (define wide (apply max 1 (map (lambda (row) (min 44 (string-length (list-ref row 2)))) rows)))
   (for-each
    (lambda (row)
      (add! (string-append (if (equal? (list-ref row 1) at) "▸ " "  ")
-                          (vc-pad (list-ref row 1) 11) "  " (vc-pad (list-ref row 2) 44) "  " (list-ref row 4))
+                          (vc-pad (list-ref row 1) 11) "  " (vc-pad (list-ref row 2) wide) "  " (list-ref row 4))
            (list "stash" (list-ref row 1))))
    rows)
   (list (string-join (reverse lines) "\n") (reverse meta)))
@@ -4500,7 +4506,6 @@
   (define name (vc-mg-result-name path))
   (define panes (vc-mg-panes-name path))
   (define waiting (string-append "Reading the conflict in " path "..."))
-  (message! cx waiting)
   ;; The windows are made here, where a command may show and move; the task fills them.
   (for-each (lambda (each)
               (define id (buffer-id cx each))
@@ -4619,8 +4624,7 @@
        (display-buffer cx (hash-ref (vc-mg-view name) "panes"))
        (when tool (set! vc-mg-show (cons name vc-mg-show)))
        ;; The Result is typed in once the key bar's next tick, or the next switch, lets it.
-       (set! vc-mg-pending (cons name vc-mg-pending))
-       (message! cx (string-append (vc-repo-name root) ": " path ", " (list-ref model 2) " conflicts. C-c m chooses, M-n and M-p move"))])))
+       (set! vc-mg-pending (cons name vc-mg-pending))])))
 
 (define (vc-mg-op-text op)
   (define kind (car op))
@@ -4629,7 +4633,12 @@
      (string-append "Rebasing " (if (equal? (list-ref op 3) "") "this branch" (list-ref op 3))
                     (if (equal? (list-ref op 4) "") "" (string-append " onto " (list-ref op 4)))
                     (if (equal? (cadr op) "") "" (string-append " · " (cadr op) "/" (caddr op) " commits")))]
-    [(equal? kind "merge") (string-append "Merging " (if (equal? (list-ref op 4) "") "a branch" (list-ref op 4)))]
+    [(equal? kind "merge")
+     ;; The message is Git's own, "Merge branch 'x'": the word is not said twice.
+     (define named (list-ref op 4))
+     (string-append "Merging " (cond [(equal? named "") "a branch"]
+                                     [(starts-with? named "Merge ") (substring named 6 (string-length named))]
+                                     [else named]))]
     [(equal? kind "cherry-pick") (string-append "Cherry-picking " (list-ref op 4))]
     [(equal? kind "revert") (string-append "Reverting " (list-ref op 4))]
     [else "Resolving a conflict"]))
@@ -5046,7 +5055,7 @@
 ;; stages, finds binary files and renames and settles a conflict (vcmerge.rs); this draws
 ;; it and asks first when a side's changes would be lost.
 (define-major-mode "vc-conflicts-mode" "Git conflicts"
-  "The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it."
+  "The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. To use Vyne as Git's merge tool: git config merge.tool vyne; git config mergetool.vyne.cmd 'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'; git config mergetool.vyne.trustExitCode true. git mergetool then opens each conflict in this editor. Vyne never changes your Git config."
   (list))
 
 ;; By the name of the buffer: its root, what is going on, the names of the sides, the rows
@@ -5167,14 +5176,6 @@
    (list keys)
    (if (equal? kind "binary") (list (list "    no merging inside a binary file" (vc-cf-spec 0 35 "muted"))) (list))))
 
-(define vc-cf-tool-lines
-  (list "Use Vyne as Git's merge tool"
-        "  git config merge.tool vyne"
-        "  git config mergetool.vyne.cmd \\"
-        "    'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'"
-        "  git config mergetool.vyne.trustExitCode true"
-        "  git mergetool then opens each conflict in this editor. Vyne never changes your Git config."))
-
 ;; The text of the buffer and, for each of its lines, the number of the row it belongs to or #f.
 (define (vc-cf-kind-face kind)
   (cond [(equal? kind "text") "success"]
@@ -5218,13 +5219,6 @@
           (unless (equal? (vc-cf-kind row) "text")
             (for-each (lambda (card) (add! (car card) n (cadr card))) (vc-cf-card row)))
           (loop (cdr left) (+ n 1)))))
-  (add! "" #f "")
-  (for-each (lambda (line)
-              ;; The title is a link, the commands are plain, the last line is the note.
-              (add! line #f (cond [(equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link")]
-                                  [(starts-with? line "  git mergetool then") (vc-cf-spec 0 (string-length line) "subtle")]
-                                  [else ""])))
-            vc-cf-tool-lines)
   (list (string-join (reverse lines) "\n") (reverse marks) (reverse faced)))
 
 (define (vc-cf-flat root)
@@ -5256,7 +5250,6 @@
 ;; Reads the conflicts on a task and draws them, the cursor on `focus`'s row ("" for none).
 (define (vc-conflicts-open! cx root focus)
   (define name (vc-cf-name root))
-  (message! cx "Reading the conflicts...")
   ;; The buffer is made and shown here, where a command may take the keyboard; the task fills it.
   (unless (buffer-id cx name)
     (%declare-mode-files! name "vc-conflicts-mode")
@@ -5280,8 +5273,9 @@
        (define root (cadr data))
        (vc-cf-draw! cx root (caddr data) (drop data 3))
        (display-buffer cx (vc-cf-name root))
+       (vc-keys-update! cx)
        (define count (length (hash-ref (vc-cf-view (vc-cf-name root)) "rows")))
-       (message! cx (if (= count 0) "No file is in conflict" (string-append (vc-cf-count-word count) ": RET opens one")))])))
+       (when (= count 0) (message! cx "No file is in conflict"))])))
 
 (define-command "vc-conflicts" "vc"
   "Show the files in conflict of this repository, with what each side did and the keys to settle each."
@@ -5599,6 +5593,25 @@
                (if (> (length body) 6) (take body 6) body))
           (if (> (length body) 6) (list (string-append prefix "…")) (list))))
 
+;; A comment's text with each suggestion fence drawn as the design shows it: the lines it replaces
+;; with a minus, then the proposed ones with a plus. `old` is the text of the lines (#f if unknown).
+(define (vc-review-suggestion-text text old)
+  (define (fence? line) (or (starts-with? line "```") (starts-with? line "~~~")))
+  (define (opens? line) (and (fence? line) (starts-with? (substring line 3 (string-length line)) "suggestion")))
+  (let loop ([left (split-many text "\n")] [in? #f] [out (list)])
+    (cond
+      [(null? left) (string-join (reverse out) "\n")]
+      [in? (if (fence? (car left))
+               (loop (cdr left) #f out)
+               (loop (cdr left) #t (cons (string-append "+ " (car left)) out)))]
+      [(opens? (car left))
+       (loop (cdr left) #t
+             (append (reverse (map (lambda (line) (string-append "− " line))
+                                   (if old (filter (lambda (line) (not (equal? line ""))) (split-many old "\n")) (list))))
+                     (list "Suggested change")
+                     out))]
+      [else (loop (cdr left) #f (cons (car left) out))])))
+
 ;; Where a thread is, as its heading says it.
 (define (vc-review-thread-word thread)
   (define line (vc-rf thread 3))
@@ -5622,7 +5635,7 @@
 
 ;; The lines of a thread, each as (text row): the comments, with replies under the first,
 ;; the suggestion it holds, and your pending replies.
-(define (vc-review-thread-block thread replies suggested unplaced batched)
+(define (vc-review-thread-block thread replies suggested unplaced batched old)
   (define id (vc-rf thread 0))
   (define row (list "thread" id))
   (define out (list))
@@ -5640,7 +5653,7 @@
                                         (list (vc-review-ago (caddr comment))))))
             row)
       (for-each (lambda (line) (put! line row))
-                (vc-review-body-lines (cadr comment) (if first? "  ┃   " "  ┃       ")))
+                (vc-review-body-lines (vc-review-suggestion-text (cadr comment) old) (if first? "  ┃   " "  ┃       ")))
       (loop (cdr left) (+ at 1))))
   (when suggested
     (put! (string-append "  ┃ ⇢ suggestion · " (vc-review-suggested-word suggested) " · a applies it · "
@@ -5663,6 +5676,7 @@
   (define folded (if resolved (not flipped) flipped))
   (define comments (vc-review-thread-comments thread))
   (define batched (and suggested (member id (hash-ref view "batch")) #t))
+  (define old (and suggested (vc-review-new-lines view (car suggested) (cadr suggested) (caddr suggested))))
   (define head
     (list (string-append "  " (if folded "▸" "▾") " " (if resolved "✓ Resolved" "Open") " · "
                          (if (null? comments) "" (car (car comments)))
@@ -5675,8 +5689,8 @@
   (cond
     [(null? comments) (list)]
     [folded (list head)]
-    [resolved (cons head (vc-review-thread-block thread replies suggested unplaced batched))]
-    [else (vc-review-thread-block thread replies suggested unplaced batched)]))
+    [resolved (cons head (vc-review-thread-block thread replies suggested unplaced batched old))]
+    [else (vc-review-thread-block thread replies suggested unplaced batched old)]))
 
 ;; What a pending comment shows: your own words, marked as not yet sent.
 (define (vc-review-pending-block comment unplaced)
@@ -6792,6 +6806,8 @@
                           "  " (vc-review-clip (if reply? (vc-rf record 3) (vc-rf record 6)) 70))
            (list "pending" (vc-rf record 0))))
    comments)
+  (when (null? comments)
+    (add! "  none yet: c on a line of the diff adds one" (list "plain")))
   (add! "" (list "blank"))
   (add! (string-append "▾ Files (" (number->string (length viewed)) "/" (number->string (length files)) " viewed)") (list "plain"))
   (let loop ([left files] [shown 0])
@@ -6802,10 +6818,10 @@
             (add! (string-append "  " (if (equal? (vc-rf (car left) 6) "viewed") "✓ " "○ ") (vc-rf (car left) 0)) (list "plain"))
             (loop (cdr left) (+ shown 1))))))
   (add! "" (list "blank"))
-  (add! "▾ Summary message (e writes it)" (list "summary"))
+  (add! "▾ Summary message" (list "summary"))
   (define summary (filter (lambda (line) (not (equal? line ""))) (split-many (vc-review-summary view) "\n")))
   (if (null? summary)
-      (add! "  (none)" (list "summary"))
+      (add! "  none yet: e writes it" (list "summary"))
       (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 110)) (list "summary")))
                 (if (> (length summary) 8) (take summary 8) summary)))
   (add! "" (list "blank"))
@@ -7753,13 +7769,16 @@
           "  n  Not now"
           ""
           "Reads pull requests and writes reviews. Nothing is sent until you submit one."))
-   (list ""
-         (string-append "The token's variable: " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
-                        (vc-rf keychain 0) " / " (vc-rf keychain 1))
-         (vc-rf keychain 3)
-         "A token typed with t is hidden as it is typed, tried on the forge and kept in the keychain: it is written to no buffer, setting or log."
-         ""
-         "r  read the pull request again        q  not now")))
+   ;; Wrapped to the width of the card above.
+   (cons ""
+         (append
+          (vc-wrap-words (string-append "The token's variable: " (string-join envs ", ") " (set before Vyne starts), or the keychain: "
+                                        (vc-rf keychain 0) " / " (vc-rf keychain 1))
+                         76)
+          (list (vc-rf keychain 3))
+          (vc-wrap-words "A token typed with t is hidden as it is typed, tried on the forge and kept in the keychain: it is written to no buffer, setting or log." 76)
+          (list ""
+                "r  read the pull request again        n  not now")))))
 
 ;; Lines drawn as one card: led by a space and padded to the widest, in the card's face.
 (define (vc-pad-right text width)
@@ -8125,6 +8144,9 @@
 (vc-review-colour "vcr-resolved" "^  [▾▸] ✓ .*$" 'success)
 (vc-review-colour "vcr-open-fold" "^  [▾▸] Open .*$" 'muted)
 (vc-review-colour "vcr-suggestion" "^  ┃ ⇢ .*$" 'success)
+(vc-review-colour "vcr-suggested-change" "^  ┃ +Suggested change$" 'muted)
+(vc-review-colour "vcr-suggested-old" "^  ┃ {3,}− .*$" 'error)
+(vc-review-colour "vcr-suggested-new" "^  ┃ {3,}\\+ .*$" 'success)
 (vc-review-colour "vcr-hunk" "^@@.*$" 'diff-heading)
 (vc-review-colour "vcr-note" "^Note: .*$" 'warning)
 (vc-review-colour "vcr-section" "^(Discussion|Threads on files not shown.*|Pending, not on anything shown.*)$" 'info)
@@ -8132,7 +8154,7 @@
 (define (vc-submit-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-review-submit-mode") pattern face group))
 (vc-submit-colour "vcs-label" "^(\\S+( request)?:)  " 'muted 1)
-(vc-submit-colour "vcs-pending" "^Pending: +.*$" 'warning)
+(vc-submit-colour "vcs-pending" "^Pending: +[0-9].*$" 'warning)
 (vc-submit-colour "vcs-section" "^▾ .*$" 'info)
 (vc-submit-colour "vcs-viewed" "^  ✓ .*$" 'success)
 (vc-submit-colour "vcs-unviewed" "^  ○ .*$" 'muted)
@@ -8492,11 +8514,11 @@
          (menu-switch "- e" "allow an empty commit" "--allow-empty"))
    (list "Create"
          (menu-action "c" "commit" (lambda (cx arguments) (vc-commit-begin! cx "create" arguments)))
-         (menu-action "e" "extend (amend, keeping the message)"
+         (menu-action "e" "extend"
                       (lambda (cx arguments) (vc-commit-begin! cx "extend" arguments))))
    (list "Edit HEAD"
          (menu-action "a" "amend" (lambda (cx arguments) (vc-commit-begin! cx "amend" arguments)))
-         (menu-action "w" "reword (the message only)"
+         (menu-action "w" "reword"
                       (lambda (cx arguments) (vc-commit-begin! cx "reword" arguments)))
          (menu-action "f" "fixup..." (lambda (cx arguments) (vc-commit-begin! cx "fixup" arguments)))
          (menu-action "s" "squash..." (lambda (cx arguments) (vc-commit-begin! cx "squash" arguments))))))
@@ -9490,7 +9512,7 @@
                  (list "RET" "show commit") (list "n p" "commits") (list "G" "refresh") (list "q" "leave"))
            (list (list "l" "log") (list "?" "menu")))]
     [(equal? mode "vc-jj-mode")
-     (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files") (list "i" "split by lines or items")
+     (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files") (list "i" "split lines")
                  (list "e" "edit change") (list "r" "rebase") (list "a" "abandon"))
            (list (list "b" "bookmark") (list "f" "git fetch") (list "P" "git push") (list "u" "undo operation")
                  (list "g" "snapshot") (list "?" "all actions")))]
@@ -9531,7 +9553,7 @@
            (list))]
     [(equal? mode "vc-file-history-mode")
      (list (list (list "n" "newer") (list "p" "older") (list "d" "diff / whole file") (list "RET" "show commit")
-                 (list "r" "restore this version…") (list "q" "leave"))
+                 (list "r" "restore…") (list "q" "leave"))
            (list))]
     [(equal? mode "vc-stashes-mode")
      (list (list (list "a" "apply") (list "p" "pop") (list "k" "drop…") (list "b" "branch from it")
@@ -9540,16 +9562,34 @@
     [(equal? mode "vc-rebase-todo-mode")
      (list (list (list "p" "pick") (list "r" "reword") (list "e" "edit") (list "s" "squash") (list "f" "fixup")
                  (list "d" "drop") (list "M-p M-n" "move") (list "RET" "show") (list "u" "undo") (list "t" "type"))
-           (list (list "C-c C-c" "start rebase") (list "C-c C-k" "abort") (list "?" "all actions")))]
+           (list (list "C-c C-c" "start") (list "C-c C-k" "abort") (list "?" "all actions")))]
     [(member mode (list "vc-mg-result-mode" "vc-mg-panes-mode"))
-     (list (list (list "M-n M-p" "next / previous conflict") (list "C-c C-c" "mark resolved, then continue")
-                 (list "C-c C-k" "leave as unmerged") (list "C-/" "undo choice"))
+     (list (list (list "M-n M-p" "conflicts") (list "C-c C-c" "resolved")
+                 (list "C-c C-k" "unmerged") (list "C-/" "undo choice"))
            (list (list "C-c m" "o t b n choose") (list "?" "all actions")))]
     [(equal? mode "vc-conflicts-mode")
      (list (list (list "RET" "open conflict") (list "o" "ours") (list "t" "theirs") (list "e" "keep and edit") (list "d" "show change") (list "n p" "next conflict"))
            (list (list "C-c C-c" "continue…") (list "A" "abort…") (list "g" "refresh") (list "q" "leave") (list "?" "all actions")))]
+    [(equal? mode "vc-forge-mode")
+     (list (list (list "RET" "open") (list "/" "filter") (list "S" "sort") (list "f" "open / closed / all") (list "m" "mine")
+                 (list "TAB" "issues / PRs") (list "c" "create PR") (list "i" "new issue") (list "o" "check out")
+                 (list "N" "notifications") (list "q" "leave"))
+           (list (list "?" "all actions")))]
+    [(equal? mode "vc-forge-notifications-mode")
+     (list (list (list "RET" "open") (list "d" "done") (list "r" "mark read") (list "m" "mute thread")
+                 (list "u" "unread only") (list "g" "check now") (list "q" "leave"))
+           (list (list "?" "all actions")))]
+    [(equal? mode "vc-forge-topic-mode")
+     (define view (hash-try-get vc-topics (buffer-name cx)))
+     (define pull? (and view (pair? (hash-ref view "records"))
+                        (equal? (list-ref (car (vc-forge-fields (hash-ref view "records") "topic")) 1) "true")))
+     (list (append (list (list "c" "comment") (list "l" "labels") (list "a" "assign") (list "x" "close or reopen")
+                         (list "e" "edit") (list "o" "open on the web") (list "g" "refresh"))
+                   (if pull? (list (list "R" "review") (list "b" "check out") (list "M" "merge") (list "v" "ask reviewers")) (list))
+                   (list (list "q" "leave")))
+           (list (list "?" "all actions")))]
     [(equal? mode "vc-rebase-text-mode")
-     (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start rebase") (list "C-c C-k" "abort"))
+     (list (list (list "C-c C-t" "keys") (list "M-p M-n" "move") (list "C-c C-c" "start") (list "C-c C-k" "abort"))
            (list))]
     [(equal? mode "vc-worktrees-mode")
      (list (list (list "RET" "open in a window") (list "Z" "worktree menu") (list "g" "refresh") (list "k" "remove…") (list "m" "move…") (list "q" "leave"))
@@ -9565,11 +9605,21 @@
               (list (list "w" "whole PR / since") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
                     (list "n p" "threads") (list "C-c C-s" "submit…"))]
              [else
-              (list (list "c" "comment") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
-                    (list "n p" "threads") (list "] [" "files") (list "RET" "open thread") (list "g" "refresh")
-                    (list "h" "hide resolved")
-                    (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge")))
-                    (list "C-c C-s" "submit…") (list "?" "all actions"))])
+              (let ([suggested (let ([id (with-handler (lambda (failure) #f) (vc-review-at cx "thread"))])
+                                 (and view id (vc-review-batchable? view id)))])
+                ;; On a thread that holds a suggestion, the keys that apply it come first.
+                (append
+                 (if suggested
+                     (list (list "a" "apply suggestion") (list "B" "add to batch") (list "C-c C-a" "apply batch"))
+                     (list))
+                 (list (list "c" "comment") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
+                       (list "n p" "threads"))
+                 (if suggested
+                     (list)
+                     (list (list "] [" "files") (list "RET" "open thread") (list "g" "refresh") (list "h" "hide resolved")))
+                 (if suggested (list (list "RET" "open thread")) (list))
+                 (list (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge")))
+                       (list "C-c C-s" "submit…") (list "?" "all actions"))))])
            (if (member mode (list "commit" "since"))
                (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions"))
                (list)))]
@@ -9616,7 +9666,7 @@
 (define (vc-buffer? cx)
   (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode" "vc-checks-log-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-checks-log-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-file-history-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
+                                  "vc-forge-mode" "vc-forge-topic-mode" "vc-forge-notifications-mode" "vc-stashes-mode" "vc-file-history-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
@@ -11528,13 +11578,12 @@
          'note (string-append
                 (hash-ref view "notice")
                 (if (equal? since "") "Nothing is cached yet: g reads the forge."
-                    (string-append "Cached " since " in .git/vyne/forge · works offline · g refreshes"))
-                "\nRET open · / filter · S sort · f open/closed/all · m mine · t pull requests/issues · c new pull request · i new issue · o check out · N notifications"))))
+                    (string-append "Cached " since " in .git/vyne/forge · works offline · g refreshes"))))))
 
 (define-component "vc-forge"
   (lambda (state)
     (column
-     (list 'gap 1)
+     (list 'gap 1 'inset 2)
      (text (hash-ref state 'title) 'face 'ui-muted 'wrap #t)
      (ui-table "topics" (hash-ref state 'columns) 'label "Pull requests and issues" 'rows 20
                'on-activate "vc-forge-activate")
@@ -11663,9 +11712,7 @@
           (map (lambda (comment)
                  (cons "" (cons (string-append (car comment) " · " (cadr comment)) (indent (caddr comment)))))
                (vc-forge-fields records "comment")))
-   (list ""
-         (string-append "c comment · l labels · a assign · x close or reopen · e edit · o open on the web · g refresh"
-                        (if pull? " · R review · b check out · M merge · v ask reviewers" "")))))
+   (list "")))
 
 (define (vc-topic-draw! cx name records)
   (set! vc-topics (vc-forge-put! vc-topics name "records" records))
@@ -12146,12 +12193,12 @@
                    (hash 'what "forge-notes" 'root root
                          'title (string-append "From " (vc-forge-forge-name records) " (" (list-ref (vc-forge-repo records) 1) ")"
                                                (if (hash-ref vc-forge-notes "unread") " · unread only" ""))
-                         'note "RET open · d done · r mark read · m mute thread · u unread only · g check now"))))
+                         'note ""))))
 
 (define-component "vc-forge-notes"
   (lambda (state)
     (column
-     (list 'gap 1)
+     (list 'gap 1 'inset 2)
      (text (hash-ref state 'title) 'face 'ui-muted)
      (ui-table "notes" (list "Why" "Repository" "#" "Title" "When") 'label "Notifications" 'rows 20
                'on-activate "vc-forge-note-activate")
@@ -12235,7 +12282,7 @@
 (bind-key-in "vc-status-mode" "N" "vc-forge")
 (for-each
  (lambda (binding) (bind-key-in "vc-forge-mode" (car binding) (cadr binding)))
- (list (list "g" "vc-forge-refresh") (list "t" "vc-forge-tab") (list "f" "vc-forge-state")
+ (list (list "g" "vc-forge-refresh") (list "t" "vc-forge-tab") (list "TAB" "vc-forge-tab") (list "f" "vc-forge-state")
        (list "m" "vc-forge-mine") (list "/" "vc-forge-filter") (list "c" "vc-forge-new-pull")
        (list "i" "vc-forge-new-issue") (list "o" "vc-topic-checkout") (list "N" "vc-forge-notifications")
        (list "R" "vc-topic-review") (list "M" "vc-forge-merge-menu") (list "?" "describe-mode")

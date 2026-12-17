@@ -2278,7 +2278,7 @@
   (define machine (remote-machine dir))
   (if machine
       (string-append "Started " name " on " (cadr machine) " in " tab)
-      (string-append "Started " name " in " tab "; it reports to the Board")))
+      (string-append "Started " name " in " tab "; C-] then a key leaves it; it reports to the Board")))
 
 (define-command "agent-terminal-start-queued" "agents"
   "Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last."
@@ -2287,7 +2287,7 @@
     (define started (%agent-terminals-start! cx))
     (when (pair? started)
       (display-buffer cx (car (reverse started)))
-      (message! cx (string-append "Started an agent in " (car (reverse started)) "; it reports to the Board")))))
+      (message! cx (string-append "Started an agent in " (car (reverse started)) "; C-] then a key leaves it; it reports to the Board")))))
 
 (define-command "agent-terminal-start-quietly" "agents"
   "Start the agent terminals the Board asked for, for cards that wait, without showing them; C-c a o shows one."

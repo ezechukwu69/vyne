@@ -60,7 +60,10 @@
 ;;; The prompt
 
 (define (search-candidate hit)
-  (string-append (list-ref hit 0) ":" (list-ref hit 1) ": " (trim-start (list-ref hit 4))))
+;; The column too, counted from 1, so that two matches on a line are two rows that differ.
+  (string-append (list-ref hit 0) ":" (list-ref hit 1) ":"
+                 (number->string (+ 1 (string->number (list-ref hit 2))))
+                 ": " (trim-start (list-ref hit 4))))
 
 (define (search-source root)
   (lambda (input)

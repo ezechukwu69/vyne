@@ -9,6 +9,7 @@ use vyne_core::USUAL_STYLE;
 use vyne_core::change_mark;
 use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
+use vyne_core::ui::UiData;
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
     MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, STYLE_SETTING, SearchStatus,
@@ -601,6 +602,14 @@ fn tabs(editor: &Editor, window: &Window) -> Vec<Tab> {
 fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLine) -> Vec<Segment> {
     // A terminal says what it is and how it stands, not what a file would.
     let terminal = editor.terminal_state(buffer);
+    // A picture says how big it is shown, where a file says where its cursor is.
+    let zoom = editor
+        .surface_of(buffer)
+        .filter(|surface| surface.owner == "vyne" && surface.component == "image")
+        .map(|surface| match surface.tree.attributes.get("zoom") {
+            Some(UiData::Integer(percent)) if *percent > 0 => format!("{percent}%"),
+            _ => "fit".to_owned(),
+        });
     let style = match editor.style().setting(STYLE_SETTING) {
         Some(Setting::Text(style)) => style.as_str(),
         _ => USUAL_STYLE,
@@ -624,6 +633,13 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
                 "modes" if ended => Some("ended".to_owned()),
                 "modes" => Some("⟳ running".to_owned()),
                 _ => None,
+            });
+            let told = told.or_else(|| {
+                zoom.as_ref().and_then(|zoom| match name {
+                    "state" => Some("IMAGE".to_owned()),
+                    "position" => Some(zoom.clone()),
+                    _ => None,
+                })
             });
             let said = open.segment(name);
             // Vyne's words for the nano style, while nothing else is set on them.
@@ -798,6 +814,12 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
         entries: menu
             .entries
             .iter()
+            // The header says what ? does, so a row of it shows only while it is on.
+            .filter(|entry| {
+                entry.active
+                    || entry.group != "Menu"
+                    || !matches!(entry.keys.as_slice(), [key] if key.to_string() == "?")
+            })
             .take(HINTS)
             .map(|entry| {
                 let keys: Vec<String> = entry.keys.iter().map(ToString::to_string).collect();

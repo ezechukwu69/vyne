@@ -84,6 +84,32 @@ fn shortened(text: &str, room: usize) -> String {
     out
 }
 
+/// The spans of a line with the padding of key caps taken off where one stands beside another: the chip
+/// is padded for a window, and in cells two would read as "C-x   C-f".
+fn tight(spans: &[surface::Span]) -> Vec<surface::Span> {
+    let cap = |n: Option<&surface::Span>| n.is_some_and(|span| span.face.contains("keycap"));
+    let gap = |n: Option<&surface::Span>| n.is_some_and(|span| span.text == " ");
+    spans
+        .iter()
+        .enumerate()
+        .map(|(n, span)| {
+            let mut text = span.text.as_str();
+            if cap(Some(span)) {
+                if n >= 2 && gap(spans.get(n - 1)) && cap(spans.get(n - 2)) {
+                    text = text.trim_start();
+                }
+                if gap(spans.get(n + 1)) && cap(spans.get(n + 2)) {
+                    text = text.trim_end();
+                }
+            }
+            surface::Span {
+                text: text.to_owned(),
+                ..span.clone()
+            }
+        })
+        .collect()
+}
+
 /// Lays out `frame` on a screen of `size` columns and rows.
 pub fn paint(
     frontend: &Frontend,
@@ -279,9 +305,10 @@ impl Painter<'_> {
         self.grid.fill(0, y, self.width, 1, line);
         let label = self.metrics.workspace_label.clone();
         let mut x = 1;
-        for workspace in frame.workspaces {
+        for (place, workspace) in frame.workspaces.iter().enumerate() {
+            // Counted from 1 by position, as the window and the design count them.
             let text = label
-                .replace("{number}", &workspace.id.to_string())
+                .replace("{number}", &(place + 1).to_string())
                 .replace("{name}", &one_line(&workspace.name));
             let text = format!(" {text} ");
             let faces: &[&str] = if workspace.current {
@@ -638,7 +665,7 @@ impl Painter<'_> {
         }
         // A window that shows a surface that has come shows it in place of text.
         if let Some(surface) = window.surface.and_then(|id| self.surfaces.get(&id)) {
-            self.surface(surface, room);
+            self.surface(surface, room, true);
             return;
         }
         let metrics = self.metrics.clone().in_window(&window.settings);
@@ -902,7 +929,9 @@ impl Painter<'_> {
 
     /// The text of a row with the spaces and tabs marked, as a segment's piece of it.
     /// A surface, as `vyne_client::surface` lays it out.
-    fn surface(&mut self, surface: &vyne_protocol::Surface, room: Rect) {
+    fn surface(&mut self, surface: &vyne_protocol::Surface, room: Rect, keys: bool) {
+        // A popup takes no keys, so nothing in it has the keyboard.
+        let focus = if keys { surface.focus } else { None };
         let plain = self.style(&[]);
         self.grid
             .fill(room.x, room.y, room.width, room.height, plain);
@@ -974,13 +1003,17 @@ impl Painter<'_> {
                     right,
                     ..
                 } => {
+                    let (left, right) = (tight(&left), tight(&right));
                     // A row of a list: the chosen one is reversed across the whole width.
                     let mut plain = self.style(&["ui-text"]);
-                    if surface.focus == Some(element) {
+                    if focus == Some(element) {
                         plain.reverse = true;
                         plain.bold = true;
                     }
                     self.grid.fill(x, y, w, 1, plain);
+                    if focus == Some(element) && x > room.x {
+                        self.grid.put(x - 1, y, "▸", plain, 0, x);
+                    }
                     let after = right.iter().map(|span| width(&span.text)).sum::<usize>();
                     let from = x + w.saturating_sub(after);
                     // The chosen row is in one style, so that its reversal shows throughout.
@@ -988,7 +1021,7 @@ impl Painter<'_> {
                                 spans: &[surface::Span],
                                 at: usize,
                                 room: usize| {
-                        if surface.focus == Some(element) {
+                        if focus == Some(element) {
                             let all: String = spans.iter().map(|span| span.text.as_str()).collect();
                             painter
                                 .grid
@@ -1013,7 +1046,7 @@ impl Painter<'_> {
                     } else {
                         self.style(&["ui-button", &face])
                     };
-                    if surface.focus == Some(element) {
+                    if focus == Some(element) {
                         style.reverse = true;
                         style.bold = true;
                     }
@@ -1024,7 +1057,7 @@ impl Painter<'_> {
                     label: _,
                     columns,
                 } => {
-                    let focused = surface.focus == Some(element);
+                    let focused = focus == Some(element);
                     if let Some(page) = surface.pages.iter().find(|page| page.element == element) {
                         self.surface_rows(page, &columns, focused, (x, y, w, h));
                     }
@@ -1060,23 +1093,16 @@ impl Painter<'_> {
             let style = spans
                 .first()
                 .map_or_else(|| self.style(&[]), |span| faced(self, span));
-            let (mut line, mut row) = (String::new(), y);
-            for c in all.chars() {
-                if width(&line) + c.width().unwrap_or(0) > w.max(1) {
-                    self.grid.put(x, row, &line, style, 0, x + w);
-                    line.clear();
-                    row += 1;
-                    if row >= y + h {
-                        return;
-                    }
+            for (row, line) in surface::wrapped(&all, w, width).iter().enumerate() {
+                if row >= h {
+                    break;
                 }
-                line.push(c);
+                self.grid.put(x, y + row, line, style, 0, x + w);
             }
-            self.grid.put(x, row, &line, style, 0, x + w);
             return;
         }
         let (mut at, mut left) = (x, w);
-        for span in spans {
+        for span in &tight(spans) {
             let style = faced(self, span);
             let room = width(&span.text);
             let text = if room <= left {
@@ -1122,6 +1148,8 @@ impl Painter<'_> {
         }
         for (n, row) in rows.iter().enumerate() {
             let mark = match (row.children, row.open) {
+                // The chosen row of a list that has not the keys is marked, since it is not reversed.
+                (false, _) if cursor == Some(n) && !focused && !table => "▸ ",
                 (false, _) => "  ",
                 (true, false) => "▸ ",
                 (true, true) => "▾ ",
@@ -1341,17 +1369,22 @@ impl Painter<'_> {
             let Some(surface) = self.surfaces.get(&id) else {
                 return;
             };
-            let across = SURFACE_POPUP.0.min(room.width.saturating_sub(1)).max(4);
-            let wanted =
-                surface::used_rows(&surface.root, across as u32, SURFACE_POPUP.1 as u32, width)
-                    as usize;
+            let across = SURFACE_POPUP.0.min(room.width.saturating_sub(1)).max(6);
+            // The box's border takes a column at each side and a row above and below.
+            let wanted = surface::used_rows(
+                &surface.root,
+                across as u32 - 2,
+                SURFACE_POPUP.1 as u32,
+                width,
+            ) as usize
+                + 2;
             let below = (room.y + room.height).saturating_sub(y + 1);
             // The side asked for where it fits, else the one that does, else the larger.
             let fits_above = y - room.y >= wanted;
             let above = (popup.above && fits_above)
                 || (below < wanted && (fits_above || y - room.y > below));
             let high = wanted.min(if above { y - room.y } else { below });
-            if high == 0 {
+            if high < 3 {
                 return;
             }
             let left = x
@@ -1359,11 +1392,14 @@ impl Painter<'_> {
                 .min((room.x + room.width).saturating_sub(across))
                 .max(room.x);
             let top = if above { y - high } else { y + 1 };
-            let at = self.rect(left, top, across, high);
             self.hits
                 .hits
                 .push((self.rect(left, top, across, high), Action::Nothing));
-            self.surface(surface, at);
+            let plain = self.style(&[]);
+            self.grid.fill(left, top, across, high, plain);
+            self.surface_frame("", Border::Rounded, "", (left, top, across, high));
+            let inside = self.rect(left + 1, top + 1, across - 2, high - 2);
+            self.surface(surface, inside, false);
             return;
         }
         if popup.rows.is_empty() {
@@ -1828,7 +1864,8 @@ impl Painter<'_> {
                     true => list,
                     false => list.saturating_sub(width(keys) + 2),
                 };
-                self.grid.put(end + 1, y, &note, muted, 0, limit);
+                let said = shortened(&note, limit.saturating_sub(end + 1));
+                self.grid.put(end + 1, y, &said, muted, 0, limit);
                 if let Some((length, face)) = row.marked {
                     let across = width(&note[..length]).min(list.saturating_sub(end + 1));
                     let mark = Style {

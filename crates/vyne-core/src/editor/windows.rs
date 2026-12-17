@@ -829,6 +829,9 @@ impl Session {
     }
 }
 
+/// The columns a panel leaves to the window beside it, where it is asked to be wider than the room allows.
+const ASIDE_LEAVES: usize = 30;
+
 impl Editor {
     /// Gives every window of a session its share of the session's lines, and brings
     /// each cursor into view.
@@ -1698,7 +1701,13 @@ impl Editor {
         if !state.is_aside(id) && state.layout.share_mut(before).is_none() {
             return Err(ALONE);
         }
-        let whole = wanted.saturating_add(state.window.margin).min(room);
+        let mut whole = wanted.saturating_add(state.window.margin).min(room);
+        // A panel leaves the text beside it a width to work in; where that would leave the panel
+        // less than half, it takes the whole room instead.
+        if state.is_aside(id) && whole + ASIDE_LEAVES > room {
+            let beside = room.saturating_sub(ASIDE_LEAVES);
+            whole = if beside * 2 >= room { beside } else { room };
+        }
         // The share is of what is after the division.
         let two = if after { whole } else { room - whole };
         self.divide_windows(session, before, share_for(two, room));

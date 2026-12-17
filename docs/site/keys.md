@@ -579,7 +579,7 @@ list that `C-x r l` shows.
 | `vc-commits-mode` |  | The commits of a pull request, beside the changes of the one the review shows. |
 | `vc-conflict-menu` | `C-c m` | Choose what a conflict of the merge comes to, or go on with the rebase or merge. |
 | `vc-conflicts` | `C` | Show the files in conflict of this repository, with what each side did and the keys to settle each. |
-| `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. |
+| `vc-conflicts-mode` |  | The files in conflict. RET opens one in the merge editor (a file that is text) or opens the file. o takes ours and t takes theirs (a side that has no file is a deletion), e keeps the side that has the file and opens it to edit, d shows what that side changed. n and p move between conflicts, C-c C-c continues the rebase or merge once none is left and A aborts it. To use Vyne as Git's merge tool: git config merge.tool vyne; git config mergetool.vyne.cmd 'vyne mergetool "$BASE" "$LOCAL" "$REMOTE" "$MERGED"'; git config mergetool.vyne.trustExitCode true. git mergetool then opens each conflict in this editor. Vyne never changes your Git config. |
 | `vc-de-all-or-none` | `a` | Choose every line of every file, or none if every line is chosen. |
 | `vc-de-applied` |  | Say that the choice is written, and close the diff editor; or why it could not be. |
 | `vc-de-cancel` | `C-c C-k` | Give the choice up, after asking if something is chosen: jj stops and changes nothing. |
@@ -644,7 +644,7 @@ list that `C-x r l` shows.
 | `vc-forge-refresh` | `g` | Read what changed on the forge. |
 | `vc-forge-refreshed` |  | Show what a task read from the forge. |
 | `vc-forge-state` | `f` | Show the open ones, the closed ones, or all. |
-| `vc-forge-tab` | `t` | Switch between the pull requests and the issues. |
+| `vc-forge-tab` | `TAB`, `t` | Switch between the pull requests and the issues. |
 | `vc-forge-topic-mode` |  | One issue or pull request and its comments. |
 | `vc-forge-words-given` |  | Set what was typed on the issue or pull request. |
 | `vc-g7-acted` |  | Say what was done to a branch, or why Git would not, and read the lists again. |
@@ -1124,6 +1124,7 @@ evaluates it.
 | `json-mode` |  | Edit this buffer as JSON. |
 | `jsonc-mode` |  | Edit this buffer as JSON with Comments. |
 | `markdown-mode` |  | Edit this buffer as Markdown. |
+| `image-mode` |  | Show this buffer as a picture. |
 | `python-mode` |  | Edit this buffer as Python. |
 | `regex-mode` |  | Edit this buffer as Regular Expression. |
 | `sh-mode` |  | Edit this buffer as Shell. |
@@ -1492,6 +1493,7 @@ it is wanted: see [syntax](syntax.md#helixs-languages).
 | `toggle-diff-compact` | `C-c C-f` | Make a diff compact, by folding away every changed part under its heading, or if anything is folded show all of it again. C-c C-f in the buffer *server changes*. |
 | `describe-call` | `C-c C-d` | Describe the function whose call is being typed at the cursor. |
 | `markdown-preview` | `C-c C-p` | Show the Markdown of this buffer formatted, in another window, and again each time the buffer is saved. |
+| `markdown-preview-mode` |  | Read Markdown formatted. |
 
 ## Text size
 
@@ -1690,6 +1692,7 @@ See [packages](packages.md).
 | `package-rollback` |  | Put packages.lock back as it was before the last change to it. Doing it again redoes the change. |
 | `package-sync` |  | Fetch the commits packages.lock names that are not here, after asking, and pin the lines that name none: how another machine gets the same packages. |
 | `package-update` |  | Move a package, or all of them, to the newest commit of the branch or tag followed, after asking. package-rollback brings the old commits back. |
+| `packages-mode` |  | Show this buffer as the list of packages. |
 
 ## Evil
 
@@ -1968,9 +1971,12 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 |---|---|---|
 | `process-monitor` |  | Show every process Vyne has started, and what each uses, with a short history of the totals. Figures are read only while the view is shown. |
 | `process-monitor-close` |  | Close the process monitor, which stops it reading figures. |
-| `process-monitor-force` |  | Ask whether to force the process the process monitor asked to end, which did not end. |
+| `process-monitor-details` |  | Say what the process of the row the cursor is on in the process monitor is, what started it and what it uses, and what stopping it would take away from the interface. |
+| `process-monitor-force` | `K` | Ask whether to force the process the process monitor asked to end, which did not end. |
 | `process-monitor-forced` |  | Force the process that did not end when asked, if the answer was yes. |
-| `process-monitor-stop` |  | Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never. |
+| `process-monitor-mode` |  | Show this buffer as the process monitor. |
+| `process-monitor-read` | `g` | Read the figures of the process monitor now, without waiting for its next turn. |
+| `process-monitor-stop` | `k` | Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never. |
 | `process-monitor-stopped` |  | Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it. |
 | `rex-session-chosen` |  | Ask what to do with the Rex session chosen. |
 | `rex-session-run` |  | Do with the Rex session chosen what was told. |
@@ -1982,6 +1988,7 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | `terminal-open-link` |  | Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system. |
 | `terminal-port-embedded` |  | Open the port a program in a terminal listens on in Vyne's browser. |
 | `terminal-port-external` |  | Open the port a program in a terminal listens on in the browser of the system. |
+| `terminal-mode` |  | Show this buffer as a terminal. |
 
 ## How keys behave
 

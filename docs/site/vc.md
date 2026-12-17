@@ -272,7 +272,7 @@ fails saying it needed one). No URL's user or password is shown. A file in confl
 for a branch or a commit: choose a branch, or type any commit, such as `HEAD~2`. A buffer `git-rebase-todo` opens with a line for each commit, oldest first (merges are left out, as Git does, unless `- m` is on, below):
 
 ```
-# Rebase 5 commits of m9-git-jj onto main · oldest first · edit the words or use the keys
+# Rebase 5 commits of m9-git-jj onto main · oldest first
 pick a41c2e9 feat: the vc status buffer
 fixup 3e91a0c wip: does not build
 reword 5c19e02 fix: run status on a task

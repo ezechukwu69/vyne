@@ -288,14 +288,14 @@ name = "git-conflicts"
 design = "VcMergeOther.dc.html"
 about = "The conflicts buffer: deleted, renamed and binary conflicts"
 fixture = "git-conflict-other"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:400"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:1500"
 
 [[scenario]]
 name = "git-merge-editor"
 design = "VcMerge.dc.html"
 about = "The merge editor: ours, base, theirs and the result"
 fixture = "git-conflict"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:400 n enter wait-for:conflict+1+of+1 wait:500"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 C wait-for:Merging wait:400 n enter wait-for:conflict+1+of+1 wait:1500"
 
 [[scenario]]
 name = "jj-status"

@@ -1,4 +1,4 @@
-  0 main   1 vyne
+  1 main   2 vyne
  main.rs ×   vyne/ ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  RO  /private/tmp/vgc/tui-project-workspace-tui/vyne/ (Dired)                                               1:0
