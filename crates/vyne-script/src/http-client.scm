@@ -211,7 +211,10 @@
         [(equal? id %http-signing-in)
          (message! cx (string-append "Signed in to " id ", but no token came that can be used"))
          #f]
-        [%http-pending #f]
+        [%http-pending
+         (message! cx (string-append "Signing in to " (hash-ref %http-pending 'id)
+                                     ": waiting; M-x http-sign-out stops it"))
+         #f]
         [else
          (%http-sign-in! cx (hash 'id id 'path (or (buffer-path cx) "") 'line line 'then then
                                   'text (%http-text cx) 'file (%http-environment-file cx)
@@ -288,11 +291,16 @@
          (set! %http-signing-in #f)]))))
 
 (define-command "http-sign-out" "http"
-  "Forget the OAuth tokens of .http files, which are kept in memory only: the next request that uses one signs in again."
+  "Forget the OAuth tokens of .http files, which are kept in memory only, and stop waiting for a sign-in: the next request that uses one signs in again."
   "M-x h t t p - s i g n - o u t RET"
   (lambda (cx)
     (define count (%http-auth-forget))
-    (message! cx (if (= count 0) "No token to forget" (string-append "Forgot " (number->string count) " token(s)")))))
+    (define waiting %http-pending)
+    (set! %http-pending #f)
+    (message! cx (cond [waiting (string-append "Stopped signing in to " (hash-ref waiting 'id)
+                                               "; forgot " (number->string count) " token(s)")]
+                       [(= count 0) "No token to forget"]
+                       [else (string-append "Forgot " (number->string count) " token(s)")]))))
 
 (define (%http-context cx request line)
   (define head (car request))

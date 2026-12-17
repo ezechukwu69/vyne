@@ -318,7 +318,9 @@ server gave one. `{{$auth.idToken("api")}}` gives the ID token, as does `$auth.t
 - The setting `http-open-sign-in` (on at first) opens the sign-in page; turned off, the
   address is only shown, to open where you are, as when Vyne runs over ssh.
 - Tokens are kept in memory only: they are never written, in the history or a kept
-  response, and are masked in the panel like any secret. `M-x http-sign-out` forgets them.
+  response, and are masked in the panel like any secret. `M-x http-sign-out` forgets them, and stops waiting for a sign-in
+  in the browser or on a device; while one waits, other requests that use an auth say so
+  and are not sent. A listener at a fixed port is let go when its five minutes end.
 
 ## Not there
 
