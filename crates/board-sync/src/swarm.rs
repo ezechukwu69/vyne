@@ -281,7 +281,7 @@ fn removed(card: &Card) -> bool {
 }
 
 /// The live run of a node's worker, if it has one.
-fn live_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
+pub(crate) fn live_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
     Ok(tx
         .read()
         .live_runs()?
@@ -424,15 +424,28 @@ impl Context<'_> {
 
     /// The whole picture of the master's goal.
     fn swarm_state(&self, tx: &Tx<'_>, master: &Master) -> Result<Value> {
+        let mut goal = self.goal_picture(tx, &master.project, &master.goal)?;
+        goal["cursor"] = json!(master.run.cursor);
+        Ok(goal)
+    }
+
+    /// A goal with its runs (each live worker's files), open questions, hold and who accepts:
+    /// what the master's `swarm_state` and the user's Goal screen (M56) both show.
+    pub(crate) fn goal_picture(
+        &self,
+        tx: &Tx<'_>,
+        project: &ProjectId,
+        goal_name: &str,
+    ) -> Result<Value> {
         let mut goal = self.goal_command(
             tx,
             GoalCommand::Goal {
-                project: master.project.0.clone(),
-                goal: master.goal.clone(),
+                project: project.0.clone(),
+                goal: goal_name.to_owned(),
             },
         )?;
         let read = tx.read();
-        let all = nodes(tx, &master.project, &master.goal)?;
+        let all = nodes(tx, project, goal_name)?;
         let ids: BTreeSet<CardId> = all.iter().map(|card| card.id).collect();
         let mut runs = Vec::new();
         for run in read
@@ -470,12 +483,11 @@ impl Context<'_> {
         }
         goal["runs"] = json!(runs);
         goal["questions"] = json!(questions);
-        goal["held"] = json!(read.held(&master.project, &master.goal)?.is_some());
+        goal["held"] = json!(read.held(project, goal_name)?.is_some());
         goal["who_accepts"] = json!(
             read.setting(WHO_ACCEPTS)?
                 .unwrap_or_else(|| "user".to_owned())
         );
-        goal["cursor"] = json!(master.run.cursor);
         Ok(goal)
     }
 

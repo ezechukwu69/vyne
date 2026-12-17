@@ -3516,9 +3516,12 @@ preference, the screens are Scheme over Rust functions, built with the toolkit's
 [the design](docs/design/board-graph.md) and works from the keyboard, in the window and in the
 terminal.
 
-- [ ] The layout of the graph in Rust, in `board-core` (M): layers by longest path, the order
+- [x] The layout of the graph in Rust, in `board-core` (M): layers by longest path, the order
       within a layer by barycentre, and the routes of the edges on a grid. It is tested, and
-      Scheme only draws it
+      Scheme only draws it. Done 2026-12-17: `board_core::layout` lays out by longest
+      path with a dummy per crossed layer, orders by four barycentre sweeps, and draws text spans
+      on a grid of box-drawing cells (solid from done nodes, dashed else), with each node's
+      neighbours for `h l j k`
 - [ ] Rust functions in `vyne-script` (S): goals, a goal's graph and layout, the master's state
       and timeline, nodes, runs, peeks, messages, and the actions on them
 - [ ] New goal (S): title, description, context (files, the selection, links and notes), and the
