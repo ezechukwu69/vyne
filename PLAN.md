@@ -313,6 +313,7 @@ its first leftover is built.
 | M10 | External commands and AI agents | L | M2, M7 | C (overlaps M37 and M41) | 5 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
 | M31 | LSP touch-ups | M | M5, M26 (M16), M28 | C | 5 |
+| M50 | Chosen features and toolkit | L | M20, M28 | C | 5 |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
@@ -4160,6 +4161,29 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       it finds the language servers, debuggers and other programs a terminal does; a
       language server whose program is missing is said to be, by name (reported by the
       owner on 2026-12-12)
+
+**Done when:** each item above is built, or the owner has dropped it.
+
+### M50 — Chosen features and toolkit
+
+**Goal:** the features the owner chose on 2026-12-17 from a list of what would fit Vyne, and a
+full-fledged plugin UI toolkit. Each works with the keyboard alone and in the window and the
+terminal.
+
+- [x] Test runner: the test at point, the file's or the project's, rerun and rerun the failed,
+      a results panel with links to failures and a status chip; runners for cargo, pytest,
+      go, vitest/jest and dart, more with `define-test-runner!` (done 2026-12-17, see
+      [Running tests](docs/site/testing.md); only cargo's output parser is tested against
+      real output)
+- [ ] Local history: a snapshot of a file at each save, browsed, diffed and restored
+- [ ] Session restore: the windows, buffers and workspaces of the last session
+- [ ] Breadcrumbs and sticky scroll from Tree-sitter
+- [ ] Focus mode
+- [ ] Regexp builder with live matches
+- [ ] HTTP client for `.http` files
+- [ ] UI toolkit: public components and faces, full keyboard use with a focus ring, mouse
+      parity in the terminal, free-form drawing and charts, and composing one's own
+      components
 
 **Done when:** each item above is built, or the owner has dropped it.
 
