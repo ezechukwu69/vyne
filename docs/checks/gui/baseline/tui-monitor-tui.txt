@@ -1,27 +1,27 @@
  *scratch* ×   main.rs ×   *processes* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- RO  *processes* (Fundamental)                                                                              1:0
+ RO  *processes* (Processes)                                                                                1:0
 
- Processes Vyne started  3 running · 1% CPU · 110 MiB memory · read every 2 s
+ Processes Vyne started  3 running · 3% CPU · 71 MiB memory · read every 2 s  GPU n/a: per-process GPU needs r…
 
  ╭────────────────────────────────────────────────────╮  ╭────────────────────────────────────────────────────╮
  │⡏                                                   │  │⡏                                                   │
- │⡇CPU 1%                                             │  │⣷Memory 110 MiB⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶│
- │⣇                                                   │  │████████████████████████████████████████████████████│
- │⡇                                                   │  │████████████████████████████████████████████████████│
- │⡇                                                   │  │████████████████████████████████████████████████████│
- │⣇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣦⣀│  │████████████████████████████████████████████████████│
+ │⡇CPU 3%                                             │  │⡇Memory 71 MiB                                    ⡸⠉│
+ │⣇                                                   │  │⣏⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠁ │
+ │⡇                                                   │  │⡇                                                   │
+ │⡇                                                   │  │⡇                                                   │
+ │⣇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤│  │⣇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀│
+ │2 min ago                                        now│  │2 min ago                                        now│
  ╰────────────────────────────────────────────────────╯  ╰────────────────────────────────────────────────────╯
 
- Filter: [                        ]   RET stops a process, asking first · S sorts
+ Filter: [                        ]
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │                                                                                                            │
  │ Process      PID    CPU %    Mem MiB    GPU    Kind                  Started by                   For      │
- │ vyne server  94392  1.0      90.1       n/a    server                the first client to need it  holds ev │
- │ └ ps         95325  0.0      1.7        n/a    started by a process  vyne server                           │
- │ vyne client  94391  0.5      18.8       n/a    client                the user                     shows a  │
- │                                                                                                            │
+ │ vyne server  62122  2.0      51.3       n/a    server                the first client to need it  holds ev │
+ │ └ ps         62787  0.0      1.7        n/a    started by a process  vyne server                           │
+ │ vyne client  62121  1.0      18.3       n/a    client                the user                     shows a  │
  │                                                                                                            │
  │                                                                                                            │
  │                                                                                                            │
@@ -33,4 +33,4 @@
  │                                                                                                            │
  │                                                                                                            │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  RET  stop…            S  sort               TAB  next control
+  RET  details          k  stop…              K  force (after aski  s  sort               g  read now

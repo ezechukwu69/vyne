@@ -462,8 +462,14 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 let (from, to) = (anchor.min(head), anchor.max(head));
                 shown.mark(number, from, to, SELECTION)
             });
-            let highlighted = window.highlights.iter().filter_map(|highlight| {
-                shown.mark(number, highlight.start, highlight.end, &highlight.face)
+            // The current match of a search is on the fill of a selection, the most marked colour a
+            // theme has, so that it stands out from the others in every theme.
+            let highlighted = window.highlights.iter().flat_map(|highlight| {
+                let fill = (highlight.face == "isearch").then_some("selection");
+                let faces = [highlight.face.as_str()].into_iter().chain(fill);
+                faces
+                    .filter_map(|face| shown.mark(number, highlight.start, highlight.end, face))
+                    .collect::<Vec<_>>()
             });
             // Beneath the selections and what a search found.
             let locked = window
