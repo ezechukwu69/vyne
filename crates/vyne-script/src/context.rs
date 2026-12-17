@@ -1121,6 +1121,14 @@ impl Context {
         })
     }
 
+    /// The keys of the latest commands and what they ran, a line each, the latest last.
+    pub(crate) fn recent_keys(self) -> Result<String, String> {
+        self.with(|run| {
+            let lines = run.call.keys.lossage.iter();
+            Ok(lines.map(|line| vyne_core::KeyLog::line(line) + "\n").collect())
+        })
+    }
+
     pub(crate) fn replaying_keys(self) -> Result<bool, String> {
         self.with(|run| Ok(run.call.keys.replaying))
     }

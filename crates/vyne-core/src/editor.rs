@@ -88,6 +88,7 @@ mod popups;
 mod processes;
 mod projects;
 mod questions;
+mod recent;
 mod repeat;
 mod revert;
 mod rewrite;
@@ -2025,6 +2026,8 @@ pub struct Editor {
     /// The keymaps by name, which apply only where their names say.
     /// Shared with the scripts that are told of them, and copied only to change.
     keymaps: Arc<BTreeMap<String, Keymap>>,
+    /// What the buffer of recent keys holds.
+    recent_shown: Option<recent::Shown>,
     hints: Hints,
     modes: Modes,
     rules: display::Rules,
@@ -2120,6 +2123,7 @@ impl Editor {
             registry: Registry::default(),
             keymap: Keymap::default(),
             keymaps: Arc::default(),
+            recent_shown: None,
             hints: Hints::default(),
             modes: Modes::default(),
             rules: display::Rules::default(),
@@ -2403,6 +2407,7 @@ impl Editor {
         self.settle_syntax(&mut effects);
         self.settle_git(&mut effects);
         self.settle_documents(&mut effects);
+        self.settle_recent_keys(&mut effects);
         self.hold_writes(&mut effects);
         self.follow_decorations(&effects);
         self.follow_breakpoints(&effects);
@@ -6044,6 +6049,7 @@ impl Editor {
             if let Some(state) = self.sessions.get_mut(&session) {
                 state.invoked = Some(key);
             }
+            self.note_keys(session, &[key], &command);
             self.run(session, &command, Asked::Nothing, effects);
             self.repeat_enter(session, &command);
             return;
@@ -6120,6 +6126,7 @@ impl Editor {
                     self.tell_key(session, &reader, &keys, &command, effects);
                     return;
                 }
+                self.note_keys(session, &keys, &command);
                 self.run(session, &command, Asked::Nothing, effects);
                 self.repeat_enter(session, &command);
             }
@@ -6130,6 +6137,10 @@ impl Editor {
                     let command = typed.map_or("", |_| SELF_INSERT);
                     self.tell_key(session, &reader, &keys, command, effects);
                     return;
+                }
+                let typed = key.typed().is_some() && keys.len() == 1 && typing;
+                if !state.keys.replaying && !state.prompt.as_ref().is_some_and(|p| p.is_secret()) {
+                    state.keys.note(&keys, if typed { SELF_INSERT } else { "undefined" });
                 }
                 match key.typed() {
                     Some(c) if keys.len() == 1 && typing => {

@@ -17,6 +17,7 @@
 - [Prompts](prompts.md)
 - [Windows](windows.md)
 - [Repeat maps](repeat-maps.md)
+- [Recent keys](recent-keys.md)
 - [Tabs](tabs.md)
 - [Workspaces](workspaces.md)
 - [The status line](status-line.md)

@@ -463,3 +463,37 @@ fn undo_repeats_with_u_and_redo_with_r() {
     s.run("u");
     assert_eq!(s.text(), undone);
 }
+
+fn recent(s: &Server) -> String {
+    let id = s.editor.buffers().find(|(_, open)| open.name() == "*Recent keys*").map(|(id, _)| id);
+    let open = s.editor.buffer(id.expect("the buffer is there")).unwrap();
+    open.buffer().text().to_string()
+}
+
+#[test]
+fn recent_keys_lists_keys_and_commands_and_follows_new_ones() {
+    let mut s = Server::new();
+    s.run("a C-x 3");
+    s.run("C-h l");
+    s.settle();
+    let shown = recent(&s);
+    assert!(shown.contains("a  ") && shown.contains("self-insert-command"), "{shown}");
+    assert!(shown.contains("C-x 3") && shown.contains("split-window-right"), "{shown}");
+    assert!(shown.trim_end().ends_with("view-recent-keys"), "{shown}");
+    // It follows keys as they are pressed, in the window of the list too.
+    s.run("C-n");
+    until(&mut s, |s| recent(s).trim_end().ends_with("next-line"));
+}
+
+#[test]
+fn keys_typed_into_a_password_prompt_are_not_kept() {
+    let mut s = Server::new();
+    s.command("ask-secret", "C-c q", "(prompt-secret! cx \"Password: \" \"noop\")");
+    s.run("C-c q");
+    s.run("Z Z Z");
+    s.run("C-g");
+    s.run("Y C-h l");
+    let shown = recent(&s);
+    assert!(shown.contains("C-c q") && shown.contains("Y "), "{shown}");
+    assert!(!shown.contains('Z'), "{shown}");
+}

@@ -170,6 +170,20 @@ Example:
 (read-key-sequence! cx "describe-key")
 ```
 
+## `recent-keys`
+
+```scheme
+(recent-keys cx)
+```
+
+Return the last three hundred keys the user pressed, as the commands they ran: a line each, with the keys as bind-key reads them and the command's name, the latest last. Keys typed into a password prompt are left out, and so are keys fed by feed-keys!.
+
+Example:
+
+```scheme
+(recent-keys cx)
+```
+
 ## `replaying-keys?`
 
 ```scheme

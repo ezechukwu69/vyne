@@ -1520,11 +1520,13 @@ it is wanted: see [syntax](syntax.md#helixs-languages).
 | `discard-server-changes` | `C-c C-k` | Drop the changes of a language server that were shown to you. |
 | `next-diff` | `M-n`, `n` | Go to the heading of the next changed part of a diff, going round at the end. M-n in the buffer *server changes* and in a .diff file. |
 | `previous-diff` | `M-p`, `p` | Go to the changed part of a diff before the cursor, going round at the start. M-p in the buffer *server changes* and in a .diff file. |
+| `recent-keys-mode` |  | Read the keys pressed lately and the commands they ran. |
 | `toggle-diff-section` | `TAB` | Fold away what is under the heading of a diff at or above the cursor, or show it again: one changed part, or on a file's heading the whole file. TAB in the buffer *server changes*, where a click on a heading does the same. |
 | `toggle-diff-compact` | `C-c C-f` | Make a diff compact, by folding away every changed part under its heading, or if anything is folded show all of it again. C-c C-f in the buffer *server changes*. |
 | `describe-call` | `C-c C-d` | Describe the function whose call is being typed at the cursor. |
 | `markdown-preview` | `C-c C-p` | Show the Markdown of this buffer formatted, in another window, and again each time the buffer is saved. |
 | `markdown-preview-mode` |  | Read Markdown formatted. |
+| `view-recent-keys` | `C-h l` | Show the last three hundred keys pressed and the commands they ran, as they are pressed. Keys typed into a password prompt are left out. |
 
 ## Text size
 

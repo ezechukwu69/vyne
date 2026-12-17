@@ -4415,8 +4415,9 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 - [x] `other-window-backward` on `C-x O` (Emacs 31) (XS) (done 2026-12-17, see [Windows](docs/site/windows.md); Evil has `C-w W`)
 - [ ] Split and merge tabs: move a window into a new tab, merge two tabs (Emacs 31
       `split-tab`, `merge-tabs`) (S)
-- [ ] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
-      are pressed (Emacs `view-lossage`) (XS)
+- [x] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
+      are pressed (Emacs `view-lossage`) (XS) (done 2026-12-17, see
+      [Recent keys](docs/site/recent-keys.md); `C-h l`)
 - [ ] The same file in a sibling worktree or project (Emacs 31
       `project-find-matching-buffer`) (S)
 - [x] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
