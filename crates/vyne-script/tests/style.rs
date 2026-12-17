@@ -10,8 +10,9 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 42] = [
+const ADDED: [(&str, &str); 43] = [
     ("ui-heading", "text"),
+    ("fold-marker", "subtle"),
     ("status-branch", "subtle"),
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),

@@ -582,6 +582,18 @@
             "Return the changes of the Git repository at a full path as a flat list of strings, six for each file or commit header, for set-diff-files!: the status letter, the old and new paths, \"text\", \"note\" or \"left-out\" or \"commit\", and the old and new texts. kind is \"unstaged\" (the files against the index), \"staged\" (the index against HEAD), \"worktree\" (against HEAD), \"commit\" (spec names it; its header comes first), \"range\" (spec is A..B, or A...B from the merge base) or \"history\" (the last 20 commits that changed the file spec, by its name now). paths, if not empty, limit the files. Files past 50, or past 2 MB of text, are \"left-out\", and a file past 4 MB or that is not text is a \"note\". It runs Git many times: call it in a task (see start-task!)."
             "(start-task! cx \"diff\" \"show-rows\" (lambda () (vc-git-diff \"/work/vyne\" \"staged\" \"\" (list))))")
 
+(%document! "vc-diff-hunk-text"
+            "git"
+            "old new hunk mode"
+            "Return a file's new text with one hunk of the change from old to new reverted (mode \"revert\") or with only that hunk kept (mode \"keep\"), and how many hunks there are, as a list of two strings: the text and the count. Hunks are those a diff buffer shows, counted from 0; one past the last fails with no such hunk."
+            "(lambda () (vc-diff-hunk-text \"a\\n\" \"b\\n\" 0 \"revert\"))")
+
+(%document! "vc-git-integration-base"
+            "git"
+            "root"
+            "Return what the branch of the Git repository at a full path is compared with for the changes of its own: its upstream, else the default branch, and the commit it has in common with that, as a list of the name and the hash. It runs Git: call it in a task."
+            "(lambda () (vc-git-integration-base \"/work/vyne\"))")
+
 (%document! "vc-git-staged-diff"
             "git"
             "root"
