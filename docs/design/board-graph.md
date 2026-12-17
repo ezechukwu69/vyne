@@ -35,21 +35,23 @@ Vyne reattached after a restart has a `↻` chip.
 │ DESCRIPTION  ┌──────────────────────────────────────────────┐│ │ 2 it proposes a graph: A   │
 │              │ Restore the windows, buffers and workspaces… ││ │ 3 agents take ready nodes  │
 │              └──────────────────────────────────────────────┘│ ├ AGENTS OUTLIVE VYNE ───────┤
-│ CONTEXT · 4               f file  s selection  l link  n note│ │ each under its own host    │
+│ CONTEXT · 4      C-c f file  C-c s selection  C-c l  C-c n   │ │ each under its own host    │
 │  file       crates/vyne-core/src/editor/workspaces.rs  412 l │ ├ CAME FROM ─────────────────┤
 │  selection  session.rs:18–64 fn snapshot(&self)         47 l │ │ s took session.rs's region │
 │  link       docs/site/workspaces.md                          │ └────────────────────────────┘
 │  note       Don't save buffers over ssh…                     │
-│ PLANNER AGENT p [Claude Code · opus ▾]  START THE PLAN [After I approve it ▾] │
+│ PLANNER AGENT C-c p [Claude Code · opus ▾]  START THE PLAN [After I approve it ▾] │
 │ [Create and plan] C-c C-c    [Cancel] C-c C-k               │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 - It is a form in a `ui-card` and not a dialog, opened as the `*board: new task*` buffer.
   **(chosen)**
-- Context is a list of rows, each with a kind chip. `s` takes the region of the buffer you came
-  from, with its file and lines. `f` uses the project's file finder. `l` takes a URL, or a file
-  for a doc. `n` opens a one-line note in the minibuffer.
+- Context is a list of rows, each with a kind chip. `C-c s` takes the region of the buffer you came
+  from, with its file and lines. `C-c f` uses the project's file finder. `C-c l` takes a URL, or a
+  file for a doc. `C-c n` opens a one-line note in the minibuffer. With focus in the context list,
+  where nothing is typed, the same keys work without `C-c`. **(chosen)** Bare keys would type into
+  the title and description.
 - *Start the plan* is either *After I approve it* (the default) or *At once*.
 
 ## 2. The task graph (`RET` on a task)
@@ -62,7 +64,7 @@ Vyne reattached after a restart has a `↻` chip.
 │                 ├━ ⟳[Serializer]━━━━━┿━┄ ○ Scheme API ┄┄┄┄┄┄┴┄ ○ Check: round trip││ ⟳ running ↻         │
 │                 │                    └─ ⏸ Window layout                          ││ steps …             │
 │                 └─ ✖ Restore terminals                                           ││ PEEK (6 rows, live) │
-│ ○ pending ◇ ready ⟳ running ⏸ blocked ◆ needs review ✓ done ✖ failed              ││ o open  k kill…     │
+│ ○ pending ◇ ready ⟳ running ⏸ blocked ◆ needs review ✓ done ✖ failed              ││ o open  K kill…     │
 └──────────────────────────────────────────────────────────────────────────────────┘└─────────────────────┘
  h l along edges  j k in layer  RET detail  a accept  b send back  r retry  + = node, edge  v outline
 ```
@@ -93,18 +95,18 @@ Vyne reattached after a restart has a `↻` chip.
 ## 3. Agents (`C-c b a`)
 
 ```
- Agents   3 live · 1 needs you · 1 orphan · 2 ended
+ Agents   3 live · 1 asked you · 1 orphan · 2 ended
  State              Agent        Task · node                         Host       Up   Now
 ▶⟳ working ↻        Claude Code  session restore · serializer        pid 48211  23 m running tests
  ? asked you ↻      Gemini CLI   session restore · window layout     pid 48390  19 m "Keep split sizes…"
  ◌ thinking         Codex        test runner · plan                  pid 49102   2 m planner · reading 6 files
- ⚠ orphan           Claude Code  no node: store restored             pid 41877   3 h a adopt  k kill…
+ ⚠ orphan           Claude Code  no node: store restored             pid 41877   3 h a adopt  K kill…
  ✓ exited 0         Codex        session restore · snapshot format   ended            completed
  ✖ exited 1         Claude Code  session restore · restore terminals ended            r restart  x dismiss
 ┌ PEEK · serializer  RET open its terminal ┐┌ WHEN VYNE WAS KILLED AT 11:02 ─────┐
 │ ⏺ Bash(cargo test -p vyne-core session)  ││ ↻ 2 reattached  ⚠ 1 orphan  ○ 0 lost│
 └──────────────────────────────────────────┘└────────────────────────────────────┘
- RET open terminal  SPC peek  g go to node  k kill (asks first)  r restart  a adopt  x dismiss
+ RET open terminal  SPC peek  g go to node  K kill (asks first)  r restart  a adopt  x dismiss
 ```
 
 - It is a table in the style of the agent sessions list, so the board's agents and the ACP
@@ -113,7 +115,7 @@ Vyne reattached after a restart has a `↻` chip.
   hooks say.
 - An **orphan** is a host with no node, for example after the store was restored. It is drawn
   in `error` with *adopt* and *kill*.
-- **The mode line** shows `● 3 agents · 1 needs you` in any buffer. It turns `warning` when
+- **The mode line** shows `● 3 agents · 2 need you` in any buffer (a question and a review). It turns `warning` when
   something needs you, and `C-c b a` opens this list.
 
 ## In the terminal client

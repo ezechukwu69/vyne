@@ -82,7 +82,7 @@ Rejected alternatives:
 - **`nohup`, with output only to a file.** Nobody could type to the agent again, and agents ask
   questions and want permission.
 
-A machine reboot still ends every agent. The reconciler below treats that as lost runs and
+A machine reboot still ends every agent. On Linux, a desktop launcher may put Vyne in a systemd user scope that `setsid` does not leave. If that scope is stopped (some sessions stop it at quit or logout), the agents stop with it. M51 checks this and, where needed, starts each host with `systemd-run --user --scope`. The reconciler below treats that as lost runs and
 starts them again.
 
 ## Durable state
@@ -282,7 +282,7 @@ having to report them.
 - A Vyne terminal can be **backed by an agent host** rather than by its own PTY. Opening it
   attaches to the host, replays the buffered output into the emulator, and sends a resize so the
   agent redraws its screen. Typing goes to the host. Killing the buffer only **detaches**. Ending
-  the agent is `k` in the board, which asks first.
+  the agent is `K` in the board, which asks first.
 - **Peek.** The engine's process keeps a headless emulator (`vyne_core::terminal::Emulator`)
   for each live run, fed from the host's stream. The node shows the last 6 rows of that screen,
   live, as text. In the terminal client it is the same text.
@@ -312,10 +312,10 @@ a keycap. Focus is always visible, and the mouse is optional.
 | Where | Keys |
 |---|---|
 | Anywhere | `C-c b t` tasks, `C-c b n` new task, `C-c b a` agents; the mode line chip `● 3 agents · 1 needs you` opens the list of what needs you |
-| New task | `TAB`/`S-TAB` fields, `f` add a file, `s` add the selection you came from, `l` link, `n` note, `x` remove the context item at point, `p` planner agent, `C-c C-c` create and plan, `C-c C-k` cancel |
+| New task | `TAB`/`S-TAB` fields; from any field `C-c f` add a file, `C-c s` add the selection you came from, `C-c l` link, `C-c n` note, `C-c p` planner agent; in the context list, where nothing is typed, the same without `C-c`, and `x` removes the item at point; `C-c C-c` create and plan, `C-c C-k` cancel |
 | Tasks | `j`/`k` move, `RET` open the graph, `n` new, `A` approve the plan, `D` drop the task (asks first) |
-| Graph | `h`/`l` follow edges to what a node needs and what needs it, `j`/`k` the next node in a layer, `RET` detail, `o` open the agent's terminal, `SPC` peek, `a` accept, `b` send back with a note, `r` retry, `k` kill (asks first), `P` replan, `F` fix a conflict, `e` edit, `+` add a node, `=` add an edge, `-` remove an edge, `v` switch between the graph and an outline, `A` approve the plan, `g` refresh |
-| Agents | `j`/`k`, `RET` attach, `SPC` peek, `k` kill (asks first), `r` restart, `x` dismiss, `a` adopt an orphan |
+| Graph | `h`/`l` follow edges to what a node needs and what needs it, `j`/`k` the next node in a layer, `RET` detail, `o` open the agent's terminal, `SPC` peek, `a` accept, `b` send back with a note, `r` retry, `K` kill (asks first), `P` replan, `F` fix a conflict, `e` edit, `+` add a node, `=` add an edge, `-` remove an edge, `v` switch between the graph and an outline, `A` approve the plan, `g` refresh |
+| Agents | `j`/`k`, `RET` attach, `SPC` peek, `g` go to the run's node, `K` kill (asks first), `r` restart, `x` dismiss, `a` adopt an orphan |
 
 `v` switches to an **outline**: the nodes in dependency order, with their needs shown as text.
 The same keys work there. It is the form a screen reader and a narrow terminal get.
