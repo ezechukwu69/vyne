@@ -45,7 +45,7 @@ mod orchestrator;
 mod polish;
 mod rules;
 mod runs;
-pub use runs::{Action, Observed, RemoteSeen, Remotes, RunStart, decide};
+pub use runs::{Action, Observed, RemoteSeen, RemoteStarted, Remotes, RunStart, decide};
 
 pub use polish::CommitWatch;
 mod schema;
@@ -579,6 +579,7 @@ impl Engine {
             now,
             timing: self.timing,
             registry: self.registry.as_deref(),
+            remotes: self.remotes.as_deref(),
         }
     }
 
@@ -642,6 +643,7 @@ impl Engine {
             now: (self.clock)(),
             timing: self.timing,
             registry: self.registry.as_deref(),
+            remotes: self.remotes.as_deref(),
         }
     }
 
@@ -802,6 +804,8 @@ struct Context<'a> {
     now: u64,
     timing: Timing,
     registry: Option<&'a dyn ProjectRegistry>,
+    /// What reaches other machines, for a node worked there (M58).
+    remotes: Option<&'a dyn runs::Remotes>,
 }
 
 fn text(what: &str, value: &str, most: usize) -> Result<()> {

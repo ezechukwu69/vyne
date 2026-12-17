@@ -190,10 +190,9 @@ projects. Then:
 The limits for now:
 
 - The master always runs on this machine.
-- A worker there works in the project folder, not in a worktree of its own. Accepting its
-  node is refused: bring its work into the goal's branch by hand.
+- A worker there works in a worktree of its own, on the node's branch, as here. Accepting
+  its node brings that branch here (committing what it left uncommitted) and merges it.
 - You cannot peek at its screen, or open it, from here yet.
-- One worker at a time works in a project's folder there; the other ready nodes wait.
 - Vyne checks it every 10 seconds over ssh.
 
 ## Settings

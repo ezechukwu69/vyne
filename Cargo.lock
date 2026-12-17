@@ -7657,6 +7657,7 @@ version = "0.1.0"
 dependencies = [
  "board-core",
  "board-exec",
+ "board-git",
  "board-host",
  "board-ipc",
  "board-orchestrator",

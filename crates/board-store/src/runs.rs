@@ -204,6 +204,15 @@ impl Tx<'_> {
     }
 
     /// Sets the directory, which holds the run's id and so is known only after `new_run`.
+    /// Where a run's agent works: on another machine, known once it is started there.
+    pub fn set_run_worktree(&self, id: i64, worktree: &str) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET worktree = ?2 WHERE id = ?1",
+            params![id, worktree],
+        )?;
+        Ok(())
+    }
+
     pub fn set_run_dir(&self, id: i64, dir: &str) -> Result<()> {
         self.0.execute(
             "UPDATE agent_runs SET dir = ?2 WHERE id = ?1",
