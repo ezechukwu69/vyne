@@ -58,6 +58,13 @@
                                    (list (string-append " " (cadr pair) "  ") "ui-muted")))
               pairs)))
 
+;; Keys and what they do, spaced evenly: a cap, its word, and room before the next.
+(define (%board-hints pairs)
+  (apply append
+         (map (lambda (pair) (list (list (string-append " " (car pair) " ") "vc-keycap")
+                                   (list (string-append " " (cadr pair) "    ") "ui-muted")))
+              pairs)))
+
 ;;; Asking the engine. A task asks; the command it names gets "ok" and the answer's text, or
 ;;; "error" and why.
 
@@ -328,33 +335,87 @@
 (define %board-starts (list "After I approve it" "At once"))
 (define %board-came-from #f)
 
+;; A step of what happens next: its number in a chip and what it is, then how it goes, and
+;; the key that does it. Wrapped text stands alone on its rows, where its height is known.
+(define (%board-step number tone title words . key)
+  (column
+   (text (list (list (string-append " " number " ") (string-append "chip-" (symbol->string tone)))
+               (list (string-append "  " title) "ui-text")))
+   (text words 'face 'ui-muted 'wrap #t)
+   (if (null? key)
+       (spacer 0)
+       (text (list (list (string-append " " (car key) " ") "vc-keycap")
+                   (list (string-append " " (cadr key)) "ui-muted"))))))
+
 (define-component "board-new-goal"
   (lambda (state)
     (define items (hash-ref state 'context))
-    (row (list 'gap 2 'padding 1)
-         (ui-card (list 'title (string-append "New goal · " (%board-folder (hash-ref state 'project))) 'grow #t)
-                  (ui-field "Title" (hash-ref state 'title) 'key "title" 'focus #t 'grow #t)
-                  (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t)
-                  (row (list 'gap 2)
-                       (text (string-append "CONTEXT · " (number->string (length items))) 'face 'ui-muted)
-                       (text (%board-keys (list (list "C-c f" "file") (list "C-c s" "selection")
-                                                (list "C-c l" "link") (list "C-c n" "note")))))
-                  (if (null? items)
-                      (text "Nothing yet: files, the selection you came from, links and notes" 'face 'ui-muted)
-                      (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
-                  (ui-choice "Master agent" (map cadr %board-agents) (hash-ref state 'agent) 'key "agent")
-                  (ui-choice "Start the plan" %board-starts (hash-ref state 'start) 'key "start")
-                  (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-error))
-                  (row (list 'gap 2)
-                       (ui-button "Create and plan" 'variant 'primary 'cap "C-c C-c" 'on-activate "board-new-goal-create")
-                       (ui-button "Cancel" 'cap "C-c C-k" 'on-activate "board-new-goal-cancel")))
-         (ui-card (list 'title "What happens next")
-                  (text "1 a master agent plans")
-                  (text "2 you approve the graph: A")
-                  (text "3 it runs the swarm; m messages it")
-                  (separator)
-                  (text "Agents outlive Vyne:" 'face 'ui-muted)
-                  (text "each runs under its own host" 'face 'ui-muted))))
+    (define note (hash-ref state 'note))
+    (define folder (%board-folder (hash-ref state 'project)))
+    ;; A field's label, over it as the design has them.
+    (define (label words) (text words 'face 'subtle))
+    (framed (list 'border 'none 'padding 1 'full #t)
+     (row (list 'gap 2 'grow #t)
+          (ui-card (list 'width 96)
+                   (row (list 'gap 2)
+                        (text "New goal" 'face 'ui-heading)
+                        (if (equal? folder "") (spacer 0) (text folder 'face 'ui-muted))
+                        (ui-fill)
+                        (text (append (list (list "fields  " "subtle")) (ui-keycaps "TAB S-TAB"))))
+                   (spacer 1)
+                   (label "TITLE")
+                   (row (ui-field "Title" (hash-ref state 'title) 'key "title" 'focus #t 'grow #t
+                                  'placeholder "What the goal is, in a few words"))
+                   (spacer 1)
+                   (label "DESCRIPTION")
+                   (row (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t 'rows 4
+                                  'placeholder "What done looks like, and what the master should keep in mind"))
+                   (spacer 1)
+                   (row (list 'gap 1)
+                        (label "CONTEXT")
+                        (text (string-append "· " (number->string (length items))) 'face 'subtle)
+                        (ui-fill)
+                        (text (%board-hints (list (list "C-c f" "file") (list "C-c s" "selection")
+                                                  (list "C-c l" "link") (list "C-c n" "note")))))
+                   (if (null? items)
+                       (text (if %board-came-from
+                                 (string-append "Nothing yet. C-c s adds the region you came from, " (car %board-came-from))
+                                 "Nothing yet: files, the selection you came from, links and notes")
+                             'face 'subtle)
+                       (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
+                   (spacer 1)
+                   (ui-grid (list 'columns 2 'gap 0)
+                            (text (list (list "MASTER AGENT  " "subtle") (list " C-c p " "vc-keycap")))
+                            (label "START THE PLAN")
+                            (ui-choice "Master agent" (map cadr %board-agents) (hash-ref state 'agent)
+                                       'key "agent" 'hide-label #t)
+                            (ui-choice "Start the plan" %board-starts (hash-ref state 'start)
+                                       'key "start" 'hide-label #t))
+                   ;; The buttons stand at the foot of the card, what stops them just above.
+                   (framed (list 'border 'none 'grow #t))
+                   (if (equal? note "")
+                       (spacer 0)
+                       (text (list (list "▲" "warning" "warning") (list (string-append "  " note) "warning"))))
+                   (spacer (if (equal? note "") 0 1))
+                   (row (list 'gap 2)
+                        (ui-button "Create and plan" 'variant 'primary 'cap "C-c C-c" 'on-activate "board-new-goal-create")
+                        (ui-button "Cancel" 'cap "C-c C-k" 'on-activate "board-new-goal-cancel")))
+          (framed (list 'border 'none 'grow #t)
+                  (ui-card (list)
+                           (label "WHAT HAPPENS NEXT")
+                           (%board-step "1" 'info "A master agent plans"
+                                        "It starts in a terminal of its own, reads the goal and its context, and plans a graph.")
+                           (spacer 1)
+                           (%board-step "2" 'warning "You approve the graph"
+                                        "Or edit it, or ask for another." "A" "approves it")
+                           (spacer 1)
+                           (%board-step "3" 'success "It runs the swarm"
+                                        "The master sends out workers and plans again until the goal is done." "m" "messages it")
+                           (spacer 1)
+                           (separator)
+                           (label "AGENTS OUTLIVE VYNE")
+                           (text "The master and every worker run under hosts of their own. Quit Vyne and they keep working; it reattaches when it starts."
+                                 'face 'ui-muted 'wrap #t))))))
   (lambda (state event)
     (define name (ui-event-name event))
     (define key (ui-event-key event))
@@ -514,6 +575,10 @@
        (message! cx (if (%g answer "error")
                         (string-append "Made goal " (%s answer "goal") "; its master did not start: " (%s answer "error") " (R starts it)")
                         (string-append "Made goal " (%s answer "goal") "; its master is planning")))])))
+
+(define-key-row! %board-new-buffer
+  (list (list "TAB" "next field") (list "C-c f" "add file") (list "C-c s" "add selection")
+        (list "C-c C-c" "create and plan") (list "C-c C-k" "cancel")))
 
 (define-major-mode "board-new-goal-mode" "New goal"
   "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."

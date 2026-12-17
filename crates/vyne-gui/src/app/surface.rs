@@ -454,12 +454,20 @@ fn piece(
                         .into_any_element()
                 }
                 "field" => {
+                    // A field told more 'rows than one wraps its text from the top.
+                    let tall = h > line_height(drawing) * 1.5;
                     let input = div()
                         .flex_1()
                         .h_full()
                         .px(px(metrics.spacing))
                         .flex()
                         .items_center()
+                        .when(tall, |input| {
+                            input
+                                .items_start()
+                                .py(px(metrics.spacing / 2.))
+                                .whitespace_normal()
+                        })
                         .overflow_hidden()
                         .rounded(px(metrics.spacing))
                         .border(px(metrics.border))
@@ -483,6 +491,32 @@ fn piece(
                             field.child(div().flex_none().child(SharedString::from(label)))
                         })
                         .child(input)
+                        .into_any_element()
+                }
+                // `label: ‹ option ›`: the label as a field's, the option in a box of its own.
+                "choice" => {
+                    let at = text.rfind('‹').unwrap_or(0);
+                    let chosen = text[at..].trim_end();
+                    let labelled = !text[..at].trim().is_empty();
+                    let pick = div()
+                        .flex_none()
+                        .h_full()
+                        .px(px(metrics.spacing))
+                        .flex()
+                        .items_center()
+                        .rounded(px(metrics.spacing))
+                        .border(px(metrics.border))
+                        .border_color(if focused { focus } else { border })
+                        .bg(raised)
+                        .text_color(rgb(palette.foreground("ui-text")))
+                        .when(focused, |pick| pick.font_weight(FontWeight::MEDIUM))
+                        .child(SharedString::from(chosen.to_owned()));
+                    base.gap(px(2. * metrics.spacing))
+                        .text_color(rgb(palette.foreground("ui-muted")))
+                        .when(labelled, |choice| {
+                            choice.child(div().flex_none().child(SharedString::from(label)))
+                        })
+                        .child(pick)
                         .into_any_element()
                 }
                 _ => base

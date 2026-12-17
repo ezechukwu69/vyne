@@ -382,7 +382,12 @@ fn control_text(node: &Node) -> String {
                 Some(Value::Text(text)) => text.as_str(),
                 _ => "",
             };
-            format!("{label}: ‹ {chosen} ›")
+            // A label shown above it ('hide-label) is not written again.
+            if node.attributes.get("hide-label") == Some(&Value::Bool(true)) {
+                format!(" ‹ {chosen} › ")
+            } else {
+                format!("{label}: ‹ {chosen} ›")
+            }
         }
     }
 }
@@ -628,9 +633,12 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             (0, number(node, "rows", LIST_ROWS).max(1) + u32::from(named))
         }
         "progress" => (0, 1),
-        "button" | "link" | "toggle" | "field" | "choice" => {
-            (measure(&control_text(node)) as u32, 1)
-        }
+        // A field told its 'rows is that tall, its text wrapped in it.
+        "field" => (
+            measure(&control_text(node)) as u32,
+            number(node, "rows", 1).max(1),
+        ),
+        "button" | "link" | "toggle" | "choice" => (measure(&control_text(node)) as u32, 1),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
             let gap = number(node, "gap", 0);
@@ -1276,6 +1284,33 @@ mod tests {
             widths(&node("row", &[], vec![text("hi"), field(true)])),
             [38]
         );
+    }
+
+    #[test]
+    fn a_field_told_its_rows_is_that_tall_and_a_choice_can_leave_its_label_out() {
+        let field = node(
+            "field",
+            &[
+                ("label", Value::Text("About".into())),
+                ("rows", Value::Integer(4)),
+            ],
+            vec![],
+        );
+        let tree = node("column", &[], vec![field, text("after")]);
+        assert_eq!(at(&layout(&tree, 40, 10, count), "after").1, 4);
+        let choice = |hidden: bool| {
+            control_text(&node(
+                "choice",
+                &[
+                    ("label", Value::Text("Mode".into())),
+                    ("options", Value::List(vec![Value::Text("Ask".into())])),
+                    ("hide-label", Value::Bool(hidden)),
+                ],
+                vec![],
+            ))
+        };
+        assert_eq!(choice(false), "Mode: ‹ Ask ›");
+        assert_eq!(choice(true), " ‹ Ask › ");
     }
 
     #[test]
