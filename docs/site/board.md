@@ -171,7 +171,8 @@ back, the Board finds them again.
 ## Notifications and the mode line
 
 Vyne shows a desktop notification when a master or an agent needs you, and once when a goal
-is done. Clicking one opens the goal. For now this works on macOS only. `M-x
+is done. Clicking one opens the goal. On macOS this is the system's notification; on
+Linux it goes through `notify-send`, and clicking needs notify-send 0.7.10 or newer. `M-x
 board-notifications` turns them on or off. They never take the keyboard.
 
 The mode line shows a count while the Board is in use, such as `● master + 3 workers · 1

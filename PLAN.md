@@ -3668,7 +3668,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [ ] Remote checks (M): bounded and concurrent, off the beat's other work; a run whose host
       never answers times out, is marked lost and frees its slot; peek and open a remote agent
 - [ ] Settings commands (S): the master agent and who accepts nodes
-- [ ] Notifications on Linux (S)
+- [x] Notifications on Linux (S)
+      *2026-12-17: `notify-send` with an Open action, run on its own thread; a click runs this executable
+      with the `vyne://` link; a missing `notify-send` is ignored. Not tried on a real Linux desktop.*
 - [ ] `vyne board` with no window open opens one window, never two (S)
 - [ ] Peek follows the size of the window it is shown in, not a fixed 120×40 (S)
 - [ ] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
