@@ -46,7 +46,13 @@ pub enum ScreenCommand {
     /// A goal as its screen shows it: `board.goal`, its runs with peeks, the graph laid out, and
     /// the timeline, newest first.
     #[serde(rename = "board.goal_view")]
-    GoalView { project: String, goal: String },
+    GoalView {
+        project: String,
+        goal: String,
+        /// The size of the window the peeks are shown in; 120 by 40 when not said.
+        cols: Option<u16>,
+        rows: Option<u16>,
+    },
     /// Makes a goal from the New goal form and starts its master.
     #[serde(rename = "board.new_goal")]
     NewGoal {
@@ -76,7 +82,10 @@ pub enum ScreenCommand {
     RunAction { run: i64, action: String },
     /// Every run with its node and goal, and the hosts with no run (orphans).
     #[serde(rename = "board.agents")]
-    Agents {},
+    Agents {
+        cols: Option<u16>,
+        rows: Option<u16>,
+    },
     /// The user adopts an orphaned host onto a node of its own, or kills it.
     #[serde(rename = "board.orphan")]
     Orphan { dir: String, action: String },
@@ -397,11 +406,16 @@ impl Engine {
         let context = self.context_at((self.clock)());
         match command {
             ScreenCommand::Goals {} => self.lock().transaction(|tx| context.goals(tx)),
-            ScreenCommand::GoalView { project, goal } => {
+            ScreenCommand::GoalView {
+                project,
+                goal,
+                cols,
+                rows,
+            } => {
                 let mut view = self
                     .lock()
                     .transaction(|tx| context.goal_view(tx, &project, &goal))?;
-                self.add_peeks(&mut view["runs"]);
+                self.add_peeks(&mut view["runs"], cols.zip(rows));
                 Ok(view)
             }
             ScreenCommand::NewGoal {
@@ -445,7 +459,7 @@ impl Engine {
                 })?;
                 Ok(self.applied(json!({"run": run, "action": action}), effects))
             }
-            ScreenCommand::Agents {} => self.agents(),
+            ScreenCommand::Agents { cols, rows } => self.agents(cols.zip(rows)),
             ScreenCommand::Orphan { dir, action } => self.orphan(&dir, &action),
             ScreenCommand::EditNode {
                 node,
@@ -493,7 +507,7 @@ impl Engine {
 
     /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
     /// each live run.
-    fn add_peeks(&self, runs: &mut Value) {
+    fn add_peeks(&self, runs: &mut Value, size: Option<(u16, u16)>) {
         let now = (self.clock)();
         for run in runs.as_array_mut().into_iter().flatten() {
             let started = run["started_ms"].as_u64().unwrap_or(now);
@@ -504,7 +518,7 @@ impl Engine {
         for run in runs.as_array_mut().into_iter().flatten() {
             let live = !matches!(run["state"].as_str(), Some("exited" | "lost" | "failed"));
             if let (true, Some(dir)) = (live, run["dir"].as_str()) {
-                run["peek"] = json!(peek(Path::new(dir), PEEK_ROWS));
+                run["peek"] = json!(peek(Path::new(dir), PEEK_ROWS, size));
             }
         }
     }
@@ -628,7 +642,7 @@ impl Engine {
 
     /// Every run with its node, goal and project, those the user dismissed left out, and the
     /// hosts with no run.
-    fn agents(&self) -> Result<Value> {
+    fn agents(&self, size: Option<(u16, u16)>) -> Result<Value> {
         let mut listed = self.list_runs()?;
         let strays: Vec<String> = listed["strays"]
             .as_array()
@@ -671,7 +685,7 @@ impl Engine {
                 })
                 .collect::<Vec<_>>()
         );
-        self.add_peeks(&mut listed["runs"]);
+        self.add_peeks(&mut listed["runs"], size);
         Ok(listed)
     }
 
