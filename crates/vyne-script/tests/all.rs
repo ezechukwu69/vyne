@@ -7,6 +7,8 @@ mod agenda;
 mod agent;
 mod argument;
 mod bindings;
+#[cfg(feature = "board")]
+mod board;
 mod buffers;
 mod built_ins;
 mod commands;

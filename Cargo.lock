@@ -7635,6 +7635,8 @@ name = "vyne-script"
 version = "0.1.0"
 dependencies = [
  "board-core",
+ "board-store",
+ "board-sync",
  "keyring",
  "log",
  "notify",

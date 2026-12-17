@@ -80,10 +80,18 @@ pub enum ScreenCommand {
     /// The user adopts an orphaned host onto a node of its own, or kills it.
     #[serde(rename = "board.orphan")]
     Orphan { dir: String, action: String },
+    /// The user changes a node's title or detail.
+    #[serde(rename = "board.edit_node")]
+    EditNode {
+        node: CardId,
+        title: Option<String>,
+        detail: Option<String>,
+    },
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 7] = [
+    pub(crate) const TOOLS: [&'static str; 8] = [
+        "board.edit_node",
         "board.goals",
         "board.goal_view",
         "board.new_goal",
@@ -236,7 +244,8 @@ impl Context<'_> {
                 if mine {
                     found.push(
                         json!({"id": event.id, "at_ms": event.at_ms, "kind": event.kind,
-                        "node": event.card.map(|card| card.0), "data": event.data}),
+                        "node": event.card.map(|card| card.0), "data": event.data,
+                        "ago_s": self.now.saturating_sub(event.at_ms) / 1000}),
                     );
                     if found.len() >= TIMELINE {
                         break;
@@ -438,6 +447,37 @@ impl Engine {
             }
             ScreenCommand::Agents {} => self.agents(),
             ScreenCommand::Orphan { dir, action } => self.orphan(&dir, &action),
+            ScreenCommand::EditNode {
+                node,
+                title,
+                detail,
+            } => self.lock().transaction(|tx| {
+                let mut card = tx
+                    .read()
+                    .card(node)?
+                    .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+                if let Some(title) = title {
+                    if title.trim().is_empty() || title.chars().count() > 200 {
+                        return Err(Error::refused("a title is 1 to 200 characters"));
+                    }
+                    card.title = title;
+                }
+                if let Some(detail) = detail {
+                    if detail.len() > 64 * 1024 {
+                        return Err(Error::refused("a detail is at most 64 KiB"));
+                    }
+                    card.detail = detail;
+                }
+                tx.save_card(&card)?;
+                tx.log(
+                    context.now,
+                    node::events::USER_ACTION,
+                    None,
+                    Some(card.id),
+                    &json!({"action": "edit", "goal": card.deliverable}),
+                )?;
+                Ok(json!({"node": node.0}))
+            }),
         }
     }
 
@@ -451,8 +491,15 @@ impl Engine {
         said
     }
 
-    /// Adds `peek`, the last rows of its screen, to each live run.
+    /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
+    /// each live run.
     fn add_peeks(&self, runs: &mut Value) {
+        let now = (self.clock)();
+        for run in runs.as_array_mut().into_iter().flatten() {
+            let started = run["started_ms"].as_u64().unwrap_or(now);
+            let ended = run["ended_ms"].as_u64().unwrap_or(now);
+            run["up_s"] = json!(ended.saturating_sub(started) / 1000);
+        }
         let Some(peek) = &self.peek else { return };
         for run in runs.as_array_mut().into_iter().flatten() {
             let live = !matches!(run["state"].as_str(), Some("exited" | "lost" | "failed"));

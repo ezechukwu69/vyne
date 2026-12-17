@@ -3528,14 +3528,24 @@ terminal.
       back Scheme hashes and lists; the engine's new `board.goals`, `board.goal_view` (graph
       laid out, timeline with decisions, peeks), `board.new_goal`, `board.say`,
       `board.run_action`, `board.agents` and `board.orphan` serve the screens
-- [ ] New goal (S): title, description, context (files, the selection, links and notes), and the
-      master agent; `C-c C-c` creates the goal and starts the master
-- [ ] The Goal screen (L): the master panel with its timeline of what it knows and decides, the
+- [x] New goal (S): title, description, context (files, the selection, links and notes), and the
+      master agent; `C-c C-c` creates the goal and starts the master. Done 2026-12-17:
+      `crates/vyne-script/src/board.scm`'s form takes `C-c f` (a file), `C-c s` (the region of
+      the buffer it was opened from), `C-c l` and `C-c n`, `C-c p` for the master, and a choice to
+      start the plan at once; `C-c C-c` opens the goal's buffer at once and `board.new_goal`
+      makes it on a task
+- [x] The Goal screen (L): the master panel with its timeline of what it knows and decides, the
       graph, and the swarm of workers with live peeks. It has the keys in
       [the plan](docs/board/graph-plan.md#keys), including `m` to message the master or a worker,
-      and an outline view on `v`
-- [ ] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
-      pause, stop (which asks first), restart and adopt
+      and an outline view on `v`. Done 2026-12-17: the graph is drawn from the layout's spans,
+      each node in its status's glyph and face and the one in focus selected; `h l j k` follow
+      the layout's neighbours; `RET a b r p o SPC K P F e + = - A H R M g` as the plan lists, `K`
+      asking first. The timeline is lines, not a list, so that `RET` stays the node's. The
+      edges of the node in focus are not drawn in the accent: the spans do not say whose edge
+      they are
+- [x] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
+      pause, stop (which asks first), restart and adopt. Done 2026-12-17: tables whose rows a
+      task refreshes every 5 s; `D` drops a goal after asking, `x` dismisses an ended run
 - [ ] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
@@ -3548,9 +3558,12 @@ terminal.
       visible focus that is never lost, no modal dialogs, `C-g` always cancelling, and live
       updates that never take focus. The global keys stay available, and every key is shown as a
       keycap and listed by which-key
-- [ ] A keyboard-only test of every screen (S), in the window and the terminal client, with no
+- [x] A keyboard-only test of every screen (S), in the window and the terminal client, with no
       pointer events: make a goal, approve its plan, move through the graph, message the master
-      and a worker, accept, send back, pause and stop
+      and a worker, accept, send back, pause and stop. Done 2026-12-17:
+      `crates/vyne-script/tests/board.rs` drives the editor, which both clients draw, by keys
+      alone against an engine of its own (CI's board row runs it). Goals' buffers are
+      `*NAME · goal*`, not `*goal: NAME*`, as a mode is matched by a buffer name's ending
 - [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
       of the goal you are in (S). With the tray gone (2026-12-17), this chip is where running
       agents are counted

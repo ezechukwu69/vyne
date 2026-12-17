@@ -3,7 +3,7 @@
 //! as Scheme data. The server sets the call; a test sets one over an engine of its own.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde_json::{Map, Number, Value};
 use steel::rvals::{IntoSteelVal, SteelVal};
@@ -11,18 +11,63 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 type Call = Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>;
 
 static CALL: RwLock<Option<Call>> = RwLock::new(None);
+/// The mode line's count: masters and workers running, and what needs the user.
+static SUMMARY: Mutex<[i64; 3]> = Mutex::new([0; 3]);
+/// The goal a `vyne://board` link or `vyne board` asked for, until `board-open-link` takes it.
+static LINK: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Sets the mode line's count, which the server reads on its beat.
+pub fn set_board_summary(masters: i64, workers: i64, need_you: i64) {
+    *SUMMARY.lock().unwrap_or_else(|poison| poison.into_inner()) = [masters, workers, need_you];
+}
+
+/// The mode line's count: masters, workers and what needs the user.
+pub(crate) fn board_summary() -> Vec<isize> {
+    SUMMARY
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .iter()
+        .map(|n| *n as isize)
+        .collect()
+}
+
+/// The name the board gives a goal of this title.
+pub(crate) fn board_slug(title: String) -> String {
+    board_core::slug_of(&title)
+}
+
+/// Keeps what a link asked for: a project (or its folder's name) and a goal, either empty.
+pub fn set_board_link(project: String, goal: String) {
+    *LINK.lock().unwrap_or_else(|poison| poison.into_inner()) = Some((project, goal));
+}
+
+/// What the last link asked for, once: a list of the project and the goal, or #f.
+pub(crate) fn board_link_take() -> SteelVal {
+    match LINK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .take()
+    {
+        Some((project, goal)) => SteelVal::ListV(
+            vec![
+                SteelVal::StringV(project.into()),
+                SteelVal::StringV(goal.into()),
+            ]
+            .into(),
+        ),
+        None => SteelVal::BoolV(false),
+    }
+}
 
 /// Sets what `%board-call` asks, over any set before.
 pub fn set_board_call(call: impl Fn(&str, Value) -> Result<Value, String> + Send + Sync + 'static) {
     *CALL.write().unwrap_or_else(|poison| poison.into_inner()) = Some(Arc::new(call));
 }
 
-/// Calls one of the user's board tools. It waits on the engine, which may be merging a branch,
-/// so it is an error outside a task.
-pub(crate) fn board_call(
-    tool: String,
-    args: HashMap<String, SteelVal>,
-) -> Result<SteelVal, String> {
+/// Calls one of the user's board tools and returns its answer as JSON text, which a task
+/// hands to its command as it hands any string, for `board_read` there. It waits on the engine,
+/// which may be merging a branch, so it is an error outside a task.
+pub(crate) fn board_call(tool: String, args: HashMap<String, SteelVal>) -> Result<String, String> {
     if !tool.starts_with("board.") {
         return Err(format!("{tool} is not one of the user's board tools"));
     }
@@ -38,7 +83,12 @@ pub(crate) fn board_call(
         .into_iter()
         .map(|(key, value)| Ok((key, to_json(&value)?)))
         .collect::<Result<Map<_, _>, String>>()?;
-    to_scheme(call(&tool, Value::Object(args))?)
+    Ok(call(&tool, Value::Object(args))?.to_string())
+}
+
+/// A board answer's JSON text as Scheme data.
+pub(crate) fn board_read(text: String) -> Result<SteelVal, String> {
+    to_scheme(serde_json::from_str(&text).map_err(|error| error.to_string())?)
 }
 
 /// Scheme data as JSON: strings, numbers, booleans, lists and hashes with string keys. `'null`

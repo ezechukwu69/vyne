@@ -37,6 +37,9 @@ keyring = { version = "3.6.3", default-features = false, features = ["linux-nati
 [dev-dependencies]
 # The soak counts collections from Steel's log.
 log = "0.4"
+# The board's screens are tested against an engine of their own (tests/board.rs).
+board-store = { path = "../board-store" }
+board-sync = { path = "../board-sync" }
 
 # Whether the Board is on: `board-available?` in Scheme says so, and the start screen and the
 # Board commands are left out without it. vyne-server/board turns it on.
