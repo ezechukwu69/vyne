@@ -368,13 +368,63 @@ fn show(news: News) {
         });
 }
 
-// shortcut: no desktop notifications off macOS yet; the mode line's chip still counts.
-#[cfg(not(target_os = "macos"))]
+/// The `notify-send` command line for a notification; `--action` and `--wait` (notify-send 0.7.10)
+/// make it print the action's name once the notification is clicked.
+#[cfg(any(target_os = "linux", test))]
+fn notify_send_args(title: &str, body: &str) -> Vec<String> {
+    [
+        "--app-name=Vyne",
+        "--action=open=Open",
+        "--wait",
+        "--",
+        title,
+        body,
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+#[cfg(target_os = "linux")]
+fn show(news: News) {
+    use std::process::{Command, Stdio};
+    // Waiting for the click blocks, so each notification has its own thread.
+    let _ = std::thread::Builder::new()
+        .name("vyne-board-notification".to_owned())
+        .spawn(move || {
+            let run = |args: Vec<String>| {
+                Command::new("notify-send")
+                    .args(args)
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output()
+            };
+            let mut out = run(notify_send_args(&news.title, &news.body));
+            // An older notify-send has no --action: show it without a click.
+            if !matches!(&out, Ok(o) if o.status.success()) {
+                out = run(vec!["--".into(), news.title.clone(), news.body.clone()]);
+            }
+            let clicked =
+                matches!(&out, Ok(o) if String::from_utf8_lossy(&o.stdout).trim() == "open");
+            if clicked && let Ok(me) = std::env::current_exe() {
+                let _ = Command::new(me).arg(&news.link).status();
+            }
+        });
+}
+
+// shortcut: no desktop notifications on other systems yet; the mode line's chip still counts.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn show(_: News) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notify_send_gets_title_and_body_after_the_end_of_options() {
+        let args = notify_send_args("-x title", "body");
+        assert!(args.contains(&"--action=open=Open".to_owned()));
+        assert_eq!(args[args.len() - 3..], ["--", "-x title", "body"]);
+    }
 
     #[test]
     fn known_projects_are_added_latest_first_found_by_path_and_removed() {
