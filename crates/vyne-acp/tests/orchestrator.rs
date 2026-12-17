@@ -39,7 +39,10 @@ fn rig(acp: Arc<VyneAcp>) -> (Arc<Engine>, Orchestrator<impl board_orchestrator:
 
 fn card(engine: &Engine, title: &str) -> i64 {
     let made = engine
-        .call("board.add_card", json!({ "project": "/p", "title": title }))
+        .call(
+            "board.add_card",
+            json!({"deliverable": "g",  "project": "/p", "title": title }),
+        )
         .unwrap();
     made["card"]["id"].as_i64().unwrap()
 }
@@ -66,12 +69,6 @@ fn plan_and_assign_work_the_same_over_acp_v1_and_v2() {
             "Write the file"
         );
         assert_eq!(agent.version(), Some(version), "{speaks:?}");
-
-        // Approving the plan is the user's, and makes the Build cards.
-        let approved = engine
-            .call("board.approve_plan", json!({ "plan_id": id }))
-            .unwrap();
-        assert_eq!(approved["cards"].as_array().unwrap().len(), 2);
 
         let sure = card(&engine, "Add the export command");
         assert_eq!(

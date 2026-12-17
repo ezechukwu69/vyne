@@ -16,8 +16,7 @@ static SESSIONS: Mutex<BTreeMap<String, Session>> = Mutex::new(BTreeMap::new());
 
 /// The forwards of remote agents' host sockets, by the directory here they are forwarded to;
 /// `None` while one is being made.
-// shortcut: a forward lasts until its ssh ends or the server does, not until its run ends;
-// close it on the run's end if many remote runs are ever peeked at in one sitting.
+// A forward ends with its run (`let_go`), its ssh, or the server.
 static NEAR: Mutex<BTreeMap<PathBuf, Option<Tunnel>>> = Mutex::new(BTreeMap::new());
 
 /// The directory here a run directory on a host is forwarded to: short, as a socket's path
@@ -191,8 +190,11 @@ impl board_sync::Remotes for Agents {
             let made = Tunnel::bring(&Executor::ssh(remote), &there, &socket);
             let mut forwards = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
             match made {
+                // Kept only if its run has not ended meanwhile; else dropped, which ends it.
                 Ok(tunnel) => {
-                    forwards.insert(key, Some(tunnel));
+                    if let Some(slot @ None) = forwards.get_mut(&key) {
+                        *slot = Some(tunnel);
+                    }
                 }
                 // Asked again on the next look.
                 Err(_) => {
@@ -201,6 +203,17 @@ impl board_sync::Remotes for Agents {
             }
         });
         Some(near)
+    }
+
+    fn let_go(&self, host: &str, dir: &str) {
+        let near = near_dir(host, dir);
+        // Dropping the tunnel kills its ssh; one still being made is dropped once made.
+        let gone = NEAR
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&near);
+        drop(gone);
+        let _ = std::fs::remove_dir_all(&near);
     }
 
     fn forget(&self, host: &str, worktree: &str) {
@@ -404,6 +417,21 @@ mod tests {
         assert_eq!(git(&folder, &["branch", "--list", "task/auth-node-3"]), "");
         assert_eq!(forget_script("/elsewhere/p"), None);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_forward_being_made_is_let_go_with_its_run_and_its_folder_goes() {
+        use board_sync::Remotes;
+        let (host, dir) = ("ssh:nowhere-let-go", "/home/u/.vyne/runs/9");
+        let near = near_dir(host, dir);
+        std::fs::create_dir_all(&near).unwrap();
+        NEAR.lock().unwrap().insert(near.clone(), None);
+        let agents = Agents {
+            server: PathBuf::from("/nowhere"),
+        };
+        agents.let_go(host, dir);
+        assert!(!NEAR.lock().unwrap().contains_key(&near));
+        assert!(!near.exists());
     }
 
     #[test]

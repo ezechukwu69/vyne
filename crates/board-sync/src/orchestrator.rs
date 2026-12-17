@@ -10,8 +10,6 @@
 //! Every call to a backend is logged with its cost (`board.orchestrator_log`), and the day's
 //! budget is read with `board.orchestrator_budget`.
 
-use std::collections::{HashMap, HashSet};
-
 use board_core::{
     AssignOutput, AssignSource, Assignment, CardId, ORCHESTRATOR_AGENT, OrchestratorSettings,
     PlanOutput, ProjectId, RuleOutput, Session, SessionId, schema_for,
@@ -243,90 +241,6 @@ impl Context<'_> {
                     plans.push(plan_view(&row)?);
                 }
                 Ok(json!({ "plans": plans }))
-            }
-            Command::ApprovePlan { plan_id, items } => {
-                let row = tx
-                    .read()
-                    .plan(plan_id)?
-                    .ok_or_else(|| Error::refused(format!("there is no plan {plan_id}")))?;
-                if row.status != "proposed" {
-                    return Err(Error::refused(format!(
-                        "plan {plan_id} is already {}",
-                        row.status
-                    )));
-                }
-                let plan: PlanOutput = serde_json::from_str(&row.data).map_err(|e| damaged(&e))?;
-                let chosen: Vec<usize> = items.unwrap_or_else(|| (0..plan.items.len()).collect());
-                let mut seen = HashSet::new();
-                if chosen.is_empty()
-                    || chosen
-                        .iter()
-                        .any(|at| *at >= plan.items.len() || !seen.insert(*at))
-                {
-                    return Err(Error::refused(
-                        "name at least one item of the plan, each once and each there",
-                    ));
-                }
-                let mut made = Vec::new();
-                // Each item's card, by its place in the plan, for the items after it.
-                let mut card_of: HashMap<usize, CardId> = HashMap::new();
-                let mut previous: Option<CardId> = None;
-                for at in chosen {
-                    let item = &plan.items[at];
-                    let mut detail = item.detail.clone();
-                    detail.push_str(&format!("\n\nDeliverable: {}", plan.title));
-                    if !plan.description.is_empty() {
-                        detail.push_str(&format!("\n{}", plan.description));
-                    }
-                    if !plan.criteria.is_empty() {
-                        detail.push_str("\n\nAcceptance criteria:");
-                        for criterion in &plan.criteria {
-                            detail.push_str(&format!("\n- {criterion}"));
-                        }
-                    }
-                    let tags: Vec<&String> = plan.tags.iter().chain(&item.tags).collect();
-                    if !tags.is_empty() {
-                        let list: Vec<&str> = tags.iter().map(|t| t.as_str()).collect();
-                        detail.push_str(&format!("\n\nTags: {}", list.join(", ")));
-                    }
-                    if !item.files.is_empty() {
-                        detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
-                    }
-                    let detail = truncate(detail.trim(), TEXT);
-                    let mut card = tx.new_card(&row.project, &item.title, &detail, self.now)?;
-                    tx.log(
-                        self.now,
-                        "card.created",
-                        None,
-                        Some(card.id),
-                        &json!({ "title": item.title, "plan": plan_id }),
-                    )?;
-                    // What the plan says comes first, or else the item before it.
-                    let needs: Vec<CardId> = match &item.after {
-                        Some(after) => after
-                            .iter()
-                            .filter_map(|i| card_of.get(i).copied())
-                            .collect(),
-                        None => previous.into_iter().collect(),
-                    };
-                    if !needs.is_empty() {
-                        crate::set_needs(tx, &card, &needs)?;
-                        card.needs = needs;
-                    }
-                    self.route(tx, &mut card)?;
-                    card_of.insert(at, card.id);
-                    previous = Some(card.id);
-                    made.push(card.id);
-                }
-                tx.decide_plan(plan_id, "approved", &made, self.now)?;
-                tx.log(
-                    self.now,
-                    "plan.approved",
-                    None,
-                    None,
-                    &json!({ "plan": plan_id, "cards": made }),
-                )?;
-                Ok(json!({ "cards": made }))
             }
             Command::RejectPlan { plan_id } => {
                 let row = tx

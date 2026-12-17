@@ -370,7 +370,7 @@ impl<S: Sink> Orchestrator<S> {
             .map_err(Error::Refused)
     }
 
-    /// Plans a deliverable. The plan waits for approval (`board.approve_plan`); returns its id.
+    /// Plans a deliverable. The plan waits for the user, who may reject it (`board.reject_plan`); returns its id.
     pub fn plan(&self, project: &str, request: &PlanRequest, cancel: &Cancel) -> Result<i64> {
         let catalogue = self.catalogue()?;
         let answer = self.ask(

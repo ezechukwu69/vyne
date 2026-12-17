@@ -66,7 +66,10 @@ impl Rig {
     }
 
     fn card(&self) -> i64 {
-        let made = self.ok("board.add_card", json!({ "project": "/p", "title": "t" }));
+        let made = self.ok(
+            "board.add_card",
+            json!({"deliverable": "g",  "project": "/p", "title": "t" }),
+        );
         made["card"]["id"].as_i64().unwrap()
     }
 
@@ -197,7 +200,7 @@ fn output_that_breaks_the_schema_or_a_guardrail_is_refused_and_changes_nothing()
 }
 
 #[test]
-fn a_plan_waits_for_approval_and_approving_makes_build_cards() {
+fn a_plan_waits_for_the_user_and_makes_no_cards() {
     let rig = Rig::new();
     let made = rig.tool("submit_plan", plan()).unwrap();
     let id = made["plan_id"].as_i64().unwrap();
@@ -209,47 +212,14 @@ fn a_plan_waits_for_approval_and_approving_makes_build_cards() {
             .is_empty()
     );
 
-    for (items, wrong) in [
-        (json!([]), "at least one item"),
-        (json!([7]), "each once and each there"),
-        (json!([1, 1]), "each once and each there"),
-    ] {
-        let why = rig
-            .call(
-                "board.approve_plan",
-                json!({ "plan_id": id, "items": items }),
-            )
-            .unwrap_err();
-        assert!(why.contains(wrong), "{why}");
-    }
-    let approved = rig.ok(
-        "board.approve_plan",
-        json!({ "plan_id": id, "items": [2, 0] }),
-    );
-    let cards = approved["cards"].as_array().unwrap();
-    assert_eq!(cards.len(), 2);
-    let first = rig.detail(cards[0].as_i64().unwrap());
-    assert_eq!(first["card"]["title"], "Test it");
-    assert_eq!(first["card"]["status"], "queued");
-    let second = rig.detail(cards[1].as_i64().unwrap());
-    let detail = second["card"]["detail"].as_str().unwrap();
-    for part in [
-        "the flags",
-        "Deliverable: Export",
-        "it writes JSON",
-        "Tags: cli, parser",
-    ] {
-        assert!(detail.contains(part), "{part} in {detail}");
-    }
-    assert_eq!(rig.plans()[0]["status"], "approved");
-    let again = rig
+    // The old approval that made cards of no goal is gone (M58): goals' plans are their
+    // masters'.
+    let gone = rig
         .call("board.approve_plan", json!({ "plan_id": id }))
         .unwrap_err();
-    assert!(again.contains("already approved"), "{again}");
-    assert!(
-        rig.call("board.reject_plan", json!({ "plan_id": id }))
-            .is_err()
-    );
+    assert!(!gone.is_empty());
+    rig.ok("board.reject_plan", json!({ "plan_id": id }));
+    assert_eq!(rig.plans()[0]["status"], "rejected");
 }
 
 #[test]
@@ -260,10 +230,6 @@ fn a_rejected_plan_makes_no_cards_and_too_many_waiting_plans_are_refused() {
         .unwrap();
     rig.ok("board.reject_plan", json!({ "plan_id": id }));
     assert_eq!(rig.plans()[0]["status"], "rejected");
-    assert!(
-        rig.call("board.approve_plan", json!({ "plan_id": id }))
-            .is_err()
-    );
     for _ in 0..10 {
         rig.tool("submit_plan", plan()).unwrap();
     }
@@ -453,32 +419,4 @@ fn calls_are_logged_with_their_cost_and_the_budget_counts_the_last_day() {
         )
         .unwrap_err();
     assert!(why.contains("purpose is empty"), "{why}");
-}
-
-#[test]
-fn a_plans_items_need_what_the_plan_says_comes_first_or_else_the_one_before() {
-    let rig = Rig::new();
-    let mut parallel = plan();
-    // "Test it" needs both; "Write the file" says it needs nothing.
-    parallel["items"][1]["after"] = json!([]);
-    parallel["items"][2]["after"] = json!([0, 1]);
-    for (plan, wanted) in [
-        (plan(), [vec![], vec![0], vec![1]]),
-        (parallel, [vec![], vec![], vec![0, 1]]),
-    ] {
-        let id = rig.tool("submit_plan", plan).unwrap()["plan_id"]
-            .as_i64()
-            .unwrap();
-        let approved = rig.ok("board.approve_plan", json!({ "plan_id": id }));
-        let cards: Vec<i64> = approved["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c.as_i64().unwrap())
-            .collect();
-        for (card, needs) in cards.iter().zip(wanted) {
-            let needs: Vec<i64> = needs.iter().map(|at: &usize| cards[*at]).collect();
-            assert_eq!(rig.detail(*card)["card"]["needs"], json!(needs));
-        }
-    }
 }
