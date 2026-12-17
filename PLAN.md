@@ -4661,7 +4661,15 @@ terminal.
 - [ ] Breadcrumbs and sticky scroll from Tree-sitter
 - [ ] Focus mode
 - [ ] Regexp builder with live matches
-- [ ] HTTP client for `.http` files
+- [x] HTTP client for `.http` files (done 2026-12-17, see [HTTP client](docs/site/http-client.md)):
+      requests sent in a task and shown in a panel, environments from
+      `http-client.env.json` and `.env`/`.env.NAME` files, `{{$processEnv X}}` and
+      `{{$env.X}}`, `C-c C-n` writes a sample environment file, urlencoded and multipart
+      bodies with `< ./file`, `C-c C-v` and a lens make a value a variable, each response
+      kept masked in `.http-responses` with a history that shows and compares them, and
+      OAuth 2.0 (client credentials, password, refresh) with tokens in memory only
+- [ ] HTTP client: OAuth 2.0's Authorization Code (with PKCE, through the browser and a
+      listener on `127.0.0.1`) and Device Authorization grants (M)
 - [ ] UI toolkit: public components and faces, full keyboard use with a focus ring, mouse
       parity in the terminal, free-form drawing and charts, and composing one's own
       components

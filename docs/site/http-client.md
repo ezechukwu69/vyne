@@ -263,13 +263,57 @@ status and the time; `●` marks a request whose response was kept. In the list:
 | `g` | List them again, with those sent since (`g r` with [Evil](evil.md) on) |
 | `q` | Leave |
 
-A kept response in the panel holds no secrets to show, and `r`, `c` and `w` there say to
-send the request from its file instead; `y` and `o` work as with any response.
+A kept response in the panel holds no secrets to show. `r` and `c` there say to send the
+request from its file instead, and `w` says where the response is kept; `y` and `o` work as
+with any response.
+
+## OAuth 2.0
+
+An environment of `http-client.env.json`, or `$shared`, can name an auth under
+`Security.Auth`, as JetBrains' HTTP client does, and a request uses its token:
+
+```json
+{
+  "$shared": {
+    "Security": {
+      "Auth": {
+        "api": {
+          "Type": "OAuth2",
+          "Grant Type": "Client Credentials",
+          "Client ID": "{{clientId}}",
+          "Client Secret": "{{clientSecret}}",
+          "Token URL": "https://auth.example.com/oauth/token",
+          "Scope": "read"
+        }
+      }
+    }
+  }
+}
+```
+
+```http
+GET {{host}}/me
+Authorization: Bearer {{$auth.token("api")}}
+```
+
+The first request that uses `{{$auth.token("api")}}` signs in, in the background, then is
+sent; the next ones use the same token until it ends, and then its refresh token, if the
+server gave one. `{{$auth.idToken("api")}}` gives the ID token, as does `$auth.token` with
+`"Use ID Token": true`.
+
+- `Grant Type` is `Client Credentials` or `Password` (with `Username` and `Password`).
+- `Client Credentials` says how the client is named: `basic` (at first), `in body`, or
+  `none` for a client with no secret.
+- The settings take `{{variables}}`, so the secret can stay in a `.env` file.
+- Tokens are kept in memory only: they are never written, in the history or a kept
+  response, and are masked in the panel like any secret. `M-x http-sign-out` forgets them.
 
 ## Not there
 
 Response chaining (`{{users.response.body.$.id}}`), `# @prompt`,
-`http-client.private.env.json`, cookies and `OPTIONS`/`TRACE` requests are not done.
+`http-client.private.env.json`, cookies and `OPTIONS`/`TRACE` requests are not done. Of
+OAuth, the Authorization Code and Device Authorization grants, `Custom Request Parameters`
+and `Acquire Automatically` are not there yet.
 
 ## Colours
 

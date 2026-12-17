@@ -19,6 +19,9 @@ ureq = { workspace = true }
 # Hunspell-compatible spelling (MPL-2.0): docs/decisions/0031-spelling.md.
 spellbook = "=0.4.2"
 serde_json = "1.0.150"
+# OAuth 2.0 of .http files: a client's Basic credentials and PKCE. Both are already built for TLS.
+base64 = "0.23"
+ring = "0.17"
 # Follows the notes folder, as the language servers' files are followed.
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 board-core = { path = "../board-core" }

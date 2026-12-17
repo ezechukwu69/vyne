@@ -96,6 +96,16 @@
             "file"
             "Return a kept response: its name, method, URL as written, file and line, then as %http-send returns one (ok, status, milliseconds, size, kind, body and the headers); or an empty list if it cannot be read."
             "(%http-kept \"/tmp/.http-responses/1-000-GET.200.json\")")
+(%document! "%http-auth-fetch"
+            "internal"
+            "text environment-file environment id"
+            "In a task, ask for the token of an auth of Security.Auth in http-client.env.json, by its refresh token if one is kept, else by its Grant Type (Client Credentials or Password), and keep it in memory. Return (\"ok\"), (\"again\") if a refresh token was refused and dropped, or (\"error\" why)."
+            "(%http-auth-fetch \"GET {{$auth.token(\\\"api\\\")}}\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
+(%document! "%http-auth-forget"
+            "internal"
+            ""
+            "Forget every OAuth token kept in memory; return how many there were."
+            "(%http-auth-forget)")
 
 ;;; The mode.
 
@@ -152,12 +162,79 @@
 (define (%http-environment cx)
   (or (hash-try-get %http-environments-chosen (or (buffer-path cx) "")) ""))
 
-;; The request at a line, filled in; or #f, having said why not.
-(define (%http-request-at cx line)
+;; The id of the auth a failure asks to sign in to, or #f.
+(define %http-needs "needs sign-in: ")
+(define (%http-needed reason)
+  (define n (string-length %http-needs))
+  (and (> (string-length reason) n)
+       (equal? (substring reason 0 n) %http-needs)
+       (substring reason n (string-length reason))))
+
+;; The sign-in under way, as what to send once it ends; and the auth just signed in to,
+;; while the request is filled in again, so that it is not signed in to twice.
+(define %http-pending #f)
+(define %http-signing-in #f)
+
+;; The request at a line, filled in; or #f, having said why not. A request whose token is
+;; not there yet starts signing in, and after it ends then is done again: "send" the request,
+;; "all" of the file, or "curl" to copy it.
+(define (%http-request-at cx line then)
   (define found
     (%http-resolve (%http-text cx) line (%http-environment-file cx) (%http-environment cx)))
-  (cond [(equal? (car (car found)) "error") (message! cx (cadr (car found))) #f]
-        [else found]))
+  (define reason (if (equal? (car (car found)) "error") (cadr (car found)) #f))
+  (define id (and reason (%http-needed reason)))
+  (cond [(not reason) found]
+        [(not id) (message! cx reason) #f]
+        [(equal? id %http-signing-in)
+         (message! cx (string-append "Signed in to " id ", but no token came that can be used"))
+         #f]
+        [%http-pending #f]
+        [else
+         (%http-sign-in! cx (hash 'id id 'path (or (buffer-path cx) "") 'line line 'then then
+                                  'text (%http-text cx) 'file (%http-environment-file cx)
+                                  'environment (%http-environment cx)))
+         #f]))
+
+(define (%http-sign-in! cx then)
+  (define id (hash-ref then 'id))
+  (set! %http-pending then)
+  (message! cx (string-append "Signing in to " id " ..."))
+  (start-task! cx "http" "%http-signed-in"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "error" (to-string failure)))
+                  (%http-auth-fetch (hash-ref then 'text) (hash-ref then 'file)
+                                    (hash-ref then 'environment) id)))))
+
+(define-command "%http-signed-in" "http"
+  "Send the request that waited for a sign-in, once the sign-in has ended."
+  "M-x % h t t p - s i g n e d - i n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define then %http-pending)
+    (set! %http-pending #f)
+    (when (and then (pair? data))
+      (define id (hash-ref then 'id))
+      (cond
+        [(equal? (car data) "again") (%http-sign-in! cx then)]
+        [(not (equal? (car data) "ok")) (message! cx (cadr data))]
+        [(not (equal? (or (buffer-path cx) "") (hash-ref then 'path)))
+         (message! cx (string-append "Signed in to " id ": send the request again"))]
+        [else
+         (set! %http-signing-in id)
+         (define line (hash-ref then 'line))
+         (define after (hash-ref then 'then))
+         (cond [(equal? after "all") (%http-send-all! cx)]
+               [(equal? after "curl") (%http-copy-curl-at! cx line)]
+               [else (%http-send-line! cx line)])
+         (set! %http-signing-in #f)]))))
+
+(define-command "http-sign-out" "http"
+  "Forget the OAuth tokens of .http files, which are kept in memory only: the next request that uses one signs in again."
+  "M-x h t t p - s i g n - o u t RET"
+  (lambda (cx)
+    (define count (%http-auth-forget))
+    (message! cx (if (= count 0) "No token to forget" (string-append "Forgot " (number->string count) " token(s)")))))
 
 (define (%http-context cx request line)
   (define head (car request))
@@ -179,10 +256,11 @@
                                        (hash-ref context 'headers) (hash-ref context 'body) seconds
                                        (hash-ref context 'directory)))))))
 
-(define (%http-send-at! cx)
-  (define line (%http-line cx))
-  (define request (%http-request-at cx line))
+(define (%http-send-line! cx line)
+  (define request (%http-request-at cx line "send"))
   (when request (%http-start! cx (%http-context cx request line))))
+
+(define (%http-send-at! cx) (%http-send-line! cx (%http-line cx)))
 
 (define-command "http-send" "http"
   "Send the request the cursor is in, in an .http file, and show the response in a panel. The editor does not wait: the request is given up after http-timeout seconds. Only https URLs, and http to this machine, are asked."
@@ -192,16 +270,18 @@
 (define-command "http-send-all" "http"
   "Send every request of this .http file one after another, showing each response in the panel in turn; one that fails is shown and the others still go."
   "M-x h t t p - s e n d - a l l RET"
-  (lambda (cx)
-    (define lines (map (lambda (row) (string->number (list-ref row 5))) (%http-requests (%http-text cx))))
-    (define requests (map (lambda (line) (%http-request-at cx line)) lines))
-    (cond
-      [(null? lines) (message! cx "No request in this buffer")]
-      [(member #f requests) #f]
-      [else
-       (define contexts (map (lambda (request line) (%http-context cx request line)) requests lines))
-       (set! %http-queue (cdr contexts))
-       (%http-start! cx (car contexts))])))
+  (lambda (cx) (%http-send-all! cx)))
+
+(define (%http-send-all! cx)
+  (define lines (map (lambda (row) (string->number (list-ref row 5))) (%http-requests (%http-text cx))))
+  (define requests (map (lambda (line) (%http-request-at cx line "all")) lines))
+  (cond
+    [(null? lines) (message! cx "No request in this buffer")]
+    [(member #f requests) #f]
+    [else
+     (define contexts (map (lambda (request line) (%http-context cx request line)) requests lines))
+     (set! %http-queue (cdr contexts))
+     (%http-start! cx (car contexts))]))
 
 ;; The task has ended: data is the id, then ok, the status, milliseconds, size, kind, body and
 ;; the headers one after another; or the id, error and why.
@@ -560,10 +640,11 @@
 (define-command "http-copy-as-curl" "http"
   "Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it."
   "M-x h t t p - c o p y - a s - c u r l RET"
-  (lambda (cx)
-    (define line (%http-line cx))
-    (define request (%http-request-at cx line))
-    (when request (%http-copy-curl! cx (%http-context cx request line)))))
+  (lambda (cx) (%http-copy-curl-at! cx (%http-line cx))))
+
+(define (%http-copy-curl-at! cx line)
+  (define request (%http-request-at cx line "curl"))
+  (when request (%http-copy-curl! cx (%http-context cx request line))))
 
 (define-command "http-environment" "http"
   "Choose the environment of this .http file: one of those in the http-client.env.json beside it, or a .env.NAME file beside it, whose variables fill {{name}} (those of $shared and of .env are always there, and the .env files win over the JSON). Variables the file defines with @name = value win over the environment's."

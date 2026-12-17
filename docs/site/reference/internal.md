@@ -2137,6 +2137,34 @@ Example:
 (%hooked-but "file-opened-hook" "greet")
 ```
 
+## `%http-auth-fetch`
+
+```scheme
+(%http-auth-fetch text environment-file environment id)
+```
+
+In a task, ask for the token of an auth of Security.Auth in http-client.env.json, by its refresh token if one is kept, else by its Grant Type (Client Credentials or Password), and keep it in memory. Return ("ok"), ("again") if a refresh token was refused and dropped, or ("error" why).
+
+Example:
+
+```scheme
+(%http-auth-fetch "GET {{$auth.token(\"api\")}}" "/tmp/http-client.env.json" "dev" "api")
+```
+
+## `%http-auth-forget`
+
+```scheme
+(%http-auth-forget)
+```
+
+Forget every OAuth token kept in memory; return how many there were.
+
+Example:
+
+```scheme
+(%http-auth-forget)
+```
+
 ## `%http-create-environment`
 
 ```scheme

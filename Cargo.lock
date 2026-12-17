@@ -7634,12 +7634,14 @@ dependencies = [
 name = "vyne-script"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "board-core",
  "board-store",
  "board-sync",
  "keyring",
  "log",
  "notify",
+ "ring",
  "rustix",
  "serde_json",
  "spellbook",

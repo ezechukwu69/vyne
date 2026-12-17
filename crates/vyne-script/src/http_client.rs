@@ -16,6 +16,8 @@ use steel::steel_vm::register_fn::RegisterFn;
 
 use crate::http::{self, Options};
 
+mod auth;
+
 const METHODS: [&str; 8] = [
     "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE",
 ];
@@ -356,6 +358,9 @@ fn process_variable(words: &str) -> Option<&str> {
 struct Scope<'a> {
     file: &'a BTreeMap<String, String>,
     environment: &'a BTreeMap<String, String>,
+    /// The environment file and name whose `Security.Auth` a `$auth.token` names; none
+    /// where a token cannot be used, as in the settings of an auth.
+    auth: Option<(&'a str, &'a str)>,
 }
 
 impl Scope<'_> {
@@ -376,7 +381,15 @@ impl Scope<'_> {
             };
             out.push_str(&rest[..open]);
             let name = rest[open + 2..open + 2 + length].trim();
-            let value = if let Some(variable) = process_variable(name) {
+            let value = if let Some((id, id_token)) = auth::reference(name) {
+                let (path, environment) = self
+                    .auth
+                    .ok_or_else(|| format!("{{{{{name}}}}} cannot be used here"))?;
+                let token = auth::cached(&auth::key(path, environment, id), id_token)
+                    .ok_or_else(|| format!("{}{id}", auth::NEEDS_SIGN_IN))?;
+                secrets.insert(token.clone());
+                token
+            } else if let Some(variable) = process_variable(name) {
                 // shortcut: no `$processEnv %name` indirection; add it if someone asks.
                 let value = std::env::var(variable)
                     .map_err(|_| format!("the environment variable {variable} is not set"))?;
@@ -423,6 +436,7 @@ fn resolve(
     let scope = Scope {
         file: &file,
         environment: &environment,
+        auth: Some((environment_path, environment_name)),
     };
     let mut secrets = BTreeSet::new();
     let url = scope.fill(&request.url, &mut secrets, 0)?;
@@ -1221,6 +1235,8 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%http-history", history);
     engine.register_fn("%http-keep!", keep);
     engine.register_fn("%http-kept", kept);
+    engine.register_fn("%http-auth-fetch", auth::fetch);
+    engine.register_fn("%http-auth-forget", auth::forget);
 }
 
 /// As [`resolve`], with a failure as the one row `error` and the reason, which Scheme says
@@ -1421,6 +1437,26 @@ mod tests {
             body_bytes(&[], "{\"a\": 1}", &directory).unwrap(),
             b"{\"a\": 1}".to_vec()
         );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_variable_added_beside_an_auth_goes_in_the_section_and_the_auth_is_no_variable() {
+        let directory =
+            std::env::temp_dir().join(format!("vyne-http-auth-set-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let json = directory.join("http-client.env.json");
+        let auth = "{\n  \"dev\": {\n    \"Security\": {\n      \"Auth\": {\n        \"api\": {\"Type\": \"OAuth2\", \"Grant Type\": \"Client Credentials\"}\n      }\n    }\n  }\n}\n";
+        std::fs::write(&json, auth).unwrap();
+        let path = json.display().to_string();
+        let set = set_variable(path.clone(), "dev".into(), "host".into(), "h".into(), false);
+        assert_eq!(set, "done");
+        let written: Value =
+            serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+        assert_eq!(written["dev"]["host"], "h", "{written}");
+        assert_eq!(written["dev"]["Security"]["Auth"]["api"]["Type"], "OAuth2");
+        let variables = environment(&path, "dev").unwrap();
+        assert_eq!(variables.keys().collect::<Vec<_>>(), ["host"]);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

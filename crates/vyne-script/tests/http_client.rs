@@ -56,6 +56,28 @@ fn answer(mut stream: TcpStream) {
         ),
         "/head" => ("text/plain", head),
         "/echo" => ("text/plain", String::from_utf8_lossy(&sent).into_owned()),
+        "/token" => {
+            let form = String::from_utf8_lossy(&sent).into_owned();
+            let grant = form
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("grant_type="))
+                .unwrap_or("");
+            let client = format!("authorization: basic {}", basic("my id", "s%41"));
+            let body = match grant {
+                _ if !head.contains(&client.to_ascii_lowercase()) => String::new(),
+                "client_credentials" => token("access-client-0001"),
+                "refresh_token" if form.contains("refresh_token=refresh-0001") => {
+                    token("access-refresh-0002")
+                }
+                _ => String::new(),
+            };
+            if body.is_empty() {
+                let refused = "{\"error\":\"invalid_client\"}";
+                let _ = stream.write_all(format!("HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{refused}", refused.len()).as_bytes());
+                return;
+            }
+            ("application/json", body)
+        }
         "/slow" => {
             thread::sleep(Duration::from_secs(8));
             return;
@@ -67,6 +89,30 @@ fn answer(mut stream: TcpStream) {
         body.len()
     );
     let _ = stream.write_all(reply.as_bytes());
+}
+
+/// A client's id and secret as RFC 6749 sends them in Basic: each encoded, then together.
+fn basic(id: &str, secret: &str) -> String {
+    use base64::Engine as _;
+    let strict = |text: &str| -> String {
+        text.bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (byte as char).to_string()
+                }
+                _ => format!("%{byte:02X}"),
+            })
+            .collect()
+    };
+    let pair = format!("{}:{}", strict(id), strict(secret));
+    base64::engine::general_purpose::STANDARD.encode(pair)
+}
+
+/// A token answer that lasts a second, so that the next request refreshes it.
+fn token(access: &str) -> String {
+    format!(
+        "{{\"access_token\":\"{access}\",\"token_type\":\"Bearer\",\"expires_in\":1,\"refresh_token\":\"refresh-0001\"}}"
+    )
 }
 
 /// A server that has opened a file of requests in a folder of its own.
@@ -421,4 +467,39 @@ fn responses_are_kept_masked_beside_the_file_and_the_history_shows_and_compares_
     s.heard();
     s.run("C-c C-r r");
     assert!(s.heard().join(" ").contains("kept from before"));
+}
+
+#[test]
+fn a_request_with_an_oauth_token_signs_in_masks_it_and_refreshes_it_once_it_ends() {
+    let url = serve();
+    let (directory, mut s) = opened(
+        "http-oauth",
+        "GET {{host}}/head\nAuthorization: Bearer {{$auth.token(\"api\")}}\n",
+    );
+    let auth = format!(
+        "{{\"$shared\": {{\"host\": \"{url}\", \"Security\": {{\"Auth\": {{\"api\": {{\"Type\": \"OAuth2\", \"Grant Type\": \"Client Credentials\", \"Client ID\": \"my id\", \"Client Secret\": \"s%41\", \"Token URL\": \"{{{{host}}}}/token\"}}}}}}}}}}"
+    );
+    fs::write(directory.0.join("http-client.env.json"), auth).unwrap();
+    s.run("C-c C-c");
+    shown(&mut s);
+    let rows = panel_rows(&s).join("\n");
+    assert!(rows.contains("bearer ••••") && !rows.contains("access-client"), "{rows}");
+    s.run("C-c C-r");
+    s.run("v");
+    assert!(panel_rows(&s).join("\n").contains("bearer access-client-0001"));
+    // The token lasts a second; the next request refreshes it.
+    thread::sleep(Duration::from_millis(1100));
+    s.run("q");
+    s.heard();
+    s.run("C-c C-c");
+    until(&mut s, |s| {
+        let rows = panel_rows(s).join("\n");
+        rows.contains("bearer ••••")
+    });
+    s.run("C-c C-r");
+    s.run("v");
+    let rows = panel_rows(&s).join("\n");
+    assert!(rows.contains("bearer access-refresh-0002"), "{rows}");
+    s.run("M-x h t t p - s i g n - o u t RET");
+    assert!(s.heard().join(" ").contains("Forgot 1 token"));
 }
