@@ -1040,6 +1040,9 @@ command select-linked-names
 command select-matches-in-region
 command self-insert-command
 command server-changes-mode
+command session-forget
+command session-restore
+command session-save
 command set-mark-command
 command set-window-width
 command sgf-mode
@@ -2224,6 +2227,10 @@ function (select-window-beside! cx side)
 function (selections cx)
 function (send-to-process! cx buffer text echo)
 function (separator)
+function (session-forget! cx)
+function (session-kept? cx)
+function (session-restore! cx)
+function (session-save! cx)
 function (set-bookmark! cx name . list position)
 function (set-buffer-read-only! cx on)
 function (set-buffer-state-of! cx id read-only major)
@@ -2992,6 +2999,7 @@ setting scroll-margin integer
 setting scrollbar boolean
 setting self-insert boolean
 setting semantic-highlighting boolean
+setting session-restore string
 setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean

@@ -427,7 +427,7 @@ See [the start screen](start-screen.md). The digit keys and `q` work only in it.
 | `start-screen-close` | `q` | Close the start screen. |
 | `start-mode` |  | Show this buffer as the start screen. |
 | `start-screen-at-start` |  | Show the start screen, if the setting start-screen is on and nothing is being edited. The window and the terminal run it when they are started with no file. |
-| `start-activate` |  | Do what the button or the link of the start screen under the cursor says: open the Board window, ask for a file or a project, start an agent, or open a recent project or its board. |
+| `start-activate` |  | Do what the button or the link of the start screen under the cursor says: restore the last session, open the Board window, ask for a file or a project, start an agent, or open a recent project or its board. |
 | `start-project-1` | `1` | Open recent project number 1 of the start screen. |
 | `start-project-2` | `2` | Open recent project number 2 of the start screen. |
 | `start-project-3` | `3` | Open recent project number 3 of the start screen. |
@@ -1021,6 +1021,9 @@ list that `C-x r l` shows.
 | `workspace-close` | `C-x t 0` | Do away with this workspace and go to its neighbour. Its buffers stay open. |
 | `workspace-move-buffer` | `C-x t M` | Move the buffer the window shows to another workspace, which may be a new one. |
 | `workspace-for-project` | `C-x t P` | Go to the workspace of the current project, making one if it has none, and then open one of its files. |
+| `session-save` | `C-x t S` | Keep the workspaces, with their windows, files, cursors and tabs, as the session to restore, now. Vyne keeps them as it stops and after you pause; this does it at once. |
+| `session-restore` | `C-x t R` | Bring back the session of the last run: its workspaces, windows, files, cursors and tabs. What this window shows stays in front. |
+| `session-forget` | `C-x t F` | Forget the session of the last run, so that the start screen does not offer it. |
 | `toggle-workspace-line` |  | Hide the bar of workspaces, or show it again once there are two or more. The setting workspace-line says which as Vyne starts. |
 
 ## Language servers

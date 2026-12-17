@@ -18,6 +18,10 @@ pub const WORKSPACES: usize = 64;
 /// The setting that says whether workspaces are kept between runs.
 pub const SAVE_WORKSPACES_SETTING: &str = "save-workspaces";
 
+/// The setting that says whether the session of an earlier run is brought back: `ask`,
+/// `always` or `never`.
+pub const SESSION_RESTORE_SETTING: &str = "session-restore";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WorkspaceId(pub u64);
 
@@ -85,9 +89,30 @@ pub struct StoredWorkspace {
     pub current: bool,
 }
 
+impl StoredWorkspace {
+    /// Whether it holds a file to open again.
+    #[must_use]
+    pub fn has_files(&self) -> bool {
+        let named =
+            |shown: &Shown| matches!(shown, Shown::File(path) if !path.as_os_str().is_empty());
+        let panes = self.windows.iter().flat_map(|windows| &windows.panes);
+        !self.files.is_empty()
+            || panes
+                .flat_map(|pane| std::iter::once(&pane.buffer).chain(&pane.tabs))
+                .any(named)
+    }
+}
+
 /// Something a command does about workspaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkspaceAction {
+    /// Bring back the session of an earlier run that is kept: its workspaces, windows
+    /// and files. What the window shows now stays in front.
+    RestoreSession,
+    /// Forget the session of an earlier run, so that it is not offered again.
+    ForgetSession,
+    /// Keep the workspaces as they are now as the session, at once.
+    SaveSession,
     /// Make a workspace after the one the session is on, showing what its window
     /// does, and go to it.
     New {
@@ -577,6 +602,22 @@ impl Editor {
         };
         let count = self.workspaces.len();
         let refused = match action {
+            WorkspaceAction::RestoreSession => self.restore_session(session, effects),
+            WorkspaceAction::ForgetSession => {
+                let kept = !std::mem::take(&mut self.previous_session).is_empty();
+                let said = if kept {
+                    "Forgot the last session"
+                } else {
+                    "No earlier session to forget"
+                };
+                Some(said.to_owned())
+            }
+            WorkspaceAction::SaveSession => {
+                // What is kept now is the session, which the earlier one gives way to.
+                self.previous_session.clear();
+                effects.push(Effect::KeepWorkspaces);
+                None
+            }
             WorkspaceAction::New { name, directory } => {
                 let directory = directory.map(PathBuf::from);
                 match self.add_workspace(at + 1, name.as_deref(), directory) {
@@ -763,6 +804,24 @@ impl Editor {
         if !self.keeps_workspaces() {
             return None;
         }
+        let stored = self.workspaces_now();
+        // A session not yet brought back is not written over by one with nothing in it.
+        if !self.previous_session.is_empty() && !stored.iter().any(StoredWorkspace::has_files) {
+            return None;
+        }
+        Some(stored)
+    }
+
+    /// Whether an earlier session is to be restored as the server starts, not asked
+    /// for. An editor with no script runtime has no setting and restores.
+    fn restores_at_start(&self) -> bool {
+        match self.style.setting(SESSION_RESTORE_SETTING) {
+            Some(Setting::Text(how)) => how == "always",
+            _ => true,
+        }
+    }
+
+    fn workspaces_now(&self) -> Vec<StoredWorkspace> {
         let file = |shown: &Shown| match shown {
             Shown::File(path) => Some(Shown::File(path.clone())),
             Shown::Open(id) => {
@@ -799,7 +858,7 @@ impl Editor {
                 current: space.id == self.last_workspace,
             }
         });
-        Some(stored.collect())
+        stored.collect()
     }
 
     /// Takes in the workspaces of an earlier run, before any session has begun, and
@@ -810,6 +869,13 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) {
         if stored.is_empty() || !self.sessions.is_empty() || !self.keeps_workspaces() {
+            return;
+        }
+        if !self.restores_at_start() {
+            // Kept for the command, if it has a file to bring back.
+            if stored.iter().any(StoredWorkspace::has_files) {
+                self.previous_session = stored;
+            }
             return;
         }
         self.workspaces.clear();
@@ -837,8 +903,14 @@ impl Editor {
             self.workspaces[at].members = old.files.into_iter().map(Shown::File).collect();
             self.workspaces[at].windows = windows;
         }
+        self.read_wanted(wanted, effects);
+    }
+
+    /// Asks for the files that are not open.
+    fn read_wanted(&mut self, wanted: Vec<PathBuf>, effects: &mut Vec<Effect>) {
         for path in wanted {
-            if self.buffer_of(&path).is_some() {
+            if self.buffer_of(&path).is_some() || self.reads.values().any(|read| read.path == path)
+            {
                 continue;
             }
             self.next_request += 1;
@@ -852,5 +924,75 @@ impl Editor {
             self.restoring.push(request);
             effects.push(Effect::ReadFile { request, path });
         }
+    }
+
+    /// Brings back the session of an earlier run into the workspaces there are: one of
+    /// a name that is there has its windows and files, the others are made. The
+    /// session goes to the workspace that was current, with what its window showed
+    /// before still in front.
+    fn restore_session(&mut self, session: SessionId, effects: &mut Vec<Effect>) -> Option<String> {
+        if self.previous_session.is_empty() {
+            return Some("There is no earlier session to restore".to_owned());
+        }
+        let stored = std::mem::take(&mut self.previous_session);
+        let front = self.sessions.get(&session).map(|state| state.window.buffer);
+        let front = front.filter(|id| self.buffers.get(id).is_some_and(|open| open.path.is_some()));
+        self.leave_workspace(session);
+        let mut wanted: Vec<PathBuf> = Vec::new();
+        let (mut current, mut first) = (None, None);
+        for old in stored {
+            let found = self.workspace_named(&old.name);
+            let Some(id) = found.or_else(|| {
+                let at = self.workspaces.len();
+                self.add_workspace(at, Some(&old.name), old.directory.clone())
+            }) else {
+                break;
+            };
+            first = first.or(Some(id));
+            if old.current {
+                current = Some(id);
+            }
+            let Some(at) = self.workspace_at(id) else {
+                continue;
+            };
+            let windows = old.windows.filter(sound);
+            let shown = windows.iter().flat_map(|windows| &windows.panes);
+            let shown = shown.flat_map(|pane| std::iter::once(&pane.buffer).chain(&pane.tabs));
+            let shown = shown.filter_map(|shown| match shown {
+                Shown::File(path) => Some(path),
+                Shown::Open(_) => None,
+            });
+            for path in old.files.iter().chain(shown) {
+                if path.is_absolute() && !wanted.contains(path) {
+                    wanted.push(path.clone());
+                }
+            }
+            for path in old.files {
+                let member = Shown::File(path);
+                let there = self.workspaces[at]
+                    .members
+                    .iter()
+                    .any(|one| self.resolve(one) == self.resolve(&member));
+                if !there {
+                    self.workspaces[at].members.push(member);
+                }
+            }
+            if windows.is_some() {
+                self.workspaces[at].windows = windows;
+            }
+        }
+        self.read_wanted(wanted, effects);
+        let Some(target) = current.or(first) else {
+            return Some("The earlier session had nothing to restore".to_owned());
+        };
+        self.enter_workspace(session, target, effects);
+        // What was being looked at stays in front, in the window with the focus.
+        if let Some(front) = front {
+            let window = self.sessions.get(&session).map(|state| state.window.id);
+            if let Some(window) = window {
+                self.in_window(session, window, |editor| editor.put(session, front));
+            }
+        }
+        Some("Restored the last session".to_owned())
     }
 }

@@ -200,6 +200,7 @@ This changes every window of the server.
 | `diagnostic-info-sign` | `"●"` | The symbol beside a line with a note |
 | `diagnostic-hint-sign` | `"·"` | The symbol beside a line with a hint |
 | `save-workspaces` | `#t` | Whether [workspaces](workspaces.md#between-runs), with their windows and files, are there again the next time Vyne runs |
+| `session-restore` | `'ask` | Whether [the last session](sessions.md) is offered on the start screen (`'ask`), brought back as Vyne starts (`'always`) or only by `session-restore` (`'never`) |
 | `clipboard` | `#t` | Whether killing and yanking [reach the system's clipboard](killing.md#the-systems-clipboard) |
 
 Colours and the other sizes are in [themes and settings](themes.md).

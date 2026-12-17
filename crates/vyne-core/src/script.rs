@@ -105,6 +105,8 @@ pub struct ScriptCall {
     pub locals: Vec<(String, Setting)>,
     /// The workspaces, in order.
     pub workspaces: Vec<WorkspaceState>,
+    /// Whether a session of an earlier run is kept to be restored.
+    pub session_kept: bool,
     /// The folder the session's client was started in.
     pub folder: Option<PathBuf>,
     /// What language servers say of the buffer, in the order of its text.

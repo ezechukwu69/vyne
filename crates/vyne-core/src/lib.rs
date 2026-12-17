@@ -81,7 +81,7 @@ pub use editor::{
 pub use editor::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 pub use editor::{COMPLETION_KEYS, Completions};
 pub use editor::{
-    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
     Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
 };
 pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};

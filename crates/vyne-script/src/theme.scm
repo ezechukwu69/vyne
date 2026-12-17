@@ -341,6 +341,7 @@
 (define-setting 'diagnostic-info-sign "●")
 (define-setting 'diagnostic-hint-sign "·")
 (define-setting 'save-workspaces #t)
+(define-setting 'session-restore 'ask)
 ;; Whether killing, copying and yanking reach the system's clipboard.
 (define-setting 'clipboard #t)
 (define-setting 'spacing 4)
@@ -844,6 +845,8 @@
                    "The characters beside letters and digits that the words offered as completions are made of.")
 (document-setting! 'save-workspaces
                    "Whether workspaces, with their windows and files, are there again the next time Vyne runs.")
+(document-setting! 'session-restore
+                   "Whether the session of the last run, with its workspaces, windows and files, is brought back when Vyne starts: ask offers it on the start screen, always brings it back at once, never leaves it to session-restore.")
 (document-setting! 'directory-view
                    "What opening a directory shows: dired, a listing, or explorer, a tree in a panel.")
 (document-setting! 'explorer-follow

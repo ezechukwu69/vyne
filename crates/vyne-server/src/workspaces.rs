@@ -276,4 +276,64 @@ mod tests {
         assert!(read(&file).is_err());
         fs::remove_dir_all(&directory).unwrap();
     }
+
+    #[test]
+    fn a_write_that_fails_leaves_the_file_whole_and_nothing_beside_it() {
+        let directory = env::temp_dir().join(format!("vyne-wa-{}", process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let file = directory.join("workspaces.json");
+        let space = |name: &str| StoredWorkspace {
+            name: name.to_owned(),
+            directory: None,
+            files: Vec::new(),
+            windows: None,
+            current: true,
+        };
+        write(&file, &[space("first")]).unwrap();
+        let first = fs::read_to_string(&file).unwrap();
+        // Written over, it is whole at once: the new text or the old, never part.
+        write(&file, &[space("second")]).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("second"));
+        // A place that cannot be renamed over fails, and what was written first goes.
+        let blocked = directory.join("blocked");
+        fs::create_dir_all(blocked.join("inside")).unwrap();
+        assert!(write(&blocked, &[space("third")]).is_err());
+        let mut names: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["blocked", "workspaces.json"]);
+        assert_ne!(fs::read_to_string(&file).unwrap(), first);
+        assert!(read(&file).unwrap()[0].name == "second");
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_session_with_no_file_in_it_has_nothing_to_bring_back() {
+        let empty = StoredWorkspace {
+            name: "main".to_owned(),
+            directory: None,
+            files: Vec::new(),
+            windows: Some(Windows {
+                layout: Layout::Window(WindowId(0)),
+                panes: vec![Pane {
+                    buffer: Shown::File(PathBuf::new()),
+                    line: 0,
+                    column: 0,
+                    top: 0,
+                    tabs: Vec::new(),
+                }],
+                focused: 0,
+            }),
+            current: true,
+        };
+        assert!(!empty.has_files());
+        let mut shown = empty.clone();
+        shown.windows.as_mut().unwrap().panes[0].tabs = vec![Shown::File("/a".into())];
+        assert!(shown.has_files());
+        let mut named = empty;
+        named.files = vec!["/a".into()];
+        assert!(named.has_files());
+    }
 }

@@ -79,6 +79,9 @@
 (set-setting! 'save-history #f)
 ;; Whether workspaces, their windows and files, are there again the next time
 (set-setting! 'save-workspaces #t)
+;; Whether that session is brought back as Vyne starts: ask (the start screen offers it),
+;; always or never
+(set-setting! 'session-restore 'ask)
 
 ;; Whether language servers run for the files they serve. A server runs with your
 ;; permissions and may run a project's own code.

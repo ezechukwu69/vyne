@@ -23,5 +23,6 @@ mod remote;
 mod scaled;
 mod server;
 mod testing;
+mod session;
 mod windows;
 mod write_file;

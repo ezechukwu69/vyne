@@ -40,6 +40,11 @@
   (define size (string-length path))
   (if (<= size most) path (string-append "…" (substring path (- size (- most 1)) size))))
 
+;; The session of the last run is offered while the setting session-restore is ask and one is
+;; kept (workspaces.scm). Its tile comes first, so that RET takes it.
+(define (%start-restore? cx)
+  (and (session-kept? cx) (member (setting 'session-restore) (list 'ask "ask")) #t))
+
 ;; The Board is off while it is under review (the `board` feature of vyne-cli): without it
 ;; nothing of it is shown or bound here.
 (define %board? (board-available?))
@@ -92,7 +97,10 @@
              (separator))
      (framed (list 'border 'none 'width %start-width)
              (apply column (cons (list 'gap 1)
-                     (append (if %board? (list (%start-tile "▦" "board" "accent" "Open Board" "board" "C-c v")) (list))
+                     (append (if (hash-ref state 'restore)
+                                 (list (%start-tile "▢" "buffer" "success" "Restore last session" "restore" "C-x t R"))
+                                 (list))
+                             (if %board? (list (%start-tile "▦" "board" "accent" "Open Board" "board" "C-c v")) (list))
                              (list (%start-tile "▤" "file" "link" "Open file" "file" "C-x C-f")
                                    (%start-tile "▭" "directory" "warning" "Open project" "choose" "C-x p p")
                                    (%start-tile "◉" "agent" "accent" "Start an agent" "agent" "C-c a s"))))))
@@ -109,17 +117,17 @@
        (set-setting! 'start-screen on)
        (hash-insert state 'show on)]
       [else state]))
-  (hash 'projects (list) 'show #t))
+  (hash 'projects (list) 'show #t 'restore #f))
 
-(define (%start-state)
-  (hash 'projects (%start-recent) 'show (setting 'start-screen)))
+(define (%start-state cx)
+  (hash 'projects (%start-recent) 'show (setting 'start-screen) 'restore (%start-restore? cx)))
 
 (define-command "start-screen" "start"
   "Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board."
   "C-c s"
   (lambda (cx)
     (ui-open! cx "start-screen" %start-surface)
-    (ui-set-state! cx %start-surface (%start-state))))
+    (ui-set-state! cx %start-surface (%start-state cx))))
 
 (define-command "start-screen-close" "start"
   "Close the start screen."
@@ -136,12 +144,13 @@
 ;; A tile or a row, by what a click or RET on it says: a tile's name, or "project:" or
 ;; "board:" and a root.
 (define-command "start-activate" "start"
-  "Do what the button or the link of the start screen under the cursor says: open the Board window, ask for a file or a project, start an agent, or open a recent project or its board."
+  "Do what the button or the link of the start screen under the cursor says: restore the last session, open the Board window, ask for a file or a project, start an agent, or open a recent project or its board."
   "M-x s t a r t - a c t i v a t e RET"
   (lambda (cx)
     (define data (command-data cx))
     (define key (if (and (pair? data) (pair? (cdr data))) (list-ref data 1) ""))
     (cond
+      [(equal? key "restore") (ui-close! cx %start-surface) (session-restore! cx)]
       [(equal? key "board") (run-command! cx "board-goals")]
       [(equal? key "file") (run-command! cx "find-file")]
       [(equal? key "choose") (run-command! cx "project-switch-project")]

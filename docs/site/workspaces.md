@@ -63,7 +63,8 @@ to leave it had it.
 
 ## Between runs
 
-Workspaces, with their windows and files, are there again the next time Vyne runs. A
+Workspaces, with their windows and files, are kept for the next time Vyne runs, and
+`session-restore` (or the start screen) brings them back: see [sessions](sessions.md). A
 file that has gone is left out. Buffers with no file, such as `*scratch*`, and unsaved
 changes are not part of this: [recovery](buffers.md) looks after unsaved text.
 

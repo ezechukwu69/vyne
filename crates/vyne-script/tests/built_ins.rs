@@ -345,6 +345,10 @@ fn run_example(command: &Command) {
             "There is no other window to move the tab to",
             // And in the only workspace.
             "This is the only workspace",
+            // The session commands, where no earlier run left one.
+            "There is no earlier session to restore",
+            "No earlier session to forget",
+            "Session saved",
             // Nothing has been compiled, and the buffer is not the output of it.
             "Nothing has been compiled yet",
             "No process is running in *compilation*",

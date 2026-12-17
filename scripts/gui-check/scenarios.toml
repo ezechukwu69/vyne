@@ -722,6 +722,20 @@ fixture = "nofile"
 keys = "wait:2000 down ctrl-n ctrl-n wait:400"
 
 [[scenario]]
+name = "start-screen-restore"
+design = "BoardStart.dc.html"
+about = "The start screen when the last run left a session: Restore last session is the first action, with its key, and has the keyboard"
+appearances = ["dark", "light"]
+fixture = "session-kept"
+keys = "wait:2000 wait:400"
+
+[[scenario]]
+name = "session-restored"
+about = "RET on Restore last session: the workspaces, split windows, files and cursors of the last run are back, and the bar lists both workspaces"
+fixture = "session-kept"
+keys = "wait:2000 enter wait:1500"
+
+[[scenario]]
 name = "tabs"
 about = "A window's tab line: one tab with unsaved changes, and the explorer's preview tab in italics"
 fixture = "project"
@@ -972,6 +986,14 @@ name = "tui-start-screen"
 kind = "tui"
 about = "TUI: the start screen, where a mark stands for each icon"
 fixture = "nofile"
+size = "30x100"
+keys = "wait:500"
+
+[[scenario]]
+name = "tui-start-screen-restore"
+kind = "tui"
+about = "TUI: the start screen with Restore last session first"
+fixture = "session-kept"
 size = "30x100"
 keys = "wait:500"
 
