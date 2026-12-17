@@ -3546,36 +3546,48 @@ terminal.
 - [x] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
       pause, stop (which asks first), restart and adopt. Done 2026-12-17: tables whose rows a
       task refreshes every 5 s; `D` drops a goal after asking, `x` dismisses an ended run
-- [ ] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
+- [x] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
       like; with `C-u`, in another window) and can be split, switched to with `C-x b` and killed
       like any buffer. `vyne board` and `vyne://board` links open the buffer in the running
       editor's main window, starting it first if it is not running. There is no launcher entry of
-      its own: the owner had it removed on 2026-12-17
-- [ ] The keyboard always works (S), asked for by the owner on 2026-12-02 and again on
+      its own: the owner had it removed on 2026-12-17. Done 2026-12-17: the server keeps what a
+      link asks for, with its goal's project found among the goals, and runs `board-open-link`
+      in a session that has a window, or has the window process open a window that runs it;
+      `vyne board` starts the window when none runs. The start screen's tile and `board` rows
+      show the goals. Untried by hand, and on Linux
+- [x] The keyboard always works (S), asked for by the owner on 2026-12-02 and again on
       2026-12-17. Every element can be reached and used from the keyboard at any time, with
       visible focus that is never lost, no modal dialogs, `C-g` always cancelling, and live
       updates that never take focus. The global keys stay available, and every key is shown as a
-      keycap and listed by which-key
+      keycap and listed by which-key. Done 2026-12-17: every key is bound in the screens' modes
+      and shown as keycaps; refreshes come from tasks, whose commands the editor keeps from
+      taking the window; stopping, dropping and killing ask in the minibuffer, where `C-g`
+      cancels
 - [x] A keyboard-only test of every screen (S), in the window and the terminal client, with no
       pointer events: make a goal, approve its plan, move through the graph, message the master
       and a worker, accept, send back, pause and stop. Done 2026-12-17:
       `crates/vyne-script/tests/board.rs` drives the editor, which both clients draw, by keys
       alone against an engine of its own (CI's board row runs it). Goals' buffers are
       `*NAME · goal*`, not `*goal: NAME*`, as a mode is matched by a buffer name's ending
-- [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
+- [x] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
       of the goal you are in (S). With the tray gone (2026-12-17), this chip is where running
-      agents are counted
-- [ ] Notifications (S), asked for by the owner on 2026-12-17: a desktop notification when the
+      agents are counted. Done 2026-12-17: the server's watcher reads the goals every 2 s into
+      a count the `board` status segment draws; `C-c b m` asks for a goal outside one
+- [x] Notifications (S), asked for by the owner on 2026-12-17: a desktop notification when the
       master or a worker needs you, for a question, a blocked node and a finished goal. Its
       action opens the goal's buffer through a `vyne://board/...` link. They replace the Needs
       You notifications that went with `board-ui`, follow a setting that turns them off, and
-      never take focus
+      never take focus. Done 2026-12-17: the same watcher tells of a goal with more waiting for
+      you (a question, a blocked node or one to review) and of a goal done, not of what was
+      there when it started; `M-x board-notifications` sets the board's `notify` setting.
+      macOS only (`mac-notification-sys`, as before); other systems have the chip alone
 
 **Done when:** the screens are built as designed, as buffers in the editor's own window and with
 no window of their own, they pass the keyboard-only test in the window and the terminal, and the
-owner has seen them.
+owner has seen them. *(2026-12-17: built, and the keyboard-only test passes; waiting for the
+owner to see them.)*
 
 ### M57 — Board graph 7: cut over
 

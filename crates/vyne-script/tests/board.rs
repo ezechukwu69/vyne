@@ -387,4 +387,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         ["goal session-restore has no master running to message"],
         "the refusal, said plainly"
     );
+
+    // M-x board-notifications turns the desktop notifications off.
+    s.run("M-x");
+    answer(&mut s, "board-notifications");
+    answer(&mut s, "Off");
+    until(&mut s, |_| {
+        engine.call("board.settings", json!({})).unwrap()["notify"] == "false"
+    });
 }

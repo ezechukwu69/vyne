@@ -1257,7 +1257,25 @@
       [(not %board?) (message! cx "The Board is off in this build")]
       [(and link (not (equal? (car link) "")) (not (equal? (cadr link) "")))
        (%board-goal-open! cx (car link) (cadr link) #f)]
+      [(and link (not (equal? (cadr link) "")))
+       (message! cx (string-append "No goal " (cadr link) " on the board"))
+       (run-command! cx "board-goals")]
       [else (run-command! cx "board-goals")])))
+
+;; The desktop notifications the server shows when an agent needs you or a goal is done
+;; (vyne-server's board.rs), kept in the board's own settings.
+(define-command "board-notifications" "board"
+  "Turn the board's desktop notifications on or off: one when an agent needs you, and one when a goal is done. They never take the keyboard."
+  "M-x b o a r d - n o t i f i c a t i o n s RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [chosen
+       (%board-act! cx "board.set_setting"
+                    (hash "key" "notify" "value" (if (equal? chosen "On") "true" "false"))
+                    (string-append "Board notifications are " (string-downcase chosen)))]
+      [else (prompt! cx "Board notifications: " "board-notifications" (list "On" "Off"))])))
 
 (when %board?
   (bind-key "C-c b t" "board-goals")

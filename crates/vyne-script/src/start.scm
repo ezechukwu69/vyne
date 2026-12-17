@@ -1,8 +1,8 @@
 ;; The start screen (M35): what Vyne shows when it opens with no file. Four tiles (Open
 ;; Board, open a file, open a project, start an agent) over the projects Vyne knows,
 ;; each of which opens as a project or as its board. A surface of ui.scm, so the window
-;; and the terminal draw it alike; Rust keeps the list of projects (projects.scm) and
-;; asks the window process for the Board window (board-open!). See
+;; and the terminal draw it alike; Rust keeps the list of projects (projects.scm), and the
+;; board is the buffer of its goals (board.scm). See
 ;; docs/features/start-screen.md.
 
 (define %start-surface "*start*")
@@ -129,8 +129,9 @@
 (define (%start-open-project cx root)
   (open-file! cx root))
 
+;; A project's board is the list of goals (board.scm), every project's.
 (define (%start-open-board cx root)
-  (board-open! cx root))
+  (run-command! cx "board-goals"))
 
 ;; A tile or a row, by what a click or RET on it says: a tile's name, or "project:" or
 ;; "board:" and a root.
@@ -141,7 +142,7 @@
     (define data (command-data cx))
     (define key (if (and (pair? data) (pair? (cdr data))) (list-ref data 1) ""))
     (cond
-      [(equal? key "board") (board-open! cx "")]
+      [(equal? key "board") (run-command! cx "board-goals")]
       [(equal? key "file") (run-command! cx "find-file")]
       [(equal? key "choose") (run-command! cx "project-switch-project")]
       [(equal? key "agent") (run-command! cx "agent-start")]
@@ -159,9 +160,9 @@
 (define (%board-off cx) (message! cx "The Board is off in this build"))
 
 (define-command "board-open" "start"
-  "Ask for the Vyne Board, the same as running vyne board: its window has been removed, so for now this says so."
+  "Show the board's goals, the same as running vyne board: C-c b t does too."
   "M-x b o a r d - o p e n RET"
-  (lambda (cx) (if %board? (board-open! cx "") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 (for-each
  (lambda (n)

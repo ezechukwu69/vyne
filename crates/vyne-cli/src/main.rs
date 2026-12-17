@@ -38,7 +38,6 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne --version | --help";
 
 /// What a Board command says in a build without the Board.
-#[cfg(not(feature = "board"))]
 const BOARD_OFF: &str =
     "the Board is off in this build while it is under review: build with `--features board`";
 
@@ -379,11 +378,49 @@ fn is_subcommand(first: Option<&str>) -> bool {
         )
 }
 
-/// `vyne board` and `vyne://board` links. The Board window is gone (2026-12-17); M56 has them
-/// open the board's buffers in the running editor.
-fn board(_: Option<PathBuf>, _: Option<String>, _: Option<String>) -> Result<(), Failure> {
+/// `vyne board [PROJECT [GOAL]]` and `vyne://board` links: the board's buffers (M56) in the
+/// running editor's window, or in a window started for them when none runs.
+fn board(
+    socket: Option<PathBuf>,
+    project: Option<String>,
+    goal: Option<String>,
+) -> Result<(), Failure> {
+    if !cfg!(feature = "board") {
+        return Err(BOARD_OFF.to_owned().into());
+    }
+    let socket = std::path::absolute(socket.unwrap_or_else(default_socket))
+        .map_err(|error| format!("bad socket path: {error}"))?;
+    let ask = || {
+        let kind = vyne_protocol::WindowKind::Board {
+            project: project.clone(),
+            card: goal.clone(),
+        };
+        vyne_server::request_window(&socket, None, None, kind)
+    };
+    if ask() {
+        return Ok(());
+    }
+    // No window runs: this program starts one, which is asked again once it is up.
+    if cfg!(feature = "gui") {
+        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        std::process::Command::new(program)
+            .arg("--socket")
+            .arg(&socket)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| format!("cannot start the window: {error}"))?;
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(250));
+            if ask() {
+                return Ok(());
+            }
+        }
+        return Err("the window did not start in 15 seconds".to_owned().into());
+    }
     Err(
-        "the Board window has been removed: the board comes back as buffers in the editor (M56)"
+        "no window is running, and this build has no window: built without `gui`"
             .to_owned()
             .into(),
     )

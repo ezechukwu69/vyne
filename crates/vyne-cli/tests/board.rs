@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use vyne_protocol::{Attach, Capabilities, Client, Request};
+use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, WindowKind};
 
 const VYNE: &str = env!("CARGO_BIN_EXE_vyne");
 
@@ -148,11 +148,18 @@ fn a_second_server_is_not_started_and_the_first_engine_stays() {
 }
 
 #[test]
-fn vyne_board_says_the_board_window_is_gone() {
+fn vyne_board_asks_the_window_process_to_show_the_board() {
     let place = Place::new("hand");
     let server = place.server(&[]);
     place.ready();
     let socket = place.socket();
+    // A window process, which a test cannot draw, so that no window is started.
+    let declared = Capabilities {
+        open_windows: true,
+        ..Capabilities::default()
+    };
+    let stream = vyne_server::connect(&socket).unwrap();
+    let mut windows = Client::greet(stream, Attach::New, declared).unwrap();
     let asked = place
         .vyne(&[
             "board",
@@ -164,9 +171,28 @@ fn vyne_board_says_the_board_window_is_gone() {
         .stderr(std::process::Stdio::piped())
         .output()
         .unwrap();
-    assert!(!asked.status.success());
-    let said = String::from_utf8_lossy(&asked.stderr);
-    assert!(said.contains("Board window has been removed"), "{said}");
+    assert!(
+        asked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&asked.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Ok(ServerMessage::OpenWindow { kind, .. }) = windows.receive(WAIT) {
+            assert_eq!(
+                kind,
+                WindowKind::Board {
+                    project: Some("p1".to_owned()),
+                    card: None
+                }
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the window process was not asked"
+        );
+    }
     // Asking started no other engine.
     assert_eq!(place.ready(), server.0.id());
 }

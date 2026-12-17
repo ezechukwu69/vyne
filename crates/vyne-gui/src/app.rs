@@ -225,17 +225,20 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
                 open(cx, connection, incoming, None, socket);
             })
         }
-        WindowKind::Board { .. } => Err(BOARD_GONE.to_owned()),
+        // The server kept what the link asked for; the window's first command shows it.
+        WindowKind::Board { .. } => {
+            connect(&socket, None, None).map(|(mut connection, incoming)| {
+                connection.send(Request::Command {
+                    name: "board-open-link".to_owned(),
+                });
+                open(cx, connection, incoming, None, socket);
+            })
+        }
     };
     if let Err(why) = opened {
         eprintln!("vyne: cannot open a window: {why}");
     }
 }
-
-/// The old Board window is gone (2026-12-17); the board comes back as buffers in the editor's
-/// own window (M56), which `vyne board` and `vyne://board` links will then open.
-const BOARD_GONE: &str =
-    "the Board window has been removed: the board comes back as buffers in the editor (M56)";
 
 struct Editor {
     /// The number of the window's session.

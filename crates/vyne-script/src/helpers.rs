@@ -1121,7 +1121,7 @@ helpers! {
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
     Context::open_board => "board-open!", "session", "cx project",
-        "Ask for the Vyne Board, on the project whose id is given or, with \"\", on none in particular, when the command returns. The Board window has been removed and the board comes back as buffers in the editor, so for now there is a message saying so.",
+        "Show the board's goals, when the command returns, as C-c b t does. The project, whose id is given or \"\" for none in particular, is kept for a link's sake: every project's goals are shown.",
         "(board-open! cx \"\")";
     Context::dock_board => "board-dock!", "session", "cx panel",
         "The Board's docked panels have been removed with the old Board: panel is \"board\", \"needs-you\", \"knowledge\", \"deliverables\" or \"settings\", and the call fails saying the board comes back as buffers in the editor.",

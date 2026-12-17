@@ -69,7 +69,7 @@ jobs:
           - { name: server, os: macos-latest, crates: "-p vyne-server -p vyne-acp" }
           - { name: clients, os: ubuntu-latest, crates: "-p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client" }
           - { name: clients, os: macos-latest, crates: "-p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client" }
-          - { name: board, os: ubuntu-latest, also: "-p vyne-script --features board --test all board::", crates: "-p board-core -p board-exec -p board-git -p board-integrations -p board-ipc -p board-mcp -p board-orchestrator -p board-store -p board-sync" }
+          - { name: board, os: ubuntu-latest, also: "-p vyne-script --features board --test all -- board:: start::", crates: "-p board-core -p board-exec -p board-git -p board-integrations -p board-ipc -p board-mcp -p board-orchestrator -p board-store -p board-sync" }
           # Everything not named above, so that a new crate is tested without being listed;
           # on macOS the board's crates too.
           - name: rest

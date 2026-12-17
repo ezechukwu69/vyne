@@ -61,7 +61,7 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
         }
     }
 
-    // A Board window is asked for the same way.
+    // The board, with no session of a window to show it in, is asked of the window process.
     let board = WindowKind::Board {
         project: Some("p1".to_owned()),
         card: Some("7".to_owned()),

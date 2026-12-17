@@ -3,6 +3,7 @@
 //! as Scheme data. The server sets the call; a test sets one over an engine of its own.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde_json::{Map, Number, Value};
@@ -16,7 +17,7 @@ static SUMMARY: Mutex<[i64; 3]> = Mutex::new([0; 3]);
 /// The goal a `vyne://board` link or `vyne board` asked for, until `board-open-link` takes it.
 static LINK: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-/// Sets the mode line's count, which the server reads on its beat.
+/// Sets the mode line's count, which the server's watcher keeps (`vyne-server`'s board.rs).
 pub fn set_board_summary(masters: i64, workers: i64, need_you: i64) {
     *SUMMARY.lock().unwrap_or_else(|poison| poison.into_inner()) = [masters, workers, need_you];
 }
@@ -36,9 +37,45 @@ pub(crate) fn board_slug(title: String) -> String {
     board_core::slug_of(&title)
 }
 
-/// Keeps what a link asked for: a project (or its folder's name) and a goal, either empty.
+/// Keeps what a link asked for: a project (its folder or its folder's name) and a goal, either
+/// empty. The goal's project is found among the board's goals, and is empty if none matches.
+///
+/// shortcut: the board is read on the caller's thread, the server's; it is a read of a store
+/// in this process, and a link is followed seldom.
 pub fn set_board_link(project: String, goal: String) {
+    let call = CALL
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone();
+    let project = match call {
+        Some(call) if !goal.is_empty() => call("board.goals", Value::Object(Default::default()))
+            .ok()
+            .and_then(|goals| linked(&goals, &project, &goal))
+            .unwrap_or_default(),
+        _ => project,
+    };
     *LINK.lock().unwrap_or_else(|poison| poison.into_inner()) = Some((project, goal));
+}
+
+/// The project of the goal a link names, among the board's goals: the link's project is
+/// the folder, its name, or empty for any.
+fn linked(goals: &Value, project: &str, goal: &str) -> Option<String> {
+    let folder = |path: &str| {
+        Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+    };
+    goals["goals"]
+        .as_array()?
+        .iter()
+        .filter(|one| one["goal"] == goal)
+        .filter_map(|one| one["project"].as_str())
+        .find(|path| {
+            project.is_empty()
+                || *path == project
+                || folder(path).is_some_and(|name| name == project.to_lowercase())
+        })
+        .map(str::to_owned)
 }
 
 /// What the last link asked for, once: a list of the project and the goal, or #f.
@@ -151,6 +188,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_link_finds_its_goal_by_the_folder_or_its_name() {
+        let goals = serde_json::json!({"goals": [
+            {"project": "/w/shop", "goal": "restore"},
+            {"project": "/w/Tools", "goal": "restore"},
+        ]});
+        let found = |project: &str| linked(&goals, project, "restore");
+        assert_eq!(found("/w/Tools").as_deref(), Some("/w/Tools"));
+        assert_eq!(found("tools").as_deref(), Some("/w/Tools"));
+        assert_eq!(found("").as_deref(), Some("/w/shop"));
+        assert_eq!(found("other"), None);
+        assert_eq!(linked(&goals, "shop", "gone"), None);
+    }
 
     #[test]
     fn json_goes_to_scheme_and_back_and_only_the_users_tools_are_called() {
