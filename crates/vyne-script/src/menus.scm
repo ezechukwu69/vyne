@@ -264,8 +264,8 @@
             (%entries-of name)))
   (define own
     (append
-      ;; The header's ? already says what it does; only its being on needs a row.
-      (if help (list (list "Menu" "?" "choose a key to hear what it is" "" help)) (list))
+      ;; The core needs the entry; a client leaves it out while help is off, as the header says it.
+      (list (list "Menu" "?" (if help "choose a key to hear what it is" "help for an entry") "" help))
       (if (null? (cdr stack)) (list) (list (list "Menu" "DEL" "back" "" "")))
       (if (null? settable)
           (list)

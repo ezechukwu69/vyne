@@ -2367,7 +2367,7 @@ fn nothing_is_applied_when_head_is_not_the_pull_requests_or_the_file_has_your_ch
     // The line is not what the review shows: the file was changed in a commit, yet HEAD
     // is still the head the server names only when it is the same commit, so tamper with
     // the diff's text by asking on a thread of the outdated kind.
-    goto(&mut s, "  ┃   ```suggestion");
+    goto(&mut s, "  ┃   Suggested change");
     s.run("a");
     let said = s.heard().join(" | ");
     assert!(said.contains("no suggestion to apply"), "{said}");

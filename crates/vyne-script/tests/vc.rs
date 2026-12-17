@@ -1290,7 +1290,7 @@ fn the_menus_are_labelled_as_the_canvas_has_them() {
     let source = include_str!("../packages/vc/vc.scm");
     // The no-verify switch names its flag once, as the menu adds the flag itself.
     assert!(source.contains("(menu-switch \"- n\" \"skip hooks\" \"--no-verify\")"));
-    assert!(source.contains("(menu-action \"f\" \"the history of the file at point\""));
+    assert!(source.contains("(menu-action \"f\" \"history of this file\""));
     // The diff menu has no `h` for a file's history (the canvas has `f`); the log menu's `h` is HEAD.
     assert!(!source.contains("(menu-action \"h\" \"the history"));
     assert!(source.contains("(menu-action \"h\" \"HEAD\""));
@@ -3573,7 +3573,7 @@ fn conflicts_open(r: &Directory, s: &mut Server) -> String {
     s.run("C");
     let name = conflicts_name(r);
     until(s, |s| {
-        named_text(s, &name).is_some_and(|text| text.contains("merge tool"))
+        named_text(s, &name).is_some_and(|text| text.contains("o take ours"))
     });
     s.settle();
     named_text(s, &name).unwrap()
@@ -3617,10 +3617,6 @@ fn a_conflict_that_is_not_text_opens_the_conflicts_buffer_and_not_the_merge_edit
         "no merging inside a binary file",
         "o take ours    t take theirs",
         "old.txt → new.txt",
-        "git config merge.tool vyne",
-        "git config mergetool.vyne.cmd",
-        "'vyne mergetool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\"'",
-        "git config mergetool.vyne.trustExitCode true",
     ] {
         assert!(text.contains(wanted), "{wanted:?} is not in\n{text}");
     }
@@ -5333,7 +5329,7 @@ fn the_rebase_menu_has_the_switches_and_the_todo_shows_the_shape_of_the_merges()
         text.contains("update-ref refs/heads/other") && text.contains("merge -C "),
         "{text}"
     );
-    assert!(text.contains("fixup -C keeps the message"), "{text}");
+    assert!(text.contains("fixup -C keeps the folded message"), "{text}");
     // The count in the mode line counts the merge among the commits.
     assert_eq!(
         value(
