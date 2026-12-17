@@ -802,6 +802,21 @@ helpers! {
     crate::terminals::agent_cards => "%agent-cards", "internal", "",
         "Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.",
         "(%agent-cards)";
+    crate::board::board_call => "%board-call", "internal", "tool args",
+        "Call one of the user's board tools (a name starting board.) with a hash of its arguments, and return its answer as JSON text, for a task to give its command, which reads it with %board-read. It waits on the board's engine, so it is an error outside a task; with no board in this editor it is an error too.",
+        "(start-task! cx \"goals\" \"board-goals-read\" (lambda () (%board-call \"board.goals\" (hash))))";
+    crate::board::board_slug => "%board-slug", "internal", "title",
+        "Return the name the board gives a goal of this title: its letters and digits in lower case, joined by dashes.",
+        "(%board-slug \"Session restore\")";
+    crate::board::board_summary => "%board-summary", "internal", "",
+        "Return the mode line's count of the board's agents, as the server read it on its last beat: the masters running, the workers running and what needs you.",
+        "(%board-summary)";
+    crate::board::board_link_take => "%board-link-take", "internal", "",
+        "Return, once, what the last vyne://board link or vyne board asked for: a list of the project and the goal, either empty, or #f.",
+        "(%board-link-take)";
+    crate::board::board_read => "%board-read", "internal", "text",
+        "Read a board answer's JSON text as Scheme data: a hash with string keys for an object, a list for an array, and #f for null.",
+        "(hash-ref (%board-read \"{\\\"goals\\\": []}\") \"goals\")";
     crate::terminals::agent_runs => "%agent-runs", "internal", "",
         "Return the board's agent runs, live ones first, as rows of the run's label, its directory and its state (starting, running, exited, lost or failed). Empty where no board is hosted. It asks the board's engine: call it in a task.",
         "(%agent-runs)";
@@ -1106,11 +1121,11 @@ helpers! {
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
     Context::open_board => "board-open!", "session", "cx project",
-        "Ask for the Vyne Board, on the project whose id is given or, with \"\", on none in particular, when the command returns. The Board window has been removed and the board comes back as buffers in the editor, so for now there is a message saying so.",
+        "Show the board's goals, when the command returns, as C-c b t does. The project, whose id is given or \"\" for none in particular, is kept for a link's sake: every project's goals are shown.",
         "(board-open! cx \"\")";
     Context::dock_board => "board-dock!", "session", "cx panel",
         "The Board's docked panels have been removed with the old Board: panel is \"board\", \"needs-you\", \"knowledge\", \"deliverables\" or \"settings\", and the call fails saying the board comes back as buffers in the editor.",
-        "(board-dock! cx \"needs-you\")";
+        "(with-handler (lambda (removed) (message! cx (to-string removed)))\n  (board-dock! cx \"needs-you\"))";
     Context::disconnect => "disconnect!", "session", "cx",
         "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on. Where it would quit with files unsaved, the user is asked first; saves under way are waited for.",
         "(disconnect! cx)";

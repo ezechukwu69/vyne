@@ -61,7 +61,7 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
         }
     }
 
-    // A Board window is asked for the same way.
+    // The board, with no session of a window to show it in, is asked of the window process.
     let board = WindowKind::Board {
         project: Some("p1".to_owned()),
         card: Some("7".to_owned()),
@@ -79,4 +79,30 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
 
     // A path that is not absolute is refused, and nothing is passed on.
     assert!(ask(&mut control, Some("f"), None).contains("absolute"));
+}
+
+// Needs the Board: `cargo test -p vyne-server --features board`.
+#[cfg(feature = "board")]
+#[test]
+fn the_board_is_shown_in_a_session_of_a_window_when_one_is_open() {
+    let server = server();
+    let mut control = TestClient::attach(&server, Attach::Control).unwrap();
+    // A session of the window, which draws scaled faces; no window process is asked.
+    let declared = Capabilities {
+        scaled_faces: true,
+        ..Capabilities::default()
+    };
+    let mut window = TestClient::declaring(&server, Attach::New, declared).unwrap();
+    window.settle();
+    let board = WindowKind::Board {
+        project: None,
+        card: None,
+    };
+    assert_eq!(ask_for(&mut control, None, None, board), "board shown");
+    window.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|_| client.window().name == "*board: goals*")
+    });
 }

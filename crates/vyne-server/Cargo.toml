@@ -31,6 +31,10 @@ vyne-acp = { path = "../vyne-acp", optional = true }
 # and scripts/ghostty.sh. Off by default; the built-in emulator is used without it.
 libghostty-vt = { version = "=0.2.2", default-features = false, optional = true }
 
+# The board's desktop notifications (M56). It reports a click, which opens the goal's link.
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = { version = "0.6", optional = true }
+
 [features]
 ghostty = ["dep:libghostty-vt"]
 board = [
@@ -42,6 +46,7 @@ board = [
     "dep:board-sync",
     "dep:board-orchestrator",
     "dep:vyne-acp",
+    "dep:mac-notification-sys",
 ]
 
 # The host's tests run a real engine in memory.

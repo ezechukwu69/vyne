@@ -1,0 +1,1288 @@
+;; The board's screens (M56): goals, a new goal, a goal with its master, graph and swarm, and the
+;; agents, each a buffer of the editor's own window (docs/design/board-graph.md). The engine is
+;; asked on tasks, through %board-call, and what it says is read with %board-read; the graph
+;; is laid out in Rust and drawn here as lines of spans. Everything is worked from the keyboard.
+
+;; %board? is start.scm's: whether this build has the board. Without it none of these
+;; commands is defined, so M-x and help do not offer them.
+(define (%board-command name category description example procedure)
+  (when %board? (define-command name category description example procedure)))
+(define %board-goals-buffer "*board: goals*")
+(define %board-new-buffer "*board: new goal*")
+(define %board-agents-buffer "*board: agents*")
+(define %board-seconds 5)
+
+(define (%board-goal-buffer goal) (string-append "*" goal " · goal*"))
+
+;; A value of a hash the engine answered with, or #f.
+(define (%g h k) (if (and h (hash? h)) (hash-try-get h k) #f))
+(define (%n h k) (let ([v (%g h k)]) (if (number? v) v 0)))
+(define (%s h k) (let ([v (%g h k)]) (cond [(string? v) v] [(number? v) (number->string v)] [else ""])))
+(define (%l h k) (let ([v (%g h k)]) (if (list? v) v (list))))
+
+(define (%board-pad text width)
+  (define n (string-length text))
+  (if (>= n width) (substring text 0 width) (string-append text (make-string (- width n) #\space))))
+
+(define (%board-age seconds)
+  (cond [(< seconds 60) (string-append (number->string seconds) " s")]
+        [(< seconds 3600) (string-append (number->string (quotient seconds 60)) " m")]
+        [else (string-append (number->string (quotient seconds 3600)) " h")]))
+
+;; Each status: its glyph, its word, the chip's face and the face of its text.
+(define %board-statuses
+  (list (list "pending" "○" "pending" "chip-muted" "subtle")
+        (list "ready" "◇" "ready" "chip-info" "type")
+        (list "running" "⟳" "running" "chip-info" "info")
+        (list "blocked" "⏸" "blocked" "chip-warning" "warning")
+        (list "needs_review" "◆" "needs review" "chip-warning" "keyword")
+        (list "done" "✓" "done" "chip-success" "success")
+        (list "failed" "✖" "failed" "chip-error" "error")
+        (list "planning" "◌" "planning" "chip-muted" "subtle")
+        (list "proposed" "◆" "plan proposed" "chip-warning" "keyword")
+        (list "needs_you" "⏸" "needs you" "chip-warning" "warning")))
+
+(define (%board-status word)
+  (define found (filter (lambda (s) (equal? (car s) word)) %board-statuses))
+  (if (null? found) (list word "·" word "chip-muted" "subtle") (car found)))
+
+(define (%board-chip word)
+  (define s (%board-status word))
+  (list (string-append " " (cadr s) " " (caddr s) " ") (list-ref s 3)))
+
+;; Keys and what they do, as caps and muted words.
+(define (%board-keys pairs)
+  (apply append
+         (map (lambda (pair) (list (list (string-append " " (car pair) " ") "vc-keycap")
+                                   (list (string-append " " (cadr pair) "  ") "ui-muted")))
+              pairs)))
+
+;;; Asking the engine. A task asks; the command it names gets "ok" and the answer's text, or
+;;; "error" and why.
+
+(define (%board-work tool args)
+  (lambda ()
+    (with-handler (lambda (failure) (list "error" (to-string failure)))
+                  (list "ok" (%board-call tool args)))))
+
+(define (%board-ask! cx surface tool args then)
+  (if surface
+      (ui-task! cx surface tool then (%board-work tool args))
+      (start-task! cx tool then (%board-work tool args))))
+
+;; The answer a command was run with, or #f having said what went wrong.
+(define (%board-answer cx)
+  (define data (command-data cx))
+  (cond [(and (pair? data) (equal? (car data) "ok")) (%board-read (cadr data))]
+        [(pair? data) (message! cx (%board-why (cadr data))) #f]
+        [else #f]))
+
+;; An engine's refusal without the frames Scheme puts round it: `Error: Generic: "…"`.
+(define (%board-why text)
+  (define (without prefix text)
+    (if (starts-with? text prefix) (substring text (string-length prefix) (string-length text)) text))
+  (define parts (split-many text "\n"))
+  (define line (without "\"" (without "Generic: " (without "Error: " (if (null? parts) text (car parts))))))
+  (if (ends-with? line "\"") (substring line 0 (- (string-length line) 1)) line))
+
+;; Does what a key asked of the engine, then says so and refreshes what shows the board.
+(define (%board-act! cx tool args said)
+  (set! %board-said said)
+  (%board-ask! cx #f tool args "%board-acted"))
+
+(define %board-said "")
+
+(%board-command "%board-acted" "board"
+  "Say what the board did for a key, or why it did not, and refresh the board's buffers."
+  "M-x b o a r d - a c t e d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (message! cx (if (%g answer "host")
+                       (string-append %board-said "; the agent's host: " (%s answer "host"))
+                       %board-said)))
+    (%board-refresh-all! cx)))
+
+(define (%board-refresh-all! cx)
+  (define open (buffer-names cx))
+  (when (member %board-goals-buffer open) (%board-goals-refresh! cx))
+  (when (member %board-agents-buffer open) (%board-agents-refresh! cx))
+  (for-each (lambda (name) (%board-goal-refresh! cx name))
+            (filter (lambda (name) (hash-try-get %board-goal-of name)) open)))
+
+;; Opens a surface's buffer in this window, or with C-u in another. Only a command run by a
+;; key can: a task's command shows a buffer beside, without the keyboard.
+(define (%board-show! cx component buffer)
+  (define other (prefix-argument cx))
+  (unless (member buffer (buffer-names cx)) (ui-open-hidden! cx component buffer))
+  (when other (use-other-window! cx))
+  (display-buffer cx buffer))
+
+;;; The mode line: `● master + 3 workers · 1 needs you`, from what the last read of the goals
+;;; said; a task reads them again every few seconds while the board is on.
+
+(define-status-segment! "board" 'right 6
+  (lambda (cx)
+    (define s (%board-summary))
+    (and %board?
+         (let ([masters (car s)] [workers (cadr s)] [need (caddr s)])
+           (and (> (+ masters workers need) 0)
+                (list (list (string-append "● " (if (> masters 0) "master" "no master")
+                                           " + " (number->string workers)
+                                           (if (= workers 1) " worker" " workers")
+                                           " · " (number->string need) " need you")
+                            (if (> need 0) "warning" "muted"))
+                      (list "  C-c b t")))))))
+
+;;; Goals (`C-c b t`).
+
+(define %board-goal-rows (list))
+
+(define-component "board-goals"
+  (lambda (state)
+    (framed
+     (list 'border 'none 'padding 1 'gap 1)
+     (row (list 'gap 3)
+          (text "Goals" 'face 'ui-heading)
+          (text (hash-ref state 'summary) 'face 'ui-muted))
+     (framed (list 'border 'rounded)
+             (ui-table "goals" (list "Status" "Goal" "Project" "Nodes" "Needs you" "Master")
+                       'label "Goals" 'rows (max 1 (min 16 (hash-ref state 'count)))
+                       'on-activate "board-goal-open-at"))
+     (text (%board-keys (list (list "RET" "open") (list "n" "new goal") (list "A" "approve plan")
+                              (list "D" "drop") (list "a" "agents") (list "g" "refresh"))))))
+  (lambda (state event)
+    (if (equal? (ui-event-name event) "tick")
+        (begin (%board-goals-refresh! (ui-event-context)) state)
+        state))
+  (hash 'summary "reading…" 'count 0))
+
+(define (%board-goals-refresh! cx)
+  (%board-ask! cx %board-goals-buffer "board.goals" (hash) "%board-goals-read"))
+
+(define (%board-goal-key goal) (string-append (%s goal "project") "\t" (%s goal "goal")))
+
+(define (%board-goal-row goal)
+  (define chip (%board-chip (%s goal "status")))
+  (define (plain text) (list text "ui-text"))
+  (define need (%n goal "need_you"))
+  (list (%board-goal-key goal) "" (car chip) "" #f (cadr chip)
+        (plain (%s goal "title"))
+        (plain (%board-folder (%s goal "project")))
+        (plain (string-append (number->string (%n goal "done")) " of " (number->string (%n goal "nodes")) " done"))
+        (list (if (> need 0) (number->string need) "") (if (> need 0) "warning" "ui-muted"))
+        (plain (if (%g goal "master") "● running" "—"))))
+
+(define (%board-folder path)
+  (define parts (filter (lambda (part) (not (equal? part ""))) (split-many path "/")))
+  (if (null? parts) path (list-ref parts (- (length parts) 1))))
+
+(%board-command "%board-goals-read" "board"
+  "Show the goals as the task that asked the board read them."
+  "M-x b o a r d - g o a l s - r e a d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (define goals (%l answer "goals"))
+      (set! %board-goal-rows goals)
+      (when (member %board-goals-buffer (buffer-names cx))
+        (ui-model-set! cx %board-goals-buffer "goals" (map %board-goal-row goals))
+        (ui-update! cx %board-goals-buffer
+                    (lambda (state)
+                      (hash-insert
+                       (hash-insert state 'count (length goals))
+                       'summary
+                       (string-append (number->string (length goals)) " goals · "
+                                      (number->string (%n answer "masters")) " masters, "
+                                      (number->string (%n answer "workers")) " workers · "
+                                      (number->string (%n answer "need_you")) " need you"))))))))
+
+(%board-command "board-goals" "board"
+  "Show the board's goals in a buffer: each with its status, its nodes and what needs you. With C-u, in another window."
+  "C-c b t"
+  (lambda (cx)
+    (if (not %board?)
+        (message! cx "The Board is off in this build")
+        (begin
+          (%board-show! cx "board-goals" %board-goals-buffer)
+          (ui-every! cx %board-goals-buffer %board-seconds "tick")
+          (%board-goals-refresh! cx)))))
+
+;; The goal (a hash of the last read) whose row the cursor is on, or #f.
+(define (%board-goal-at cx)
+  (define key (ui-model-cursor cx %board-goals-buffer "goals"))
+  (define data (command-data cx))
+  (define chosen (if (and (pair? data) (pair? (cdr data)) (string? (list-ref data 1))) (list-ref data 1) key))
+  (define found (filter (lambda (g) (equal? (%board-goal-key g) chosen)) %board-goal-rows))
+  (cond [(pair? found) (car found)]
+        [(pair? %board-goal-rows) (car %board-goal-rows)]
+        [else #f]))
+
+(%board-command "board-goal-open-at" "board"
+  "Open the goal whose row the cursor is on in the list of goals."
+  "M-x b o a r d - g o a l - o p e n - a t RET"
+  (lambda (cx)
+    (define goal (%board-goal-at cx))
+    (if goal (%board-goal-open! cx (%s goal "project") (%s goal "goal") #f) (message! cx "No goal here"))))
+
+(define (%board-goals-move! cx step)
+  (define keys (map %board-goal-key %board-goal-rows))
+  (define at (ui-model-cursor cx %board-goals-buffer "goals"))
+  (define (index-of key items n) (cond [(null? items) -1] [(equal? (car items) key) n] [else (index-of key (cdr items) (+ n 1))]))
+  (when (pair? keys)
+    (define next (max 0 (min (- (length keys) 1) (+ (max 0 (index-of at keys 0)) step))))
+    (ui-model-view! cx %board-goals-buffer "goals" (list-ref keys next) (list))))
+
+(%board-command "board-goals-next" "board" "Move to the next goal." "j"
+  (lambda (cx) (%board-goals-move! cx 1)))
+(%board-command "board-goals-previous" "board" "Move to the goal before." "k"
+  (lambda (cx) (%board-goals-move! cx -1)))
+
+(%board-command "board-goals-approve" "board"
+  "Approve the plan the master of the goal at the cursor proposed: its nodes are made and the swarm starts."
+  "A"
+  (lambda (cx)
+    (define goal (%board-goal-at cx))
+    (if goal (%board-approve! cx (%s goal "project") (%s goal "goal")) (message! cx "No goal here"))))
+
+;; Approving needs the plan node, which the goal's own read names.
+(define %board-approving #f)
+(define (%board-approve! cx project goal)
+  (set! %board-approving goal)
+  (%board-ask! cx #f "board.goal_view" (hash "project" project "goal" goal) "%board-approve-read"))
+
+(%board-command "%board-approve-read" "board"
+  "Approve the plan of the goal just read, if one is proposed."
+  "M-x b o a r d - a p p r o v e - r e a d RET"
+  (lambda (cx)
+    (define view (%board-answer cx))
+    (define plan (and view (%g view "plan")))
+    (cond [(not view) #f]
+          [(not (and plan (%board-proposed? view)))
+           (message! cx (string-append "Goal " (or %board-approving "") " has no plan waiting for you"))]
+          [else (%board-act! cx "board.node_action"
+                             (hash "node" (%n plan "id") "action" "accept" "by" "user")
+                             "Approved the plan: the swarm starts on its ready nodes")])))
+
+(define %board-dropping #f)
+(%board-command "board-goals-drop" "board"
+  "Drop the goal at the cursor, after asking: it and its context go; its branches are kept."
+  "D"
+  (lambda (cx)
+    (define goal (%board-goal-at cx))
+    (if (not goal)
+        (message! cx "No goal here")
+        (begin
+          (set! %board-dropping goal)
+          (prompt! cx (string-append "Drop goal " (%s goal "title") "? ") "%board-goals-drop-chosen"
+                   (list "Keep it" "Drop it"))))))
+
+(%board-command "%board-goals-drop-chosen" "board"
+  "Drop the goal if the user said so."
+  "M-x b o a r d - g o a l s - d r o p - c h o s e n RET"
+  (lambda (cx)
+    (when (and %board-dropping (equal? (prompt-answer cx) "Drop it"))
+      (%board-act! cx "board.remove_deliverable"
+                   (hash "project" (%s %board-dropping "project") "slug" (%s %board-dropping "goal"))
+                   (string-append "Dropped goal " (%s %board-dropping "title"))))
+    (set! %board-dropping #f)))
+
+(%board-command "board-refresh" "board" "Read the board again." "g"
+  (lambda (cx) (%board-refresh-all! cx)))
+
+(define-major-mode "board-goals-mode" "Goals"
+  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, D drops a goal, a the agents, g refreshes."
+  (list %board-goals-buffer))
+(for-each (lambda (binding) (bind-key-in "board-goals-mode" (car binding) (cadr binding)))
+          (list (list "j" "board-goals-next") (list "k" "board-goals-previous")
+                (list "n" "board-new-goal") (list "A" "board-goals-approve")
+                (list "D" "board-goals-drop") (list "a" "board-agents") (list "g" "board-refresh")))
+
+;;; A new goal (`C-c b n`): a form, and context taken from where you came from.
+
+(define %board-agents (list (list "claude-code" "Claude Code") (list "codex" "Codex")))
+(define %board-starts (list "After I approve it" "At once"))
+(define %board-came-from #f)
+
+(define-component "board-new-goal"
+  (lambda (state)
+    (define items (hash-ref state 'context))
+    (row (list 'gap 2 'padding 1)
+         (ui-card (list 'title (string-append "New goal · " (%board-folder (hash-ref state 'project))) 'grow #t)
+                  (ui-field "Title" (hash-ref state 'title) 'key "title" 'focus #t 'grow #t)
+                  (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t)
+                  (row (list 'gap 2)
+                       (text (string-append "CONTEXT · " (number->string (length items))) 'face 'ui-muted)
+                       (text (%board-keys (list (list "C-c f" "file") (list "C-c s" "selection")
+                                                (list "C-c l" "link") (list "C-c n" "note")))))
+                  (if (null? items)
+                      (text "Nothing yet: files, the selection you came from, links and notes" 'face 'ui-muted)
+                      (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
+                  (ui-choice "Master agent" (map cadr %board-agents) (hash-ref state 'agent) 'key "agent")
+                  (ui-choice "Start the plan" %board-starts (hash-ref state 'start) 'key "start")
+                  (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-error))
+                  (row (list 'gap 2)
+                       (ui-button "Create and plan" 'variant 'primary 'cap "C-c C-c" 'on-activate "board-new-goal-create")
+                       (ui-button "Cancel" 'cap "C-c C-k" 'on-activate "board-new-goal-cancel")))
+         (ui-card (list 'title "What happens next")
+                  (text "1 a master agent plans")
+                  (text "2 you approve the graph: A")
+                  (text "3 it runs the swarm; m messages it")
+                  (separator)
+                  (text "Agents outlive Vyne:" 'face 'ui-muted)
+                  (text "each runs under its own host" 'face 'ui-muted))))
+  (lambda (state event)
+    (define name (ui-event-name event))
+    (define key (ui-event-key event))
+    (cond
+      [(and (equal? name "input") (equal? key "title")) (hash-insert state 'title (ui-event-value event))]
+      [(and (equal? name "input") (equal? key "description")) (hash-insert state 'description (ui-event-value event))]
+      [(and (equal? name "choose") (equal? key "agent")) (hash-insert state 'agent (string->number (ui-event-value event)))]
+      [(and (equal? name "choose") (equal? key "start")) (hash-insert state 'start (string->number (ui-event-value event)))]
+      [else state]))
+  (hash 'project "" 'title "" 'description "" 'context (list) 'agent 0 'start 0 'note ""))
+
+(define (%board-context-rows items)
+  (let loop ([items items] [n 0] [rows (list)])
+    (if (null? items)
+        (reverse rows)
+        (loop (cdr items) (+ n 1)
+              (cons (list (number->string n) "" (string-append (%board-pad (car (car items)) 10) (cadr (car items))))
+                    rows)))))
+
+(define (%board-new-update! cx procedure)
+  (ui-update! cx %board-new-buffer procedure)
+  (ui-model-set! cx %board-new-buffer "context"
+                 (%board-context-rows (hash-ref (procedure (ui-state %board-new-buffer)) 'context))))
+
+(define (%board-add-context! cx kind title body)
+  (%board-new-update! cx (lambda (state)
+                           (hash-insert (hash-insert state 'note "") 'context
+                                        (append (hash-ref state 'context) (list (list kind title body)))))))
+
+(%board-command "board-new-goal" "board"
+  "Start a goal: a form for its title, description, context and master agent; C-c C-c makes it and starts its master. The region of the buffer you came from is offered as context. With C-u, in another window."
+  "C-c b n"
+  (lambda (cx)
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [else
+       ;; What the buffer you came from has selected, for C-c s.
+       (define region (and (not (member (buffer-name cx) (list %board-new-buffer %board-goals-buffer %board-agents-buffer)))
+                           (%region cx)))
+       (set! %board-came-from
+             (and region (pair? region)
+                  (let* ([range (car region)] [start (car range)] [end (cadr range)]
+                         [where (or (buffer-path cx) (buffer-name cx))])
+                    (list (string-append (%board-folder where) ":" (number->string (+ 1 (line-at cx start)))
+                                         "–" (number->string (+ 1 (line-at cx end))))
+                          (buffer-substring cx start end)))))
+       (define project (with-handler (lambda (failure) "") (or (current-project cx) "")))
+       (%board-show! cx "board-new-goal" %board-new-buffer)
+       (ui-set-state! cx %board-new-buffer
+                      (hash 'project project 'title "" 'description "" 'context (list) 'agent 0 'start 0
+                            'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
+       (ui-model-set! cx %board-new-buffer "context" (list))])))
+
+(%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c f"
+  (lambda (cx)
+    (define path (prompt-answer cx))
+    (if path
+        (%board-add-context! cx "file" (%board-folder path) path)
+        (prompt-file! cx "Context file: " "board-new-goal-file" (or (hash-ref (ui-state %board-new-buffer) 'project) "")))))
+
+(%board-command "board-new-goal-selection" "board"
+  "Add the region of the buffer you came from to the new goal's context."
+  "C-c s"
+  (lambda (cx)
+    (if %board-came-from
+        (%board-add-context! cx "text" (string-append "selection " (car %board-came-from)) (cadr %board-came-from))
+        (message! cx "No region was selected where you came from"))))
+
+(%board-command "board-new-goal-link" "board" "Add a link to the new goal's context." "C-c l"
+  (lambda (cx)
+    (define link (prompt-answer cx))
+    (if link
+        (unless (equal? (trim link) "") (%board-add-context! cx "link" (trim link) (trim link)))
+        (prompt-text! cx "Link: " "board-new-goal-link" ""))))
+
+(%board-command "board-new-goal-note" "board" "Add a note to the new goal's context." "C-c n"
+  (lambda (cx)
+    (define note (prompt-answer cx))
+    (if note
+        (unless (equal? (trim note) "") (%board-add-context! cx "text" "note" (trim note)))
+        (prompt-text! cx "Note: " "board-new-goal-note" ""))))
+
+(%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c p"
+  (lambda (cx)
+    (ui-update! cx %board-new-buffer
+                (lambda (state) (hash-insert state 'agent (modulo (+ 1 (hash-ref state 'agent)) (length %board-agents)))))))
+
+(%board-command "board-new-goal-remove" "board" "Take the context item at the cursor out of the new goal." "x"
+  (lambda (cx)
+    (define at (string->number (ui-model-cursor cx %board-new-buffer "context")))
+    (when at
+      (%board-new-update! cx (lambda (state)
+                               (define items (hash-ref state 'context))
+                               (hash-insert state 'context
+                                            (append (take items at) (drop items (min (length items) (+ at 1))))))))))
+
+(%board-command "board-new-goal-cancel" "board" "Leave the new goal unmade." "C-c C-k"
+  (lambda (cx) (ui-close! cx %board-new-buffer) (message! cx "No goal made")))
+
+(%board-command "board-new-goal-create" "board"
+  "Make the goal of the form and start its master, which plans it."
+  "C-c C-c"
+  (lambda (cx)
+    (define state (ui-state %board-new-buffer))
+    (cond
+      [(not state) (message! cx "No new goal is open")]
+      [(equal? (trim (hash-ref state 'title)) "")
+       (ui-update! cx %board-new-buffer (lambda (s) (hash-insert s 'note "The goal needs a title")))]
+      [(equal? (hash-ref state 'project) "")
+       (ui-update! cx %board-new-buffer (lambda (s) (hash-insert s 'note "There is no project to make the goal in")))]
+      [else
+       ;; The goal's buffer is opened now, by this key, and fills in once the board has it.
+       (define slug (%board-slug (trim (hash-ref state 'title))))
+       (set! %board-making (list (hash-ref state 'project) slug))
+       (ui-close! cx %board-new-buffer)
+       (%board-goal-open! cx (hash-ref state 'project) slug #f)
+       (%board-ask! cx #f "board.new_goal"
+                    (hash "project" (hash-ref state 'project)
+                          "title" (trim (hash-ref state 'title))
+                          "description" (hash-ref state 'description)
+                          "context" (map (lambda (item) (hash "kind" (car item) "title" (cadr item) "body" (caddr item)))
+                                         (hash-ref state 'context))
+                          "agent" (car (list-ref %board-agents (hash-ref state 'agent)))
+                          "at_once" (= (hash-ref state 'start) 1))
+                    "%board-new-goal-made")])))
+
+(define %board-making #f)
+
+(%board-command "%board-new-goal-made" "board"
+  "Say whether the goal the form asked for was made and its master started, and show it."
+  "M-x b o a r d - n e w - g o a l - m a d e RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (define making %board-making)
+    (set! %board-making #f)
+    (cond
+      [(not answer)
+       ;; The refusal was said; the goal's buffer, which has no goal, goes.
+       (when making (ui-close! cx (%board-goal-buffer (cadr making))))]
+      [else
+       (when making (%board-goal-refresh! cx (%board-goal-buffer (cadr making))))
+       (message! cx (if (%g answer "error")
+                        (string-append "Made goal " (%s answer "goal") "; its master did not start: " (%s answer "error") " (R starts it)")
+                        (string-append "Made goal " (%s answer "goal") "; its master is planning")))])))
+
+(define-major-mode "board-new-goal-mode" "New goal"
+  "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."
+  (list %board-new-buffer))
+(for-each (lambda (binding) (bind-key-in "board-new-goal-mode" (car binding) (cadr binding)))
+          (list (list "C-c C-c" "board-new-goal-create") (list "C-c C-k" "board-new-goal-cancel")
+                (list "C-c f" "board-new-goal-file") (list "C-c s" "board-new-goal-selection")
+                (list "C-c l" "board-new-goal-link") (list "C-c n" "board-new-goal-note")
+                (list "C-c p" "board-new-goal-agent")
+                ;; A field takes plain keys first, so these work only where nothing is typed.
+                (list "f" "board-new-goal-file") (list "s" "board-new-goal-selection")
+                (list "l" "board-new-goal-link") (list "n" "board-new-goal-note")
+                (list "p" "board-new-goal-agent") (list "x" "board-new-goal-remove")))
+
+;;; A goal (`C-c b g`, RET on a goal): the master panel and its timeline, the graph, and the
+;;; swarm. The last read of each goal is kept here, by buffer; the surface's state holds what
+;;; the keys move: the node in focus, and the graph or its outline.
+
+;; Each goal buffer's project and goal, and the last read of it.
+(define %board-goal-of (hash))
+(define %board-views (hash))
+
+(define (%board-view buffer) (hash-try-get %board-views buffer))
+
+(define (%board-goal-open! cx project goal node)
+  (define buffer (%board-goal-buffer goal))
+  (define fresh (not (member buffer (buffer-names cx))))
+  (set! %board-goal-of (hash-insert %board-goal-of buffer (list project goal)))
+  (%board-show! cx "board-goal" buffer)
+  (if fresh
+      (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0))
+      (when node (ui-update! cx buffer (lambda (state) (hash-insert state 'focus node)))))
+  (ui-every! cx buffer %board-seconds "tick")
+  (%board-goal-refresh! cx buffer))
+
+(define (%board-goal-refresh! cx buffer)
+  (define of (hash-try-get %board-goal-of buffer))
+  (when of
+    (ui-task! cx buffer "board.goal_view" "%board-goal-read"
+              (let ([work (%board-work "board.goal_view" (hash "project" (car of) "goal" (cadr of)))])
+                (lambda () (cons buffer (work)))))))
+
+(%board-command "%board-goal-read" "board"
+  "Show a goal as the task that asked the board read it."
+  "M-x b o a r d - g o a l - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define buffer (car data))
+      (define rest (cdr data))
+      (cond
+        [(and (pair? rest) (equal? (car rest) "ok"))
+         (define view (%board-read (cadr rest)))
+         (set! %board-views (hash-insert %board-views buffer view))
+         (when (member buffer (buffer-names cx))
+           (ui-update! cx buffer
+                       (lambda (state)
+                         (define order (%l (%g view "layout") "order"))
+                         (define focus (hash-ref state 'focus))
+                         (hash-insert (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))
+                                      'focus (if (or (member focus order) (null? order)) focus (car order))))))]
+        [(pair? rest) (message! cx (%board-why (cadr rest)))]))))
+
+(define (%board-goal-choice g) (string-append (%s g "title") " · " (%board-folder (%s g "project"))))
+
+(%board-command "board-goal" "board"
+  "Open a goal by name: its master and timeline, its graph and its swarm of workers. With C-u, in another window. Before the goals are read, it shows the list of them."
+  "C-c b g"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [chosen
+       (define found (filter (lambda (g) (equal? (%board-goal-choice g) chosen)) %board-goal-rows))
+       (if (pair? found)
+           (%board-goal-open! cx (%s (car found) "project") (%s (car found) "goal") #f)
+           (message! cx "No such goal"))]
+      ;; A task's command cannot ask, so the goals read last are offered.
+      [(null? %board-goal-rows) (run-command! cx "board-goals")]
+      [else
+       (prompt! cx "Goal: " "board-goal"
+                (map (lambda (g) (list (%board-goal-choice g) (caddr (%board-status (%s g "status")))))
+                     %board-goal-rows))])))
+
+;; The timeline's rows: a glyph and face for the kind, what happened, and why.
+(define (%board-event-look kind data)
+  (cond
+    [(equal? kind "decision") (list "→" "accent" (string-append (%s data "tool") ": " (%s data "reason")))]
+    [(equal? kind "user_action") (list "◆" "keyword" (string-append "You: " (string-downcase (%s data "action"))))]
+    [(equal? kind "message") (list "✉" "info" (if (%g data "from_run") "Message from an agent" "Message to an agent"))]
+    [(equal? kind "node.merged") (list "✓" "success" "Merged into the goal's branch")]
+    [(equal? kind "node.conflict") (list "⇄" "error" "Merge conflict")]
+    [(equal? kind "node.overlap") (list "⇄" "warning" "Overlap of files")]
+    [(equal? kind "new_work") (list "+" "info" "New work reported")]
+    [(equal? kind "node.added") (list "+" "subtle" "Node added")]
+    [(equal? kind "plan.submitted") (list "◆" "keyword" "Plan proposed")]
+    [(equal? kind "plan.approved") (list "◆" "success" "Plan approved")]
+    [(starts-with? kind "run.") (list "↻" "subtle" (string-append "Run " (substring kind 4 (string-length kind))))]
+    [(equal? kind "dispatch.failed") (list "✖" "error" "A worker did not start")]
+    [else (list "·" "subtle" kind)]))
+
+(define (%board-timeline-rows view)
+  (map (lambda (event)
+         (define look (%board-event-look (%s event "kind") (%g event "data")))
+         (define node (%g event "node"))
+         (list (string-append (number->string (%n event "id")) (if node (string-append ":" (number->string node)) ""))
+               ""
+               (string-append (%board-pad (%board-age (%n event "ago_s")) 5) " " (caddr look)
+                              (if node (string-append " · #" (number->string node)) ""))
+               (car look) #f (cadr look)))
+       (%l view "timeline")))
+
+;; The node of the view by id, and the run working on it, if any.
+(define (%board-node view id)
+  (define found (filter (lambda (n) (equal? (%g n "id") id)) (%l view "nodes")))
+  (if (null? found) #f (car found)))
+(define (%board-run-of view id)
+  (define found (filter (lambda (r) (and (equal? (%g r "node") id)
+                                         (not (equal? (%s r "role") "master"))
+                                         (member (%s r "state") (list "starting" "running"))))
+                        (%l view "runs")))
+  (if (null? found) #f (car found)))
+(define (%board-master-run view)
+  (define found (filter (lambda (r) (and (equal? (%s r "role") "master") (member (%s r "state") (list "starting" "running"))))
+                        (%l view "runs")))
+  (if (null? found) #f (car found)))
+
+;; A node's second line: its worker's live state, or its status.
+(define (%board-node-second view node)
+  (define run (%board-run-of view (%g node "id")))
+  (cond
+    [run (string-append "  " (%s run "agent") " · " (if (%g run "paused") "paused" (%s run "live")))]
+    [(equal? (%s node "shown") "needs_review") "  waits for review: a / b"]
+    [(> (%n node "attempt") 1) (string-append "  attempt " (number->string (%n node "attempt")))]
+    [else (string-append "  " (caddr (%board-status (%s node "shown"))))]))
+
+;; The graph's lines as spans: nodes in their status's face, the one in focus selected.
+(define (%board-graph-lines view focus)
+  (define layout (%g view "layout"))
+  (map (lambda (line)
+         (map (lambda (span)
+                (define text (list-ref span 0))
+                (define part (list-ref span 1))
+                (define id (list-ref span 2))
+                (cond
+                  [(equal? part "node")
+                   (define node (%board-node view id))
+                   (define look (%board-status (%s node "shown")))
+                   (define width (string-length text))
+                   (if (= (list-ref span 3) 0)
+                       (list (%board-pad (string-append (cadr look) (substring text 1 width)) width)
+                             (if (equal? id focus) "ui-selected" (list-ref look 4)))
+                       (list (%board-pad (%board-node-second view node) width)
+                             (if (equal? id focus) "ui-selected" "ui-muted")))]
+                  [(equal? part "edge") (list text "subtle")]
+                  [(equal? part "dashed") (list text "ui-muted")]
+                  [else (list text "ui-text")]))
+              line))
+       (%l layout "lines")))
+
+;; The outline: one row per node in dependency order, with what it needs written out.
+(define (%board-outline-lines view focus)
+  (map (lambda (id)
+         (define node (%board-node view id))
+         (define look (%board-status (%s node "shown")))
+         (define needs (%l node "needs"))
+         (list (list (string-append (if (equal? id focus) "▶ " "  ") (cadr look) " #" (number->string id) " "
+                                    (%s node "title"))
+                     (if (equal? id focus) "ui-selected" (list-ref look 4)))
+               (list (if (null? needs) "" (string-append "   needs: " (string-join (map number->string needs) ", ")))
+                     "ui-muted")
+               (list (string-append "   " (%board-node-second view node)) "ui-muted")))
+       (%l (%g view "layout") "order")))
+
+(define (%board-goal-header view)
+  (define nodes (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
+  (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
+  (row (list 'gap 2)
+       (text (%board-goal-title view) 'face 'ui-heading)
+       (text (list (%board-chip (%s view "status"))))
+       (text (string-append (number->string (length nodes)) " nodes: " (number->string (count "done")) " done, "
+                            (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
+                            (number->string (count "blocked")) " blocked")
+             'face 'ui-muted)
+       (ui-fill)
+       (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))
+
+(define (%board-goal-title view) (%s view "goal"))
+
+;; Whether the master's plan waits for the user.
+(define (%board-proposed? view)
+  (or (equal? (%s view "status") "proposed")
+      (equal? (%s (%g view "plan") "status") "needs_review")))
+
+(define (%board-master-panel view)
+  (define master (%g view "master"))
+  (define run (%board-master-run view))
+  (define held (%g view "held"))
+  (define workers (length (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
+                                                   (member (%s r "state") (list "starting" "running"))))
+                                  (%l view "runs"))))
+  (define need (+ (length (%l view "questions"))
+                  (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))))
+  (ui-card (list 'title (string-append "◉ MASTER " (if run (%s run "agent") (if master (%s master "agent") "none")))
+                 'face (if held "warning" "accent"))
+           (text (cond [held "held: workers go on, nothing new starts"]
+                       [run (string-append (%s run "live") " · up " (%board-age (%n run "up_s")))]
+                       [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
+                       [else "not running: R starts it"])
+                 'face (if held 'warning 'ui-muted))
+           (text (string-append (number->string (length (%l (%g view "layout") "order"))) " nodes  "
+                                (number->string workers) " workers  " (number->string need) " need you"))
+           (text "TIMELINE (newest first)" 'face 'ui-muted)
+           ;; Lines, not a list: a list would take RET, which shows the node in focus.
+           (apply column (list 'gap 0)
+                  (let ([rows (%board-timeline-rows view)])
+                    (if (null? rows)
+                        (list (text "Nothing yet" 'face 'ui-muted))
+                        (map (lambda (row) (text (list (list (string-append (list-ref row 3) " ") (list-ref row 5))
+                                                       (list (list-ref row 2) "ui-text"))))
+                             (take rows (min 14 (length rows)))))))
+           (text (%board-keys (list (list "M" "message the master") (list "H" "hold") (list "R" "replace"))))))
+
+(define (%board-swarm view focus)
+  (define runs (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
+                                        (member (%s r "state") (list "starting" "running"))))
+                       (%l view "runs")))
+  (if (null? runs)
+      (text "No workers running" 'face 'ui-muted)
+      (apply row (list 'gap 1)
+             (map (lambda (run)
+                    (define node (%board-node view (%g run "node")))
+                    (define files (%l run "files"))
+                    (define peek (split-many (%s run "peek") "\n"))
+                    (ui-card (list 'title (string-append (if (%g run "paused") "⏸ paused " "⟳ ") (%s run "live") " · "
+                                                         (if node (%s node "title") ""))
+                                   'face (if (equal? (%g run "node") focus) "accent" "border") 'grow #t)
+                             (text (string-append (%s run "agent") " · up " (%board-age (%n run "up_s"))) 'face 'ui-muted)
+                             (text (string-append "files: " (if (null? files) "none yet" (string-join files ", "))) 'face 'ui-muted)
+                             (apply column (list 'gap 0)
+                                    (map (lambda (line) (text line 'face 'ui-text)) (if (null? peek) (list "") peek)))
+                             (text (%board-keys (list (list "m" "msg") (list "p" "pause") (list "o" "open") (list "K" "stop"))))))
+                  runs))))
+
+(define-component "board-goal"
+  (lambda (state)
+    (define view (%board-view (hash-ref state 'buffer)))
+    (define focus (hash-ref state 'focus))
+    (if (not view)
+        (framed (list 'border 'none 'padding 1) (text "Reading the goal…" 'face 'ui-muted))
+        (framed
+         (list 'border 'none 'padding 1 'gap 1)
+         (%board-goal-header view)
+         (if (%board-proposed? view)
+             (row (list 'gap 2)
+                  (text (list (list " ◆ Plan proposed by the master " "chip-warning")))
+                  (text (%board-keys (list (list "A" "approve") (list "b" "ask again, with a note")))))
+             (spacer 0))
+         (row (list 'gap 2)
+              (%board-master-panel view)
+              (framed (list 'border 'rounded 'title (if (hash-ref state 'outline) "OUTLINE" "GRAPH") 'grow #t)
+                      (if (null? (%l (%g view "layout") "order"))
+                          (text "No nodes yet: the master is planning" 'face 'ui-muted)
+                          (apply column (list 'gap 0)
+                                 (map (lambda (spans) (text spans))
+                                      (if (hash-ref state 'outline)
+                                          (%board-outline-lines view focus)
+                                          (%board-graph-lines view focus)))))))
+         (text (string-append "SWARM · " (number->string (length (filter (lambda (r) (and (not (equal? (%s r "role") "master")) (member (%s r "state") (list "starting" "running")))) (%l view "runs")))) " workers")
+               'face 'ui-muted)
+         (%board-swarm view focus)
+         (text (%board-keys (list (list "h l" "edges") (list "j k" "layer") (list "RET" "detail") (list "m" "message")
+                                  (list "a" "accept") (list "b" "send back") (list "r" "retry") (list "p" "pause")
+                                  (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
+                                  (list "+ = -" "edit graph") (list "e" "edit") (list "g" "refresh")))))))
+  (lambda (state event)
+    (if (equal? (ui-event-name event) "tick")
+        (begin (%board-goal-refresh! (ui-event-context) (hash-ref state 'buffer)) state)
+        state))
+  (hash 'buffer "" 'focus #f 'outline #f 'rev 0))
+
+(define-major-mode "board-goal-mode" "Goal"
+  "A goal: h and l follow edges, j and k move in a layer, RET shows the node, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  ;; Every goal's buffer, `*NAME · goal*`, by its ending.
+  (list "* · goal*"))
+
+;; The goal buffer the command runs in, its project and goal, its view and its node in focus.
+(define (%board-here cx)
+  (define buffer (buffer-name cx))
+  (define of (hash-try-get %board-goal-of buffer))
+  (and of
+       (let ([state (ui-state buffer)])
+         (list buffer (car of) (cadr of) (%board-view buffer) (and state (hash-ref state 'focus))))))
+
+(define (%board-in-goal cx procedure)
+  (define here (%board-here cx))
+  (if here (apply procedure here) (message! cx "This is not a goal's buffer")))
+
+;; Moves the focus as the layout says.
+(define (%board-goal-move! cx how)
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (define around (and view (%g (%g (%g view "layout") "around") (if focus (number->string focus) ""))))
+     (define (first-of key) (let ([l (%l around key)]) (if (null? l) #f (car l))))
+     (define order (if view (%l (%g view "layout") "order") (list)))
+     (define next
+       (cond [(not focus) (if (null? order) #f (car order))]
+             [(not around) focus]
+             [(equal? how "left") (first-of "needs")]
+             [(equal? how "right") (first-of "needed_by")]
+             [(equal? how "up") (%g around "up")]
+             [(equal? how "down") (%g around "down")]
+             [else focus]))
+     (if next
+         (ui-update! cx buffer (lambda (state) (hash-insert state 'focus next)))
+         (message! cx (cond [(equal? how "left") "It needs nothing"]
+                            [(equal? how "right") "Nothing needs it"]
+                            [else "No node there"]))))))
+
+(%board-command "board-goal-left" "board" "Go to a node the node in focus needs." "h"
+  (lambda (cx) (%board-goal-move! cx "left")))
+(%board-command "board-goal-right" "board" "Go to a node that needs the node in focus." "l"
+  (lambda (cx) (%board-goal-move! cx "right")))
+(%board-command "board-goal-down" "board" "Go to the next node of the layer." "j"
+  (lambda (cx) (%board-goal-move! cx "down")))
+(%board-command "board-goal-up" "board" "Go to the node before in the layer." "k"
+  (lambda (cx) (%board-goal-move! cx "up")))
+
+(%board-command "board-goal-outline" "board" "Switch the goal between its graph and an outline of its nodes." "v"
+  (lambda (cx)
+    (%board-in-goal cx (lambda (buffer project goal view focus)
+                         (ui-update! cx buffer (lambda (state) (hash-insert state 'outline (not (hash-ref state 'outline)))))))))
+
+(define (%board-node-action! cx action said)
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (if focus
+         (%board-act! cx "board.node_action" (hash "node" focus "action" action "by" "user")
+                      (string-append said " node #" (number->string focus)))
+         (message! cx "No node in focus")))))
+
+(%board-command "board-goal-accept" "board" "Accept the node in focus: its work is merged into the goal's branch." "a"
+  (lambda (cx) (%board-node-action! cx "accept" "Accepted")))
+(%board-command "board-goal-retry" "board" "Retry the node in focus." "r"
+  (lambda (cx) (%board-node-action! cx "retry" "Retrying")))
+
+(%board-command "board-goal-send-back" "board" "Send the node in focus back to its worker, with a note." "b"
+  (lambda (cx)
+    (define note (prompt-answer cx))
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (cond [(not focus) (message! cx "No node in focus")]
+             [note (%board-act! cx "board.node_action"
+                                (hash "node" focus "action" "send_back" "by" "user" "note" note)
+                                (string-append "Sent node #" (number->string focus) " back"))]
+             [else (prompt-text! cx "Send back, with the note: " "board-goal-send-back" "")])))))
+
+(%board-command "board-goal-approve" "board" "Approve the plan the goal's master proposed." "A"
+  (lambda (cx) (%board-in-goal cx (lambda (buffer project goal view focus) (%board-approve! cx project goal)))))
+
+(%board-command "board-goal-hold" "board"
+  "Hold the goal's master, or let it go: while it is held its workers go on and nothing new starts."
+  "H"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define held (and view (%g view "held")))
+       (%board-act! cx "board.hold_master" (hash "project" project "goal" goal "held" (not held))
+                    (if held "Let the master go" "Held the master: workers go on, nothing new starts"))))))
+
+(%board-command "board-goal-replace" "board" "Start the goal's master again, a new run in place of the old." "R"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (%board-act! cx "board.replace_master" (hash "project" project "goal" goal) "Started the master again")))))
+
+;; Messages a run of the goal (the master when run is #f), asking for the text.
+(define %board-messaging #f)
+(define (%board-message! cx project goal run who)
+  (set! %board-messaging (list project goal run who))
+  (prompt-text! cx (string-append "Message " who ": ") "%board-message-send" ""))
+
+(%board-command "%board-message-send" "board" "Send the message typed to the agent it was asked for." "M-x b o a r d - m e s s a g e - s e n d RET"
+  (lambda (cx)
+    (define body (prompt-answer cx))
+    (when (and %board-messaging body (not (equal? (trim body) "")))
+      (define m %board-messaging)
+      (%board-act! cx "board.say"
+                   (if (list-ref m 2)
+                       (hash "project" (car m) "goal" (cadr m) "to_run" (list-ref m 2) "body" body)
+                       (hash "project" (car m) "goal" (cadr m) "body" body))
+                   (string-append "Sent to " (list-ref m 3))))
+    (set! %board-messaging #f)))
+
+(%board-command "board-goal-message" "board" "Message the worker of the node in focus, or the master if none runs." "m"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define run (and view focus (%board-run-of view focus)))
+       (if run
+           (%board-message! cx project goal (%n run "id") (string-append "the worker of #" (number->string focus)))
+           (%board-message! cx project goal #f "the master"))))))
+
+(%board-command "board-goal-message-master" "board" "Message the goal's master." "M"
+  (lambda (cx)
+    (%board-in-goal cx (lambda (buffer project goal view focus) (%board-message! cx project goal #f "the master")))))
+
+;; Asks the master about the node in focus, in words it can act on.
+(define (%board-ask-master! cx words)
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (if focus
+         (%board-act! cx "board.say" (hash "project" project "goal" goal
+                                           "body" (string-append (words focus) " (asked by the user)"))
+                      "Asked the master")
+         (message! cx "No node in focus")))))
+
+(%board-command "board-goal-replan" "board" "Ask the master to plan the node in focus again." "P"
+  (lambda (cx) (%board-ask-master! cx (lambda (id) (string-append "Please re-plan node #" (number->string id) " with revise_graph.")))))
+(%board-command "board-goal-fix" "board" "Ask the master to fix the merge conflict of the node in focus." "F"
+  (lambda (cx) (%board-ask-master! cx (lambda (id) (string-append "Node #" (number->string id) " is blocked by a merge conflict: retry it with retry_node so a worker resolves it.")))))
+
+(define (%board-run-key! cx action said)
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (define run (and view focus (%board-run-of view focus)))
+     (if run
+         (%board-act! cx "board.run_action" (hash "run" (%n run "id") "action" action) said)
+         (message! cx "No worker runs on the node in focus")))))
+
+(%board-command "board-goal-pause" "board" "Pause the worker of the node in focus, or resume it." "p"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define run (and view focus (%board-run-of view focus)))
+       (if (and run (%g run "paused"))
+           (%board-run-key! cx "resume" "Resumed the worker")
+           (%board-run-key! cx "pause" "Paused the worker"))))))
+
+(define %board-stopping #f)
+(%board-command "board-goal-stop" "board" "Stop the worker of the node in focus, after asking." "K"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define run (and view focus (%board-run-of view focus)))
+       (if run
+           (begin (set! %board-stopping (%n run "id"))
+                  (prompt! cx "Stop this worker? Its node fails; r retries it. " "%board-stop-chosen" (list "Keep it running" "Stop it")))
+           (message! cx "No worker runs on the node in focus"))))))
+
+(%board-command "%board-stop-chosen" "board" "Stop the run if the user said so." "M-x b o a r d - s t o p - c h o s e n RET"
+  (lambda (cx)
+    (when (and %board-stopping (equal? (prompt-answer cx) "Stop it"))
+      (%board-act! cx "board.run_action" (hash "run" %board-stopping "action" "stop") "Asked the agent to stop"))
+    (set! %board-stopping #f)))
+
+;; Opens a run's terminal: what it shows is replayed, keys go to it, and leaving it leaves the
+;; agent running.
+(define (%board-open-terminal! cx label dir)
+  (define name (string-append "*agent " label "*"))
+  (unless (and (member name (buffer-names cx)) (process-running? cx name))
+    (start-terminal! cx name (list "@agent-run" dir) dir ""))
+  (display-buffer cx name))
+
+(%board-command "board-goal-terminal" "board" "Open the terminal of the worker of the node in focus, or the master's." "o"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define run (and view (or (and focus (%board-run-of view focus)) (%board-master-run view))))
+       (if run
+           (%board-open-terminal! cx (string-append goal " " (if (equal? (%s run "role") "master") "master" (string-append "#" (number->string (%n run "node")))))
+                                  (%s run "dir"))
+           (message! cx "No agent runs here"))))))
+
+;; A node's detail, or a run's screen, in a buffer of text.
+(define (%board-text! cx name lines)
+  (set-linked-text! cx name (map (lambda (line) (string-append line "\n")) lines))
+  (display-buffer cx name))
+
+(%board-command "board-goal-peek" "board" "Show the last rows of the screen of the worker of the node in focus." "SPC"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define run (and view focus (%board-run-of view focus)))
+       (if run
+           (%board-ask! cx #f "board.run_tail" (hash "run" (%n run "id") "lines" 40) "%board-peek-read")
+           (message! cx "No worker runs on the node in focus"))))))
+
+(%board-command "%board-peek-read" "board" "Show a run's screen as the task read it." "M-x b o a r d - p e e k - r e a d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (%board-text! cx "*board: peek*" (cons (string-append "Run " (%s answer "run") " · its screen, last rows") (split-many (%s answer "text") "\n"))))))
+
+(%board-command "board-goal-detail" "board" "Show the node in focus: its detail, handoff, review note and changes." "RET"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (if focus
+           (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")
+           (message! cx "No node in focus"))))))
+
+(%board-command "%board-detail-read" "board" "Show a node's detail as the task read it." "M-x b o a r d - d e t a i l - r e a d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (define card (or (%g answer "card") answer))
+      (%board-text! cx "*board: node*"
+                    (append (list (string-append "#" (%s card "id") " " (%s card "title"))
+                                  (string-append "status: " (%s card "node") " · kind: " (%s card "kind"))
+                                  "" (%s card "detail"))
+                            (if (equal? (%s card "handoff") "") (list) (list "" "HANDOFF" (%s card "handoff")))
+                            (if (equal? (%s card "review") "") (list) (list "" "REVIEW NOTE" (%s card "review")))
+                            (let ([diff (%s (%g answer "worktree") "diff")])
+                              (if (equal? diff "") (list) (cons "" (cons "CHANGES" (split-many diff "\n"))))))))))
+
+(%board-command "board-goal-edit" "board" "Change the title of the node in focus." "e"
+  (lambda (cx)
+    (define title (prompt-answer cx))
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (cond [(not focus) (message! cx "No node in focus")]
+             [title (%board-act! cx "board.edit_node" (hash "node" focus "title" title) "Changed the node")]
+             [else (prompt-text! cx "Title: " "board-goal-edit" (%s (%board-node view focus) "title"))])))))
+
+(%board-command "board-goal-add-node" "board" "Add a node to the goal, after the node in focus." "+"
+  (lambda (cx)
+    (define title (prompt-answer cx))
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (cond [title (%board-act! cx "board.add_node"
+                                 (hash "project" project "goal" goal "title" title "needs" (if focus (list focus) (list)))
+                                 "Added a node")]
+             [else (prompt-text! cx "New node's title: " "board-goal-add-node" "")])))))
+
+;; The nodes of the view as choices: "#id title".
+(define (%board-node-choices view ids)
+  (map (lambda (id) (string-append "#" (number->string id) " " (%s (%board-node view id) "title"))) ids))
+(define (%board-choice-id text) (string->number (substring text 1 (min (string-length text) (or (%board-space text) (string-length text))))))
+(define (%board-space text)
+  (let loop ([i 0]) (cond [(>= i (string-length text)) #f] [(equal? (string-ref text i) #\space) i] [else (loop (+ i 1))])))
+
+(define (%board-set-needs! cx edit prompt-label command)
+  (define chosen (prompt-answer cx))
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (define node (and focus (%board-node view focus)))
+     (define needs (if node (%l node "needs") (list)))
+     (cond [(not node) (message! cx "No node in focus")]
+           [chosen (%board-act! cx "board.set_needs" (hash "card_id" focus "needs" (edit needs (%board-choice-id chosen)))
+                                "Changed what the node needs")]
+           [else (define offered (if (equal? command "board-goal-add-edge")
+                                     (filter (lambda (id) (not (or (equal? id focus) (member id needs)))) (%l (%g view "layout") "order"))
+                                     needs))
+                 (if (null? offered)
+                     (message! cx "No node to choose")
+                     (prompt! cx prompt-label command (%board-node-choices view offered)))]))))
+
+(%board-command "board-goal-add-edge" "board" "Make the node in focus need another node." "="
+  (lambda (cx) (%board-set-needs! cx (lambda (needs id) (append needs (list id))) "It needs: " "board-goal-add-edge")))
+(%board-command "board-goal-remove-edge" "board" "Take a node out of what the node in focus needs." "-"
+  (lambda (cx) (%board-set-needs! cx (lambda (needs id) (filter (lambda (n) (not (equal? n id))) needs)) "It no longer needs: " "board-goal-remove-edge")))
+
+(for-each (lambda (binding) (bind-key-in "board-goal-mode" (car binding) (cadr binding)))
+          (list (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
+                (list "k" "board-goal-up") (list "v" "board-goal-outline") (list "a" "board-goal-accept")
+                (list "b" "board-goal-send-back") (list "r" "board-goal-retry") (list "A" "board-goal-approve")
+                (list "H" "board-goal-hold") (list "R" "board-goal-replace") (list "m" "board-goal-message")
+                (list "M" "board-goal-message-master") (list "P" "board-goal-replan") (list "F" "board-goal-fix")
+                (list "p" "board-goal-pause") (list "K" "board-goal-stop") (list "o" "board-goal-terminal")
+                (list "SPC" "board-goal-peek") (list "RET" "board-goal-detail") (list "e" "board-goal-edit")
+                (list "+" "board-goal-add-node") (list "=" "board-goal-add-edge") (list "-" "board-goal-remove-edge")
+                (list "g" "board-refresh")))
+
+;; `C-c b m` from anywhere: message the master of the goal you are in, or choose the goal.
+(%board-command "board-message-master" "board"
+  "Message the master of the goal whose buffer you are in, or of a goal you choose."
+  "C-c b m"
+  (lambda (cx)
+    (define here (%board-here cx))
+    (define chosen (prompt-answer cx))
+    (cond
+      [here (%board-message! cx (list-ref here 1) (list-ref here 2) #f "the master")]
+      [chosen
+       (define found (filter (lambda (g) (equal? (%s g "title") chosen)) %board-goal-rows))
+       (when (pair? found) (%board-message! cx (%s (car found) "project") (%s (car found) "goal") #f "the master"))]
+      [(null? %board-goal-rows) (message! cx "No goals: C-c b t lists them")]
+      [else (prompt! cx "Master of goal: " "board-message-master" (map (lambda (g) (%s g "title")) %board-goal-rows))])))
+
+;;; Agents (`C-c b a`): every run and every orphaned host.
+
+(define %board-agent-rows (list))
+
+(define-component "board-agents"
+  (lambda (state)
+    (framed
+     (list 'border 'none 'padding 1 'gap 1)
+     (row (list 'gap 3) (text "Agents" 'face 'ui-heading) (text (hash-ref state 'summary) 'face 'ui-muted))
+     (framed (list 'border 'rounded)
+             (ui-table "agents" (list "State" "Agent" "Goal · node" "Up" "Now")
+                       'label "Agents" 'rows (max 1 (min 16 (hash-ref state 'count))) 'on-activate "board-agent-open"))
+     (ui-card (list 'title (string-append "PEEK · " (hash-ref state 'peek-title)))
+              (apply column (list 'gap 0)
+                     (map (lambda (line) (text line)) (hash-ref state 'peek))))
+     (text (%board-keys (list (list "RET" "terminal") (list "SPC" "peek") (list "m" "message") (list "p" "pause")
+                              (list "g" "go to node") (list "K" "stop") (list "r" "restart") (list "x" "dismiss")
+                              (list "a" "adopt"))))))
+  (lambda (state event)
+    (if (equal? (ui-event-name event) "tick")
+        (begin (%board-agents-refresh! (ui-event-context)) state)
+        state))
+  (hash 'summary "reading…" 'count 0 'peek (list "SPC shows the screen of the agent at the cursor") 'peek-title "none"))
+
+(define (%board-agents-refresh! cx)
+  (%board-ask! cx %board-agents-buffer "board.agents" (hash) "%board-agents-read"))
+
+;; Each row: (key kind hash), kind "run" or "orphan".
+(define (%board-agent-key row) (car row))
+
+(define (%board-agent-cells row)
+  (define (plain text) (list text "ui-text"))
+  (define it (caddr row))
+  (if (equal? (cadr row) "orphan")
+      (list (car row) "" "⚠ orphan" "" #f "error"
+            (plain (%board-folder (or (%g it "program") "?")))
+            (plain (string-append "no node: " (or (%g it "cwd") "")))
+            (plain "")
+            (list (if (%g it "alive") "a adopt  K kill…" "its host is gone") "ui-muted"))
+      (let* ([state (%s it "state")] [live (member state (list "starting" "running"))])
+        (list (car row) ""
+              (cond [(not live) (if (equal? (%s it "exit_code") "0") "✓ exited 0" (string-append "✖ " state))]
+                    [(%g it "paused") "⏸ paused"]
+                    [else (string-append (if (equal? (%s it "role") "master") "◉⟳ " "⟳ ") (%s it "live"))])
+              "" #f (cond [(not live) (if (equal? (%s it "exit_code") "0") "success" "error")] [else "info"])
+              (plain (%s it "agent"))
+              (plain (string-append (%s it "goal") " · " (if (equal? (%s it "role") "master") "master" (%s it "title"))))
+              (plain (if live (%board-age (%n it "up_s")) "ended"))
+              (plain (let ([peek (split-many (%s it "peek") "\n")])
+                       (if (and live (pair? peek)) (car (reverse peek)) (%s it "report"))))))))
+
+(%board-command "%board-agents-read" "board"
+  "Show the agents as the task that asked the board read them."
+  "M-x b o a r d - a g e n t s - r e a d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (define runs (%l answer "runs"))
+      ;; Masters first, then the live, then the rest.
+      (define (live? r) (member (%s r "state") (list "starting" "running")))
+      (define ordered (append (filter (lambda (r) (and (live? r) (equal? (%s r "role") "master"))) runs)
+                              (filter (lambda (r) (and (live? r) (not (equal? (%s r "role") "master")))) runs)
+                              (filter (lambda (r) (not (live? r))) runs)))
+      (define orphans (%l answer "strays"))
+      (set! %board-agent-rows
+            (append (map (lambda (r) (list (string-append "run:" (%s r "id")) "run" r)) ordered)
+                    (map (lambda (o) (list (string-append "orphan:" (%s o "dir")) "orphan" o)) orphans)))
+      (when (member %board-agents-buffer (buffer-names cx))
+        (ui-model-set! cx %board-agents-buffer "agents" (map %board-agent-cells %board-agent-rows))
+        (define live (length (filter live? runs)))
+        (ui-update! cx %board-agents-buffer
+                    (lambda (state)
+                      (hash-insert
+                       (hash-insert state 'count (length %board-agent-rows))
+                       'summary (string-append (number->string live) " live · " (number->string (length orphans)) " orphans · "
+                                               (number->string (- (length runs) live)) " ended"))))))))
+
+(%board-command "board-agents" "board"
+  "Show every agent the board started, live or ended, and any orphaned host, with keys to open, peek, message, pause, stop, restart, dismiss and adopt them. With C-u, in another window."
+  "C-c b a"
+  (lambda (cx)
+    (if (not %board?)
+        (message! cx "The Board is off in this build")
+        (begin
+          (%board-show! cx "board-agents" %board-agents-buffer)
+          (ui-every! cx %board-agents-buffer %board-seconds "tick")
+          (%board-agents-refresh! cx)))))
+
+(define (%board-agent-at cx)
+  (define data (command-data cx))
+  (define key (if (and (pair? data) (pair? (cdr data)) (string? (list-ref data 1)))
+                  (list-ref data 1)
+                  (ui-model-cursor cx %board-agents-buffer "agents")))
+  (define found (filter (lambda (r) (equal? (car r) key)) %board-agent-rows))
+  (cond [(pair? found) (car found)] [(pair? %board-agent-rows) (car %board-agent-rows)] [else #f]))
+
+(define (%board-with-run cx procedure)
+  (define row (%board-agent-at cx))
+  (cond [(not row) (message! cx "No agent here")]
+        [(equal? (cadr row) "orphan") (message! cx "An orphan has no run: a adopts it, K kills it")]
+        [else (procedure (caddr row))]))
+
+(%board-command "board-agent-open" "board" "Open the terminal of the agent at the cursor." "M-x b o a r d - a g e n t - o p e n RET"
+  (lambda (cx)
+    (%board-with-run cx (lambda (run)
+                          (%board-open-terminal! cx (string-append (%s run "goal") " " (if (equal? (%s run "role") "master") "master" (string-append "#" (%s run "node"))))
+                                                 (%s run "dir"))))))
+
+(%board-command "board-agent-peek" "board" "Show the last rows of the screen of the agent at the cursor." "SPC"
+  (lambda (cx)
+    (%board-with-run cx (lambda (run)
+                          (ui-update! cx %board-agents-buffer
+                                      (lambda (state)
+                                        (define peek (split-many (%s run "peek") "\n"))
+                                        (hash-insert (hash-insert state 'peek-title (string-append (%s run "goal") " · " (%s run "title")))
+                                                     'peek (if (null? peek) (list "nothing to show: it is not running") peek))))))))
+
+(%board-command "board-agent-message" "board" "Message the agent at the cursor." "m"
+  (lambda (cx) (%board-with-run cx (lambda (run) (%board-message! cx (%s run "project") (%s run "goal") (%n run "id") (string-append "the agent of " (%s run "title")))))))
+
+(%board-command "board-agent-pause" "board" "Pause the agent at the cursor, or resume it." "p"
+  (lambda (cx)
+    (%board-with-run cx (lambda (run)
+                          (%board-act! cx "board.run_action" (hash "run" (%n run "id") "action" (if (%g run "paused") "resume" "pause"))
+                                       (if (%g run "paused") "Resumed the agent" "Paused the agent"))))))
+
+(%board-command "board-agent-goto" "board" "Open the goal of the agent at the cursor, on its node." "g"
+  (lambda (cx)
+    (%board-with-run cx (lambda (run)
+                          (if (equal? (%s run "goal") "")
+                              (message! cx "Its node is of no goal")
+                              (%board-goal-open! cx (%s run "project") (%s run "goal") (%n run "node")))))))
+
+(%board-command "board-agent-restart" "board" "Start the agent at the cursor again." "r"
+  (lambda (cx) (%board-with-run cx (lambda (run) (%board-act! cx "board.run_action" (hash "run" (%n run "id") "action" "restart") "Restarting the agent")))))
+
+(%board-command "board-agent-dismiss" "board" "Take an ended agent out of the list." "x"
+  (lambda (cx) (%board-with-run cx (lambda (run) (%board-act! cx "board.run_action" (hash "run" (%n run "id") "action" "dismiss") "Dismissed")))))
+
+(define %board-killing #f)
+(%board-command "board-agent-stop" "board" "Stop the agent at the cursor, or kill an orphan, after asking." "K"
+  (lambda (cx)
+    (define row (%board-agent-at cx))
+    (cond [(not row) (message! cx "No agent here")]
+          [(equal? (cadr row) "orphan")
+           (set! %board-killing (%s (caddr row) "dir"))
+           (prompt! cx "Kill this orphaned agent? " "%board-agent-kill-chosen" (list "Keep it" "Kill it"))]
+          [else
+           (set! %board-stopping (%n (caddr row) "id"))
+           (prompt! cx "Stop this agent? " "%board-stop-chosen" (list "Keep it running" "Stop it"))])))
+
+(%board-command "%board-agent-kill-chosen" "board" "Kill the orphan if the user said so." "M-x b o a r d - a g e n t - k i l l - c h o s e n RET"
+  (lambda (cx)
+    (when (and %board-killing (equal? (prompt-answer cx) "Kill it"))
+      (%board-act! cx "board.orphan" (hash "dir" %board-killing "action" "kill") "Asked the orphan to stop"))
+    (set! %board-killing #f)))
+
+(%board-command "board-agent-adopt" "board" "Adopt the orphaned agent at the cursor onto a node of its own." "a"
+  (lambda (cx)
+    (define row (%board-agent-at cx))
+    (if (and row (equal? (cadr row) "orphan"))
+        (%board-act! cx "board.orphan" (hash "dir" (%s (caddr row) "dir") "action" "adopt") "Adopted the agent")
+        (message! cx "Only an orphan is adopted"))))
+
+(define (%board-agents-move! cx step)
+  (define keys (map car %board-agent-rows))
+  (define at (ui-model-cursor cx %board-agents-buffer "agents"))
+  (define (index-of key items n) (cond [(null? items) -1] [(equal? (car items) key) n] [else (index-of key (cdr items) (+ n 1))]))
+  (when (pair? keys)
+    (ui-model-view! cx %board-agents-buffer "agents"
+                    (list-ref keys (max 0 (min (- (length keys) 1) (+ (max 0 (index-of at keys 0)) step)))) (list))))
+
+(%board-command "board-agents-next" "board" "Move to the next agent." "j" (lambda (cx) (%board-agents-move! cx 1)))
+(%board-command "board-agents-previous" "board" "Move to the agent before." "k" (lambda (cx) (%board-agents-move! cx -1)))
+
+(define-major-mode "board-agents-mode" "Agents"
+  "The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan."
+  (list %board-agents-buffer))
+(for-each (lambda (binding) (bind-key-in "board-agents-mode" (car binding) (cadr binding)))
+          (list (list "j" "board-agents-next") (list "k" "board-agents-previous") (list "SPC" "board-agent-peek")
+                (list "m" "board-agent-message") (list "p" "board-agent-pause") (list "g" "board-agent-goto")
+                (list "K" "board-agent-stop") (list "r" "board-agent-restart") (list "x" "board-agent-dismiss")
+                (list "a" "board-agent-adopt")))
+
+;;; Links: `vyne board` and `vyne://board/PROJECT/GOAL` open the goal, or the goals. The
+;;; server keeps what the link asked for, with the project's folder found, until this takes it.
+
+(define-command "board-open-link" "board"
+  "Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals."
+  "M-x b o a r d - o p e n - l i n k RET"
+  (lambda (cx)
+    (define link (%board-link-take))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [(and link (not (equal? (car link) "")) (not (equal? (cadr link) "")))
+       (%board-goal-open! cx (car link) (cadr link) #f)]
+      [(and link (not (equal? (cadr link) "")))
+       (message! cx (string-append "No goal " (cadr link) " on the board"))
+       (run-command! cx "board-goals")]
+      [else (run-command! cx "board-goals")])))
+
+;; The desktop notifications the server shows when an agent needs you or a goal is done
+;; (vyne-server's board.rs), kept in the board's own settings.
+(%board-command "board-notifications" "board"
+  "Turn the board's desktop notifications on or off: one when an agent needs you, and one when a goal is done. They never take the keyboard."
+  "M-x b o a r d - n o t i f i c a t i o n s RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [chosen
+       (%board-act! cx "board.set_setting"
+                    (hash "key" "notify" "value" (if (equal? chosen "On") "true" "false"))
+                    (string-append "Board notifications are " (string-downcase chosen)))]
+      [else (prompt! cx "Board notifications: " "board-notifications" (list "On" "Off"))])))
+
+(when %board?
+  (bind-key "C-c b t" "board-goals")
+  (bind-key "C-c b n" "board-new-goal")
+  (bind-key "C-c b g" "board-goal")
+  (bind-key "C-c b a" "board-agents")
+  (bind-key "C-c b m" "board-message-master"))

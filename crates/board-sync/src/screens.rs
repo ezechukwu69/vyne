@@ -1,0 +1,920 @@
+//! What the board's screens in the editor read and do (M56): the list of goals, a goal with its
+//! laid out graph, timeline and peeks, a new goal with its master, the user's messages, and the
+//! user's actions on runs and on orphaned hosts. All are the user's, never an agent's.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use board_core::layout::{LayoutNode, Part, layout};
+use board_core::node::{self, Actor, NodeAction, NodeKind, NodeStatus};
+use board_core::{CardId, Deliverable, ProjectId, Stage, slug_of};
+use board_host::Client;
+use board_store::{NewMessage, NewRun, RunRow, Tx};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::goals::{GoalCommand, nodes};
+use crate::master::{MASTER, MasterStart, plan_node};
+use crate::swarm::{Effect, live_run};
+use crate::{Command, Context, Engine, Error, Result};
+
+/// The setting that makes a goal's plan approved as soon as its master proposes it.
+pub(crate) const AT_ONCE: &str = "at_once:";
+/// The setting that hides an ended run from the Agents screen.
+const DISMISSED: &str = "dismissed_run:";
+/// How many entries a goal's timeline shows, and how far back it looks for them.
+const TIMELINE: usize = 60;
+const TIMELINE_SCAN: usize = 4000;
+/// How many rows of a live run's screen the Goal screen peeks at.
+const PEEK_ROWS: usize = 4;
+
+/// A context item of a new goal.
+#[derive(Clone, Debug, Deserialize)]
+pub struct NewContext {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "tool", content = "args")]
+pub enum ScreenCommand {
+    /// Every goal with its counts, and the agents running and what needs the user, in all.
+    #[serde(rename = "board.goals")]
+    Goals {},
+    /// A goal as its screen shows it: `board.goal`, its runs with peeks, the graph laid out, and
+    /// the timeline, newest first.
+    #[serde(rename = "board.goal_view")]
+    GoalView { project: String, goal: String },
+    /// Makes a goal from the New goal form and starts its master.
+    #[serde(rename = "board.new_goal")]
+    NewGoal {
+        project: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        context: Vec<NewContext>,
+        /// The master's agent kind; the default is `claude-code`.
+        agent: Option<String>,
+        model: Option<String>,
+        /// Approve the master's plan as soon as it is proposed.
+        #[serde(default)]
+        at_once: bool,
+    },
+    /// The user's message to a run of the goal, the master when none is named.
+    #[serde(rename = "board.say")]
+    Say {
+        project: String,
+        goal: String,
+        to_run: Option<i64>,
+        body: String,
+    },
+    /// The user pauses, resumes, stops, restarts or dismisses a run.
+    #[serde(rename = "board.run_action")]
+    RunAction { run: i64, action: String },
+    /// Every run with its node and goal, and the hosts with no run (orphans).
+    #[serde(rename = "board.agents")]
+    Agents {},
+    /// The user adopts an orphaned host onto a node of its own, or kills it.
+    #[serde(rename = "board.orphan")]
+    Orphan { dir: String, action: String },
+    /// The user changes a node's title or detail.
+    #[serde(rename = "board.edit_node")]
+    EditNode {
+        node: CardId,
+        title: Option<String>,
+        detail: Option<String>,
+    },
+}
+
+impl ScreenCommand {
+    pub(crate) const TOOLS: [&'static str; 8] = [
+        "board.edit_node",
+        "board.goals",
+        "board.goal_view",
+        "board.new_goal",
+        "board.say",
+        "board.run_action",
+        "board.agents",
+        "board.orphan",
+    ];
+}
+
+/// What a master is told when it starts.
+pub(crate) fn master_prompt(goal: &str) -> String {
+    format!(
+        "You are the master agent of the goal {goal}. Call sync_start, then get_context: it holds \
+         the goal, its description and its context. Plan the work as a graph of nodes with \
+         submit_plan, small enough for one worker each, with what each needs. Once the user \
+         approves it, the board starts workers on ready nodes; follow them with wait_events and \
+         swarm_state, answer and steer them, accept or send back their work, revise the graph \
+         when you learn more, escalate what only the user can decide, and call complete_goal \
+         when the goal is met. Say why for every decision."
+    )
+}
+
+impl Context<'_> {
+    /// Every goal with its counts.
+    fn goals(&self, tx: &Tx<'_>) -> Result<Value> {
+        let read = tx.read();
+        let mut goals = Vec::new();
+        let mut need_you = 0;
+        for row in read.all_deliverables()? {
+            let picture = self.goal_command(
+                tx,
+                GoalCommand::Goal {
+                    project: row.project.0.clone(),
+                    goal: row.slug.clone(),
+                },
+            )?;
+            let title = serde_json::from_str::<Deliverable>(&row.data)
+                .map(|d| d.title)
+                .unwrap_or_else(|_| row.slug.clone());
+            let shown = |word: &str| {
+                picture["nodes"]
+                    .as_array()
+                    .map_or(0, |all| all.iter().filter(|n| n["shown"] == word).count())
+            };
+            let total = picture["nodes"]
+                .as_array()
+                .map_or(0, |all| all.iter().filter(|n| n["kind"] != "plan").count());
+            let needs = shown("blocked")
+                + shown("needs_review")
+                + usize::from(picture["master"]["needs_you"] == true);
+            need_you += needs;
+            goals.push(json!({
+                "project": row.project.0, "goal": row.slug, "title": title,
+                "status": picture["status"], "nodes": total, "done": shown("done"),
+                "running": shown("running"), "need_you": needs,
+                "master": picture["master"]["run"], "updated_ms": row.updated_ms,
+            }));
+        }
+        let live = read.live_runs()?;
+        let masters = live.iter().filter(|run| run.role == MASTER).count();
+        Ok(json!({
+            "goals": goals, "masters": masters, "workers": live.len() - masters,
+            "need_you": need_you,
+        }))
+    }
+
+    /// A goal as its screen shows it, without the peeks (which are read outside the lock).
+    fn goal_view(&self, tx: &Tx<'_>, project: &str, goal: &str) -> Result<Value> {
+        let project = self.project(project)?;
+        let mut picture = self.goal_picture(tx, &project, goal)?;
+        let all = nodes(tx, &project, goal)?;
+        let graph: Vec<_> = all
+            .iter()
+            .filter(|card| card.kind != NodeKind::Plan)
+            .collect();
+        let laid = layout(
+            &graph
+                .iter()
+                .map(|card| LayoutNode {
+                    id: card.id.0,
+                    needs: card.needs.iter().map(|need| need.0).collect(),
+                    done: card.node == NodeStatus::Done,
+                })
+                .collect::<Vec<_>>(),
+        );
+        // Scheme draws the second line itself; the first is the title, after the chip it draws.
+        let lines: Vec<Value> = laid
+            .draw(|id, line| match line {
+                0 => graph
+                    .iter()
+                    .find(|card| card.id.0 == id)
+                    .map(|card| format!("   {}", card.title))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            })
+            .into_iter()
+            .map(|spans| {
+                json!(
+                    spans
+                        .into_iter()
+                        .map(|span| match span.part {
+                            Part::Blank => json!([span.text, "blank", 0, 0]),
+                            Part::Edge { solid } =>
+                                json!([span.text, if solid { "edge" } else { "dashed" }, 0, 0]),
+                            Part::Node { id, line } => json!([span.text, "node", id, line]),
+                        })
+                        .collect::<Vec<_>>()
+                )
+            })
+            .collect();
+        let around: Value = laid
+            .around
+            .iter()
+            .map(|(id, around)| {
+                (
+                    id.to_string(),
+                    json!({"needs": around.needs, "needed_by": around.needed_by,
+                           "up": around.up, "down": around.down}),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        picture["layout"] = json!({
+            "lines": lines, "order": laid.order(), "around": around, "layers": laid.layers,
+        });
+        picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
+        picture["plan"] = json!(plan_node(tx, &project, goal)?.map(|card| json!({
+            "id": card.id.0, "status": card.node.as_str(), "proposal": card.handoff,
+        })));
+        picture["branch"] = json!(board_git::goal_branch(goal));
+        Ok(picture)
+    }
+
+    /// The goal's events and the master's decisions, the newest first.
+    fn timeline(&self, tx: &Tx<'_>, all: &[board_core::Card], goal: &str) -> Result<Vec<Value>> {
+        let ids: BTreeSet<CardId> = all.iter().map(|card| card.id).collect();
+        let read = tx.read();
+        let mut before = i64::MAX;
+        let mut seen = 0;
+        let mut found = Vec::new();
+        while found.len() < TIMELINE && seen < TIMELINE_SCAN {
+            let batch = read.events_back(before, 500)?;
+            let Some(last) = batch.last() else { break };
+            before = last.id;
+            seen += batch.len();
+            for event in batch {
+                let mine = event.card.is_some_and(|card| ids.contains(&card))
+                    || event.data["goal"] == goal;
+                if mine {
+                    found.push(
+                        json!({"id": event.id, "at_ms": event.at_ms, "kind": event.kind,
+                        "node": event.card.map(|card| card.0), "data": event.data,
+                        "ago_s": self.now.saturating_sub(event.at_ms) / 1000}),
+                    );
+                    if found.len() >= TIMELINE {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Stores the user's message to a run, and says whether to type it in now.
+    fn say(
+        &self,
+        tx: &Tx<'_>,
+        project: &str,
+        goal: &str,
+        to_run: Option<i64>,
+        body: &str,
+    ) -> Result<(Value, Vec<Effect>)> {
+        let project = self.project(project)?;
+        self.goal_exists(tx, &project, goal)?;
+        if body.trim().is_empty() || body.len() > 64 * 1024 {
+            return Err(Error::refused("a message is 1 byte to 64 KiB"));
+        }
+        let run = match to_run {
+            Some(id) => tx
+                .read()
+                .run(id)?
+                .ok_or_else(|| Error::refused(format!("there is no run {id}")))?,
+            None => {
+                let plan = plan_node(tx, &project, goal)?;
+                crate::master::live_master(tx, plan.as_ref())?.ok_or_else(|| {
+                    Error::refused(format!("goal {goal} has no master running to message"))
+                })?
+            }
+        };
+        let id = tx.add_message(&NewMessage {
+            project: project.clone(),
+            task: goal.to_owned(),
+            from_run: None,
+            to_run: Some(run.id),
+            body: body.to_owned(),
+            at_ms: self.now,
+        })?;
+        tx.log(
+            self.now,
+            node::events::MESSAGE,
+            None,
+            Some(run.node),
+            &json!({"goal": goal, "message": id, "from_run": null, "to_run": run.id}),
+        )?;
+        let effects = if run.state.is_live() {
+            vec![Effect::Deliver(id)]
+        } else {
+            vec![]
+        };
+        Ok((json!({"id": id, "to_run": run.id}), effects))
+    }
+
+    /// The user pauses, resumes, stops or dismisses a run. Restarting is the engine's.
+    fn run_action(&self, tx: &Tx<'_>, run: &RunRow, action: &str) -> Result<Vec<Effect>> {
+        let master = run.role == MASTER;
+        let mut card = tx.read().card(run.node)?;
+        let go =
+            |card: &mut Option<board_core::Card>, action: NodeAction, actor: Actor| -> Result<()> {
+                if !master && let Some(card) = card.as_mut() {
+                    let ready = match &card.deliverable {
+                        Some(goal) => crate::goals::ready(card, &nodes(tx, &card.project, goal)?),
+                        None => true,
+                    };
+                    card.node_go(action, actor, ready, self.now)
+                        .map_err(|error| Error::refused(error.to_string()))?;
+                    tx.save_card(card)?;
+                }
+                Ok(())
+            };
+        let live = || {
+            if run.state.is_live() {
+                Ok(())
+            } else {
+                Err(Error::refused(format!("run {} is not running", run.id)))
+            }
+        };
+        let effects = match action {
+            "pause" => {
+                live()?;
+                go(&mut card, NodeAction::Pause, Actor::User)?;
+                tx.set_run_paused(run.id, Some(self.now))?;
+                vec![Effect::Signal {
+                    dir: run.dir.clone(),
+                    signal: "STOP",
+                }]
+            }
+            "resume" => {
+                live()?;
+                go(&mut card, NodeAction::Resume, Actor::User)?;
+                tx.set_run_paused(run.id, None)?;
+                vec![Effect::Signal {
+                    dir: run.dir.clone(),
+                    signal: "CONT",
+                }]
+            }
+            "stop" => {
+                live()?;
+                // A stopped worker's node fails, so nothing starts it again until the user
+                // retries it; a stopped master holds its goal, so the beat does not restart it.
+                if card.as_ref().is_some_and(|c| c.node == NodeStatus::Running) {
+                    go(&mut card, NodeAction::Fail, Actor::Engine)?;
+                }
+                if master && let Some(card) = &card {
+                    tx.set_held(
+                        &card.project,
+                        card.deliverable.as_deref().unwrap_or(""),
+                        Some(self.now),
+                    )?;
+                }
+                tx.set_run_paused(run.id, None)?;
+                vec![Effect::Stop {
+                    dir: run.dir.clone(),
+                }]
+            }
+            "dismiss" => {
+                if run.state.is_live() {
+                    return Err(Error::refused("a running agent is stopped, not dismissed"));
+                }
+                tx.set_setting(&format!("{DISMISSED}{}", run.id), "1")?;
+                vec![]
+            }
+            other => {
+                return Err(Error::refused(format!(
+                    "a run is paused, resumed, stopped, restarted or dismissed, not {other}"
+                )));
+            }
+        };
+        tx.log(
+            self.now,
+            node::events::USER_ACTION,
+            None,
+            Some(run.node),
+            &json!({"run": run.id, "action": action,
+                    "goal": card.as_ref().and_then(|card| card.deliverable.clone())}),
+        )?;
+        Ok(effects)
+    }
+}
+
+impl Engine {
+    pub(crate) fn screen(&self, command: ScreenCommand) -> Result<Value> {
+        let context = self.context_at((self.clock)());
+        match command {
+            ScreenCommand::Goals {} => self.lock().transaction(|tx| context.goals(tx)),
+            ScreenCommand::GoalView { project, goal } => {
+                let mut view = self
+                    .lock()
+                    .transaction(|tx| context.goal_view(tx, &project, &goal))?;
+                self.add_peeks(&mut view["runs"]);
+                Ok(view)
+            }
+            ScreenCommand::NewGoal {
+                project,
+                title,
+                description,
+                context: items,
+                agent,
+                model,
+                at_once,
+            } => self.new_goal(
+                &project,
+                &title,
+                &description,
+                &items,
+                agent.as_deref().unwrap_or("claude-code"),
+                model,
+                at_once,
+            ),
+            ScreenCommand::Say {
+                project,
+                goal,
+                to_run,
+                body,
+            } => {
+                let (said, effects) = self
+                    .lock()
+                    .transaction(|tx| context.say(tx, &project, &goal, to_run, &body))?;
+                Ok(self.applied(said, effects))
+            }
+            ScreenCommand::RunAction { run, action } => {
+                if action == "restart" {
+                    return self.restart(run);
+                }
+                let effects = self.lock().transaction(|tx| {
+                    let row = tx
+                        .read()
+                        .run(run)?
+                        .ok_or_else(|| Error::refused(format!("there is no run {run}")))?;
+                    context.run_action(tx, &row, &action)
+                })?;
+                Ok(self.applied(json!({"run": run, "action": action}), effects))
+            }
+            ScreenCommand::Agents {} => self.agents(),
+            ScreenCommand::Orphan { dir, action } => self.orphan(&dir, &action),
+            ScreenCommand::EditNode {
+                node,
+                title,
+                detail,
+            } => self.lock().transaction(|tx| {
+                let mut card = tx
+                    .read()
+                    .card(node)?
+                    .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+                if let Some(title) = title {
+                    if title.trim().is_empty() || title.chars().count() > 200 {
+                        return Err(Error::refused("a title is 1 to 200 characters"));
+                    }
+                    card.title = title;
+                }
+                if let Some(detail) = detail {
+                    if detail.len() > 64 * 1024 {
+                        return Err(Error::refused("a detail is at most 64 KiB"));
+                    }
+                    card.detail = detail;
+                }
+                tx.save_card(&card)?;
+                tx.log(
+                    context.now,
+                    node::events::USER_ACTION,
+                    None,
+                    Some(card.id),
+                    &json!({"action": "edit", "goal": card.deliverable}),
+                )?;
+                Ok(json!({"node": node.0}))
+            }),
+        }
+    }
+
+    /// Runs the effects, and says on `said` if a host did not answer.
+    fn applied(&self, mut said: Value, effects: Vec<Effect>) -> Value {
+        for effect in effects {
+            if let Err(error) = self.apply(effect) {
+                said["host"] = json!(error.to_string());
+            }
+        }
+        said
+    }
+
+    /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
+    /// each live run.
+    fn add_peeks(&self, runs: &mut Value) {
+        let now = (self.clock)();
+        for run in runs.as_array_mut().into_iter().flatten() {
+            let started = run["started_ms"].as_u64().unwrap_or(now);
+            let ended = run["ended_ms"].as_u64().unwrap_or(now);
+            run["up_s"] = json!(ended.saturating_sub(started) / 1000);
+        }
+        let Some(peek) = &self.peek else { return };
+        for run in runs.as_array_mut().into_iter().flatten() {
+            let live = !matches!(run["state"].as_str(), Some("exited" | "lost" | "failed"));
+            if let (true, Some(dir)) = (live, run["dir"].as_str()) {
+                run["peek"] = json!(peek(Path::new(dir), PEEK_ROWS));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_goal(
+        &self,
+        project: &str,
+        title: &str,
+        description: &str,
+        items: &[NewContext],
+        agent: &str,
+        model: Option<String>,
+        at_once: bool,
+    ) -> Result<Value> {
+        let slug = slug_of(title);
+        let context = self.context_at((self.clock)());
+        let program = self.lock().transaction(|tx| {
+            let id = context.project(project)?;
+            if tx
+                .read()
+                .deliverables(&id)?
+                .iter()
+                .any(|row| row.slug == slug)
+            {
+                return Err(Error::refused(format!("there is a goal {slug} already")));
+            }
+            crate::workers::program(tx, agent)?.ok_or_else(|| {
+                Error::refused(format!("the board cannot start {agent} as a master"))
+            })
+        })?;
+        self.run(Command::SetDeliverable {
+            project: project.to_owned(),
+            deliverable: Deliverable {
+                slug: slug.clone(),
+                title: title.to_owned(),
+                description: description.to_owned(),
+                ..Deliverable::default()
+            },
+        })?;
+        self.lock().transaction(|tx| {
+            for item in items {
+                context.goal_command(
+                    tx,
+                    GoalCommand::AddContext {
+                        project: project.to_owned(),
+                        goal: slug.clone(),
+                        kind: item.kind.clone(),
+                        title: item.title.clone(),
+                        body: item.body.clone(),
+                    },
+                )?;
+            }
+            if at_once {
+                tx.set_setting(&format!("{AT_ONCE}{project}:{slug}"), "1")?;
+            }
+            Ok::<_, Error>(())
+        })?;
+        let started = self.start_master(&MasterStart {
+            project: project.to_owned(),
+            goal: slug.clone(),
+            program,
+            args: vec![master_prompt(&slug)],
+            env: Default::default(),
+            agent: Some(agent.to_owned()),
+            model,
+        });
+        Ok(match started {
+            Ok(started) => json!({"goal": slug, "run": started["run"]}),
+            // The goal is kept; its screen offers to start the master again.
+            Err(error) => json!({"goal": slug, "run": null, "error": error.to_string()}),
+        })
+    }
+
+    /// Starts a run again: a master as `replace_master` does; a worker by stopping it if it
+    /// runs and making its node ready, for the beat to start it anew.
+    fn restart(&self, id: i64) -> Result<Value> {
+        let context = self.context_at((self.clock)());
+        let (run, card) = self.lock().transaction(|tx| {
+            let run = tx
+                .read()
+                .run(id)?
+                .ok_or_else(|| Error::refused(format!("there is no run {id}")))?;
+            let card = tx.read().card(run.node)?;
+            Ok::<_, Error>((run, card))
+        })?;
+        if run.role == MASTER {
+            let card = card.ok_or_else(|| Error::refused("the master's plan node is gone"))?;
+            let goal = card.deliverable.unwrap_or_default();
+            self.lock()
+                .transaction(|tx| tx.set_held(&card.project, &goal, None).map_err(Error::from))?;
+            return self.replace_master(&card.project.0, &goal);
+        }
+        let effects = self.lock().transaction(|tx| {
+            let Some(mut card) = tx.read().card(run.node)? else {
+                return Err(Error::refused("the run's node is gone"));
+            };
+            let mut effects = Vec::new();
+            if let Some(live) = live_run(tx, card.id)? {
+                effects.push(Effect::Stop { dir: live.dir });
+                if card.node == NodeStatus::Running {
+                    card.node_go(NodeAction::Lost, Actor::Engine, true, context.now)
+                        .map_err(|error| Error::refused(error.to_string()))?;
+                }
+            } else {
+                card.node_go(NodeAction::Retry, Actor::User, true, context.now)
+                    .map_err(|error| Error::refused(error.to_string()))?;
+            }
+            tx.save_card(&card)?;
+            tx.log(
+                context.now,
+                node::events::USER_ACTION,
+                None,
+                Some(card.id),
+                &json!({"run": run.id, "action": "restart", "goal": card.deliverable}),
+            )?;
+            Ok(effects)
+        })?;
+        Ok(self.applied(json!({"run": id, "action": "restart"}), effects))
+    }
+
+    /// Every run with its node, goal and project, those the user dismissed left out, and the
+    /// hosts with no run.
+    fn agents(&self) -> Result<Value> {
+        let mut listed = self.list_runs()?;
+        let strays: Vec<String> = listed["strays"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|dir| dir.as_str().map(str::to_owned))
+            .collect();
+        self.lock().transaction(|tx| {
+            let read = tx.read();
+            let mut runs = Vec::new();
+            for mut run in listed["runs"].as_array().cloned().unwrap_or_default() {
+                let id = run["id"].as_i64().unwrap_or(0);
+                if read.setting(&format!("{DISMISSED}{id}"))?.is_some() {
+                    continue;
+                }
+                if let Some(card) = read.card(CardId(run["node"].as_i64().unwrap_or(0)))? {
+                    run["title"] = json!(card.title);
+                    run["goal"] = json!(card.deliverable);
+                    run["project"] = json!(card.project.0);
+                }
+                runs.push(run);
+            }
+            listed["runs"] = json!(runs);
+            Ok::<_, Error>(())
+        })?;
+        listed["strays"] = json!(
+            strays
+                .iter()
+                .map(|dir| {
+                    let run: Option<board_host::Run> =
+                        fs::read(Path::new(dir).join(board_host::RUN))
+                            .ok()
+                            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+                    let alive = Client::connect(Path::new(dir))
+                        .and_then(|mut host| host.status())
+                        .is_ok_and(|(running, _, _)| running);
+                    json!({"dir": dir, "alive": alive,
+                           "program": run.as_ref().map(|run| run.program.clone()),
+                           "cwd": run.as_ref().map(|run| run.cwd.to_string_lossy().into_owned())})
+                })
+                .collect::<Vec<_>>()
+        );
+        self.add_peeks(&mut listed["runs"]);
+        Ok(listed)
+    }
+
+    /// Adopts an orphaned host onto a node of its own in the project of its directory, or kills
+    /// it.
+    fn orphan(&self, dir: &str, action: &str) -> Result<Value> {
+        let path = Path::new(dir);
+        let known = self.list_runs()?["strays"]
+            .as_array()
+            .is_some_and(|strays| strays.iter().any(|stray| stray == dir));
+        if !known {
+            return Err(Error::refused(format!("{dir} is not an orphaned agent")));
+        }
+        match action {
+            "kill" => {
+                self.apply(Effect::Stop {
+                    dir: dir.to_owned(),
+                })?;
+                Ok(json!({"dir": dir, "action": "kill"}))
+            }
+            "adopt" => {
+                let run: board_host::Run = fs::read(path.join(board_host::RUN))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .ok_or_else(|| Error::refused("the orphan's run.json cannot be read"))?;
+                let agent = Path::new(&run.program).file_name().map_or_else(
+                    || run.program.clone(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                let cwd = run.cwd.to_string_lossy().into_owned();
+                let context = self.context_at((self.clock)());
+                let id = self.lock().transaction(|tx| {
+                    let project = context
+                        .project(&cwd)
+                        .unwrap_or_else(|_| ProjectId(cwd.clone()));
+                    let mut card = tx.new_card(
+                        &project,
+                        Stage::Build,
+                        &format!("Adopted {agent}"),
+                        "An agent whose run was not in the store, adopted by the user.",
+                        context.now,
+                    )?;
+                    card.node_go(NodeAction::Start, Actor::Engine, true, context.now)
+                        .map_err(|error| Error::refused(error.to_string()))?;
+                    tx.save_card(&card)?;
+                    let id = tx.new_run(&NewRun {
+                        node: card.id,
+                        role: "worker".to_owned(),
+                        agent: agent.clone(),
+                        model: None,
+                        dir: dir.to_owned(),
+                        worktree: cwd.clone(),
+                        started_ms: context.now,
+                    })?;
+                    tx.log(
+                        context.now,
+                        node::events::USER_ACTION,
+                        None,
+                        Some(card.id),
+                        &json!({"run": id, "action": "adopt", "dir": dir}),
+                    )?;
+                    Ok::<_, Error>(id)
+                })?;
+                // The reconciler finds its host and its state.
+                self.reconcile()?;
+                Ok(json!({"dir": dir, "action": "adopt", "run": id}))
+            }
+            other => Err(Error::refused(format!(
+                "an orphan is adopted or killed, not {other}"
+            ))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use board_store::Store;
+
+    use crate::{Engine, Timing};
+
+    use super::*;
+
+    fn ok(engine: &Engine, tool: &str, args: Value) -> Value {
+        engine
+            .call(tool, args)
+            .unwrap_or_else(|why| panic!("{tool}: {why}"))
+    }
+
+    #[test]
+    fn the_screens_read_goals_their_graph_and_timeline_and_the_user_messages_and_acts() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        );
+        let p = json!("/p");
+        ok(
+            &engine,
+            "board.set_deliverable",
+            json!({"project": p, "deliverable": {"title": "Auth", "slug": "auth"}}),
+        );
+        let a = ok(
+            &engine,
+            "board.add_node",
+            json!({"project": p, "goal": "auth", "title": "Schema"}),
+        )["node"]["id"]
+            .clone();
+        ok(
+            &engine,
+            "board.add_node",
+            json!({"project": p, "goal": "auth", "title": "Login", "needs": [a]}),
+        );
+
+        let goals = ok(&engine, "board.goals", json!({}));
+        assert_eq!(goals["goals"][0]["goal"], "auth");
+        assert_eq!(goals["goals"][0]["title"], "Auth");
+        assert_eq!(goals["goals"][0]["nodes"], 2);
+        assert_eq!(goals["masters"], 0);
+
+        let view = ok(
+            &engine,
+            "board.goal_view",
+            json!({"project": p, "goal": "auth"}),
+        );
+        assert_eq!(
+            view["layout"]["layers"],
+            json!([[a], [a.as_i64().unwrap() + 1]])
+        );
+        let first: Vec<&str> = view["layout"]["lines"][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|span| span[1].as_str().unwrap())
+            .collect();
+        assert_eq!(first, ["node", "dashed", "node"], "{view}");
+        assert!(
+            view["timeline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["kind"] == "node.added"),
+            "{view}"
+        );
+        assert_eq!(view["branch"], "task/auth");
+
+        // With no master, a message to it is refused; a run that is not there too.
+        let refused = engine
+            .call(
+                "board.say",
+                json!({"project": p, "goal": "auth", "body": "hi"}),
+            )
+            .unwrap_err();
+        assert!(refused.contains("no master running"), "{refused}");
+        let refused = engine
+            .call("board.run_action", json!({"run": 9, "action": "pause"}))
+            .unwrap_err();
+        assert!(refused.contains("no run 9"), "{refused}");
+
+        // A new goal whose master cannot start is kept, and says why.
+        let made = ok(
+            &engine,
+            "board.new_goal",
+            json!({"project": p, "title": "Session restore", "description": "Restore windows",
+                   "context": [{"kind": "text", "title": "Note", "body": "folders only"}],
+                   "at_once": true}),
+        );
+        assert_eq!(made["goal"], "session-restore");
+        assert!(made["error"].is_string(), "{made}");
+        let again = engine
+            .call(
+                "board.new_goal",
+                json!({"project": p, "title": "Session restore"}),
+            )
+            .unwrap_err();
+        assert!(again.contains("already"), "{again}");
+
+        let agents = ok(&engine, "board.agents", json!({}));
+        assert_eq!(agents["runs"], json!([]));
+
+        // A worker on Schema: the user messages it, pauses it, and stops it, which fails its
+        // node. Its host is not there, which each says, and what was decided is kept.
+        let schema = CardId(a.as_i64().unwrap());
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(schema)?.unwrap();
+                card.node_go(NodeAction::Start, Actor::Engine, true, 1)
+                    .unwrap();
+                tx.save_card(&card)?;
+                let run = tx.new_run(&NewRun {
+                    node: schema,
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: "/nowhere".to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                })?;
+                tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let said = ok(
+            &engine,
+            "board.say",
+            json!({"project": p, "goal": "auth", "to_run": run, "body": "use JWT"}),
+        );
+        assert_eq!(said["to_run"], run);
+        let paused = ok(
+            &engine,
+            "board.run_action",
+            json!({"run": run, "action": "pause"}),
+        );
+        assert!(paused["host"].is_string(), "{paused}");
+        let stopped = ok(
+            &engine,
+            "board.run_action",
+            json!({"run": run, "action": "stop"}),
+        );
+        assert!(stopped["host"].is_string(), "{stopped}");
+        let view = ok(
+            &engine,
+            "board.goal_view",
+            json!({"project": p, "goal": "auth"}),
+        );
+        let node = view["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["id"] == a)
+            .unwrap()
+            .clone();
+        assert_eq!(node["node"], "failed", "{node}");
+        assert!(
+            view["timeline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["kind"] == "user_action" && event["data"]["action"] == "stop"),
+            "{view}"
+        );
+    }
+}

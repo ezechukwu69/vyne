@@ -1,0 +1,398 @@
+//! The board's screens (M56), worked from the keyboard alone against an engine over a store
+//! of its own: a goal made in the form, its master's plan approved, the graph walked, the
+//! master and a worker messaged, a node accepted and one sent back, a worker paused and
+//! stopped, and the goals and agents listed. No pointer event is sent. The master and the
+//! workers are rows a second connection to the store writes, as their hosts would have.
+
+use std::sync::Arc;
+
+use board_core::CardId;
+use board_core::node::{Actor, NodeAction};
+use board_store::{NewRun, RunState, Store};
+use board_sync::{Engine, Timing};
+use serde_json::{Value, json};
+use vyne_core::ui::{UiData, UiNode};
+
+use crate::common::*;
+
+/// All the text an element and those in it draw, a line for each piece.
+fn words(node: &UiNode, out: &mut String) {
+    fn data(value: &UiData, out: &mut String) {
+        match value {
+            UiData::Text(text) => {
+                out.push_str(text);
+                out.push('\n');
+            }
+            UiData::List(items) => items.iter().for_each(|item| data(item, out)),
+            _ => {}
+        }
+    }
+    node.attributes.values().for_each(|value| data(value, out));
+    node.children.iter().for_each(|child| words(child, out));
+}
+
+fn screen(s: &Server, name: &str) -> String {
+    let mut out = String::new();
+    if let Some(surface) = s.editor.surfaces().by_name(name) {
+        words(&surface.tree, &mut out);
+    }
+    out
+}
+
+fn rows(s: &Server, name: &str, kind: &str, model: &str) -> Vec<String> {
+    s.editor
+        .surfaces()
+        .by_name(name)
+        .map(|surface| {
+            surface
+                .shown(kind, model)
+                .iter()
+                .map(|one| format!("{} {}", one.row.text, one.row.cells.join(" ")))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The node in focus on a goal's screen.
+fn focus(s: &Server, name: &str) -> Option<i64> {
+    let surface = s.editor.surfaces().by_name(name)?;
+    let UiData::Map(pairs) = &surface.state else {
+        return None;
+    };
+    match pairs.iter().find(|(key, _)| key == "focus") {
+        Some((_, UiData::Integer(id))) => Some(*id),
+        _ => None,
+    }
+}
+
+/// The name of the buffer the window shows.
+fn showing(s: &Server) -> String {
+    let window = s.editor.session(A).unwrap().window();
+    s.editor.buffer(window.buffer).unwrap().name().to_owned()
+}
+
+/// Types text into what has the keyboard, a key at a time.
+fn type_in(s: &mut Server, text: &str) {
+    let keys: Vec<String> = text
+        .chars()
+        .map(|c| {
+            if c == ' ' {
+                "SPC".to_owned()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect();
+    s.run(&keys.join(" "));
+}
+
+/// Answers the prompt the minibuffer shows.
+fn answer(s: &mut Server, text: &str) {
+    s.enter(A, text);
+    s.run("RET");
+}
+
+fn node_of(engine: &Engine, project: &str, goal: &str, title: &str) -> Value {
+    let goal = engine
+        .call("board.goal", json!({"project": project, "goal": goal}))
+        .unwrap();
+    goal["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["title"] == title)
+        .cloned()
+        .unwrap_or_else(|| panic!("no node {title} in {goal}"))
+}
+
+/// Moves a node as an agent's host and the engine would, through a second connection.
+fn seed(path: &std::path::Path, change: impl FnOnce(&board_store::Tx<'_>)) {
+    let mut store = Store::open(path).unwrap();
+    store
+        .transaction(|tx| {
+            change(tx);
+            Ok::<_, board_store::Error>(())
+        })
+        .unwrap();
+}
+
+fn go(tx: &board_store::Tx<'_>, id: i64, actions: &[(NodeAction, Actor)]) {
+    let mut card = tx.read().card(CardId(id)).unwrap().unwrap();
+    for (action, actor) in actions {
+        card.node_go(*action, *actor, true, 1_000).unwrap();
+    }
+    tx.save_card(&card).unwrap();
+}
+
+fn running(tx: &board_store::Tx<'_>, node: i64, role: &str) -> i64 {
+    let run = tx
+        .new_run(&NewRun {
+            node: CardId(node),
+            role: role.to_owned(),
+            agent: "claude-code".to_owned(),
+            model: None,
+            dir: "/nowhere".to_owned(),
+            worktree: "/nowhere".to_owned(),
+            started_ms: 1_000,
+        })
+        .unwrap();
+    tx.set_run_state(run, RunState::Running, 1_000, None)
+        .unwrap();
+    run
+}
+
+#[test]
+fn every_board_screen_is_worked_from_the_keyboard_alone() {
+    let directory = Directory::with("board-screens", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+
+    // A new goal: its title typed, a note added, and C-c C-c makes it. Its master cannot
+    // start here (the engine has no place for runs), which it says.
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    assert!(screen(&s, "*board: new goal*").contains("CONTEXT · 0"));
+    type_in(&mut s, "Session restore");
+    s.run("C-c n");
+    answer(&mut s, "folders only");
+    until(&mut s, |s| {
+        screen(s, "*board: new goal*").contains("CONTEXT · 1")
+    });
+    s.run("C-c C-c");
+    let goal = "*session-restore · goal*";
+    until(&mut s, |s| screen(s, goal).contains("session-restore"));
+    until(&mut s, |s| showing(s) == goal);
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    assert_eq!(goals["goals"][0]["title"], "Session restore");
+
+    // The master, as its host would have started it on the goal's plan node, proposes a plan.
+    let plan = engine
+        .call(
+            "board.goal_view",
+            json!({"project": project, "goal": "session-restore"}),
+        )
+        .unwrap()["plan"]["id"]
+        .as_i64()
+        .unwrap();
+    let mut master = 0;
+    seed(&store, |tx| {
+        go(tx, plan, &[(NodeAction::Start, Actor::Engine)]);
+        master = running(tx, plan, "master");
+    });
+    let session = engine
+        .call(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": project, "project": project, "run": master}),
+        )
+        .unwrap()["session_id"]
+        .clone();
+    engine
+        .call(
+            "submit_plan",
+            json!({"session_id": session, "title": "Session restore", "items": [
+                {"title": "Snapshot"}, {"title": "Save on quit", "after": [0]},
+                {"title": "Restore on start", "after": [0]}]}),
+        )
+        .unwrap();
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("Plan proposed"));
+
+    // A approves it, and the graph is drawn: Snapshot first, in focus.
+    s.run("A");
+    until(&mut s, |s| {
+        screen(s, goal).contains("Snapshot") && screen(s, goal).contains("Save on quit")
+    });
+    let snapshot = node_of(&engine, &project, "session-restore", "Snapshot")["id"]
+        .as_i64()
+        .unwrap();
+    until(&mut s, |s| focus(s, goal) == Some(snapshot));
+
+    // h and l follow edges, j and k move in a layer; v writes it out.
+    s.run("l");
+    let after = focus(&s, goal).unwrap();
+    assert_ne!(after, snapshot, "l goes to what needs Snapshot");
+    s.run("j");
+    s.run("k");
+    assert_eq!(focus(&s, goal), Some(after));
+    s.run("h");
+    assert_eq!(focus(&s, goal), Some(snapshot));
+    s.run("h");
+    said(&mut s, "It needs nothing");
+    s.run("v");
+    until(&mut s, |s| screen(s, goal).contains("needs: "));
+    s.run("v");
+
+    // m messages the master, as no worker runs on Snapshot; C-g leaves a prompt unsent.
+    s.run("m");
+    s.run("C-g");
+    s.run("m");
+    answer(&mut s, "start with the snapshot");
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.starts_with("Sent to the master"))
+    });
+    let messages = engine
+        .call(
+            "board.goal",
+            json!({"project": project, "goal": "session-restore"}),
+        )
+        .unwrap()["messages"]
+        .clone();
+    assert_eq!(messages.as_array().unwrap().len(), 1, "{messages}");
+    assert_eq!(messages[0]["body"], "start with the snapshot");
+
+    // A worker on Snapshot: m messages it, p pauses it and p again resumes it, K stops it
+    // after asking, and r retries the node it failed.
+    let mut worker = 0;
+    seed(&store, |tx| {
+        go(tx, snapshot, &[(NodeAction::Start, Actor::Engine)]);
+        worker = running(tx, snapshot, "worker");
+    });
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 workers"));
+    s.run("m");
+    answer(&mut s, "keep the format");
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.contains("Sent to the worker of #"))
+    });
+    s.run("p");
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.starts_with("Paused the worker"))
+    });
+    until(&mut s, |s| screen(s, goal).contains("paused"));
+    s.run("p");
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, text)| text.starts_with("Resumed the worker"))
+    });
+    s.run("K");
+    answer(&mut s, "Stop it");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "session-restore", "Snapshot")["node"] == "failed"
+    });
+    s.run("r");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "session-restore", "Snapshot")["node"] == "open"
+    });
+
+    // A node done by its worker waits for review: b sends it back with a note, and a
+    // accepts it once it is done again.
+    seed(&store, |tx| {
+        go(
+            tx,
+            snapshot,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+            ],
+        );
+        tx.set_run_state(worker, RunState::Exited, 1_000, Some((Some(0), None)))
+            .unwrap();
+    });
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    s.run("b");
+    answer(&mut s, "add a test");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "session-restore", "Snapshot")["review"] == "add a test"
+    });
+    seed(&store, |tx| {
+        let card = tx.read().card(CardId(snapshot)).unwrap().unwrap();
+        if card.node != board_core::node::NodeStatus::Running {
+            go(tx, snapshot, &[(NodeAction::Start, Actor::Engine)]);
+        }
+        go(tx, snapshot, &[(NodeAction::Complete, Actor::Agent)]);
+    });
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    s.run("a");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "session-restore", "Snapshot")["node"] == "done"
+    });
+
+    // RET shows the node in focus.
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor
+            .buffers()
+            .any(|(_, open)| open.name() == "*board: node*")
+    });
+
+    // The goals: the goal is listed, and RET on it opens it.
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Session restore"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    until(&mut s, |s| {
+        let state = s.editor.session(A).unwrap();
+        s.editor
+            .surfaces()
+            .by_name(goal)
+            .is_some_and(|surface| state.window().buffer == surface.buffer)
+    });
+
+    // The agents: the worker, which exited, and the master, which has no host here and so
+    // is lost; x takes the one at the cursor out of the list.
+    s.run("C-c b a");
+    until(&mut s, |s| {
+        rows(s, "*board: agents*", "table", "agents").len() == 2
+    });
+    let listed = rows(&s, "*board: agents*", "table", "agents");
+    assert!(listed[0].contains("exited 0"), "{listed:?}");
+    assert!(listed[1].contains("master"), "{listed:?}");
+    s.run("j");
+    s.run("k");
+    s.run("x");
+    until(&mut s, |s| {
+        rows(s, "*board: agents*", "table", "agents").len() == 1
+    });
+
+    // C-c b m from the goal's buffer messages its master, which is refused while none runs.
+    s.run("C-c b g");
+    answer(&mut s, "Session restore · shop");
+    s.heard();
+    s.run("C-c b m");
+    answer(&mut s, "how far along?");
+    until(&mut s, |s| !s.said.is_empty());
+    let heard = s.heard();
+    assert_eq!(
+        heard,
+        ["goal session-restore has no master running to message"],
+        "the refusal, said plainly"
+    );
+
+    // M-x board-notifications turns the desktop notifications off.
+    s.run("M-x");
+    answer(&mut s, "board-notifications");
+    answer(&mut s, "Off");
+    until(&mut s, |_| {
+        engine.call("board.settings", json!({})).unwrap()["notify"] == "false"
+    });
+}

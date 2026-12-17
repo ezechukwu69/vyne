@@ -246,6 +246,129 @@ pub fn held_cards(engine: &board_sync::Engine) -> Vec<[String; 3]> {
         .collect()
 }
 
+/// How often the watcher reads the goals: the mode line's count and the notifications.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What the watcher has told of: by goal, how many things needed the user, and the goals
+/// it said were done. What is there when it starts is not news.
+#[derive(Default)]
+pub struct Told {
+    needing: std::collections::HashMap<String, u64>,
+    done: std::collections::HashSet<String>,
+}
+
+/// A notification: its title, its text, and the link that opens the goal.
+#[derive(Debug, PartialEq, Eq)]
+pub struct News {
+    pub title: String,
+    pub body: String,
+    pub link: String,
+}
+
+impl Told {
+    /// What is new in `goals` (the engine's `board.goals`): a goal with more needing the user
+    /// than it had, and a goal newly done. With `starting`, it is only noted.
+    pub fn news(&mut self, goals: &serde_json::Value, starting: bool) -> Vec<News> {
+        let mut news = Vec::new();
+        for goal in goals["goals"].as_array().into_iter().flatten() {
+            let (Some(project), Some(name)) = (goal["project"].as_str(), goal["goal"].as_str())
+            else {
+                continue;
+            };
+            let key = format!("{project}\t{name}");
+            let title = goal["title"].as_str().unwrap_or(name);
+            let folder = Path::new(project)
+                .file_name()
+                .map_or_else(|| project.to_owned(), |f| f.to_string_lossy().into_owned());
+            let link = format!("vyne://board/{folder}/{name}");
+            let need = goal["need_you"].as_u64().unwrap_or(0);
+            let before = self.needing.insert(key.clone(), need).unwrap_or(0);
+            if need > before && !starting {
+                let who = if goal["master"].is_null() {
+                    "An agent"
+                } else {
+                    "The master"
+                };
+                news.push(News {
+                    title: format!("{who} needs you"),
+                    body: match need {
+                        1 => format!("{title}: a question or a node waits for you"),
+                        n => format!("{title}: {n} things wait for you"),
+                    },
+                    link: link.clone(),
+                });
+            }
+            if goal["status"] == "done" {
+                if self.done.insert(key) && !starting {
+                    news.push(News {
+                        title: "Goal done".to_owned(),
+                        body: format!("{title}: every node is done"),
+                        link,
+                    });
+                }
+            } else {
+                self.done.remove(&key);
+            }
+        }
+        news
+    }
+}
+
+/// Reads the goals every [`WATCH_EVERY`]: the mode line's count of agents, and a desktop
+/// notification for what newly needs the user, unless the board's `notify` setting is off.
+/// A notification never takes the keyboard; clicking it opens the goal through its link.
+pub fn watch(engine: Arc<board_sync::Engine>) {
+    let _ = std::thread::Builder::new()
+        .name("vyne-board-watch".to_owned())
+        .spawn(move || {
+            let mut told = Told::default();
+            let mut starting = true;
+            loop {
+                if let Ok(goals) = engine.call("board.goals", serde_json::json!({})) {
+                    let count = |key: &str| goals[key].as_i64().unwrap_or(0);
+                    vyne_script::set_board_summary(
+                        count("masters"),
+                        count("workers"),
+                        count("need_you"),
+                    );
+                    let on = engine
+                        .call("board.settings", serde_json::json!({}))
+                        .map_or(true, |settings| settings[board_sync::NOTIFY] != "false");
+                    for news in told.news(&goals, starting) {
+                        if on {
+                            show(news);
+                        }
+                    }
+                    starting = false;
+                }
+                std::thread::sleep(WATCH_EVERY);
+            }
+        });
+}
+
+#[cfg(target_os = "macos")]
+fn show(news: News) {
+    use mac_notification_sys::{Notification, NotificationResponse};
+    // Waiting for the click blocks, so each notification has its own thread.
+    let _ = std::thread::Builder::new()
+        .name("vyne-board-notification".to_owned())
+        .spawn(move || {
+            let sent = Notification::new()
+                .title(&news.title)
+                .message(&news.body)
+                .default_sound()
+                .wait_for_click(true)
+                .send();
+            if matches!(sent, Ok(NotificationResponse::Click)) {
+                let _ = std::process::Command::new("open").arg(&news.link).status();
+            }
+        });
+}
+
+// shortcut: no desktop notifications off macOS yet; the mode line's chip still counts.
+#[cfg(not(target_os = "macos"))]
+fn show(_: News) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +405,34 @@ mod tests {
         assert_eq!(known.projects().len(), 1);
         assert!(known.remove_project(&second.id).is_err());
         fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn a_goal_is_told_of_when_more_needs_the_user_and_once_when_done() {
+        let goals = |need: u64, status: &str| {
+            serde_json::json!({"goals": [{"project": "/w/shop", "goal": "restore",
+                "title": "Session restore", "need_you": need, "status": status, "master": null}]})
+        };
+        let mut told = Told::default();
+        assert!(told.news(&goals(1, "running"), true).is_empty(), "old news");
+        assert!(told.news(&goals(1, "running"), false).is_empty());
+        assert_eq!(
+            told.news(&goals(2, "running"), false),
+            [News {
+                title: "An agent needs you".to_owned(),
+                body: "Session restore: 2 things wait for you".to_owned(),
+                link: "vyne://board/shop/restore".to_owned(),
+            }]
+        );
+        assert!(told.news(&goals(0, "running"), false).is_empty());
+        assert_eq!(
+            told.news(&goals(1, "running"), false).len(),
+            1,
+            "asking again"
+        );
+        let done = told.news(&goals(0, "done"), false);
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].title, "Goal done");
+        assert!(told.news(&goals(0, "done"), false).is_empty(), "once");
     }
 }

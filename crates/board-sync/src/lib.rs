@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 
 mod goals;
 mod master;
+mod screens;
 mod swarm;
 mod workers;
 pub use master::{MASTER, MasterStart};
@@ -74,7 +75,10 @@ const URL: usize = 2048;
 /// The extensions of the pictures that agents and the panel show as pictures.
 const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The settings that may be changed, and no others.
-const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN];
+const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN, NOTIFY];
+/// Whether the editor shows a desktop notification when an agent needs the user or a goal is
+/// done (M56; on unless turned off).
+pub const NOTIFY: &str = "notify";
 /// Whether Vyne starts an agent for a card that waits for one (on unless turned off).
 const SPAWN: &str = "spawn_agents";
 /// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
@@ -661,6 +665,12 @@ impl Engine {
                     context.goal_command(tx, command)
                 })
                 .map_err(|error| error.to_string());
+        }
+        if screens::ScreenCommand::TOOLS.contains(&tool) {
+            let command: screens::ScreenCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            return self.screen(command).map_err(|error| error.to_string());
         }
         if swarm::SwarmCommand::TOOLS.contains(&tool) {
             let command: swarm::SwarmCommand =
@@ -2175,7 +2185,7 @@ impl Context<'_> {
                 let read = tx.read();
                 let mut settings = serde_json::Map::new();
                 for key in SETTINGS {
-                    let default = if *key == "keep_background" || *key == SPAWN {
+                    let default = if *key == "keep_background" || *key == SPAWN || *key == NOTIFY {
                         "true"
                     } else {
                         "false"

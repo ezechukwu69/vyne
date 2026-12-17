@@ -6,6 +6,7 @@ mod acp;
 mod card;
 mod deliverable;
 pub mod git;
+pub mod layout;
 mod model;
 pub mod node;
 mod orchestrator;

@@ -1866,6 +1866,28 @@ impl Core {
         {
             return self.refuse(id, Some(seq), "the path must be absolute".to_owned());
         }
+        // The board is buffers of the editor (M56): a link or `vyne board` shows them in a
+        // session that has a window, or else in a new window, which runs the same command.
+        if let vyne_protocol::WindowKind::Board { project, card } = &kind {
+            vyne_script::set_board_link(
+                project.clone().unwrap_or_default(),
+                card.clone().unwrap_or_default(),
+            );
+            let shown = self
+                .connections
+                .iter()
+                .filter(|(other, found)| **other != id && found.capabilities.scaled_faces)
+                .filter_map(|(&other, found)| Some((other, found.session?)))
+                .filter(|&(_, session)| session != 0)
+                .max();
+            if let Some((_, session)) = shown {
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "board-open-link".to_owned(),
+                });
+                return self.reply(id, "board shown".to_owned());
+            }
+        }
         let target = self
             .connections
             .iter()
@@ -1888,13 +1910,13 @@ impl Core {
         }
     }
 
-    /// A command asked for the Board. Its window has been removed (2026-12-17); M56 opens the
-    /// board's buffers here instead.
-    fn open_board(&mut self, session: u64, _project: Option<String>) {
-        self.tell(
-            SessionId(session),
-            "The Board window has been removed: the board comes back as buffers in the editor",
-        );
+    /// A command asked for the Board (`board-open!`): its goals, in the asking session (M56).
+    fn open_board(&mut self, session: u64, project: Option<String>) {
+        vyne_script::set_board_link(project.unwrap_or_default(), String::new());
+        self.handle(Event::Invoke {
+            session: SessionId(session),
+            command: "board-open-link".to_owned(),
+        });
     }
 
     /// How long a formatter may take, which is as long as leaving waits for one.

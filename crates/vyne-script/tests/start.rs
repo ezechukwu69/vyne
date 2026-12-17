@@ -29,6 +29,13 @@ fn server(state: &Directory, names: &[&str]) -> Server {
     s
 }
 
+/// The name of the buffer the window shows.
+#[cfg(feature = "board")]
+fn showing(s: &Server) -> String {
+    let window = s.editor.session(A).unwrap().window();
+    s.editor.buffer(window.buffer).unwrap().name().to_owned()
+}
+
 fn root(state: &Directory, name: &str) -> String {
     state.0.join(name).display().to_string()
 }
@@ -36,7 +43,7 @@ fn root(state: &Directory, name: &str) -> String {
 // Needs the Board: `cargo test -p vyne-script --features board`.
 #[cfg(feature = "board")]
 #[test]
-fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
+fn the_screen_lists_known_projects_and_the_tile_and_keys_show_the_goals() {
     let state = Directory::with("start-state", &[]);
     let mut s = server(&state, &["alpha", "beta"]);
     s.run("C-c s");
@@ -53,12 +60,14 @@ fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
     ] {
         assert!(text.contains(wanted), "{wanted}");
     }
-    // The tile's key, the key of a recent project (the last known is first), and a
-    // number with none.
+    // The tile's key shows the board's goals, as the key of a recent project does (the last
+    // known is first); a number with none says so.
     s.run("C-c v");
+    assert_eq!(showing(&s), "*board: goals*");
+    s.run("C-c s");
     s.run("b 2");
-    s.run("1");
-    assert_eq!(s.boards, vec![None, Some(root(&state, "alpha"))]);
+    assert_eq!(showing(&s), "*board: goals*");
+    s.run("C-c s");
     s.run("b 9");
     assert!(
         s.heard()
@@ -70,18 +79,21 @@ fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
 // Needs the Board: `cargo test -p vyne-script --features board`.
 #[cfg(feature = "board")]
 #[test]
-fn return_on_the_first_button_and_on_a_boards_button_ask_for_the_board() {
+fn return_on_the_first_button_and_on_a_boards_button_show_the_goals() {
     let state = Directory::with("start-activate", &[]);
     let mut s = server(&state, &["alpha"]);
     s.run("C-c s");
     // The first button, Open Board, has the keyboard.
     s.run("RET");
+    assert_eq!(showing(&s), "*board: goals*");
+    s.run("C-c s");
     // Four tiles, the project's link, then its board button.
     for _ in 0..5 {
         s.run("TAB");
     }
     s.run("RET");
-    assert_eq!(s.boards, vec![None, Some(root(&state, "alpha"))]);
+    assert_eq!(showing(&s), "*board: goals*");
+    s.run("C-c s");
     s.run("q");
     assert!(s.editor.surfaces().by_name("*start*").is_none());
 }
@@ -135,7 +147,7 @@ fn a_long_path_is_cut_at_the_left_to_fit_the_card() {
     let text = format!("{:?}", surface.tree);
     // With the Board the row also holds the control that opens it.
     let cut = if cfg!(feature = "board") {
-        "\"…/card/has/room/for/proj\""
+        "\"…has/room/for/proj\""
     } else {
         "\"…s/than/the/card/has/room/for/proj\""
     };

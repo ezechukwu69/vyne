@@ -53,7 +53,7 @@ pub(crate) fn chosen(tx: &Tx<'_>, card: &Card) -> Result<(String, Option<String>
 }
 
 /// The program an agent kind runs as, if the board can start it.
-fn program(tx: &Tx<'_>, agent: &str) -> Result<Option<String>> {
+pub(crate) fn program(tx: &Tx<'_>, agent: &str) -> Result<Option<String>> {
     if let Some(path) = tx.read().setting(&format!("{AGENT_PROGRAM}{agent}"))? {
         return Ok(Some(path));
     }

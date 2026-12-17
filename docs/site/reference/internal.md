@@ -608,6 +608,76 @@ Example:
 (%blank? "  ")
 ```
 
+## `%board-call`
+
+```scheme
+(%board-call tool args)
+```
+
+Call one of the user's board tools (a name starting board.) with a hash of its arguments, and return its answer as JSON text, for a task to give its command, which reads it with %board-read. It waits on the board's engine, so it is an error outside a task; with no board in this editor it is an error too.
+
+Example:
+
+```scheme
+(start-task! cx "goals" "board-goals-read" (lambda () (%board-call "board.goals" (hash))))
+```
+
+## `%board-link-take`
+
+```scheme
+(%board-link-take)
+```
+
+Return, once, what the last vyne://board link or vyne board asked for: a list of the project and the goal, either empty, or #f.
+
+Example:
+
+```scheme
+(%board-link-take)
+```
+
+## `%board-read`
+
+```scheme
+(%board-read text)
+```
+
+Read a board answer's JSON text as Scheme data: a hash with string keys for an object, a list for an array, and #f for null.
+
+Example:
+
+```scheme
+(hash-ref (%board-read "{\"goals\": []}") "goals")
+```
+
+## `%board-slug`
+
+```scheme
+(%board-slug title)
+```
+
+Return the name the board gives a goal of this title: its letters and digits in lower case, joined by dashes.
+
+Example:
+
+```scheme
+(%board-slug "Session restore")
+```
+
+## `%board-summary`
+
+```scheme
+(%board-summary)
+```
+
+Return the mode line's count of the board's agents, as the server read it on its last beat: the masters running, the workers running and what needs you.
+
+Example:
+
+```scheme
+(%board-summary)
+```
+
 ## `%bookmark-context`
 
 ```scheme

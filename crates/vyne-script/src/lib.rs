@@ -5,6 +5,7 @@
 
 mod acp;
 mod agenda;
+mod board;
 mod cargo;
 mod context;
 mod directories;
@@ -60,6 +61,7 @@ mod vctodo;
 pub use acp::{
     Listing as AcpListing, read_listing as acp_listing, ready_remote_project, remote_hosts,
 };
+pub use board::{set_board_call, set_board_link, set_board_summary};
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use packages::{API_VERSION, Load, Packages, Plan, plan};

@@ -895,6 +895,24 @@ impl Reader<'_> {
     }
 
     /// A project's deliverables, the latest first.
+    /// Every project's deliverables (goals), the newest first.
+    pub fn all_deliverables(&self) -> Result<Vec<DeliverableRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT project, slug, data, created_ms, updated_ms FROM deliverables \
+             ORDER BY created_ms DESC, slug",
+        )?;
+        let found = statement.query_map([], |row| {
+            Ok(DeliverableRow {
+                project: ProjectId(row.get(0)?),
+                slug: row.get(1)?,
+                data: row.get(2)?,
+                created_ms: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                updated_ms: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn deliverables(&self, project: &ProjectId) -> Result<Vec<DeliverableRow>> {
         let mut statement = self.0.prepare(
             "SELECT project, slug, data, created_ms, updated_ms FROM deliverables \
@@ -1011,6 +1029,24 @@ impl Reader<'_> {
     }
 
     /// The newest event's id, or 0.
+    /// The events before `before` (`i64::MAX` for the latest), the newest first.
+    pub fn events_back(&self, before: i64, limit: usize) -> Result<Vec<EventRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, at_ms, kind, card, data FROM events WHERE id < ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let found = statement.query_map(params![before, limit as i64], |row| {
+            let data: String = row.get(4)?;
+            Ok(EventRow {
+                id: row.get(0)?,
+                at_ms: number(row.get(1)?),
+                kind: row.get(2)?,
+                card: row.get::<_, Option<i64>>(3)?.map(CardId),
+                data: serde_json::from_str(&data).map_err(|e| corrupt("event", &e.to_string()))?,
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn last_event(&self) -> Result<i64> {
         Ok(self
             .0
