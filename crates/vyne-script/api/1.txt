@@ -71,6 +71,7 @@ command agent-resumed
 command agent-send
 command agent-session-close
 command agent-session-open
+command agent-session-retry
 command agent-session-stop
 command agent-session-stopped
 command agent-sessions
@@ -963,8 +964,12 @@ command rego-mode
 command reload-all-views
 command reload-view
 command remote-connect
+command remote-hosts-close
+command remote-hosts-connect
 command remote-hosts-edit
 command remote-hosts-mode
+command remote-hosts-remove
+command remote-hosts-save
 command remote-key-ask
 command rename-symbol
 command rescript-mode

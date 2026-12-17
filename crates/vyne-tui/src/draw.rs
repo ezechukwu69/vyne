@@ -141,10 +141,21 @@ pub fn paint(
         cursor: painter.cursor,
         measures: painter.measures,
         bar,
-        lines: vyne_client::status::key_grid(frame.keys.len()).1.max(1),
+        lines: bottom_lines(frame),
         status,
         images: painter.images,
     }
+}
+
+/// The lines under the text: the buffer's keys, and above them a message when there is one.
+fn bottom_lines(frame: &Frame<'_>) -> usize {
+    let keys = vyne_client::status::key_grid(frame.keys.len()).1;
+    let said = frame.prompt.is_none()
+        && frame
+            .messages
+            .as_deref()
+            .is_some_and(|words| !words.is_empty());
+    (keys + usize::from(said && keys > 0)).max(1)
 }
 
 struct Painter<'a> {
@@ -225,7 +236,7 @@ impl Painter<'_> {
             self.workspace_bar(frame, 0);
             top = 1;
         }
-        let lines = vyne_client::status::key_grid(frame.keys.len()).1.max(1);
+        let lines = bottom_lines(frame);
         let high = self.height.saturating_sub(top + lines);
         let room = self.rect(0, top, self.width, high);
         if let Some(panes) = &frame.panes {
@@ -247,7 +258,13 @@ impl Painter<'_> {
                 self.prompt(prompt, said, message, above)
             }
             None => match frame.messages.as_deref() {
-                Some(words) if !words.is_empty() => self.messages(words, message),
+                Some(words) if !words.is_empty() => {
+                    self.messages(words, message);
+                    // A message does not hide the buffer's keys: they stay below it.
+                    if !frame.keys.is_empty() {
+                        self.keys(frame.keys, message + 1);
+                    }
+                }
                 _ => self.keys(frame.keys, message),
             },
         }
@@ -274,14 +291,10 @@ impl Painter<'_> {
                     .put(x, y + row, &format!(" {} ", one_line(cap)), key, 0, right)
                     + 1;
             }
-            self.grid.put(
-                x,
-                y + row,
-                &one_line(&one.label),
-                label,
-                0,
-                right.saturating_sub(1),
-            );
+            let end = right.saturating_sub(1);
+            // A label that does not fit ends in an ellipsis, not mid-word.
+            let said = shortened(&one_line(&one.label), end.saturating_sub(x));
+            self.grid.put(x, y + row, &said, label, 0, end);
         }
     }
 

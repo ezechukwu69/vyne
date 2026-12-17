@@ -123,6 +123,31 @@ fn piece(
     let (w, h) = (cell * one.width as f32, line * one.height as f32);
     let spot = || div().absolute().left(x).top(y);
     match one.paint {
+        // Lines broken as the layout counted them, not left to the font's own measure.
+        Paint::Text(spans) if one.height > 1 && spans.len() == 1 && spans[0].icon.is_none() => {
+            let span = &spans[0];
+            spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .children(
+                    surface::wrapped(&span.text, one.width as usize, count)
+                        .into_iter()
+                        .map(|line| {
+                            let line = Span {
+                                text: line,
+                                ..span.clone()
+                            };
+                            div()
+                                .h(line_height(drawing))
+                                .whitespace_nowrap()
+                                .child(words(drawing, line))
+                        }),
+                )
+                .into_any_element()
+        }
         Paint::Text(spans) => spot()
             .w(w)
             .h(h)

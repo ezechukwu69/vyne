@@ -62,7 +62,7 @@ const MODEL: usize = 5;
 const HOST: usize = 6;
 const BY_RULES: &str = "by the rules";
 const ITS_DEFAULT: &str = "its default";
-const TYPED: &str = "other…  type one";
+const TYPED: &str = "other…  type your own";
 
 #[derive(Clone, Debug)]
 pub struct DeliverableEditor {
@@ -304,7 +304,7 @@ impl State {
                 .iter()
                 .map(|m| format!("{}  {} · {}", m.host, m.name, m.what)),
         );
-        items.push(format!("{HOST_TYPED}  type a host"));
+        items.push(format!("{HOST_TYPED}  type your own"));
         let now = if now.is_empty() {
             HOST_DEFAULT.to_owned()
         } else {

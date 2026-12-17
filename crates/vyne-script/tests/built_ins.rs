@@ -575,6 +575,13 @@ fn run_example(command: &Command) {
             "test-file" | "test-project" | "test-at-point" => {
                 Some("No test runner fits /: define one with define-test-runner!")
             }
+            // Nor is the remote hosts panel.
+            "remote-hosts-save"
+            | "remote-hosts-connect"
+            | "remote-hosts-remove"
+            | "remote-hosts-close" => {
+                Some("Open the remote hosts panel first (M-x remote-hosts-edit)")
+            }
             // The Board is off in the default build; its commands say so.
             name if name.starts_with("board-") || name.starts_with("start-board-") => {
                 Some("The Board is off in this build")

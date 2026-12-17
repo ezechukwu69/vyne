@@ -15,9 +15,9 @@
     12  }                    │ Key file   [optional: ~/.ssh/id_ed25519; asked for …]
     13                       │ No password or passphrase is kept: ssh-agent or the prompt asks for them.
     14  fn run(editor: Editor│
-    15      let mut seen: Has│ Save this host                                                             RET
-    16      for line in edito│▸Save it and connect, as remote:NAME does
-    17          *seen.entry(l│ Leave; what is saved stays
+    15      let mut seen: Has│ Save                                                                   C-c C-s
+    16      for line in edito│▸Save and connect                                                       C-c C-c
+    17          *seen.entry(l│ Close                                                                      C-g
     18      }                │ Removed box
     19      println!("{} dist│
     20  }                    │
@@ -33,4 +33,4 @@
                              │
                              │
                              │
-
+  TAB  next         RET  press        C-c C-s  save     C-c C-c  connect  C-c C-d  remove   C-g  close

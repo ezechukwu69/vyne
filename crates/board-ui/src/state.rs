@@ -1116,7 +1116,7 @@ impl State {
                 .iter()
                 .map(|m| format!("{}  {} · {}", m.host, m.name, m.what)),
         );
-        items.push(format!("{HOST_TYPED}  type a host"));
+        items.push(format!("{HOST_TYPED}  type your own"));
         let now = self.snapshot.card(card).and_then(|c| c.host.clone());
         let selected = now
             .and_then(|host| {

@@ -52,6 +52,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-send` |  | Send what is typed in the panel's message field to the agent. |
 | `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |
 | `agent-session-open` |  | Open the panel of the agent session of the row the cursor is on; for an agent in a terminal, show its terminal. |
+| `agent-session-retry` | `r` | Start the agent of the failed session of the row the cursor is on again, in the same folder, and forget the failed one. |
 | `agent-session-stop` | `k` | Ask whether to end the agent session of the row the cursor is on. |
 | `agent-session-stopped` |  | End the agent session that agent-session-stop asked about, if the answer was yes. |
 | `agent-sessions` | `C-c j` | Show every agent session, what each is doing and which wait for you. |
@@ -330,8 +331,12 @@ are.
 | Command | Keys | What it does |
 |---|---|---|
 | `remote-connect` |  | Connect to a machine and show its home there: ssh:user@host, with :port when it is not 22, or remote:NAME for a host kept; a bare host is taken as ssh:host. A login that wants a key file asks for it, and keeps it. |
+| `remote-hosts-close` | `C-g` | Close the remote hosts panel; what is saved stays. |
+| `remote-hosts-connect` | `C-c C-c` | Keep the host of the form and connect to it, from the remote hosts panel. |
 | `remote-hosts-edit` |  | Show the machines kept for remote:NAME, to add, change and remove them: each has a name, ssh or tailscale ssh, the host, the user, the port and a key file. |
 | `remote-hosts-mode` |  | Keep the machines remote:NAME reaches: TAB moves between the hosts, the fields and the actions, RET presses one. |
+| `remote-hosts-remove` | `C-c C-d` | Remove the host of the form from the remote hosts panel. |
+| `remote-hosts-save` | `C-c C-s` | Keep the host of the form in the remote hosts panel. |
 | `remote-key-ask` |  | Ask for the key file of a machine whose ssh login was refused for want of one, keep its path for that machine, and open again what was being opened. Vyne runs it when a login is refused so. |
 
 ### Local history

@@ -2,7 +2,7 @@
 ─────────────────────────────────────────────────────────────────────│Debugging vyne
  RW  main.rs (Rust, #main)                             ✖ 1  ▲ 2  9:0 │──────────────────────────────────────────
      1  //! The vyne editor.                                         │▾ Sessions
-     2                                                               │  ▶ lldb: default  (lldb)  stopped: break…
+     2                                                               │  ▶ lldb: default  lldb · stopped
      3  use std::collections::HashMap;                               │
      4  use vyne_core::Editor;                                       │──────────────────────────────────────────
      5                                                               │▾ Call stack
@@ -24,10 +24,10 @@
 ●   19      println!("{} distinct lines", seen.len());  prefer const │(empty)
     20  }                                                            │
     21                                                               │
+                                                                     │w adds a watch
                                                                      │──────────────────────────────────────────
                                                                      │▾ Breakpoints
                                                                      │  main.rs:9
-                                                                     │
                                                                      │
                                                                      │
                                                                      │

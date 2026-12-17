@@ -1,6 +1,6 @@
  *scratch* ×   main.rs ×   *agents* ×     │ RO  *agent* (Agent)               ⏸ 1 agent needs you  C-c a a  1:0
 ──────────────────────────────────────────│
- RO  *agents* (Agent)    ⏸ 1 agent …  1:0 │ fake  0.0.1   ⏸ waiting for you    C-c C-k  stop
+ RO  *agents* (Agent)                 1:0 │ fake  0.0.1   ⏸ waiting for you    C-c C-k  stop
                                           │
  Agent sessions   1 needs you             │
                                           │ YOU
@@ -12,16 +12,16 @@
  ╭──────────────────────────────────────╮ │ │run shell command                                ▲ changes files │
  │SELECTED · fake, vyne                 │ │ │┌───────────────────────────────────────────────────────────────┐│
  │Wants to Run cargo test.              │ │ ││$ cargo test                                                   ││
- │ RET  answer it in its panel          │ │ │└───────────────────────────────────────────────────────────────┘│
+ │ y  allow once   a  always   n  deny  │ │ │└───────────────────────────────────────────────────────────────┘│
  ╰──────────────────────────────────────╯ │ │in /tmp/vgc/tui-agent-approval-tui/vyne                          │
                                           │ │                                                                 │
  ╭──────────────────────────────────────╮ │ │[ y  Allow once ] [ a  Always allow in vyne ] [ n  Deny ]        │
  │Mode line shows it from any buffer:   ⏸…│ │“Always allow” covers cargo in this project. The agent keeps that│
  ╰──────────────────────────────────────╯ │ │rule; take it back in the agent's own settings.                  │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
- [ Open (RET) ] [ Start another (s) ]     │
- [ Stop (k) ] [ Close (x) ]               │ ╭─────────────────────────────────────────────────────────────────╮
-                                          │ │[Tell fake something…                    ]                       │
+ [ Jump (RET) ] [ Diff (d) ]              │
+ [ Retry (r) ] [ Start another (s) ]      │ ╭─────────────────────────────────────────────────────────────────╮
+ [ Stop (k) ] [ Close (x) ]               │ │[Tell fake something…                    ]                       │
                                           │ │Mode: ‹ Ask ›                                                    │
                                           │ │ @  mention    RET  send    S-RET  newline    TAB  fold          │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
