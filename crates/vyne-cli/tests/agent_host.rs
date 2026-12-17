@@ -268,3 +268,108 @@ fn a_host_takes_typing_streams_output_and_its_agent_ends_in_exited() {
 
     kill_hard(&mut server);
 }
+
+#[test]
+fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
+    let mut place = Place::new("master");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let project = fs::canonicalize(&place.directory).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(&project)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(project.join("README"), "goal\n").unwrap();
+    git(&["add", "README"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let path = project.to_str().unwrap().to_owned();
+    engine
+        .call("board.add_project", json!({"path": path}))
+        .unwrap();
+    engine
+        .call(
+            "board.set_deliverable",
+            json!({"project": path, "deliverable": {"title": "Auth", "slug": "auth"}}),
+        )
+        .unwrap();
+    let script = "echo role=$VYNE_BOARD_ROLE; pwd; while :; do sleep 1; done";
+    let start = json!({"project": path, "goal": "auth", "program": "/bin/sh",
+                       "args": ["-c", script], "agent": "fake"});
+    let started = engine.call("board.start_master", start.clone()).unwrap();
+    let run = started["run"].as_i64().unwrap();
+    let found = wait_for_state(&mut engine, run, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&found, key));
+    }
+    assert_eq!(found["role"], "master", "{found}");
+    let checkout = started["checkout"].as_str().unwrap().to_owned();
+    assert!(
+        checkout.ends_with(".vyne/worktrees/auth.master"),
+        "{checkout}"
+    );
+    assert!(PathBuf::from(&checkout).join("README").is_file());
+    // Its output says its role and where it runs.
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let tail = engine
+            .call("board.run_tail", json!({"run": run, "lines": 5}))
+            .unwrap();
+        let text = tail["text"].as_str().unwrap_or_default().to_owned();
+        if text.contains("role=master") && text.contains(".vyne/worktrees/auth.master") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no role in {text:?}");
+        sleep(Duration::from_millis(100));
+    }
+    let goal = engine
+        .call("board.goal", json!({"project": path, "goal": "auth"}))
+        .unwrap();
+    assert_eq!(goal["master"]["run"], run, "{goal}");
+    assert_eq!(goal["status"], "planning", "{goal}");
+    // One master a goal.
+    let again = engine.call("board.start_master", start).unwrap_err();
+    assert!(again.to_string().contains("has a master"), "{again}");
+
+    // Lost (its host and agent killed), it is started again on the engine's beat, in the same
+    // checkout, from where it had read to.
+    proc_of(&found, "host_pid").kill_group();
+    proc_of(&found, "agent_pid").kill_group();
+    let deadline = Instant::now() + PATIENCE;
+    let restarted = loop {
+        let beat = engine.call("board.tick", json!({})).unwrap();
+        if let Some(id) = beat["restarted"][0].as_i64() {
+            break id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the lost master was never started again"
+        );
+        sleep(Duration::from_millis(200));
+    };
+    let again = wait_for_state(&mut engine, restarted, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&again, key));
+    }
+    assert_eq!(again["role"], "master");
+    let goal = engine
+        .call("board.goal", json!({"project": path, "goal": "auth"}))
+        .unwrap();
+    assert_eq!(goal["master"]["run"], restarted, "{goal}");
+    assert_eq!(run_of(&mut engine, run)["state"], "lost");
+    kill_hard(&mut server);
+}

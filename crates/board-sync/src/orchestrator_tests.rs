@@ -459,7 +459,6 @@ fn calls_are_logged_with_their_cost_and_the_budget_counts_the_last_day() {
     assert!(why.contains("purpose is empty"), "{why}");
 }
 
-
 #[test]
 fn a_plans_items_need_what_the_plan_says_comes_first_or_else_the_one_before() {
     let rig = Rig::new();

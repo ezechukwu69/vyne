@@ -295,6 +295,11 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_task ON messages(project, task);
 ",
+    // The master (M53): when a run was paused, and when the user held a goal's master.
+    "
+ALTER TABLE agent_runs ADD COLUMN paused_ms INTEGER;
+ALTER TABLE deliverables ADD COLUMN held_ms INTEGER;
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -987,6 +992,33 @@ impl Reader<'_> {
         Ok(at.map(number))
     }
 
+    /// The event log after `after`, oldest first, with the card each event is of.
+    pub fn events_of_cards(&self, after: i64, limit: usize) -> Result<Vec<EventRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, at_ms, kind, card, data FROM events WHERE id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let found = statement.query_map(params![after, limit as i64], |row| {
+            let data: String = row.get(4)?;
+            Ok(EventRow {
+                id: row.get(0)?,
+                at_ms: number(row.get(1)?),
+                kind: row.get(2)?,
+                card: row.get::<_, Option<i64>>(3)?.map(CardId),
+                data: serde_json::from_str(&data).map_err(|e| corrupt("event", &e.to_string()))?,
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The newest event's id, or 0.
+    pub fn last_event(&self) -> Result<i64> {
+        Ok(self
+            .0
+            .query_row("SELECT COALESCE(MAX(id), 0) FROM events", [], |row| {
+                row.get(0)
+            })?)
+    }
+
     /// The event log after `after` (0 for all), oldest first: `(id, at_ms, kind, data)`.
     pub fn events(&self, after: i64, limit: usize) -> Result<Vec<(i64, u64, String, Value)>> {
         let mut statement = self.0.prepare(
@@ -1003,6 +1035,16 @@ impl Reader<'_> {
         })?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// One event of the log, with the card it is of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventRow {
+    pub id: i64,
+    pub at_ms: u64,
+    pub kind: String,
+    pub card: Option<CardId>,
+    pub data: Value,
 }
 
 /// A transaction, in which the board's state changes.
@@ -1736,7 +1778,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 13);
+        assert_eq!(MIGRATIONS.len(), 14);
     }
 
     #[test]

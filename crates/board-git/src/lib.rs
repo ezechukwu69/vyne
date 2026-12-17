@@ -109,6 +109,28 @@ pub fn ensure(repo: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// The goal's master's checkout (M53), `<project>/.vyne/worktrees/<goal>.master`: detached,
+/// so the goal's branch stays free for the worktrees that merge into it, and beside the
+/// goal's node worktrees rather than around them. It starts at the goal's branch if that is
+/// there, else at the default branch. Calling it again changes nothing.
+pub fn ensure_master(repo: &Path, goal: &str) -> Result<PathBuf> {
+    slug(goal)?;
+    let path = repo.join(".vyne/worktrees").join(format!("{goal}.master"));
+    if path.join(".git").exists() {
+        return Ok(path);
+    }
+    let branch = branch_of(goal);
+    let base = if has_branch(repo, &branch) {
+        branch
+    } else {
+        default_branch(repo)?
+    };
+    let target = path.to_string_lossy().into_owned();
+    run(repo, &["worktree", "add", "--detach", &target, &base])?;
+    hide(repo)?;
+    Ok(path)
+}
+
 /// Keeps the worktrees out of the project's `git status`, without touching a tracked file.
 fn hide(repo: &Path) -> Result<()> {
     let found = run(repo, &["rev-parse", "--git-path", "info/exclude"])?;
@@ -271,6 +293,24 @@ mod tests {
         commit(dir.path(), &["init", "-q", "-b", "main"]);
         save(dir.path(), "a.txt", "one\n", "first");
         dir
+    }
+
+    #[test]
+    fn a_masters_checkout_is_detached_and_leaves_the_goals_branch_free() {
+        let repo = repo();
+        let path = ensure_master(repo.path(), "auth").unwrap();
+        assert_eq!(path, repo.path().join(".vyne/worktrees/auth.master"));
+        assert!(path.join("a.txt").is_file());
+        assert_eq!(
+            run(&path, &["rev-parse", "--abbrev-ref", "HEAD"])
+                .unwrap()
+                .trim(),
+            "HEAD"
+        );
+        // The goal's own worktree and branch can still be made, and the master's is kept.
+        ensure(repo.path(), "auth").unwrap();
+        assert_eq!(ensure_master(repo.path(), "auth").unwrap(), path);
+        assert_eq!(run(repo.path(), &["status", "--porcelain"]).unwrap(), "");
     }
 
     #[test]

@@ -26,6 +26,9 @@ const MAX_LINE: u64 = 64 * 1024;
 
 /// How long a peer has to say something.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// The calls that wait for something to happen, up to a minute, and how long they are given.
+pub const LONG_POLLS: [&str; 1] = ["wait_events"];
+const LONG_PATIENCE: Duration = Duration::from_secs(75);
 
 /// What a client says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,8 +287,17 @@ impl Client {
             tool: tool.to_owned(),
             args,
         };
+        // A long poll (a master's `wait_events`) is waited for past the usual patience.
+        let long = LONG_POLLS.contains(&tool);
+        if long {
+            self.stream.set_read_timeout(Some(LONG_PATIENCE))?;
+        }
         send(&mut self.stream, &call)?;
-        match receive(&mut self.from)? {
+        let said = receive(&mut self.from);
+        if long {
+            self.stream.set_read_timeout(Some(PATIENCE))?;
+        }
+        match said? {
             ServerMessage::Reply(value) => Ok(value),
             ServerMessage::Failed(why) => Err(Error::Failed(why)),
             ServerMessage::Refused { reason } => Err(Error::Refused(reason)),

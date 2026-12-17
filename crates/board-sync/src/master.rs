@@ -1,0 +1,1099 @@
+//! The master (M53): one terminal agent per goal, run under `vyne agent-host` like any other
+//! run, with the role `master`, on the goal's plan node and in a checkout of the goal's branch.
+//!
+//! - `board.start_master` makes the goal's plan node if it has none and starts the master.
+//!   The caller gives the program and its arguments, as `board.run_start` takes them; the
+//!   master's `vyne mcp` is told its role by `VYNE_BOARD_ROLE`, and offers it `submit_plan`.
+//! - `submit_plan` from a session bound to a master run is the goal's graph, not an old plan:
+//!   it is checked (at most [`MOST_NODES`] nodes, files inside the project, no cycle), kept as
+//!   the plan node's handoff, and the plan node goes to *needs review*, which is the goal's
+//!   *proposed*. Nothing is made until the user accepts the plan node.
+//! - Accepting the plan node makes the nodes, their edges and each node's agent choice (kept
+//!   as the user's own pick, which nothing overrides). Sending it back gives the master the
+//!   note, and its next `submit_plan` replaces the proposal.
+//!
+//! With no terminal agent set up there is no master, and the headless orchestrator plans the
+//! goal as before (`board_orchestrator::plan`, run by its host).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
+use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId, Stage};
+use board_store::{RunRow, RunState, Tx};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::orchestrator::{name, typed};
+use crate::runs::RunStart;
+use crate::{Context, Engine, Error, Result, TEXT, TITLE, files, set_needs, text};
+
+/// The role of a goal's master run, as `agent_runs.role` and `VYNE_BOARD_ROLE` name it.
+pub const MASTER: &str = "master";
+
+/// The files a node was planned to change: the `Files:` line its detail ends with, as the
+/// plan and `revise_graph` write it. (A card's own `files` are its claim's, and go with it.)
+pub(crate) fn planned_files(card: &Card) -> Vec<String> {
+    card.detail
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("Files: "))
+        .map(|list| list.split(", ").map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// A node's detail with its planned files as its last line.
+pub(crate) fn with_files(detail: &str, files: &[String]) -> String {
+    if files.is_empty() {
+        detail.to_owned()
+    } else {
+        format!("{detail}\nFiles: {}", files.join(", "))
+            .trim_start()
+            .to_owned()
+    }
+}
+
+/// How many times a lost master is started again before its goal needs the user.
+pub const MASTER_RESTARTS: usize = 3;
+
+/// The most nodes one plan of a master's makes.
+pub const MOST_NODES: usize = 40;
+
+/// The arguments of `board.start_master`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MasterStart {
+    pub project: String,
+    pub goal: String,
+    /// The agent's program and arguments, as for `board.run_start`.
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// The agent's kind (`claude-code`, `codex`, ...), for the run's row.
+    pub agent: Option<String>,
+    pub model: Option<String>,
+}
+
+/// The goal's plan node, if it has one.
+fn plan_node(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Option<Card>> {
+    Ok(tx
+        .read()
+        .cards(Some(project))?
+        .into_iter()
+        .find(|card| card.deliverable.as_deref() == Some(goal) && card.kind == NodeKind::Plan))
+}
+
+/// The goal's live master run, if it has one.
+pub(crate) fn live_master(tx: &Tx<'_>, plan: Option<&Card>) -> Result<Option<RunRow>> {
+    let Some(plan) = plan else {
+        return Ok(None);
+    };
+    Ok(tx
+        .read()
+        .live_runs()?
+        .into_iter()
+        .find(|run| run.role == MASTER && run.node == plan.id))
+}
+
+/// The goal's master, for `board.goal`: its live run, or null.
+pub(crate) fn master_json(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Value> {
+    let plan = plan_node(tx, project, goal)?;
+    let held = tx.read().held(project, goal)?.is_some();
+    if let Some(run) = live_master(tx, plan.as_ref())? {
+        return Ok(
+            json!({"run": run.id, "state": run.state.as_str(), "agent": run.agent,
+                         "held": held, "lost": 0}),
+        );
+    }
+    let Some(plan) = plan else {
+        return Ok(Value::Null);
+    };
+    let runs = master_runs(tx, plan.id)?;
+    let Some(last) = runs.iter().max_by_key(|run| run.id) else {
+        return Ok(Value::Null);
+    };
+    // A master that is gone: lost (started again by the tick) or past its restarts.
+    let lost = lost_masters(&runs);
+    Ok(
+        json!({"run": null, "last_run": last.id, "state": last.state.as_str(),
+              "agent": last.agent, "held": held, "lost": lost,
+              "needs_you": lost > MASTER_RESTARTS}),
+    )
+}
+
+/// A plan node's master runs.
+fn master_runs(tx: &Tx<'_>, plan: CardId) -> Result<Vec<RunRow>> {
+    Ok(tx
+        .read()
+        .runs()?
+        .into_iter()
+        .filter(|run| run.node == plan && run.role == MASTER)
+        .collect())
+}
+
+/// How many of a goal's master runs were lost or failed to start.
+fn lost_masters(runs: &[RunRow]) -> usize {
+    runs.iter()
+        .filter(|run| matches!(run.state, RunState::Lost | RunState::Failed))
+        .count()
+}
+
+/// `args` of a master started again: Claude Code goes on with its last session in the same
+/// checkout (`--continue`). Others start afresh and rebuild what they know from `swarm_state`.
+fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program);
+    if name == "claude" && !args.iter().any(|arg| arg == "--continue") {
+        args.insert(0, "--continue".to_owned());
+    }
+    args
+}
+
+/// Checks the graph of a plan: every `after` names another item that is there, and the
+/// edges make no cycle. An item with no `after` follows the one before it.
+fn edges(plan: &PlanOutput) -> Result<Vec<Vec<usize>>> {
+    let count = plan.items.len();
+    let mut needs = Vec::with_capacity(count);
+    for (at, item) in plan.items.iter().enumerate() {
+        let wanted = match &item.after {
+            Some(after) => after.clone(),
+            None if at > 0 => vec![at - 1],
+            None => vec![],
+        };
+        if let Some(bad) = wanted.iter().find(|need| **need >= count || **need == at) {
+            return Err(Error::refused(format!(
+                "item {at} is after item {bad}, which is not another item of the plan"
+            )));
+        }
+        needs.push(wanted);
+    }
+    // Kahn's order: an item is placed once everything it needs is placed.
+    let mut left: Vec<usize> = needs.iter().map(Vec::len).collect();
+    let mut placed = 0;
+    let mut ready: Vec<usize> = (0..count).filter(|at| left[*at] == 0).collect();
+    while let Some(at) = ready.pop() {
+        placed += 1;
+        for (other, wants) in needs.iter().enumerate() {
+            for need in wants {
+                if *need == at {
+                    left[other] -= 1;
+                    if left[other] == 0 {
+                        ready.push(other);
+                    }
+                }
+            }
+        }
+    }
+    if placed < count {
+        return Err(Error::refused(
+            "the plan's items need each other in a cycle: nothing was changed",
+        ));
+    }
+    Ok(needs)
+}
+
+impl Engine {
+    /// `board.start_master`: the goal's plan node, its checkout and its master run. Outside the
+    /// one lock, as `board.run_start` is.
+    pub(crate) fn start_master(&self, start: &MasterStart) -> Result<Value> {
+        if start.program.is_empty() {
+            return Err(Error::refused(
+                "no terminal agent is set up to be the master: the orchestrator plans instead",
+            ));
+        }
+        if let Some(model) = &start.model {
+            name("model", model)?;
+        }
+        let now = (self.clock)();
+        let context = self.context_at(now);
+        let (project, node) = self.lock().transaction(|tx| {
+            let project = context.project(&start.project)?;
+            context.goal_exists(tx, &project, &start.goal)?;
+            let plan = plan_node(tx, &project, &start.goal)?;
+            if live_master(tx, plan.as_ref())?.is_some() {
+                return Err(Error::refused(format!(
+                    "goal {} has a master already",
+                    start.goal
+                )));
+            }
+            let node = match plan {
+                Some(plan) => plan.id,
+                None => {
+                    let mut card = tx.new_card(&project, Stage::Plan, "Plan", "", now)?;
+                    card.deliverable = Some(start.goal.clone());
+                    card.kind = NodeKind::Plan;
+                    tx.save_card(&card)?;
+                    tx.log(
+                        now,
+                        "node.added",
+                        None,
+                        Some(card.id),
+                        &json!({"goal": start.goal, "kind": "plan"}),
+                    )?;
+                    card.id
+                }
+            };
+            Ok((project, node))
+        })?;
+        // The master reads the goal's branch in a checkout of its own; it edits no code.
+        let root = self
+            .registered_root(&project.0)
+            .unwrap_or_else(|| PathBuf::from(&project.0));
+        let checkout = board_git::ensure_master(&root, &start.goal).map_err(|error| {
+            Error::refused(format!(
+                "no checkout of goal {} for its master: {error}",
+                start.goal
+            ))
+        })?;
+        let mut env = start.env.clone();
+        env.insert("VYNE_BOARD_ROLE".to_owned(), MASTER.to_owned());
+        let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
+            (Some(vyne), Some(socket)) => {
+                with_board(&start.program, vyne, socket, &project.0, start.args.clone())
+            }
+            _ => start.args.clone(),
+        };
+        let started = self.start_run(&RunStart {
+            node: node.0,
+            program: start.program.clone(),
+            args,
+            cwd: checkout.to_string_lossy().into_owned(),
+            env,
+            role: Some(MASTER.to_owned()),
+            agent: start.agent.clone(),
+            model: start.model.clone(),
+        })?;
+        Ok(json!({
+            "run": started["run"],
+            "node": node.0,
+            "checkout": checkout.to_string_lossy(),
+        }))
+    }
+}
+
+/// `args` of `program` with the board's MCP server added, as Claude Code and Codex are told of
+/// one on their command line: the owner keeps `vyne-board` out of the agents' own settings.
+/// Any other program is left as it is.
+fn with_board(
+    program: &str,
+    vyne: &Path,
+    socket: &Path,
+    project: &str,
+    mut args: Vec<String>,
+) -> Vec<String> {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program);
+    let vyne = vyne.to_string_lossy();
+    let relay = [
+        "mcp",
+        "--socket",
+        &socket.to_string_lossy(),
+        "--project",
+        project,
+    ]
+    .map(str::to_owned);
+    match name {
+        "codex" => {
+            // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
+            let mut told = vec![
+                "-c".to_owned(),
+                format!("mcp_servers.vyne-board.command={}", json!(vyne)),
+                "-c".to_owned(),
+                format!("mcp_servers.vyne-board.args={}", json!(relay)),
+            ];
+            told.append(&mut args);
+            told
+        }
+        "claude" => {
+            // Last: `--mcp-config` takes every word after it, so the prompt comes before.
+            let config = json!({"mcpServers": {"vyne-board": {"command": vyne, "args": relay}}});
+            args.extend(["--mcp-config".to_owned(), config.to_string()]);
+            args
+        }
+        _ => args,
+    }
+}
+
+impl Engine {
+    /// Starts a master again from its old run's `run.json`: the same program, checkout and
+    /// environment. `resume` goes on with its session and from its cursor; otherwise it is a
+    /// new master that rebuilds what it knows.
+    fn start_again(&self, old: &RunRow, resume: bool) -> Result<i64> {
+        let run: board_host::Run =
+            board_host::read_json(&Path::new(&old.dir).join(board_host::RUN)).ok_or_else(|| {
+                Error::refused(format!(
+                    "run {} left no run.json to start again from",
+                    old.id
+                ))
+            })?;
+        let mut env = run.env.clone();
+        env.remove("VYNE_BOARD_RUN");
+        let args = if resume {
+            resumed(&run.program, run.args.clone())
+        } else {
+            run.args.clone()
+        };
+        let started = self.start_run(&RunStart {
+            node: old.node.0,
+            program: run.program.clone(),
+            args,
+            cwd: run.cwd.to_string_lossy().into_owned(),
+            env,
+            role: Some(MASTER.to_owned()),
+            agent: Some(old.agent.clone()),
+            model: old.model.clone(),
+        })?;
+        let id = started["run"]
+            .as_i64()
+            .ok_or_else(|| Error::refused("the master did not start"))?;
+        let now = (self.clock)();
+        self.lock().transaction(|tx| {
+            if resume && let Some(cursor) = old.cursor {
+                tx.set_run_cursor(id, cursor)?;
+            }
+            tx.log(
+                now,
+                if resume {
+                    "master.restarted"
+                } else {
+                    "master.replaced"
+                },
+                None,
+                Some(old.node),
+                &json!({"run": id, "old_run": old.id}),
+            )?;
+            Ok::<_, Error>(())
+        })?;
+        Ok(id)
+    }
+
+    /// Starts again every goal's master that was lost, resuming it, up to [`MASTER_RESTARTS`]
+    /// times; past that the goal needs the user. A held or completed goal's master is left.
+    pub(crate) fn restart_masters(&self) -> Result<Vec<i64>> {
+        let again: Vec<RunRow> = self.lock().transaction(|tx| {
+            let mut by_plan: BTreeMap<CardId, Vec<RunRow>> = BTreeMap::new();
+            for run in tx
+                .read()
+                .runs()?
+                .into_iter()
+                .filter(|run| run.role == MASTER)
+            {
+                by_plan.entry(run.node).or_default().push(run);
+            }
+            let mut again = Vec::new();
+            for (plan, runs) in by_plan {
+                let Some(last) = runs.iter().max_by_key(|run| run.id) else {
+                    continue;
+                };
+                if runs.iter().any(|run| run.state.is_live())
+                    || !matches!(last.state, RunState::Lost | RunState::Failed)
+                    || lost_masters(&runs) > MASTER_RESTARTS
+                {
+                    continue;
+                }
+                let Some(card) = tx.read().card(plan)? else {
+                    continue;
+                };
+                let Some(goal) = card.deliverable.as_deref() else {
+                    continue;
+                };
+                let read = tx.read();
+                if read.goal_completed(&card.project, goal)?.is_some()
+                    || read.held(&card.project, goal)?.is_some()
+                {
+                    continue;
+                }
+                again.push(last.clone());
+            }
+            Ok::<_, Error>(again)
+        })?;
+        let mut started = Vec::new();
+        for old in again {
+            // One that cannot start is lost again, and counted.
+            if let Ok(id) = self.start_again(&old, true) {
+                started.push(id);
+            }
+        }
+        Ok(started)
+    }
+
+    /// `R`: a new master for the goal, and the old one asked to quit. The new one rebuilds
+    /// what it knows from `swarm_state` and the log.
+    pub(crate) fn replace_master(&self, project: &str, goal: &str) -> Result<Value> {
+        let context = self.context_at((self.clock)());
+        let (old, live) = self.lock().transaction(|tx| {
+            let project = context.project(project)?;
+            context.goal_exists(tx, &project, goal)?;
+            let plan = plan_node(tx, &project, goal)?
+                .ok_or_else(|| Error::refused(format!("goal {goal} has had no master")))?;
+            let runs = master_runs(tx, plan.id)?;
+            let old = runs
+                .iter()
+                .max_by_key(|run| run.id)
+                .cloned()
+                .ok_or_else(|| Error::refused(format!("goal {goal} has had no master")))?;
+            Ok::<_, Error>((old.clone(), old.state.is_live()))
+        })?;
+        if live {
+            // Its end does not touch the plan node, and an asked-to-quit run is not lost.
+            let _ = self.apply(crate::swarm::Effect::Stop {
+                dir: old.dir.clone(),
+            });
+        }
+        let id = self.start_again(&old, false)?;
+        Ok(json!({"run": id, "old_run": old.id}))
+    }
+
+    /// The engine's beat, every few seconds while the server runs: runs reconciled, lost
+    /// masters started again, and messages to live agents typed in.
+    pub(crate) fn tick(&self) -> Result<Value> {
+        self.reconcile()?;
+        let restarted = self.restart_masters()?;
+        let waiting: Vec<i64> = self
+            .lock()
+            .read()
+            .undelivered()?
+            .into_iter()
+            .map(|message| message.id)
+            .collect();
+        for message in &waiting {
+            self.deliver(*message)?;
+        }
+        Ok(json!({"restarted": restarted}))
+    }
+}
+
+impl Context<'_> {
+    /// The master's run, if this session is bound to one.
+    pub(crate) fn master_run(&self, tx: &Tx<'_>, session: SessionId) -> Result<Option<RunRow>> {
+        Ok(tx
+            .read()
+            .run_of_session(session.0)?
+            .filter(|run| run.role == MASTER))
+    }
+
+    /// A master's `submit_plan`: the proposed graph of its goal.
+    pub(crate) fn master_plan(
+        &self,
+        tx: &Tx<'_>,
+        run: &RunRow,
+        output: Map<String, Value>,
+    ) -> Result<Value> {
+        let plan: PlanOutput = typed("submit_plan", output)?;
+        if plan.items.len() > MOST_NODES {
+            return Err(Error::refused(format!(
+                "a plan makes at most {MOST_NODES} nodes; this one has {}",
+                plan.items.len()
+            )));
+        }
+        for item in &plan.items {
+            text("a node's title", &item.title, TITLE)?;
+            files(&item.files)?;
+            for tag in &item.tags {
+                text("a tag", tag, 50)?;
+            }
+            if let Some(agent) = &item.agent {
+                name("agent", agent)?;
+            }
+            if let Some(model) = &item.model {
+                name("model", model)?;
+            }
+        }
+        edges(&plan)?;
+        let mut card = self.card(tx, run.node)?;
+        let Some(goal) = card
+            .deliverable
+            .clone()
+            .filter(|_| card.kind == NodeKind::Plan)
+        else {
+            return Err(Error::refused(
+                "the master's run is not on a goal's plan node",
+            ));
+        };
+        let made = tx
+            .read()
+            .cards(Some(&card.project))?
+            .into_iter()
+            .any(|other| {
+                other.deliverable.as_deref() == Some(goal.as_str()) && other.kind != NodeKind::Plan
+            });
+        if made {
+            return Err(Error::refused(
+                "the goal's graph is approved already: change it with revise_graph",
+            ));
+        }
+        // A plan sent back is planned again: its node starts again with the master still on it.
+        if card.node != NodeStatus::Running {
+            card.node_go(NodeAction::Start, Actor::Engine, true, self.now)
+                .map_err(|error| {
+                    Error::refused(format!("the plan cannot be proposed now: {error}"))
+                })?;
+        }
+        card.node_go(NodeAction::Complete, Actor::Agent, true, self.now)
+            .map_err(|error| Error::refused(format!("the plan cannot be proposed now: {error}")))?;
+        let data = serde_json::to_string(&plan)
+            .map_err(|error| Error::refused(format!("the plan cannot be kept: {error}")))?;
+        card.handoff = Some(data);
+        tx.save_card(&card)?;
+        tx.log(
+            self.now,
+            "plan.submitted",
+            run.session.map(SessionId),
+            Some(card.id),
+            &json!({"goal": goal, "run": run.id, "title": plan.title, "nodes": plan.items.len()}),
+        )?;
+        Ok(json!({"goal": goal, "status": "proposed", "nodes": plan.items.len()}))
+    }
+
+    /// The plan node was accepted: its proposal becomes the goal's nodes and edges.
+    pub(crate) fn make_graph(&self, tx: &Tx<'_>, plan_card: &Card) -> Result<Vec<CardId>> {
+        let Some(goal) = plan_card.deliverable.clone() else {
+            return Ok(vec![]);
+        };
+        let Some(data) = plan_card.handoff.as_deref() else {
+            return Ok(vec![]);
+        };
+        let plan: PlanOutput = serde_json::from_str(data)
+            .map_err(|error| Error::refused(format!("the proposed plan is damaged: {error}")))?;
+        let needs = edges(&plan)?;
+        let mut made: HashMap<usize, Card> = HashMap::new();
+        let mut order = Vec::with_capacity(plan.items.len());
+        for (at, item) in plan.items.iter().enumerate() {
+            let mut detail = item.detail.clone();
+            if !item.tags.is_empty() {
+                detail.push_str(&format!("\n\nTags: {}", item.tags.join(", ")));
+            }
+            if !item.files.is_empty() {
+                detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
+            }
+            let detail = crate::orchestrator::truncate(detail.trim(), TEXT);
+            let mut card = tx.new_card(
+                &plan_card.project,
+                Stage::Build,
+                &item.title,
+                &detail,
+                self.now,
+            )?;
+            card.deliverable = Some(goal.clone());
+            card.kind = if item.tags.iter().any(|tag| tag == "check") {
+                NodeKind::Check
+            } else {
+                NodeKind::Work
+            };
+            tx.save_card(&card)?;
+            if let Some(agent) = &item.agent {
+                self.record_override(tx, card.id, agent, item.model.clone())?;
+            }
+            tx.log(
+                self.now,
+                "node.added",
+                None,
+                Some(card.id),
+                &json!({"goal": goal, "plan": plan_card.id.0, "agent": item.agent}),
+            )?;
+            order.push(card.id);
+            made.insert(at, card);
+        }
+        for (at, wanted) in needs.iter().enumerate() {
+            let ids: Vec<CardId> = wanted.iter().map(|need| made[need].id).collect();
+            if !ids.is_empty() {
+                set_needs(tx, &made[&at], &ids)?;
+            }
+        }
+        tx.log(
+            self.now,
+            "plan.approved",
+            None,
+            Some(plan_card.id),
+            &json!({"goal": goal, "nodes": order.iter().map(|id| id.0).collect::<Vec<_>>()}),
+        )?;
+        Ok(order)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use board_store::{NewRun, RunState, Store};
+
+    use super::*;
+    use crate::Timing;
+
+    /// An engine with goal `auth` of `/p`, its plan node and a master run on it, and the
+    /// master's session, bound to that run as `VYNE_BOARD_RUN` binds it.
+    fn with_master() -> (Engine, CardId, i64) {
+        master_on(Store::in_memory().unwrap())
+    }
+
+    fn engine_on(store: Store) -> Engine {
+        Engine::new(store, None, Arc::new(|| 1_000), Timing::default())
+    }
+
+    fn master_on(store: Store) -> (Engine, CardId, i64) {
+        let engine = engine_on(store);
+        engine
+            .call(
+                "board.set_deliverable",
+                json!({"project": "/p", "deliverable": {"title": "Auth", "slug": "auth"}}),
+            )
+            .unwrap();
+        let (plan, run) = engine
+            .lock()
+            .transaction(|tx| {
+                let project = ProjectId("/p".to_owned());
+                let mut card = tx.new_card(&project, Stage::Plan, "Plan", "", 1)?;
+                card.deliverable = Some("auth".to_owned());
+                card.kind = NodeKind::Plan;
+                card.node_go(NodeAction::Start, Actor::Engine, true, 1)
+                    .unwrap();
+                tx.save_card(&card)?;
+                let run = tx.new_run(&NewRun {
+                    node: card.id,
+                    role: MASTER.to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: "/nowhere".to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                })?;
+                tx.set_run_state(run, RunState::Running, 1, None)?;
+                Ok::<_, Error>((card.id, run))
+            })
+            .unwrap();
+        let session = engine
+            .call(
+                "sync_start",
+                json!({"agent": "fake", "cwd": "/p", "project": "/p", "run": run}),
+            )
+            .unwrap()["session_id"]
+            .as_i64()
+            .unwrap();
+        (engine, plan, session)
+    }
+
+    fn submit(engine: &Engine, session: i64, items: Value) -> std::result::Result<Value, String> {
+        engine.call(
+            "submit_plan",
+            json!({"session_id": session, "title": "Auth", "items": items}),
+        )
+    }
+
+    fn goal(engine: &Engine) -> Value {
+        engine
+            .call("board.goal", json!({"project": "/p", "goal": "auth"}))
+            .unwrap()
+    }
+
+    fn act(engine: &Engine, node: CardId, action: &str, note: Option<&str>) -> Value {
+        engine
+            .call(
+                "board.node_action",
+                json!({"node": node.0, "action": action, "by": "user", "note": note}),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn claude_and_codex_masters_are_told_of_the_board_and_keep_their_prompt() {
+        let prompt = vec!["plan goal auth".to_owned()];
+        let (vyne, socket) = (Path::new("/b/vyne"), Path::new("/s/v.sock"));
+        let claude = with_board("/usr/bin/claude", vyne, socket, "/p", prompt.clone());
+        assert_eq!(claude[..2], ["plan goal auth", "--mcp-config"]);
+        let config: Value = serde_json::from_str(&claude[2]).unwrap();
+        assert_eq!(
+            config["mcpServers"]["vyne-board"]["args"],
+            json!(["mcp", "--socket", "/s/v.sock", "--project", "/p"])
+        );
+        let codex = with_board("codex", vyne, socket, "/p", prompt.clone());
+        assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/b/vyne\"");
+        assert_eq!(codex.last().unwrap(), "plan goal auth");
+        assert_eq!(
+            with_board("/bin/sh", vyne, socket, "/p", prompt.clone()),
+            prompt
+        );
+    }
+
+    #[test]
+    fn a_master_proposes_its_goals_graph_and_the_users_yes_makes_the_nodes() {
+        let (engine, plan, master) = with_master();
+        assert_eq!(goal(&engine)["master"]["state"], "running");
+
+        // Another agent's session may not plan, nor may a plan with a cycle or too many nodes.
+        let other = engine
+            .call(
+                "sync_start",
+                json!({"agent": "codex", "cwd": "/p", "project": "/p"}),
+            )
+            .unwrap()["session_id"]
+            .as_i64()
+            .unwrap();
+        let refused = submit(&engine, other, json!([{"title": "a"}])).unwrap_err();
+        assert!(refused.contains("orchestrator's tool"), "{refused}");
+        let cycle = json!([{"title": "a", "after": [1]}, {"title": "b", "after": [0]}]);
+        let refused = submit(&engine, master, cycle).unwrap_err();
+        assert!(refused.contains("cycle"), "{refused}");
+        let many: Vec<Value> = (0..41)
+            .map(|at| json!({"title": format!("n{at}")}))
+            .collect();
+        let refused = submit(&engine, master, json!(many)).unwrap_err();
+        assert!(refused.contains("at most 40"), "{refused}");
+        let outside = json!([{"title": "a", "files": ["../secret"]}]);
+        assert!(submit(&engine, master, outside).is_err());
+
+        // A plan is proposed; sent back, the master plans again with the note.
+        let first =
+            json!([{"title": "Schema", "agent": "codex", "model": "gpt-5"}, {"title": "Login"}]);
+        assert_eq!(
+            submit(&engine, master, first).unwrap()["status"],
+            "proposed"
+        );
+        assert_eq!(goal(&engine)["status"], "proposed");
+        act(&engine, plan, "send_back", Some("split login and logout"));
+        assert_eq!(
+            goal(&engine)["nodes"][0]["review"],
+            "split login and logout"
+        );
+        let second = json!([
+            {"title": "Schema", "agent": "codex", "model": "gpt-5", "files": ["src/db.rs"]},
+            {"title": "Login", "after": [0]},
+            {"title": "Logout", "after": [0]},
+            {"title": "Check", "after": [1, 2], "tags": ["check"]},
+        ]);
+        assert_eq!(submit(&engine, master, second).unwrap()["nodes"], 4);
+        assert_eq!(goal(&engine)["nodes"].as_array().unwrap().len(), 1);
+
+        // The user's yes makes the nodes and their edges, each with the agent chosen for it.
+        let made = act(&engine, plan, "accept", None)["made"].clone();
+        let made: Vec<i64> = made
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_i64().unwrap())
+            .collect();
+        assert_eq!(made.len(), 4);
+        let shown = goal(&engine);
+        assert_eq!(shown["status"], "running");
+        let node = |id: i64| {
+            shown["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|node| node["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(node(made[1])["needs"], json!([made[0]]));
+        assert_eq!(node(made[3])["needs"], json!([made[1], made[2]]));
+        assert_eq!(node(made[3])["kind"], "check");
+        assert!(
+            node(made[0])["detail"]
+                .as_str()
+                .unwrap()
+                .contains("Files: src/db.rs")
+        );
+        assert_eq!(node(made[0])["shown"], "ready");
+        assert_eq!(node(made[1])["shown"], "pending");
+        let chosen = engine
+            .call("board.card", json!({"card_id": made[0]}))
+            .unwrap()["assignment"]
+            .clone();
+        assert_eq!(chosen["agent"], "codex", "{chosen}");
+        assert_eq!(chosen["model"], "gpt-5", "{chosen}");
+
+        // The goal's nodes are the master's to hand out, never offered to whoever asks.
+        for session in [other, master] {
+            let offered = engine
+                .call("next_work", json!({"session_id": session}))
+                .unwrap();
+            assert_eq!(offered["cards"], json!([]), "{offered}");
+        }
+
+        // Once approved, the graph changes only by revising it.
+        let refused = submit(&engine, master, json!([{"title": "more"}])).unwrap_err();
+        assert!(refused.contains("revise_graph"), "{refused}");
+    }
+
+    fn ok(engine: &Engine, tool: &str, args: Value) -> Value {
+        engine
+            .call(tool, args)
+            .unwrap_or_else(|why| panic!("{tool}: {why}"))
+    }
+
+    /// A worker run on `node`, started, with its session (which holds the node).
+    fn worker(engine: &Engine, node: i64) -> i64 {
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(CardId(node))?.unwrap();
+                card.node_go(NodeAction::Start, Actor::Engine, true, 1)
+                    .unwrap();
+                tx.save_card(&card)?;
+                let run = tx.new_run(&NewRun {
+                    node: CardId(node),
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: "/nowhere".to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                })?;
+                tx.set_run_state(run, RunState::Running, 1, None)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        ok(
+            engine,
+            "sync_start",
+            json!({"agent": "fake", "cwd": "/p", "project": "/p", "run": run}),
+        )["session_id"]
+            .as_i64()
+            .unwrap()
+    }
+
+    fn kinds(said: &Value) -> Vec<String> {
+        said["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_master_knows_its_goal_steers_it_and_reads_what_it_missed_after_a_restart() {
+        let path = std::env::temp_dir().join(format!("vm53-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let (engine, plan, master) = master_on(Store::open(&path).unwrap());
+        let call = |tool: &str, args: Value| {
+            let mut args = args;
+            args["session_id"] = json!(master);
+            engine.call(tool, args)
+        };
+        submit(
+            &engine,
+            master,
+            json!([{"title": "Schema", "files": ["src/db.rs"]},
+                                        {"title": "Login", "after": [0]}]),
+        )
+        .unwrap();
+        let made = act(&engine, plan, "accept", None)["made"].clone();
+        let (schema, login) = (made[0].as_i64().unwrap(), made[1].as_i64().unwrap());
+
+        // Only the master has these tools.
+        let other = ok(
+            &engine,
+            "sync_start",
+            json!({"agent": "codex", "cwd": "/p", "project": "/p"}),
+        )["session_id"]
+            .clone();
+        let refused = engine
+            .call("swarm_state", json!({"session_id": other}))
+            .unwrap_err();
+        assert!(refused.contains("master's tool"), "{refused}");
+
+        // It reads what happened, once: its cursor moves past it.
+        let first = call("wait_events", json!({"wait_secs": 0})).unwrap();
+        assert!(
+            kinds(&first).contains(&"plan.approved".to_owned()),
+            "{first}"
+        );
+        assert!(kinds(&first).contains(&"user_action".to_owned()), "{first}");
+        assert_eq!(
+            kinds(&call("wait_events", json!({"wait_secs": 0})).unwrap()),
+            Vec::<String>::new()
+        );
+
+        // A worker asks; the master is told, and answers it.
+        let asker = worker(&engine, schema);
+        ok(
+            &engine,
+            "ask_user",
+            json!({"session_id": asker, "card_id": schema, "question": "Which DB?"}),
+        );
+        let state = call("swarm_state", json!({})).unwrap();
+        assert_eq!(state["questions"][0]["question"], "Which DB?", "{state}");
+        assert_eq!(
+            state["runs"].as_array().unwrap().len(),
+            2,
+            "the master and the worker"
+        );
+        assert!(
+            kinds(&call("wait_events", json!({"wait_secs": 0})).unwrap())
+                .contains(&"card.asked".to_owned())
+        );
+        let unreasoned = call("answer_worker", json!({"node": schema, "answer": "SQLite"}));
+        assert!(unreasoned.is_err(), "a reason is required");
+        let answered = call(
+            "answer_worker",
+            json!({"node": schema, "answer": "SQLite",
+                                                     "reason": "the project uses it"}),
+        )
+        .unwrap();
+        assert_eq!(answered["node"]["node"], "running", "{answered}");
+
+        // Held by the user, nothing it does applies.
+        ok(
+            &engine,
+            "board.hold_master",
+            json!({"project": "/p", "goal": "auth", "held": true}),
+        );
+        let held = call(
+            "assign_node",
+            json!({"node": login, "agent": "codex", "reason": "r"}),
+        )
+        .unwrap_err();
+        assert!(held.contains("holds you"), "{held}");
+        ok(
+            &engine,
+            "board.hold_master",
+            json!({"project": "/p", "goal": "auth", "held": false}),
+        );
+        call(
+            "assign_node",
+            json!({"node": login, "agent": "codex", "model": "gpt-5",
+                                   "reason": "codex is quicker at UI"}),
+        )
+        .unwrap();
+
+        // It revises the graph, but not a running node.
+        let running = call("revise_graph", json!({"remove": [schema], "reason": "r"})).unwrap_err();
+        assert!(running.contains("ask the user"), "{running}");
+        let revised = call("revise_graph", json!({
+            "reason": "logout was missed",
+            "add": [{"title": "Logout", "needs": [schema]}, {"title": "Check", "kind": "check", "after": [0]}],
+            "needs": {login.to_string(): [schema]},
+        })).unwrap();
+        let added: Vec<i64> = revised["added"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_i64().unwrap())
+            .collect();
+        let goal = |engine: &Engine| {
+            ok(
+                engine,
+                "board.goal",
+                json!({"project": "/p", "goal": "auth"}),
+            )
+        };
+        let node = |shown: &Value, id: i64| {
+            shown["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|node| node["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(node(&goal(&engine), added[1])["needs"], json!([added[0]]));
+        assert_eq!(node(&goal(&engine), added[1])["kind"], "check");
+        call(
+            "revise_graph",
+            json!({"remove": [added[1]], "reason": "the check node is enough"}),
+        )
+        .unwrap();
+
+        // Finished work: the user accepts by default; with the setting, the master does.
+        ok(
+            &engine,
+            "complete_card",
+            json!({"session_id": asker, "card_id": schema, "summary": "done"}),
+        );
+        let verdict = call(
+            "accept_node",
+            json!({"node": schema, "reason": "tests pass"}),
+        )
+        .unwrap();
+        assert_eq!(verdict["applied"], false, "{verdict}");
+        ok(
+            &engine,
+            "board.set_setting",
+            json!({"key": "who_accepts", "value": "master_except"}),
+        );
+        ok(
+            &engine,
+            "board.set_setting",
+            json!({"key": "accept_paths", "value": "src/db.rs"}),
+        );
+        let kept = call(
+            "accept_node",
+            json!({"node": schema, "reason": "tests pass"}),
+        )
+        .unwrap();
+        assert_eq!(
+            kept["applied"], false,
+            "a listed path is the user's: {kept}"
+        );
+        ok(
+            &engine,
+            "board.set_setting",
+            json!({"key": "who_accepts", "value": "master"}),
+        );
+        assert_eq!(
+            call(
+                "accept_node",
+                json!({"node": schema, "reason": "tests pass"})
+            )
+            .unwrap()["applied"],
+            true
+        );
+        let early = call("complete_goal", json!({"summary": "s", "reason": "r"})).unwrap_err();
+        assert!(early.contains("not done"), "{early}");
+
+        // Vyne goes away and comes back over the same store: the master reads what it missed,
+        // and only that.
+        let missed_before = engine.lock().read().last_event().unwrap();
+        drop(engine);
+        let engine = engine_on(Store::open(&path).unwrap());
+        ok(
+            &engine,
+            "board.message",
+            json!({"project": "/p", "goal": "auth", "body": "Keep it small"}),
+        );
+        let mut args = json!({"wait_secs": 0, "session_id": master});
+        let missed = engine.call("wait_events", args.clone()).unwrap();
+        let ids: Vec<i64> = missed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_i64().unwrap())
+            .collect();
+        assert!(ids.iter().all(|id| *id > 0), "{missed}");
+        assert!(kinds(&missed).contains(&"message".to_owned()), "{missed}");
+        assert!(
+            kinds(&missed).contains(&"card.completed".to_owned()),
+            "what came after its last read: {missed}"
+        );
+        assert!(
+            !kinds(&missed).contains(&"plan.approved".to_owned()),
+            "nothing it read before: {missed}"
+        );
+        assert!(
+            ids.iter()
+                .all(|id| *id <= engine.lock().read().last_event().unwrap())
+        );
+        assert!(missed_before > 0);
+        args["wait_secs"] = json!(0);
+        assert_eq!(
+            kinds(&engine.call("wait_events", args).unwrap()),
+            Vec::<String>::new()
+        );
+        let decisions = engine
+            .lock()
+            .read()
+            .events(0, 500)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, _, kind, _)| kind == "decision")
+            .count();
+        assert!(decisions >= 6, "every decision is logged with its reason");
+        drop(engine);
+        let _ = std::fs::remove_file(&path);
+    }
+}

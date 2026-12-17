@@ -139,7 +139,6 @@ mod tests {
         json!({ "name": "n", "allow": [{ "agent": "a" }], "evidence": "e" })
     }
 
-
     #[test]
     fn answers_are_accepted_or_refused_with_the_path_of_what_is_wrong() {
         let long = "x".repeat(201);

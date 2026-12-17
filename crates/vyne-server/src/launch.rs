@@ -53,7 +53,7 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     // The engine is opened first: its `keep_background` setting says whether the server
     // stays up with no window, and it is read once, here, so a change is for the next start.
     #[cfg(feature = "board")]
-    let engine = crate::board::engine();
+    let engine = crate::board::engine(socket);
     #[cfg(feature = "board")]
     let keep = keep
         && engine.as_ref().is_none_or(|engine| {
@@ -149,6 +149,8 @@ fn wake_idle_agents(engine: PathBuf, server: PathBuf, connector: crate::server::
                 let Ok(mut client) = board_ipc::Client::connect(&engine) else {
                     continue;
                 };
+                // The engine's beat: lost masters restarted, messages typed in (M53).
+                let _ = client.call("board.tick", serde_json::json!({}));
                 let Ok(answer) = client.call("board.wake", serde_json::json!({ "tabs": tabs }))
                 else {
                     continue;

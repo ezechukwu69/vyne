@@ -118,6 +118,11 @@ pub struct PlanItem {
     /// not given, the item before it.
     #[serde(default)]
     pub after: Option<Vec<usize>>,
+    /// The agent a master chose for this node, and its model (M53). None: the engine's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// `submit_plan`'s arguments: a deliverable and its ordered items.
@@ -236,6 +241,8 @@ pub fn plan_schema() -> Value {
                             "type": "array", "maxItems": 50,
                             "items": { "type": "integer", "minimum": 0, "maximum": 49 },
                         },
+                        "agent": text(100),
+                        "model": text(100),
                     },
                 },
             },

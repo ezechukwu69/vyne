@@ -94,11 +94,21 @@ impl<S: Sink> Host<S> {
     /// Queues the cards nobody has been asked to assign.
     fn queued(&mut self) -> Result<(), String> {
         let said = self.call("board.cards", json!({}))?;
-        for card in said["cards"].as_array().cloned().unwrap_or_default() {
+        let cards = said["cards"].as_array().cloned().unwrap_or_default();
+        // A goal with a plan node has a master (M53), which hands its nodes out itself.
+        let mastered = |card: &Value| {
+            !card["deliverable"].is_null()
+                && cards.iter().any(|other| {
+                    other["kind"] == "plan"
+                        && other["project"] == card["project"]
+                        && other["deliverable"] == card["deliverable"]
+                })
+        };
+        for card in &cards {
             let (Some(id), Some(project)) = (card["id"].as_i64(), card["project"].as_str()) else {
                 continue;
             };
-            let free = card["status"] == "queued" && card["assignee"].is_null();
+            let free = card["status"] == "queued" && card["assignee"].is_null() && !mastered(card);
             let work = Work::Assign {
                 project: project.to_owned(),
                 card: id,
@@ -116,6 +126,12 @@ impl<S: Sink> Host<S> {
             .as_array()
             .and_then(|all| all.iter().find(|d| d["slug"] == slug))
             .ok_or_else(|| format!("deliverable {slug} is gone"))?;
+        // A goal with a master (M53) is the master's to plan; the orchestrator is its fallback.
+        // shortcut: a master started after this tick still finds the orchestrator's plan.
+        let goal = self.call("board.goal", json!({ "project": project, "goal": slug }))?;
+        if !goal["master"].is_null() {
+            return Ok(format!("{slug} has a master, which plans it"));
+        }
         let request = PlanRequest {
             title: found["title"].as_str().unwrap_or(slug).to_owned(),
             description: found["description"].as_str().unwrap_or_default().to_owned(),

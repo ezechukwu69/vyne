@@ -88,7 +88,7 @@ fn action_named(name: &str) -> Result<NodeAction> {
 }
 
 /// The nodes of a goal.
-fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<Card>> {
+pub(crate) fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<Card>> {
     Ok(tx
         .read()
         .cards(Some(project))?
@@ -119,7 +119,7 @@ fn goal_status(completed: bool, nodes: &[Card]) -> GoalStatus {
 }
 
 impl Context<'_> {
-    fn goal_exists(&self, tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<()> {
+    pub(crate) fn goal_exists(&self, tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<()> {
         if tx
             .read()
             .deliverables(project)?
@@ -178,13 +178,21 @@ impl Context<'_> {
                                "at_ms": message.at_ms, "delivered_ms": message.delivered_ms})
                     })
                     .collect();
+                let master = crate::master::master_json(tx, &project, &goal)?;
+                // A master past its restarts leaves the goal to the user.
+                let status = match goal_status(completed.is_some(), &all) {
+                    node::GoalStatus::Done => node::GoalStatus::Done,
+                    _ if master["needs_you"] == true => node::GoalStatus::NeedsYou,
+                    status => status,
+                };
                 Ok(json!({
                     "goal": goal,
-                    "status": goal_status(completed.is_some(), &all).as_str(),
+                    "status": status.as_str(),
                     "completed_ms": completed,
                     "nodes": shown,
                     "context": context,
                     "messages": messages,
+                    "master": master,
                 }))
             }
             GoalCommand::AddNode {
@@ -320,6 +328,15 @@ impl Context<'_> {
                     card.review = note.clone();
                 }
                 tx.save_card(&card)?;
+                // An accepted plan node is the approved graph: its nodes are made now.
+                let made = if card.kind == NodeKind::Plan
+                    && from == NodeStatus::NeedsReview
+                    && card.node == NodeStatus::Done
+                {
+                    self.make_graph(tx, &card)?
+                } else {
+                    vec![]
+                };
                 tx.log(
                     self.now,
                     kind,
@@ -328,7 +345,9 @@ impl Context<'_> {
                     &json!({"action": format!("{action:?}"), "from": from.as_str(),
                            "to": card.node.as_str(), "note": note}),
                 )?;
-                Ok(json!({ "node": card_json(&card) }))
+                Ok(
+                    json!({ "node": card_json(&card), "made": made.iter().map(|id| id.0).collect::<Vec<_>>() }),
+                )
             }
         }
     }

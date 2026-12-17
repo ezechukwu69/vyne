@@ -523,9 +523,17 @@ pub fn waiting_on(card: &Card, all: &[Card]) -> Vec<CardId> {
 }
 
 /// Whether an agent may be given `card` now, of `all` its project's cards: nothing it needs
-/// is left to do, and it names no file a held card of its project names.
+/// is left to do, it names no file a held card of its project names, and it is not a node of
+/// a goal that has a plan node, which the goal's master hands out.
 pub fn takeable(card: &Card, all: &[Card]) -> bool {
-    waiting_on(card, all).is_empty()
+    // A node of a goal with a plan node is its master's to hand out (M53), not anyone's.
+    let mastered = card.deliverable.as_ref().is_some_and(|goal| {
+        all.iter().any(|other| {
+            other.kind == crate::node::NodeKind::Plan && other.deliverable.as_ref() == Some(goal)
+        })
+    });
+    !mastered
+        && waiting_on(card, all).is_empty()
         && !all.iter().any(|other| {
             other.id != card.id
                 && other.claim.is_some()

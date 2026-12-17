@@ -94,11 +94,13 @@ pub struct RunRow {
     pub hook_ms: Option<u64>,
     /// When it last printed anything, as its host said.
     pub output_ms: Option<u64>,
+    /// When it was paused, while it is.
+    pub paused_ms: Option<u64>,
 }
 
 const RUN: &str = "SELECT id, node, role, cursor, agent, model, host, dir, worktree, state, \
     host_pid, agent_pid, agent_started, resume, exit_code, exit_signal, started_ms, ended_ms, \
-    session, report, report_ms, hook, hook_ms, output_ms FROM agent_runs";
+    session, report, report_ms, hook, hook_ms, output_ms, paused_ms FROM agent_runs";
 
 fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
     let pid = |at| -> rusqlite::Result<Option<u32>> {
@@ -136,6 +138,7 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
         hook: row.get(21)?,
         hook_ms: ms(22)?,
         output_ms: ms(23)?,
+        paused_ms: ms(24)?,
     })
 }
 
@@ -246,6 +249,24 @@ impl Tx<'_> {
         self.0.execute(
             "UPDATE agent_runs SET hook = ?2, hook_ms = ?3 WHERE id = ?1",
             params![id, hook, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    /// The last event the run (a master) has read.
+    pub fn set_run_cursor(&self, id: i64, cursor: i64) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET cursor = MAX(COALESCE(cursor, 0), ?2) WHERE id = ?1",
+            params![id, cursor],
+        )?;
+        Ok(())
+    }
+
+    /// Paused since `at`, or not paused.
+    pub fn set_run_paused(&self, id: i64, at: Option<u64>) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET paused_ms = ?2 WHERE id = ?1",
+            params![id, at.map(stored)],
         )?;
         Ok(())
     }

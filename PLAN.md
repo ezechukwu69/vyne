@@ -3349,24 +3349,75 @@ engine's calls, and every transition in the plan's table is tested.
 **Bucket B, step 4.** Depends on M52. This is the owner's main goal: one master owns the goal
 and knows everything.
 
-- [ ] The master run (M). Making a goal starts the master, a terminal agent of the role `master`,
+- [x] The master run (M). Making a goal starts the master, a terminal agent of the role `master`,
       in a read-only checkout of the goal branch. It plans with `submit_plan`, and the plan
       carries a worker agent for each node. The engine validates the plan, which then waits for
       approval. If no terminal agent is set up, `board_orchestrator::plan` is the fallback
-- [ ] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
+      *(done 2026-12-17: `board.start_master {project, goal, program, args, env, agent, model}`
+      makes the goal's plan node and starts the master on it under `vyne agent-host`, in
+      `board_git::ensure_master`'s detached checkout, `.vyne/worktrees/<goal>.master` (the goal's
+      branch if it is there, else the default branch), so the goal's branch stays free for
+      merges and the node worktrees are not inside it. A `claude` or `codex` master is given the
+      board's MCP server on its command line (`vyne mcp --socket <server>`), and
+      `VYNE_BOARD_ROLE=master` has that `vyne mcp` offer `submit_plan`. The engine takes a master's `submit_plan` as the
+      goal's graph: at most 40 nodes, files inside the project, no cycle, and an optional
+      `agent` and `model` per node. The proposal is kept as the plan node's handoff, and the
+      plan node in *needs review* is the goal's *proposed*. The user's `accept` on it makes the
+      nodes, their edges and each node's agent (as the user's own pick); `send_back` returns
+      the note, and the master plans again. The orchestrator's host leaves a goal with a master
+      alone, and neither it, `next_work`, waking nor the hook offers anyone the nodes of a goal
+      that has a plan node: they are the master's to hand out. The caller gives the master's
+      program, prompt and model: the *Master agent* setting comes with M56's New goal form. Not
+      done yet: the checkout being read-only (the warning on a master's changes); a direct
+      `claim` of a mastered node is still allowed. Known: a send-back raises the plan node's
+      `attempt`, which `LOST_LIMIT` counts, so after two send-backs one lost master blocks the
+      plan node, and a master lost after approval (its node done) is not counted: item 4
+      gives the master a count of its own. The branch is still `deliv/<slug>`; M54 renames it
+      `task/<slug>`*
+- [x] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
       question and message), `worker_output`, and `wait_events`, a long poll over the event log
-      from the master's stored cursor, so nothing is missed across a restart
-- [ ] What the master does (M): `assign_node`, `revise_graph`, `accept_node`, `send_back`,
+      from the master's stored cursor, so nothing is missed across a restart *(done 2026-12-17,
+      in `board-sync/src/swarm.rs`: `swarm_state` is `board.goal` with the goal's runs and
+      their live state, open questions, whether the master is held and who accepts nodes;
+      `worker_output` reads the node's newest worker run through its host, or its log;
+      `wait_events` waits outside the lock, up to 60 s, for events of the goal's nodes or naming
+      the goal, past `agent_runs.cursor`, which it moves (the IPC client waits 75 s for it). The
+      master's own decisions are left out of its feed. Files touched come with M54's worktrees)*
+- [x] What the master does (M): `assign_node`, `revise_graph`, `accept_node`, `send_back`,
       `answer_worker`, `escalate`, `message_worker`, `pause_worker`, `resume_worker`,
       `stop_worker` and `complete_goal`. Each takes a reason, is logged as a decision, and is
       validated by the engine. A change to a done or running node waits for the user. The setting
       *Who accepts nodes* (you, the master, or the master except for listed paths) applies
-- [ ] Hold, replace and restart (S): `H` holds the master; `R` replaces it with a new run that
+      *(done 2026-12-17: each is a `decision` event with its reason; they go through
+      `node::next` as `Actor::Master`. `revise_graph` adds (with needs on old nodes and `after`
+      on new ones), removes (cancels, marked in the review note so `complete_goal` passes over
+      them) and rewires, all or nothing, and refuses running and done nodes. `accept_node`
+      applies when `who_accepts` is `master`, or `master_except` and the node's planned files
+      miss `accept_paths`; otherwise it is kept as a recommendation. `answer_worker` and
+      `message_worker` keep a message and type it into the worker's terminal through its host
+      (then Enter); `pause_worker` and `resume_worker` send `STOP` and `CONT` and mark the run
+      paused; `stop_worker` moves the node first (ready, or failed) and then sends `CONT`,
+      `INT`, and `TERM` 5 s later if it is still there, keeping the worktree. `escalate` is an
+      `escalated` event for the user. A host that does not answer is said in the result, and
+      the decision stands)*
+- [x] Hold, replace and restart (S): `H` holds the master; `R` replaces it with a new run that
       rebuilds what it knows from `swarm_state` and the log; a lost master is started again with
-      its session resumed, up to 3 times. Workers go on in every case
-- [ ] A test with a fake master and fake workers (M): plan, dispatch, a failure that is
+      its session resumed, up to 3 times. Workers go on in every case *(done 2026-12-17:
+      `board.hold_master {project, goal, held}` (`deliverables.held_ms`); `board.replace_master`
+      asks the old one to quit and starts a new run from its `run.json`, reading the log from
+      the start; `board.tick`, called by the server every 20 s, reconciles, starts a lost master
+      again (Claude Code with `--continue` in the same checkout, from its old cursor) and types
+      in undelivered messages. A master's end no longer moves its plan node: lost masters are
+      counted on their own, and past 3 the goal shows *needs you*)*
+- [x] A test with a fake master and fake workers (M): plan, dispatch, a failure that is
       re-planned, a question answered by the master, one passed on to the user, and a `kill -9`
-      in the middle, after which the master reads the events it missed
+      in the middle, after which the master reads the events it missed *(done 2026-12-17:
+      `master::tests::a_master_knows_its_goal_steers_it_and_reads_what_it_missed_after_a_restart`
+      drives a master and a worker session through planning, a question it answers, a hold, a
+      revision, the accept settings, and the engine dropped and opened again over the same
+      store file, after which `wait_events` gives only what came after its last read; the
+      `agent_host` test kills a real master and has the tick start it again. Dispatch, failures
+      and the real swarm are M54's test)*
 
 **Done when:** a goal given to a fake master is planned, worked, re-planned and finished,
 across a kill of Vyne, with every decision in the log and its reason.

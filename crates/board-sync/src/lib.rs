@@ -34,6 +34,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod goals;
+mod master;
+mod swarm;
+pub use master::{MASTER, MasterStart};
+pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 mod orchestrator;
 mod polish;
 mod rules;
@@ -339,6 +343,15 @@ pub enum Command {
     /// Starts an agent on a node under a host that outlives Vyne (M51).
     #[serde(rename = "board.run_start")]
     RunStart(RunStart),
+    /// Makes the goal's plan node if it has none, and starts its master (M53).
+    #[serde(rename = "board.start_master")]
+    StartMaster(MasterStart),
+    /// `R`: a new master for the goal; the old one is asked to quit (M53).
+    #[serde(rename = "board.replace_master")]
+    ReplaceMaster { project: String, goal: String },
+    /// The engine's beat: runs reconciled, lost masters started again, messages typed in.
+    #[serde(rename = "board.tick")]
+    Tick {},
     /// Every agent run, after reconciling, and run directories with no row.
     #[serde(rename = "board.runs")]
     Runs {},
@@ -453,6 +466,9 @@ impl Command {
                 | Command::SetRemote { .. }
                 | Command::RemoveRemote { .. }
                 | Command::RunStart(_)
+                | Command::StartMaster(_)
+                | Command::ReplaceMaster { .. }
+                | Command::Tick {}
                 | Command::Runs {}
                 | Command::RunTail { .. }
                 | Command::Plans { .. }
@@ -512,10 +528,21 @@ pub struct Engine {
     runs: Option<PathBuf>,
     /// The `vyne` binary, which hosts each agent.
     vyne: Option<PathBuf>,
+    /// The socket of the server this engine is in, which a master's `vyne mcp` is told.
+    server_socket: Option<PathBuf>,
 }
 
 impl Engine {
     /// A project's root, where Vyne knows it.
+    /// What a command runs with, at `now`.
+    pub(crate) fn context_at(&self, now: u64) -> Context<'_> {
+        Context {
+            now,
+            timing: self.timing,
+            registry: self.registry.as_deref(),
+        }
+    }
+
     pub(crate) fn registered_root(&self, project: &str) -> Option<PathBuf> {
         self.registry
             .as_deref()?
@@ -537,10 +564,18 @@ impl Engine {
             ssh: None,
             runs: None,
             vyne: None,
+            server_socket: None,
         }
     }
 
     /// Reaches remote hosts with `program` in place of `ssh`.
+    /// Tells the engine the socket of the server it is in, so that the agents it starts reach
+    /// it with `vyne mcp --socket`.
+    pub fn with_server_socket(mut self, socket: impl Into<PathBuf>) -> Self {
+        self.server_socket = Some(socket.into());
+        self
+    }
+
     pub fn with_ssh_program(mut self, program: impl Into<PathBuf>) -> Self {
         self.ssh = Some(program.into());
         self
@@ -587,6 +622,12 @@ impl Engine {
                 })
                 .map_err(|error| error.to_string());
         }
+        if swarm::SwarmCommand::TOOLS.contains(&tool) {
+            let command: swarm::SwarmCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            return self.swarm(command).map_err(|error| error.to_string());
+        }
         let command: Command = serde_json::from_value(json!({ "tool": tool, "args": args }))
             .map_err(|error| bad_call(tool, &error))?;
         self.run(command).map_err(|error| error.to_string())
@@ -598,6 +639,11 @@ impl Engine {
         // reconciled, without holding the one lock.
         match &command {
             Command::RunStart(start) => return self.start_run(start),
+            Command::StartMaster(start) => return self.start_master(start),
+            Command::ReplaceMaster { project, goal } => {
+                return self.replace_master(project, goal);
+            }
+            Command::Tick {} => return self.tick(),
             Command::Runs {} => return self.list_runs(),
             Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
             _ => {}
@@ -609,11 +655,7 @@ impl Engine {
                 "syncing is paused by the user: nothing changes until they resume it",
             ));
         }
-        let context = Context {
-            now,
-            timing: self.timing,
-            registry: self.registry.as_deref(),
-        };
+        let context = self.context_at(now);
         store.transaction(|tx| {
             context.expire_leases(tx)?;
             context.handle(tx, command)
@@ -1379,6 +1421,9 @@ impl Context<'_> {
             | Command::SetDeliverable { .. }
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
             Command::RunStart(_)
+            | Command::StartMaster(_)
+            | Command::ReplaceMaster { .. }
+            | Command::Tick {}
             | Command::Runs {}
             | Command::RunTail { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
@@ -2085,10 +2130,28 @@ impl Context<'_> {
                         "{key} may not start with - or hold a control character, and a host no space"
                     )));
                 }
+                // Who accepts a finished node (M53), and the paths the user keeps.
+                let accepts = key == swarm::WHO_ACCEPTS;
+                if accepts && !matches!(value.as_str(), "user" | "master" | "master_except") {
+                    return Err(Error::refused(
+                        "who accepts nodes is user, master or master_except",
+                    ));
+                }
+                let paths = key == swarm::ACCEPT_PATHS;
+                if paths {
+                    let named: Vec<String> = value
+                        .split(',')
+                        .map(|path| path.trim().to_owned())
+                        .filter(|path| !path.is_empty())
+                        .collect();
+                    files(&named)?;
+                }
                 if !port
                     && !agents
                     && !model
                     && !text
+                    && !accepts
+                    && !paths
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {
