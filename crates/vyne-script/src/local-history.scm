@@ -106,11 +106,6 @@
                      (list (%lh-bytes size) 'muted) (list "  " #f)
                      (list (car delta) (cadr delta))))])
       (loop (cdr left) (+ k 1))))
-  (add! (list (list "" #f)))
-  (add! (list (list (if project
-                        "n next · p previous · RET its copies · q leave"
-                        "n next · p previous · RET show · d diff with the buffer · r restore · q leave")
-                    'muted)))
   (refresh-buffer-text-faced-at! cx name (string-join (reverse lines) "\n") (+ at 3) (reverse specs)))
 
 (define (%lh-open! cx name view)
@@ -291,3 +286,18 @@
        (list "r" "local-history-restore")))
 (set-setting-for! (list 'mode 'local-history-mode) 'line-numbers 'off)
 (set-setting-for! (list 'mode 'local-history-view-mode) 'line-numbers 'off)
+
+;; The keys at the foot of the frame, as other lists have them.
+(define-key-row! (lambda (cx)
+                   (define view (%lh-view (buffer-name cx)))
+                   (and view (equal? (hash-ref view "kind") "file")))
+  (list (list "n" "next") (list "p" "previous") (list "RET" "show") (list "d" "diff with buffer")
+        (list "r" "restore") (list "q" "leave")))
+(define-key-row! (lambda (cx)
+                   (define view (%lh-view (buffer-name cx)))
+                   (and view (equal? (hash-ref view "kind") "project")))
+  (list (list "n" "next") (list "p" "previous") (list "RET" "its copies") (list "q" "leave")))
+(define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*local-history copy: "))
+  (list (list "q" "leave")))
+(define-key-row! (lambda (cx) (starts-with? (buffer-name cx) "*local-history diff: "))
+  (list (list "q" "leave")))

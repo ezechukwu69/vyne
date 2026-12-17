@@ -17,16 +17,33 @@ pub struct Snapshot {
 const FOLDER: &str = "local-history";
 const PATH_FILE: &str = "path";
 
-/// The folder that keeps the snapshots of `path`, under `root` (the state directory).
-/// FNV-1a over the path's bytes, so the same on every run and build.
-#[must_use]
-pub fn folder(root: &Path, path: &str) -> PathBuf {
+fn hash_name(path: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in path.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    root.join(FOLDER).join(format!("{hash:016x}"))
+    format!("{hash:016x}")
+}
+
+/// The folder that keeps the snapshots of `path`, under `root` (the state directory): the
+/// hash of the path (FNV-1a, the same on every run), and `-1`, `-2` and so on after it
+/// while another path owns the name. A folder is free or this path's, never another's.
+#[must_use]
+pub fn folder(root: &Path, path: &str) -> PathBuf {
+    folder_named(root, path, &hash_name(path))
+}
+
+fn folder_named(root: &Path, path: &str, name: &str) -> PathBuf {
+    let base = root.join(FOLDER);
+    let mut tried = base.join(name);
+    for n in 1.. {
+        match kept_path(&tried) {
+            Some(kept) if kept != path => tried = base.join(format!("{name}-{n}")),
+            _ => break,
+        }
+    }
+    tried
 }
 
 fn snapshots_in(folder: &Path) -> Vec<Snapshot> {
@@ -50,11 +67,7 @@ fn snapshots_in(folder: &Path) -> Vec<Snapshot> {
 /// The snapshots of `path`, newest first.
 #[must_use]
 pub fn list(root: &Path, path: &str) -> Vec<Snapshot> {
-    let folder = folder(root, path);
-    if kept_path(&folder).is_some_and(|kept| kept != path) {
-        return Vec::new();
-    }
-    snapshots_in(&folder)
+    snapshots_in(&folder(root, path))
 }
 
 fn kept_path(folder: &Path) -> Option<String> {
@@ -83,14 +96,9 @@ pub fn record(
         return Ok(false);
     }
     let folder = folder(root, path);
-    match kept_path(&folder) {
-        // Two paths with one hash: the first keeps the folder.
-        Some(kept) if kept != path => return Ok(false),
-        Some(_) => {}
-        None => {
-            fs::create_dir_all(&folder)?;
-            fs::write(folder.join(PATH_FILE), path)?;
-        }
+    if kept_path(&folder).is_none() {
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(PATH_FILE), path)?;
     }
     let kept = snapshots_in(&folder);
     if let Some(newest) = kept.first()
@@ -195,6 +203,32 @@ mod tests {
         let stamps: Vec<u64> = list(&root, "/f").iter().map(|s| s.stamp).collect();
         assert_eq!(stamps, [50, 40, 30]);
         assert!(!record(&root, "/f", b"12345678901", 3, 10, 99).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn two_paths_with_one_hash_keep_their_own_folders() {
+        let root = temp("collide");
+        let (a, b) = ("/a", "/b");
+        // Force both into one name, as a collision would.
+        for (path, text) in [(a, "one"), (b, "two")] {
+            let folder = folder_named(&root, path, "same");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(PATH_FILE), path).unwrap();
+            fs::write(snapshot_file(&folder, 1), text).unwrap();
+        }
+        assert_ne!(
+            folder_named(&root, a, "same"),
+            folder_named(&root, b, "same")
+        );
+        assert_eq!(
+            fs::read(snapshot_file(&folder_named(&root, a, "same"), 1)).unwrap(),
+            b"one"
+        );
+        assert_eq!(
+            fs::read(snapshot_file(&folder_named(&root, b, "same"), 1)).unwrap(),
+            b"two"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

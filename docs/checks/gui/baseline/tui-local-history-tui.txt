@@ -9,7 +9,6 @@
   ▸ 2026-11-20 17:00  225 B  +83 B
     2026-11-20 12:00  142 B  first copy
 
-  n next · p previous · RET show · d diff with the buffer · r restore · q leave
 
 
 
@@ -22,3 +21,4 @@
 
 
 
+  n  next         p  previous     RET  show       d  diff with b  r  restore      q  leave
