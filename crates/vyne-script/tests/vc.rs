@@ -154,10 +154,10 @@ fn server_in(repository: &Directory, file: &str) -> Server {
 fn call(s: &mut Server, code: &str) -> String {
     s.command(
         "probe-call",
-        "C-c t",
+        "C-c y",
         &format!("(message! cx (to-string (with-handler (lambda (e) (to-string e)) (begin {code} \"ok\"))))"),
     );
-    s.run("C-c t");
+    s.run("C-c y");
     s.heard().pop().unwrap_or_default()
 }
 
@@ -5989,8 +5989,8 @@ fn nothing_is_pushed_while_the_hooks_of_a_repository_elsewhere_cannot_be_listed(
     let (_remote, _me, mut s, marker) = pushing("vc-push-unreached", "checked", 0);
     // No connection was opened to it, and none is for this.
     let push = "(vc-run! cx \"/ssh:nowhere.invalid:/work/\" \"push\" (list) \"\" \"\" \"\")";
-    s.command("probe-push", "C-c t", push);
-    s.run("C-c t");
+    s.command("probe-push", "C-c y", push);
+    s.run("C-c y");
     let said = s.heard().join("\n");
     assert!(said.contains("Not pushed: cannot tell"), "{said}");
     assert!(question(&s).is_none() && !started(&s) && !marker.exists());
