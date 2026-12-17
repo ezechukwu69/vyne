@@ -1046,7 +1046,8 @@ list that `C-x r l` shows.
 | `list-project-diagnostics` | `P` | Ask the language servers for what is wrong in the whole project, not only in the files open, and list it with the rest, a file after another. A server that cannot give it says so; the list fills as the others answer. |
 | `toggle-inline-diagnostics` | `C-c c e` | Change how what language servers say is written in this buffer's text: at the end of lines, then on rows of their own under the lines pointing at their columns, then not at all. Margin symbols and underlines stay. |
 | `go-to-definition` | `M-.` | Go to where what is at the cursor is defined, as the language server says, choosing if there are several. go-back returns. |
-| `find-references` | `M-?`, `g r r` | List the places the language server finds what is at the cursor used, and go to the one chosen. go-back returns. |
+| `find-references` | `M-?`, `g r r` | List the places the language server finds what is at the cursor used, in a buffer like project search's results, to go to one or to edit and change in every file at once (C-c C-c asks first). Without that package, choose one from a menu. go-back returns. |
+| `project-references-list` |  | List the places a language server gave, each file's under its name, to read and to edit: e changes the lines, and C-c C-c shows what would change and asks. |
 | `go-to-declaration` | `C-c c d` | Go to where what is at the cursor is declared, as the language server says. |
 | `go-to-type-definition` | `C-c c t`, `g r t` | Go to where the type of what is at the cursor is defined, as the language server says. |
 | `go-to-implementation` | `C-c c i`, `g r i` | Go to what implements what is at the cursor, as the language server says. |

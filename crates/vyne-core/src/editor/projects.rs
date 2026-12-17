@@ -29,7 +29,8 @@ pub(super) struct Run {
     /// The command that is told of what comes.
     then: String,
     cancel: Arc<AtomicBool>,
-    matcher: Matcher,
+    /// None for a number kept by a script, which has no search to plan from.
+    matcher: Option<Matcher>,
     hits: Vec<Hit>,
     /// What a replacement would do, once planned.
     plan: Option<Vec<LineEdit>>,
@@ -92,6 +93,18 @@ impl Editor {
                 ProjectAction::Undo { id, then } => self.undo_replace(session, id, then, effects),
                 ProjectAction::End { id } => {
                     self.projects.remove(&id);
+                }
+                ProjectAction::Reserve { id } => {
+                    let run = Run {
+                        session,
+                        then: String::new(),
+                        cancel: Arc::new(AtomicBool::new(false)),
+                        matcher: None,
+                        hits: Vec::new(),
+                        plan: None,
+                        changed: Vec::new(),
+                    };
+                    self.projects.insert(id, run);
                 }
                 ProjectAction::Lines { id, edits, then } => {
                     match self.projects.get_mut(&id) {
@@ -338,7 +351,7 @@ impl Editor {
             session,
             then,
             cancel,
-            matcher,
+            matcher: Some(matcher),
             hits: Vec::new(),
             plan: None,
             changed: Vec::new(),
@@ -414,7 +427,11 @@ impl Editor {
             Some(which) => which.iter().filter_map(|&at| run.hits.get(at)).collect(),
             None => run.hits.iter().collect(),
         };
-        let edits = plan_replacement(&chosen, &run.matcher, template);
+        let Some(matcher) = &run.matcher else {
+            let text = "Replacing is for searches; edit the lines instead".to_owned();
+            return effects.push(Effect::Message { session, text });
+        };
+        let edits = plan_replacement(&chosen, matcher, template);
         let mut data = vec!["plan".to_owned(), id.to_string(), edits.len().to_string()];
         for edit in &edits {
             let path = edit.path.to_string_lossy().into_owned();

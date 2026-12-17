@@ -1591,6 +1591,53 @@ fn a_pause_marks_the_other_uses_of_what_is_at_the_cursor() {
 }
 
 #[test]
+fn references_are_listed_to_be_edited_and_changed_in_every_file_at_once() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "let one = 1;\nuse one;\n");
+    let other = d.file("b.rs", "one();\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({ "textDocumentSync": 2, "referencesProvider": {} }));
+    fake.expect("textDocument/didOpen");
+    let place = |file: &str, line: u64, character: u64| {
+        let start = json!({ "line": line, "character": character });
+        json!({ "uri": format!("file://{file}"), "range": { "start": start, "end": start } })
+    };
+    a.run("M-?");
+    let question = fake.expect_request("textDocument/references");
+    let found = json!([place(&other, 0, 0), place(&path, 1, 4), place(&path, 0, 4)]);
+    fake.say(json!({ "id": question["id"], "result": found }));
+    // Each file's places are under its name, in order of lines.
+    a.until(|client| client.text().contains("b.rs"));
+    let shown = a.text();
+    assert!(shown.starts_with("References in "), "{shown}");
+    assert!(
+        shown.contains("▾ a.rs  2 matches\n     1  let one = 1;\n     2  use one;\n▾ b.rs  1 match\n     1  one();"),
+        "{shown}"
+    );
+    // A line is edited, and the change asked about and made in the file.
+    a.run("M-x p r o j e c t - r e s u l t s - e d i t RET");
+    a.run("M-< C-n C-n C-n C-e !");
+    a.run("C-c C-c");
+    a.run("y e s RET");
+    a.hear("Replaced in 1 line of 1 buffer");
+    a.run("C-x w p");
+    a.run("C-x b a . r s RET");
+    assert_eq!(a.text(), "let one = 1;\nuse one;!\n");
+    // The list reads as the file does, and the change is undone as it was made.
+    a.run("C-x b * s e a r c h * RET");
+    assert!(a.text().contains("     2  use one;!"), "{}", a.text());
+    a.run("M-x p r o j e c t - r e s u l t s - u n d o RET");
+    a.hear("Undid the replacement");
+    a.run("C-x w p");
+    a.run("C-x b a . r s RET");
+    assert_eq!(a.text(), "let one = 1;\nuse one;\n");
+}
+
+#[test]
 fn renaming_marks_every_use_until_the_name_is_given_or_dropped() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

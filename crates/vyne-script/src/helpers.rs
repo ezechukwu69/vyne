@@ -841,6 +841,9 @@ helpers! {
     Context::project_lines_apply => "project-lines-apply!", "searching", "cx id changes command",
         "After the command ends, change lines of the files of a project search as the list of strings changes say, four for each: the file's whole path, the line counted from one, the line as the search found it and the text it is to have, which has no line break. It is done as project-replace-apply! does it, to the buffers' own text, with a line that has changed since left alone and reported, in one step that project-replace-undo! undoes. It is how the lines of a results buffer that were edited by hand are made in the files. The command's command-data is as project-replace-apply! gives it.",
         "(project-lines-apply! cx 1 (list \"/home/ada/work/a.txt\" \"3\" \"old\" \"new\") \"show-applied\")";
+    Context::project_reserve => "project-reserve!", "searching", "cx id",
+        "After the command ends, keep a project search's number for lines you list yourself, such as the places a language server gives, so that project-lines-apply! and project-replace-undo! work on it. Nothing is searched, and project-replace-plan! says it cannot be planned. project-search-end! lets it go.",
+        "(project-reserve! cx 1)";
     Context::project_search_end => "project-search-end!", "searching", "cx id",
         "After the command ends, stop the project search of a number, if it is running, and forget what it found and any replacement planned. Nothing that was replaced is undone.",
         "(project-search-end! cx 1)";

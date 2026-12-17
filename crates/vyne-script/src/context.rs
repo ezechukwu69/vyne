@@ -2069,6 +2069,11 @@ impl Context {
         self.act(Action::Project(ProjectAction::End { id }))
     }
 
+    pub(crate) fn project_reserve(self, id: isize) -> Result<(), String> {
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::Reserve { id }))
+    }
+
     pub(crate) fn ask_project_diagnostics(self) -> Result<(), String> {
         self.act(Action::ProjectDiagnostics)
     }

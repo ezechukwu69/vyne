@@ -507,10 +507,22 @@
   (%going "definition" "go-to-definition" "No definition found"))
 (bind-key "M-." "go-to-definition")
 
+;; The places of the references last found, which the search package lists to be edited.
+(define %references-found (list))
+
 (define-command "find-references" "languages"
-  "List the places the language server finds what is at the cursor used, and go to the one chosen. go-back returns."
+  "List the places the language server finds what is at the cursor used, in a buffer like project search's results, to go to one or to edit and change in every file at once (C-c C-c asks first). Without that package, choose one from a menu. go-back returns."
   "M-?"
-  (%going "references" "find-references" "No references found"))
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(null? data) (ask-language-server! cx "references" "find-references")]
+      [(and (not (prompt-answer cx))
+            (> (length data) 5)
+            (command-category cx "project-references-list"))
+       (set! %references-found (%places (cdr data)))
+       (run-command! cx "project-references-list")]
+      [else (%choose-place cx "find-references" data "No references found")])))
 (bind-key "M-?" "find-references")
 
 (define-command "go-to-declaration" "languages"

@@ -60,7 +60,8 @@ What you ask of a language server is under `C-c c`, for "code". Type `C-c c` and
 `M-.` goes to a definition, `M-?` lists references, `M-,` goes back, and `M-g n` and
 `M-g p` go between [diagnostics](#diagnostics). Where there are several places to go to,
 each is listed with its path from the project's root (in full if it is outside), its line
-and column, and the line of code. To bind a key of your own in the group:
+and column, and the line of code. The places of `M-?` are a buffer of their own, like
+[project search's results](project-search.md#editing-references). To bind a key of your own in the group:
 
 ```scheme
 (bind-key "C-c c x" "lsp-restart")
@@ -255,7 +256,7 @@ They are asked for again a moment after you stop typing, and take the face `inla
 | Keys | Do |
 |---|---|
 | `M-.` | `go-to-definition`: go to where the thing at the cursor is defined |
-| `M-?` | `find-references`: list where it is used, and go to the one you choose |
+| `M-?` | `find-references`: list where it is used in a buffer to go through and [edit](project-search.md#editing-references) |
 | `M-,` | `go-back`: return to where you were |
 | `M-g i` | [`imenu`](syntax.md#symbols): go to one of the symbols the server finds in the buffer, or [search the project](syntax.md#in-the-whole-project) for one |
 | `C-h .` | Show what the server says of it, such as its type, in `*documentation*`, a popup at the bottom |

@@ -22,7 +22,9 @@
       text))
 
 (define (search-join root rel)
-  (if (ends-with? root "/") (string-append root rel) (string-append root "/" rel)))
+  (cond [(starts-with? rel "/") rel]
+        [(ends-with? root "/") (string-append root rel)]
+        [else (string-append root "/" rel)]))
 
 ;; A buffer of no file (*processes*, *debug*) is in "/", where the server has no
 ;; project: then the project a file was opened in last, or #f.
@@ -160,6 +162,11 @@
 
 ;; Searches again, into the buffer of a name, which is drawn as the matches come.
 (define (search-start! cx name)
+  (if (hash-try-get (hash-ref search-views name) "refs")
+      (search-restart-references! cx name)
+      (search-start-search! cx name)))
+
+(define (search-start-search! cx name)
   (define view (hash-ref search-views name))
   (define id (search-new-id! name))
   (define old (hash-ref view "id"))
@@ -239,7 +246,8 @@
   (define files (search-group-files hits))
   (define title
     (string-append
-     "Search \"" (hash-ref view "text") "\" in " (vc-home-path (hash-ref view "root"))
+     (if (hash-try-get view "refs") "References" (string-append "Search \"" (hash-ref view "text") "\""))
+     " in " (vc-home-path (hash-ref view "root"))
      " · " (number->string (length files)) (if (= (length files) 1) " file" " files")
      " · " (number->string (length hits)) (if (= (length hits) 1) " match" " matches")
      (if (hash-ref view "more") " · more not shown" "")
@@ -334,6 +342,110 @@
          (unless (equal? (list-ref data 4) "")
            (message! cx (string-append "Search failed: " (list-ref data 4))))]))))
 
+;;; References
+
+;; Places a language server gave, as the lines of a results buffer, to read and to edit
+;; like the matches of a search. Their number is kept with project-reserve! so that the
+;; changes are made, and undone, as a search's are.
+
+;; The columns a name takes from where it starts: letters, digits and _.
+(define (search-name-end text from)
+  (let loop ([at from])
+    (if (and (< at (string-length text))
+             (string-contains? "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+                               (substring text at (+ at 1))))
+        (loop (+ at 1))
+        at)))
+
+;; A place (path, line from one, column, text) as the six strings of a hit.
+(define (search-place-hit root place)
+  (define path (list-ref place 0))
+  (define under (if (ends-with? root "/") root (string-append root "/")))
+  (define text (list-ref place 3))
+  (define from (min (list-ref place 2) (string-length text)))
+  (list (if (starts-with? path under) (substring path (string-length under) (string-length path)) path)
+        (number->string (list-ref place 1))
+        (number->string from)
+        (number->string (max (+ from 1) (search-name-end text from)))
+        text
+        ""))
+
+;; Sorts hits by file and line, so that a file's lines are together.
+(define (search-sort-hits hits)
+  (sort hits
+        (lambda (a b)
+          (if (equal? (search-hit-file a) (search-hit-file b))
+              (< (search-hit-line a) (search-hit-line b))
+              (string<? (search-hit-file a) (search-hit-file b))))))
+
+(define-command "project-references-list" "search"
+  "List the places a language server gave, each file's under its name, to read and to edit: e changes the lines, and C-c C-c shows what would change and asks."
+  "M-x p r o j e c t - r e f e r e n c e s - l i s t RET"
+  (lambda (cx)
+    (define root (or (search-root cx) "/"))
+    (define name (search-free-slot))
+    (define id (search-new-id! name))
+    (set! search-views
+          (hash-insert search-views name
+                       (hash "id" id "root" root "text" "" "options" (list) "around" 0
+                             "hits" (reverse (search-sort-hits
+                                              (map (lambda (place) (search-place-hit root place))
+                                                   %references-found)))
+                             "rows" (list) "done" #t "more" #f "editing" #f "undo-id" #f
+                             "refs" #t)))
+    (project-reserve! cx id)
+    (search-draw! cx name)
+    (display-buffer cx name)
+    (show-at-line! cx 2)))
+
+;; Gives what an edit made, or its undoing, to the lines kept, which stand for the files.
+;; changes are as project-lines-apply! has them; `from` and `to` are the indexes of the old
+;; and the new text in each.
+(define (search-retext! name changes from to)
+  (define view (hash-ref search-views name))
+  (search-put!
+   name "hits"
+   (map (lambda (hit)
+          (define path (search-join (hash-ref view "root") (search-hit-file hit)))
+          (define found
+            (let loop ([left changes])
+              (cond [(null? left) #f]
+                    [(and (equal? (list-ref (car left) 0) path)
+                          (equal? (string->number (list-ref (car left) 1)) (search-hit-line hit)))
+                     (car left)]
+                    [else (loop (cdr left))])))
+          (if found
+              (append (take hit 4) (list (list-ref found to)) (drop hit 5))
+              hit))
+        (hash-ref view "hits")))
+  (hash-ref search-views name))
+
+(define (search-changes-of flat)
+  (let loop ([rest flat] [changes (list)])
+    (if (< (length rest) 4)
+        (reverse changes)
+        (loop (drop rest 4) (cons (take rest 4) changes)))))
+
+;; What a list of places shows after its edit or undo: the same lines with their new
+;; text, as a number of its own, so that the edit can still be undone with the old one.
+(define (search-restart-references! cx name)
+  (define view (hash-ref search-views name))
+  (define old (hash-ref view "id"))
+  (define pending (hash-try-get view "pending"))
+  (define undone (hash-try-get view "undoing"))
+  (cond
+    [undone (search-retext! name undone 3 2) (search-put! name "undoing" #f)]
+    [pending (search-retext! name (search-changes-of pending) 2 3)])
+  (search-put! name "pending" #f)
+  (define id (search-new-id! name))
+  (project-reserve! cx id)
+  (search-put! name "id" id)
+  ;; The number that was kept is what an undo is made with, so it stays.
+  (when (and old (not (equal? old (hash-try-get (hash-ref search-views name) "undo-id"))))
+    (project-search-end! cx old)
+    (set! search-ids (hash-remove search-ids old)))
+  (search-draw! cx name))
+
 ;;; Reading
 
 (define (search-here cx)
@@ -408,6 +520,7 @@
     (define view (search-view-of cx))
     (cond
       [(not view) (message! cx "Not a results buffer")]
+      [(hash-try-get view "refs") (message! cx "References have no lines around them to show")]
       [else
        (search-put! (buffer-name cx) "around" (min 20 (+ 2 (hash-ref view "around"))))
        (search-start! cx (buffer-name cx))])))
@@ -530,6 +643,7 @@
     (define view (search-view-of cx))
     (cond
       [(not view) (message! cx "Not a results buffer")]
+      [(hash-try-get view "refs") (message! cx "References are changed by editing their lines (e)")]
       [(not (hash-ref view "done")) (message! cx "Wait for the search to end")]
       [(pair? (command-data cx))
        (define template (prompt-answer cx))
@@ -657,6 +771,7 @@
           ;; The answer runs in the buffer that showed the preview, not the results.
           (set-buffer-state-of! cx (buffer-id cx name) #t "project-results-mode")
           (search-put! name "editing" #f)
+          (search-put! name "applied" (hash-ref view "pending"))
           (project-lines-apply! cx id (hash-ref view "pending") "project-results-applied")]
          [else (message! cx "Nothing changed; still editing")])]
       [(equal? answer "yes")
@@ -725,7 +840,10 @@
     (cond
       [(not view) (message! cx "Not a results buffer")]
       [(not (hash-ref view "undo-id")) (message! cx "Nothing to undo from here")]
-      [else (project-replace-undo! cx (hash-ref view "undo-id") "project-results-undone")])))
+      [else
+       (when (hash-try-get view "refs")
+         (search-put! (buffer-name cx) "undoing" (search-changes-of (or (hash-try-get view "applied") (list)))))
+       (project-replace-undo! cx (hash-ref view "undo-id") "project-results-undone")])))
 
 (define-command "project-results-undone" "search"
   "Show the results as they are after an undo."
@@ -752,12 +870,12 @@
        (list "u" "project-results-undo")
        (list "q" "quit-window")))
 
-(font-lock! "project-results-title" (list "mode" "project-results-mode") "^Search .*$" 'muted)
+(font-lock! "project-results-title" (list "mode" "project-results-mode") "^(Search|References) .*$" 'muted)
 (font-lock! "project-results-header" (list "mode" "project-results-mode") "^[▾▸] .*$" 'vc-heading)
 (font-lock! "project-results-count" (list "mode" "project-results-mode") "^[▾▸] .*?  ([0-9]+ matches?.*)$" 'muted 1)
 (font-lock! "project-results-number" (list "mode" "project-results-mode") "^ +[0-9]+  " 'muted)
 (font-lock! "project-results-gap" (list "mode" "project-results-mode") "^ +⋯$" 'muted)
-(font-lock! "project-results-edit-title" (list "mode" "project-results-edit-mode") "^Search .*$" 'muted)
+(font-lock! "project-results-edit-title" (list "mode" "project-results-edit-mode") "^(Search|References) .*$" 'muted)
 (font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[▾▸] .*$" 'vc-heading)
 (font-lock! "project-results-edit-count" (list "mode" "project-results-edit-mode") "^[▾▸] .*?  ([0-9]+ matches?.*)$" 'muted 1)
 (font-lock! "project-results-edit-number" (list "mode" "project-results-edit-mode") "^ +[0-9]+  " 'muted)

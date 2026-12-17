@@ -4193,8 +4193,9 @@ terminal.
       (from `repeat-mode`) (S–M)
 - [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
-- [ ] Editable reference lists: edit the language server's references in their list and
-      apply them to the files, as project search results do (from Emacs 31's xref) (M)
+- [x] Editable reference lists: edit the language server's references in their list and
+      apply them to the files, as project search results do (from Emacs 31's xref) (M) (done 2026-12-17, see
+      [Editing references](docs/site/project-search.md#editing-references))
 - [ ] `fold-cycle`: one key cycles all folded, one level, all open (from Emacs 31's
       `hs-cycle`) (XS)
 - [ ] A start for newcomers: choose Emacs or Evil keys and a theme on the start screen;
