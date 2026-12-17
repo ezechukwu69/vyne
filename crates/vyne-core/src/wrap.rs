@@ -100,10 +100,10 @@ pub fn breaks_indented(
 pub fn prefix(line: &str, tab: usize, comment: &str, columns: usize) -> usize {
     let mut rest = line.trim_start_matches([' ', '\t']);
     let leader = comment.trim();
-    if !leader.is_empty() {
-        if let Some(after) = rest.strip_prefix(leader) {
-            rest = after.trim_start_matches(' ');
-        }
+    if !leader.is_empty()
+        && let Some(after) = rest.strip_prefix(leader)
+    {
+        rest = after.trim_start_matches(' ');
     }
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let marker = match rest.as_bytes() {

@@ -243,7 +243,7 @@ impl CopyMode {
                 to.row = after
                     .clone()
                     .nth(n - 1)
-                    .or(after.last())
+                    .or(after.max())
                     .copied()
                     .unwrap_or(row);
             }

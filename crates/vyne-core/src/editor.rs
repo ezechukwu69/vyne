@@ -2041,6 +2041,9 @@ struct Read {
     outdated: Vec<PathBuf>,
 }
 
+/// The folds a buffer may have, for the version of its text they were found in.
+type Foldable = (Version, Arc<Vec<(usize, usize)>>);
+
 pub struct Editor {
     registry: Registry,
     keymap: Keymap,
@@ -2082,7 +2085,7 @@ pub struct Editor {
     last_workspace: WorkspaceId,
     locals: Locals,
     /// What each buffer may have folded, for the version of its text it was found in.
-    foldable: std::sync::Mutex<BTreeMap<BufferId, (Version, Arc<Vec<(usize, usize)>>)>>,
+    foldable: std::sync::Mutex<BTreeMap<BufferId, Foldable>>,
     /// The commands that read the clipboard before they run.
     pasting: BTreeSet<String>,
     /// Whether any script has a source of completions to ask.
