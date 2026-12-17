@@ -83,7 +83,7 @@
 (define-component "undo-history"
   (lambda (state)
     (define (cap key label)
-      (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
+      (list (text (ui-keycaps key)) (text label 'face 'ui-muted)))
     (framed
      (list 'border 'none 'full #t)
      (framed (list 'border 'none 'padding 1)
@@ -114,7 +114,7 @@
                      (cap "RET" "take")
                      (cap "g" "read again")
                      (cap "q" "leave as it was")
-                     (list (%ui-grow)
+                     (list (ui-fill)
                            (text (string-append " " (%undo-count) " ") 'face 'chip-muted)
                            (text "Undo history " 'face 'ui-muted)))))))
   (lambda (state event) state)

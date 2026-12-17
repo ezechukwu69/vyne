@@ -471,10 +471,10 @@
                'on-activate "diagnostics-open"
                'focus #t)
      (row (list 'gap 1)
-          (text (%ui-keycaps "RET")) (text "go" 'face 'ui-muted)
-          (text (%ui-keycaps "n p")) (text "next / prev" 'face 'ui-muted)
-          (text (%ui-keycaps "f")) (text "format buffer" 'face 'ui-muted)
-          (text (%ui-keycaps ".")) (text "quick fix" 'face 'ui-muted))))
+          (text (ui-keycaps "RET")) (text "go" 'face 'ui-muted)
+          (text (ui-keycaps "n p")) (text "next / prev" 'face 'ui-muted)
+          (text (ui-keycaps "f")) (text "format buffer" 'face 'ui-muted)
+          (text (ui-keycaps ".")) (text "quick fix" 'face 'ui-muted))))
   (lambda (state event)
     (define cx (ui-event-context))
     (cond

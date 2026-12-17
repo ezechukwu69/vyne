@@ -422,6 +422,54 @@ fn a_canvas_is_sent_to_a_terminal_that_draws_pictures_once() {
     let _ = std::fs::remove_dir_all(directory);
 }
 
+const BLOCKS_INIT: &str = r#"
+(define-component "blocks"
+  (lambda (state)
+    (column
+      (row (ui-chip "running" 'tone 'info) (ui-fill) (text (ui-keycaps "RET")))
+      (ui-card (list 'title "Load") (text "all fine"))
+      (ui-button "Save" 'variant 'primary)))
+  #f
+  (hash))
+(define-command "open-blocks" "test" "Opens a surface." "(open-blocks cx)"
+  (lambda (cx) (ui-open! cx "blocks" "*blocks*")))
+(bind-key "C-c u" "open-blocks")
+"#;
+
+#[test]
+fn the_building_blocks_are_drawn_in_their_faces_in_a_terminal() {
+    let directory = std::env::temp_dir().join(format!("vyne-blocks-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let init = directory.join("init.scm");
+    std::fs::write(&init, BLOCKS_INIT).unwrap();
+    let options = Options {
+        init: Some(init),
+        ..Options::default()
+    };
+    let terminal = start_with(options, Mode::Braille, 60, 24, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("c", true, false);
+    terminal.key("u", false, false);
+    let screen = terminal.seen("all fine");
+    assert!(
+        screen.contains(" running ") && screen.contains("[ Save ]"),
+        "{screen}"
+    );
+    assert!(screen.contains("╭") && screen.contains("Load"), "{screen}");
+    // The chip's colour behind it, the card's inside it, and the primary button filled
+    // with the accent, each as the night theme has them.
+    for (what, background) in [
+        ("chip", "48;2;20;36;57"),
+        ("card", "48;2;21;24;33"),
+        ("primary button", "48;2;110;231;168"),
+    ] {
+        let written = String::from_utf8_lossy(&terminal.written.0.lock().unwrap()).into_owned();
+        assert!(written.contains(background), "{what}: {background}");
+    }
+    terminal.leave();
+    let _ = std::fs::remove_dir_all(directory);
+}
+
 const TREE_INIT: &str = r#"
 (define-component "files"
   (lambda (state)

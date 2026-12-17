@@ -155,7 +155,7 @@
                           (text (list (list (string-append (%agent-tool-mark (%agent-cell s 2)) " ")
                                             (if (equal? (%agent-cell s 2) "completed") "success" "ui-muted"))
                                       (list (%agent-cell s 1) (if now "ui-heading" "ui-text"))))
-                          (%ui-grow)
+                          (ui-fill)
                           (if (and now (not (equal? doing "")))
                               (text doing 'face 'ui-link)
                               (spacer 0))))
@@ -167,12 +167,14 @@
                                         (if (null? (%agent-of "ask" rows)) " Nothing here needs your approval." ""))
                          'wrap #t))
            (spacer 0))
-       (row (list 'gap 1)
-            (%agent-button "C-c C-k" "Stop" "stop")
-            (%agent-button (if quick "p" "C-c a p") (if (hash-ref state 'pause) "Stop pausing" (if quick "Pause after this step" "Pause after step")) "pause")
-            (if quick (%agent-button "e" "Edit plan" "editplan") (spacer 0)))
-       (if quick (spacer 0) (%agent-button "C-c a e" "Edit plan" "editplan"))
-       (text "Stop interrupts this turn. Edits already accepted stay; proposed ones are dropped." 'face 'ui-muted 'wrap #t))))
+       ;; A row of buttons that goes on to a second line keeps a gap between the lines.
+       (column (list 'gap 1)
+         (row (list 'gap 1)
+              (%agent-button "C-c C-k" "Stop" "stop")
+              (%agent-button (if quick "p" "C-c a p") (if (hash-ref state 'pause) "Stop pausing" (if quick "Pause after this step" "Pause after step")) "pause")
+              (if quick (%agent-button "e" "Edit plan" "editplan") (spacer 0)))
+         (if quick (spacer 0) (%agent-button "C-c a e" "Edit plan" "editplan"))
+         (text "Stop interrupts this turn. Edits already accepted stay; proposed ones are dropped." 'face 'ui-muted 'wrap #t)))))
 
 ;; Keys as the design draws them: a cap, then what it does.
 (define (%agent-keys items)
@@ -342,7 +344,7 @@
   (define target (%agent-tool-target rows entry))
   (define undecided (if ask (filter (lambda (h) (equal? (%agent-cell h 5) "undecided")) (%agent-splittable ask rows)) (list)))
   (column
-   (%ui-flat (string-append verb " " target)
+   (ui-row-button (string-append verb " " target)
              (list (list (if shut "▸ " "▾ ") "ui-muted")
                    (list verb "ui-link")
                    (list (string-append " " target) (if (equal? status "cancelled") "ui-muted" "ui-text")))
@@ -400,7 +402,7 @@
   (framed (list 'border 'rounded 'face 'warning)
           (row (list 'gap 1)
                (text (list (list "run " "info") (list "shell command" "ui-heading")))
-               (%ui-grow)
+               (ui-fill)
                (text " ▲ changes files " 'face 'chip-warning))
           (framed (list 'border 'line)
                   (text (list (list "$ " "success") (list command "ui-text")) 'wrap #t))
@@ -445,7 +447,7 @@
                (text (%agent-cell ask 2) 'face 'ui-heading 'wrap #t)
                (row (list 'gap 1)
                     (text (list (list "edit " "info") (list (%agent-cell (car splittable) 4) "ui-heading")))
-                    (%ui-grow)
+                    (ui-fill)
                     (text (string-append (number->string (length splittable)) (if (= 1 (length splittable)) " hunk" " hunks")) 'face 'ui-muted)))
            (if (equal? (%agent-cell ask 3) "")
                (spacer 0)
@@ -1144,7 +1146,7 @@
 (define (%agent-choice-view n choice chosen? remote)
   (define found (list-ref choice 3))
   (define acp? (equal? (car choice) "acp"))
-  (%ui-flat (list-ref choice 1)
+  (ui-row-button (list-ref choice 1)
             (list (list (string-append " " (number->string (+ n 1)) " ") "vc-keycap")
                   (list "  ▣ " (if found "link" "ui-muted"))
                   (list (%agent-pad (list-ref choice 1) 20) (cond [chosen? "ui-heading"] [(or found remote) "ui-text"] [else "ui-muted"]))
@@ -1225,7 +1227,7 @@
 
 ;; One row of the Where block: the cap of its key, its label, then what it holds, and `right`.
 (define (%agent-where cap label middle right key)
-  (%ui-flat label
+  (ui-row-button label
             (append (%agent-cap cap) (list (list (string-append "  " (%agent-pad label 24)) "ui-text")) middle)
             right 'key key))
 
@@ -1258,10 +1260,10 @@
      (list 'gap 0)
      (row (list 'gap 1)
           (text "Start an agent" 'face 'ui-heading)
-          (%ui-grow)
-          (text (%ui-keycaps "C-g") 'face 'ui-muted)
+          (ui-fill)
+          (text (ui-keycaps "C-g") 'face 'ui-muted)
           (text "leave   " 'face 'ui-muted)
-          (text (%ui-keycaps "?") 'face 'ui-muted)
+          (text (ui-keycaps "?") 'face 'ui-muted)
           (text "help for an entry" 'face 'ui-muted))
      (text "Agent" 'face 'ui-muted)
      (cond
@@ -1286,7 +1288,7 @@
                         (%agent-count-to shown) (take agents shown))
                    (if all
                        (list)
-                       (list (%ui-flat "more not found on PATH"
+                       (list (ui-row-button "more not found on PATH"
                                        (list (list (string-append "     " (number->string (- (length agents) found))
                                                                   " more not found on PATH…") "ui-muted"))
                                        (list)
@@ -1331,8 +1333,8 @@
          (spacer 0))
      (text "Start" 'face 'ui-muted)
      (column
-      (%ui-flat "Start" (list (list (%agent-start-label state) "success")) (%ui-keycaps "RET") 'key "start")
-      (%ui-flat "Cancel" (list (list "Cancel, nothing is created" "ui-muted")) (%ui-keycaps "C-g") 'key "cancel"))
+      (ui-row-button "Start" (list (list (%agent-start-label state) "success")) (ui-keycaps "RET") 'key "start")
+      (ui-row-button "Cancel" (list (list "Cancel, nothing is created" "ui-muted")) (ui-keycaps "C-g") 'key "cancel"))
      (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t)))))
   (lambda (state event)
     (define cx (ui-event-context))
@@ -1624,7 +1626,7 @@
   (define host (%agent-host state))
   (define hosts (take-upto (or (hash-try-get state 'hosts) (list)) 6))
   (define (choice key label detail on)
-    (%ui-flat label
+    (ui-row-button label
               (list (list (if on "  ● " "  ○ ") (if on "success" "ui-muted"))
                     (list (%agent-pad label 28) (if on "ui-heading" "ui-text"))
                     (list detail "ui-muted"))
@@ -1762,7 +1764,7 @@
                   (let ([n (counted "needs-you")])
                     (text (list (list (if (= n 0) " no agent needs you now " (string-append " ⏸ " (number->string n) (if (= n 1) " agent needs you " " agents need you ")))
                                       (if (= n 0) "chip-muted" "chip-warning")))))
-                  (text (%ui-keycaps "C-c j"))
+                  (text (ui-keycaps "C-c j"))
                   (text "opens this list" 'face 'ui-muted)))
      (row (list 'gap 1)
           (ui-button "Open (RET)" 'key "open")

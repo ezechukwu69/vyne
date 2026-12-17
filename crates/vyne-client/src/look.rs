@@ -316,6 +316,13 @@ impl<'a> Palette<'a> {
             "ui-progress" => Some("git-added"),
             "ui-button" => Some("link"),
             "ui-error" => Some("diagnostic-error"),
+            // The design's accent, its raised and card grounds, the keyboard's mark and a
+            // title, and the buttons that stand out, until a theme says otherwise.
+            "ui-accent" | "ui-focus" | "ui-button-primary" => Some("accent"),
+            "ui-raised" => Some("raised"),
+            "ui-card" => Some("surface"),
+            "ui-title" | "ui-button-ghost" => Some("muted"),
+            "ui-button-danger" => Some("error"),
             _ => None,
         };
         named(name)
@@ -662,6 +669,9 @@ mod tests {
         // `ui-muted` has no face of its own in the theme, so it takes `muted`.
         assert_eq!(palette.foreground("ui-muted"), 6);
         assert_eq!(palette.foreground("ui-text"), 2);
+        // The toolkit's faces do too, so that a theme made before them keeps working.
+        assert_eq!(palette.foreground("ui-title"), 6);
+        assert_eq!(palette.foreground("ui-button-ghost"), 6);
     }
 
     fn style() -> Style {

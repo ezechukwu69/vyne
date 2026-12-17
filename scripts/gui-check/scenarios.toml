@@ -1056,3 +1056,19 @@ about = "TUI: C-x p p, the project chosen and dired run in it: the project's own
 fixture = "project-known"
 size = "36x112"
 keys = "wait:1500 C-x p p wait:600 RET wait:600 type(dired) RET wait:1200"
+
+[[scenario]]
+name = "ui-gallery"
+about = "The UI toolkit's building blocks: chips of each tone, key caps, a card with a bar, buttons of each variant and a row button"
+fixture = "ui-gallery"
+size = "800x620"
+keys = "wait:2500 ctrl-c 0 wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-ui-gallery"
+kind = "tui"
+about = "TUI: the UI toolkit's building blocks, as the window draws them"
+fixture = "ui-gallery"
+size = "36x112"
+keys = "wait:1500 C-c 0 wait:800"

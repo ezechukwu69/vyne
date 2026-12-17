@@ -115,6 +115,33 @@ def popup_words(base):
     return fx
 
 
+def ui_gallery(base):
+    """A surface of the toolkit's public building blocks: chips, key caps, a card, buttons and a bar."""
+    fx = project(base)
+    fx["init"] = (
+        '(define-component "gallery"\n'
+        '  (lambda (state)\n'
+        '    (column (list \'gap 1)\n'
+        '      (text "UI toolkit" \'face \'ui-heading)\n'
+        '      (row (list \'gap 1)\n'
+        '        (ui-chip "success" \'tone \'success) (ui-chip "warning" \'tone \'warning)\n'
+        '        (ui-chip "info" \'tone \'info) (ui-chip "error" \'tone \'error) (ui-chip "muted"))\n'
+        '      (row (text "Keys ") (text (ui-keycaps "C-x C-f")) (ui-fill) (text (ui-keycaps "RET")))\n'
+        '      (ui-card (list \'title "Card")\n'
+        '        (text "A rounded card, padded.")\n'
+        '        (ui-progress 60 \'label "Indexing" \'face \'ui-accent))\n'
+        '      (row (list \'gap 2)\n'
+        '        (ui-button "Save" \'variant \'primary) (ui-button "Delete" \'variant \'danger)\n'
+        '        (ui-button "Later" \'variant \'ghost) (ui-button "Plain"))\n'
+        '      (ui-row-button "Open a file" (list (list "Open a file" "ui-text")) (ui-keycaps "RET") \'key "open")))\n'
+        '  #f (hash))\n'
+        '(define-command \'gallery \'user "Show the toolkit gallery." "C-c 0"\n'
+        '  (lambda (cx) (ui-open! cx "gallery" "*gallery*")))\n'
+        '(bind-key "C-c 0" "gallery")\n'
+    )
+    return fx
+
+
 def mixed_sizes(base):
     """A Markdown file of scaled headings, prose in a proportional family and monospace code."""
     d = base / "notes"
@@ -663,7 +690,7 @@ def names(base):
 
 
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
-            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
+            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,

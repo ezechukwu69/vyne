@@ -307,12 +307,40 @@ Example:
 (ui-button label . options)
 ```
 
-Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border (its text, in a terminal) takes. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string, a face and, if wanted, an icon, as in text) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content.
+Make a button, drawn \[ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border and text take. 'variant is primary (filled in the accent, the face ui-button-primary), danger (filled in the error colour, ui-button-danger) or ghost (no border or fill, ui-button-ghost); a 'face given wins. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string, a face and, if wanted, an icon, as in text) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content.
 
 Example:
 
 ```scheme
 (ui-button "Refresh" 'on-activate "refresh-procs")
+```
+
+## `ui-card`
+
+```scheme
+(ui-card options . elements)
+```
+
+Make a card: a rounded border with padding round the elements inside it, put one under another, on the card colour (the face ui-card). The first argument is a list of options, those of framed ('title, 'face, 'grow, 'width), which may be empty.
+
+Example:
+
+```scheme
+(ui-card (list 'title "Load") (text "fine"))
+```
+
+## `ui-chip`
+
+```scheme
+(ui-chip label . options)
+```
+
+Make a chip: a short word in a colour behind it, such as a state. 'tone is success, warning, info, error or muted (the default) and picks the face chip-success and so on; 'face names a face instead. The label is drawn with a space at each end, and in the colour as well as the word, so that it does not rest on colour alone.
+
+Example:
+
+```scheme
+(ui-chip "running" 'tone 'info)
 ```
 
 ## `ui-choice`
@@ -455,6 +483,20 @@ Example:
 (ui-field "Filter" "" 'width 24)
 ```
 
+## `ui-fill`
+
+```scheme
+(ui-fill)
+```
+
+Make nothing that takes the width the others of its row leave, to put what follows it at the end of the row.
+
+Example:
+
+```scheme
+(row (text "name") (ui-fill) (text "cpu"))
+```
+
 ## `ui-focus!`
 
 ```scheme
@@ -481,6 +523,20 @@ Example:
 
 ```scheme
 (ui-grid 2 (text "a") (text "b") (text "c") (text "d"))
+```
+
+## `ui-keycaps`
+
+```scheme
+(ui-keycaps keys)
+```
+
+Make spans, for text or the sides of ui-row-button: a key cap for each key of a space-separated chord such as "C-x C-f", each in the face vc-keycap. Show the keys that an element takes beside it, as the design does.
+
+Example:
+
+```scheme
+(text (ui-keycaps "C-x C-f"))
 ```
 
 ## `ui-link`
@@ -685,12 +741,26 @@ Example:
 (ui-progress done . options)
 ```
 
-Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are.
+Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are, and 'face is the face it is drawn in (ui-progress if not given).
 
 Example:
 
 ```scheme
 (ui-progress 40 'label "Indexing")
+```
+
+## `ui-row-button`
+
+```scheme
+(ui-row-button label left right . options)
+```
+
+Make a row of a list that takes the keyboard, as ui-button with 'flat #t does: label is what is read out, left the spans written from the left edge and right the spans against the right edge (ui-keycaps makes key caps for them), each a list of a string, a face and, if wanted, an icon. The other options are those of ui-button.
+
+Example:
+
+```scheme
+(ui-row-button "Open" (list (list "Open" "ui-text")) (ui-keycaps "RET") 'key "open")
 ```
 
 ## `ui-schema-version`

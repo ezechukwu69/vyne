@@ -12,14 +12,16 @@
  ╭──────────────────────────────────────╮ │ │planned Nothing here needs your approval.                        │
  │SELECTED · fake, vyne                 │ │ ╰─────────────────────────────────────────────────────────────────╯
  │○ idle.                               │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
- │ RET  open its panel                  │ │ [ C-c a e  Edit plan ]
- ╰──────────────────────────────────────╯ │ Stop interrupts this turn. Edits already accepted stay; proposed on
-                                          │ es are dropped.
- ╭──────────────────────────────────────╮ │
- │Mode line shows it from any buffer:   n…│
- ╰──────────────────────────────────────╯ │ YOU
+ │ RET  open its panel                  │ │
+ ╰──────────────────────────────────────╯ │ [ C-c a e  Edit plan ]
+                                          │
+ ╭──────────────────────────────────────╮ │ Stop interrupts this turn. Edits already accepted stay; proposed on
+ │Mode line shows it from any buffer:   n…│ es are dropped.
+ ╰──────────────────────────────────────╯ │
+                                          │
+ [ Open (RET) ] [ Start another (s) ] [ S…│ YOU
                                           │ plan
- [ Open (RET) ] [ Start another (s) ] [ S…│
+                                          │
                                           │ FAKE
                                           │ planned
                                           │
@@ -28,8 +30,6 @@
                                           │ │Mode: ‹ Ask ›                                                    │
                                           │ │ @  mention    RET  send    S-RET  newline    TAB  fold          │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
-                                          │
-                                          │
                                           │
                                           │
                                           │

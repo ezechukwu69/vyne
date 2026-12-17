@@ -106,7 +106,7 @@ fn the_code_of_the_guide_to_panels_and_charts_runs() {
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
-    assert_eq!(blocks.len(), 10);
+    assert_eq!(blocks.len(), 11);
     let mut s = Server::new();
     for block in blocks {
         s.eval(block)
@@ -861,4 +861,79 @@ fn s_ret_is_ret_where_nothing_takes_it() {
     s.run("C-f");
     s.run("S-RET");
     assert_eq!(s.text(), "a\nb");
+}
+
+const BLOCKS: &str = r#"
+(define-component "blocks"
+  (lambda (state)
+    (column
+      (row (ui-chip "running" 'tone 'info) (ui-fill) (text (ui-keycaps "C-x RET")))
+      (ui-card (list 'title "Load") (ui-progress 40 'label "Indexing" 'face 'ui-accent))
+      (ui-button "Save" 'variant 'primary)
+      (ui-row-button "Open" (list (list "Open" "ui-text")) (ui-keycaps "RET") 'key "open")))
+  #f
+  (hash))
+"#;
+
+#[test]
+fn the_building_blocks_are_public_and_the_private_names_still_work() {
+    let mut s = Server::new();
+    s.eval(BLOCKS).unwrap();
+    s.command(
+        "open-blocks",
+        "C-c 1",
+        r#"(ui-open! cx "blocks" "*blocks*")"#,
+    );
+    s.run("C-c 1");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name("*blocks*")
+        .unwrap_or_else(|| panic!("{:?}", s.said));
+    let kinds = |children: &[_]| -> Vec<String> {
+        children
+            .iter()
+            .map(|child: &vyne_core::ui::UiNode| child.kind.clone())
+            .collect()
+    };
+    let [header, card, button, flat] = &surface.tree.children[..] else {
+        panic!("{:?}", surface.tree)
+    };
+    // A chip is text in its tone's face, with a space at each end.
+    let chip = &header.children[0];
+    assert_eq!(kinds(&header.children), ["text", "box", "text"]);
+    let Some(UiData::List(spans)) = chip.attributes.get("spans") else {
+        panic!("{chip:?}")
+    };
+    assert_eq!(
+        spans[0],
+        UiData::List(vec![
+            UiData::Text(" running ".into()),
+            UiData::Text("chip-info".into())
+        ])
+    );
+    // A card is a rounded box with padding, and a progress bar may name its face.
+    assert_eq!(
+        card.attributes.get("border"),
+        Some(&UiData::Text("rounded".into()))
+    );
+    assert_eq!(card.attributes.get("padding"), Some(&UiData::Integer(1)));
+    assert_eq!(
+        card.children[0].attributes.get("face"),
+        Some(&UiData::Text("ui-accent".into()))
+    );
+    assert_eq!(
+        button.attributes.get("variant"),
+        Some(&UiData::Text("primary".into()))
+    );
+    assert_eq!(flat.attributes.get("flat"), Some(&UiData::Bool(true)));
+    // The names with a percent sign stay, as aliases of the public ones.
+    s.eval(
+        r#"(if (and (equal? (%ui-keycaps "a b") (ui-keycaps "a b"))
+                   (equal? (%ui-grow) (ui-fill))
+                   (equal? (%ui-flat "x" (list) (list)) (ui-row-button "x" (list) (list))))
+              #t
+              (error "the private names differ"))"#,
+    )
+    .unwrap();
 }

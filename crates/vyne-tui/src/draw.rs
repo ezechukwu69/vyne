@@ -175,6 +175,11 @@ impl Painter<'_> {
         self.colours(self.palette.foreground("border"), None)
     }
 
+    /// The colour of the lines of an interface a plugin draws.
+    fn ui_border(&self) -> Style {
+        self.colours(self.palette.foreground("ui-border"), None)
+    }
+
     /// What lists and menus are drawn on.
     fn raised(&self) -> Option<u32> {
         Some(self.palette.either_background("menu", "raised"))
@@ -912,7 +917,7 @@ impl Painter<'_> {
                     self.surface_frame(&title, border, &face, (x, y, w, h));
                 }
                 Paint::Rule { across } => {
-                    let style = self.border();
+                    let style = self.ui_border();
                     if across {
                         self.grid.put(x, y, &"─".repeat(w), style, 0, x + w);
                     } else {
@@ -1000,6 +1005,11 @@ impl Painter<'_> {
                     } else {
                         self.style(&["ui-button", &face])
                     };
+                    // A primary or danger button is filled with its colour.
+                    if matches!(face.as_str(), "ui-button-primary" | "ui-button-danger") {
+                        style.background = style.foreground;
+                        style.foreground = Some(self.palette.base());
+                    }
                     if surface.focus == Some(element) {
                         style.reverse = true;
                         style.bold = true;
@@ -1161,7 +1171,7 @@ impl Painter<'_> {
                 for (part, face) in &cell.spans {
                     if face == "accent" {
                         let mut stands = style;
-                        stands.foreground = Some(self.palette.foreground("accent"));
+                        stands.foreground = Some(self.palette.foreground("ui-accent"));
                         stands.bold = true;
                         self.grid.put(at, y + n, part, stands, 0, x + w);
                     }
@@ -1186,9 +1196,16 @@ impl Painter<'_> {
         if border == Border::None || w < 2 || h < 2 {
             return;
         }
-        let mut style = self.border();
+        let mut style = self.ui_border();
         if !face.is_empty() {
             style.foreground = Some(self.palette.foreground(face));
+        }
+        // A rounded frame is a card, as the window draws it: its inside is filled.
+        if border == Border::Rounded {
+            let mut card = style;
+            card.background = Some(self.palette.background("ui-card"));
+            self.grid.fill(x, y, w, h, card);
+            style = card;
         }
         let [tl, tr, bl, br] = match border {
             Border::Rounded => ["╭", "╮", "╰", "╯"],
@@ -1206,8 +1223,11 @@ impl Painter<'_> {
         }
         if !title.is_empty() && w > 6 {
             let title = shortened(title, w - 6);
+            // A title is read, so it is in the title's colour, not the border's.
+            let mut named = style;
+            named.foreground = Some(self.palette.foreground("ui-title"));
             self.grid
-                .put(x + 2, y, &format!(" {title} "), style, 0, right);
+                .put(x + 2, y, &format!(" {title} "), named, 0, right);
         }
     }
 

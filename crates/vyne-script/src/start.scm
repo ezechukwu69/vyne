@@ -30,9 +30,9 @@
 ;; A tile: a flat row with an icon (a mark in a terminal) and a label, which a click or RET
 ;; presses, and the keys that do the same anywhere as caps at its right.
 (define (%start-tile mark icon face label key keys)
-  (%ui-flat label
+  (ui-row-button label
             (list (list (string-append mark "  ") face icon) (list label "ui-text"))
-            (%ui-keycaps keys)
+            (ui-keycaps keys)
             'key key 'on-activate "start-activate"))
 
 ;; The end of a path, cut at the left to at most `most` characters, so the row fits.
@@ -53,7 +53,7 @@
   (define named (max 14 (+ 2 (string-length name))))
   (define room (max 2 (min 34 (- %start-width named (if %board? 26 6)))))
   (apply row (cons (list 'gap 1) (cons
-       (%ui-flat name
+       (ui-row-button name
                  (list (list "▭  " "ui-muted" "directory")
                        (list name "ui-text")
                        (list (make-string (- named (string-length name)) #\space) "ui-text")
@@ -61,8 +61,8 @@
                  (list)
                  'key (string-append "project:" root) 'on-activate "start-activate")
        (if %board?
-           (list (%ui-flat (string-append "Board of " name)
-                     (append (list (list "▦  " "ui-muted" "board") (list "board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
+           (list (ui-row-button (string-append "Board of " name)
+                     (append (list (list "▦  " "ui-muted" "board") (list "board " "ui-muted")) (ui-keycaps (string-append "b " (number->string number))))
                      (list)
                      'fit #t 'key (string-append "board:" root) 'on-activate "start-activate"))
            (list))))))

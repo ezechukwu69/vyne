@@ -41,6 +41,11 @@ reason, and nothing is opened.
 | `(text "words" 'face 'name)` | A line of text in a face |
 | `(column options child ...)`, `(row ...)` | Children one below another, or side by side; options `'gap` and `'align` |
 | `(framed options child ...)` | A border (`'border 'line`, `'rounded` or `'none`) with a `'title` |
+| `(ui-card options child ...)` | A rounded, padded card on the card colour |
+| `(ui-chip "label" 'tone 'info)` | A word in a colour behind it, such as a state |
+| `(ui-keycaps "C-x C-f")` | Key caps for a chord, as spans for `text` or a row button |
+| `(ui-fill)` | Nothing, which takes the width the others of a row leave |
+| `(ui-row-button label left right ...)` | A row of a list that takes the keyboard, with spans at each end |
 | `(spacer n)`, `(separator)` | Room, and a rule |
 | `(canvas options item ...)` | A drawing in data coordinates, below |
 | `(image options)` | A picture from a file: `'path`, `'label` (required), `'rows` (12) |
@@ -198,6 +203,57 @@ search or selection: for more, use a buffer). `ui-grid`, `ui-stack`, `ui-scroll`
 
 A handler that runs longer than two seconds is stopped, and three renders in a row that are
 refused stop the surface, which shows why. A panel from a package goes with the package.
+
+## Styling
+
+Every element is drawn in faces, and a theme colours a face. A face a theme does not have
+looks as the theme face in the last column does, so a theme made before a face existed keeps
+working. A theme, or `set-face!`, changes any of them.
+
+| Face | Used for | Until a theme says, as |
+|---|---|---|
+| `ui-text` | Plain text | `text` |
+| `ui-muted` | Notes, hints, headings of a table | `muted` |
+| `ui-heading` | Headings | `mention` |
+| `ui-border` | The lines of boxes and rules | `border` |
+| `ui-selected` | The row the cursor is on | `menu-selected` |
+| `ui-progress` | The bar of `ui-progress` | `git-added` |
+| `ui-button` | The text of a button | `link` |
+| `ui-error` | A refusal | `diagnostic-error` |
+| `ui-accent` | A checked toggle, what a narrowed list matched | `accent` |
+| `ui-raised` | The ground of a button and a field | `raised` |
+| `ui-card` | The ground of a rounded box, a card | `surface` |
+| `ui-focus` | The border of the element that has the keyboard | `accent` |
+| `ui-title` | The title set in the edge of a box | `muted` |
+| `ui-button-primary` | A button with `'variant 'primary`: filled | `accent` |
+| `ui-button-danger` | A button with `'variant 'danger`: filled | `error` |
+| `ui-button-ghost` | A button with `'variant 'ghost`: no border or fill | `muted` |
+| `chip-success`, `chip-warning`, `chip-info`, `chip-error`, `chip-muted` | A chip, by its `'tone`: the colour and the colour behind it | their own, in every theme |
+| `vc-keycap` | A key cap | its own, in every theme |
+
+A chip and a key cap are text in a face that has a colour behind it; give a face a
+background and any text in it is one. In a window a chip is rounded and a card has rounded
+corners; in a terminal the chip is its colour behind the word, and a rounded box is drawn
+with rounded corners and filled with the card colour. A button's `'face` colours its border
+and its text in both; `'variant` is a shorter way to a face of the buttons above, and a
+`'face` given wins. `ui-progress` takes a `'face` too.
+
+Two options apply to most elements. `'background` on `framed` is the name of a face whose
+background fills the box (with `'border 'none` it is a panel), and `'key` on a control is
+what `ui-event-key` says in its event, for telling several apart.
+
+```scheme
+(row (list 'gap 1)
+  (ui-chip "running" 'tone 'info)
+  (ui-fill)
+  (text (ui-keycaps "C-g")))
+(ui-card (list 'title "Build")
+  (ui-progress 70 'label "Compiling" 'face 'ui-accent)
+  (ui-button "Stop" 'variant 'danger 'on-activate "stop-build"))
+```
+
+Show the keys an element takes beside it, as the key bars of the panels do: every control is
+used from the keyboard alone; a window shows the one that has it, a button, toggle or field, by the border in `ui-focus`.
 
 ## Links within text
 

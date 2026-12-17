@@ -242,6 +242,22 @@ pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String 
     line(&named, widths)
 }
 
+/// The face a control is drawn in: the one it names, else the one of its `variant`
+/// (primary, danger or ghost) when it is a button.
+fn control_face(node: &Node) -> String {
+    let given = text_of(node, "face").unwrap_or_default();
+    let by_variant = match text_of(node, "variant") {
+        Some("primary") => "ui-button-primary",
+        Some("danger") => "ui-button-danger",
+        Some("ghost") => "ui-button-ghost",
+        _ => "",
+    };
+    match (given, node.kind.as_str()) {
+        ("", "button") => by_variant.to_owned(),
+        _ => given.to_owned(),
+    }
+}
+
 /// What a control reads, from its kind and attributes.
 fn control_text(node: &Node) -> String {
     let label = text_of(node, "label").unwrap_or_default();
@@ -695,7 +711,7 @@ fn place(
             },
             hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
             cap: text_of(node, "cap").unwrap_or_default().to_owned(),
-            face: text_of(node, "face").unwrap_or_default().to_owned(),
+            face: control_face(node),
             flat: flat(node),
             left: if flat(node) {
                 flat_sides(node).0
@@ -811,7 +827,10 @@ fn place(
             let label = text_of(node, "label").unwrap_or_default();
             put(Paint::Text(vec![Span {
                 text: bar(label, done, width),
-                face: "ui-progress".into(),
+                face: text_of(node, "face")
+                    .filter(|face| !face.is_empty())
+                    .unwrap_or("ui-progress")
+                    .into(),
                 icon: None,
             }]));
         }
