@@ -94,7 +94,7 @@ fn requests() -> Vec<Request> {
             session: None,
             kind: WindowKind::Board {
                 project: Some("é".to_owned()),
-                card: Some("12".to_owned()),
+                goal: Some("restore".to_owned()),
             },
         },
     ]
@@ -288,7 +288,7 @@ fn messages() -> Vec<ServerMessage> {
             session: None,
             kind: WindowKind::Board {
                 project: None,
-                card: None,
+                goal: None,
             },
         },
         ServerMessage::Error {

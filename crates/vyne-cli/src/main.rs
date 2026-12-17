@@ -20,7 +20,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
        vyne health [LANGUAGE]
        vyne server [--socket PATH] [--no-keep]
-       vyne board [--socket PATH] [--project ID]
+       vyne board [--socket PATH] [--project FOLDER] [--goal NAME]
        vyne mcp [--project ID] [--http PORT] [--rotate-token]
        vyne vyne://board[/PROJECT[/CARD]]
        vyne hook EVENT [codex]
@@ -57,7 +57,8 @@ health  List each language with its grammar, language servers and debuggers, and
 server  Run the editor's server in this terminal until it is stopped. It stays when the
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is off for now.
-board   The board, which is being rebuilt as buffers in the editor (M56): for now it says so.
+board   The board's goals, as buffers of the running editor (a window is started if none
+        runs): `--goal` opens one, by name, in `--project`, a folder or its name.
 mcp     The board's MCP server on standard input and output, which goes in an agent's
         config. It relays to the engine, and starts `vyne engine --background` if none runs.
         `--http PORT` serves it instead at http://127.0.0.1:PORT/mcp for clients that take
@@ -140,8 +141,8 @@ enum Asked {
     },
     Board {
         project: Option<String>,
-        /// From a `vyne://board/<project>/<card>` link, which the window opens.
-        card: Option<String>,
+        /// From `--goal` or a `vyne://board/<project>/<goal>` link: the goal to open.
+        goal: Option<String>,
     },
     /// The stdio relay that an agent's MCP config runs.
     Mcp {
@@ -207,7 +208,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         let link = vyne_protocol::parse_board_link(verb)?;
         let asked = Asked::Board {
             project: link.project,
-            card: link.card,
+            goal: link.goal,
         };
         return rest.is_empty().then_some((asked, None));
     }
@@ -254,6 +255,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     }
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
     let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
+    let mut goal = None;
     let (mut scope, mut dry_run, mut editor) = (None, false, false);
     let (mut agent, mut http, mut rotate) = (None, None::<u16>, false);
     let mut files: Vec<PathBuf> = Vec::new();
@@ -271,6 +273,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             {
                 project = Some(rest.next()?.clone());
             }
+            "--goal" if verb == "board" && goal.is_none() => goal = Some(rest.next()?.clone()),
             "--scope" if verb == "integrations" && scope.is_none() => {
                 scope = Some(
                     rest.next()
@@ -310,10 +313,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "--version" if args.len() == 1 => Asked::Version,
         "--help" if args.len() == 1 => Asked::Help,
         "server" => Asked::Server { keep: !no_keep },
-        "board" => Asked::Board {
-            project,
-            card: None,
-        },
+        "board" => Asked::Board { project, goal },
         "mcp" => Asked::Mcp {
             project,
             http,
@@ -393,7 +393,7 @@ fn board(
     let ask = || {
         let kind = vyne_protocol::WindowKind::Board {
             project: project.clone(),
-            card: goal.clone(),
+            goal: goal.clone(),
         };
         vyne_server::request_window(&socket, None, None, kind)
     };
@@ -497,7 +497,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
             say(said.trim_end().to_owned())?;
         }
         Asked::Server { keep } => serve(&socket()?, keep)?,
-        Asked::Board { project, card } => board(Some(socket()?), project, card)?,
+        Asked::Board { project, goal } => board(Some(socket()?), project, goal)?,
         Asked::Mcp {
             project,
             http,
@@ -614,7 +614,7 @@ mod tests {
                 "board",
                 Asked::Board {
                     project: None,
-                    card: None,
+                    goal: None,
                 },
                 None,
             ),
@@ -622,7 +622,15 @@ mod tests {
                 "vyne://board/p/c",
                 Asked::Board {
                     project: Some("p".to_owned()),
-                    card: Some("c".to_owned()),
+                    goal: Some("c".to_owned()),
+                },
+                None,
+            ),
+            (
+                "board --project shop --goal restore",
+                Asked::Board {
+                    project: Some("shop".to_owned()),
+                    goal: Some("restore".to_owned()),
                 },
                 None,
             ),
@@ -630,7 +638,7 @@ mod tests {
                 "board --project p --socket s",
                 Asked::Board {
                     project: Some("p".to_owned()),
-                    card: None,
+                    goal: None,
                 },
                 socket.clone(),
             ),

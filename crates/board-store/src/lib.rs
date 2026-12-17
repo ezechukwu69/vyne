@@ -1147,31 +1147,6 @@ impl Tx<'_> {
             .ok_or_else(|| Error::Corrupt("a card just made is gone".to_owned()))
     }
 
-    /// Puts a card just before `before` among the cards of its project and stage, or after
-    /// them all, and numbers that stage's cards again in their order.
-    pub fn place_card(&self, card: &Card, before: Option<CardId>) -> Result<()> {
-        let mut statement = self.0.prepare(
-            "SELECT id FROM cards WHERE project = ?1 AND stage = ?2 AND id != ?3 \
-             ORDER BY position, id",
-        )?;
-        let found = statement.query_map(
-            params![card.project.0, card.stage.as_str(), card.id.0],
-            |row| row.get::<_, i64>(0),
-        )?;
-        let mut order: Vec<i64> = found.collect::<rusqlite::Result<_>>()?;
-        let at = before
-            .and_then(|b| order.iter().position(|id| *id == b.0))
-            .unwrap_or(order.len());
-        order.insert(at, card.id.0);
-        for (position, id) in order.iter().enumerate() {
-            self.0.execute(
-                "UPDATE cards SET position = ?2 WHERE id = ?1",
-                params![id, i64::try_from(position).unwrap_or(i64::MAX) + 1],
-            )?;
-        }
-        Ok(())
-    }
-
     /// Writes a card as it now is.
     pub fn save_card(&self, card: &Card) -> Result<()> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
@@ -1623,39 +1598,20 @@ mod tests {
     }
 
     #[test]
-    fn cards_keep_the_order_they_are_placed_in_within_their_stage() {
+    fn cards_are_listed_in_the_order_they_are_made() {
         let mut store = Store::in_memory().unwrap();
         store
             .transaction(|tx| {
-                let a = tx.new_card(&project(), Stage::Plan, "a", "", 1)?;
-                let b = tx.new_card(&project(), Stage::Plan, "b", "", 1)?;
-                let c = tx.new_card(&project(), Stage::Plan, "c", "", 1)?;
-                let other = ProjectId("/q".to_owned());
-                tx.new_card(&other, Stage::Plan, "elsewhere", "", 1)?;
-                tx.place_card(&c, Some(a.id))?;
-                tx.place_card(&a, None)?;
-                let mut b = b;
-                b.restage(Stage::Build, 2).unwrap();
-                tx.save_card(&b)?;
-                tx.place_card(&b, None)?;
+                for title in ["a", "b", "c"] {
+                    tx.new_card(&project(), Stage::Build, title, "", 1)?;
+                }
+                tx.new_card(&ProjectId("/q".to_owned()), Stage::Build, "elsewhere", "", 1)?;
                 Ok::<_, Error>(())
             })
             .unwrap();
-        let titles = |store: &Store, stage: Stage| -> Vec<String> {
-            let cards = store.read().cards(Some(&project())).unwrap();
-            cards
-                .into_iter()
-                .filter(|c| c.stage == stage)
-                .map(|c| c.title)
-                .collect()
-        };
-        assert_eq!(titles(&store, Stage::Plan), ["c", "a"]);
-        assert_eq!(titles(&store, Stage::Build), ["b"]);
-        let made = store
-            .transaction(|tx| tx.new_card(&project(), Stage::Plan, "d", "", 3))
-            .unwrap();
-        assert_eq!(made.title, "d");
-        assert_eq!(titles(&store, Stage::Plan), ["c", "a", "d"]);
+        let cards = store.read().cards(Some(&project())).unwrap();
+        let titles: Vec<String> = cards.into_iter().map(|c| c.title).collect();
+        assert_eq!(titles, ["a", "b", "c"]);
     }
 
     #[test]

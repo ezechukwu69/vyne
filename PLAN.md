@@ -3593,7 +3593,7 @@ owner to see them.)*
 
 **Bucket B, step 4.** Depends on M56.
 
-- [ ] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
+- [x] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
       Plan, Build and Test lanes, `Stage`, and card positions. The import review screen goes with
       them. *Partly done 2026-12-17, early, at the owner's word: `board-ui` (the window, its docked
       panels, the import review screen and Needs You notifications), `vyne-gui`'s `board`
@@ -3614,7 +3614,12 @@ owner to see them.)*
       Left: `WindowKind::Board` (M56 points it at the buffers), `Stage` and card positions (the
       engine and store still use them: `Stage` is every card's lane and `place_card` keeps the
       order of a stage), and draft cards, which can be added but, with `board.move_card` gone,
-      no longer promoted*
+      no longer promoted* Done 2026-12-17: `place_card`, the ordering the kanban's dragging used, is gone, and
+      cards list in the order made (the store's `position` column stays: dropping it would need
+      a migration for nothing). `WindowKind::Board` stays as what a link and `vyne board` carry,
+      its `card` now `goal` (`vyne board --goal NAME`). `Stage` stays for the owner to decide:
+      stored routing rules match on it, a finished Build card makes a Test card, and the old
+      orchestrator's plans make Build cards, so removing it changes features that are kept
 - [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
       surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
       [the design](docs/design/board.md) and a site page for the Board
