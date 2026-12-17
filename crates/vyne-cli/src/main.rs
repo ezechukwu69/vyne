@@ -390,14 +390,16 @@ fn board(
     }
     let socket = std::path::absolute(socket.unwrap_or_else(default_socket))
         .map_err(|error| format!("bad socket path: {error}"))?;
-    let ask = || {
+    // Session 0 asks for the board in a window that is open, never in a new one: the
+    // window started below opens its own, which is where the board goes.
+    let ask = |only_shown: bool| {
         let kind = vyne_protocol::WindowKind::Board {
             project: project.clone(),
             goal: goal.clone(),
         };
-        vyne_server::request_window(&socket, None, None, kind)
+        vyne_server::request_window(&socket, None, only_shown.then_some(0), kind)
     };
-    if ask() {
+    if ask(false) {
         return Ok(());
     }
     // No window runs: this program starts one, which is asked again once it is up.
@@ -413,7 +415,7 @@ fn board(
             .map_err(|error| format!("cannot start the window: {error}"))?;
         for _ in 0..60 {
             std::thread::sleep(Duration::from_millis(250));
-            if ask() {
+            if ask(true) {
                 return Ok(());
             }
         }
