@@ -45,7 +45,9 @@
         "http-history-mode" "http-response-text-mode"))
 ;; Those whose keys are Vim's already, or whose letters are all their own (the agenda's f
 ;; and b are its weeks), which are given no state.
-(define %evil-stateless-modes (list "explorer-mode" "agenda-mode" "undo-history-mode" "http-response-mode"))
+;; A form (the board's new goal) is given none either: its keys are its fields' and its own.
+(define %evil-stateless-modes (list "explorer-mode" "agenda-mode" "undo-history-mode" "http-response-mode"
+                                    "board-new-goal-mode"))
 
 ;; What is kept between keys.
 (define %evil-pending #f)       ; the operator waiting: (list name count keys-before)
@@ -152,7 +154,7 @@
                 "wdired-mode-hook" "dired-mode-hook" "explorer-mode-hook" "help-mode-hook"
                 "server-changes-mode-hook" "git-change-mode-hook" "bookmark-list-mode-hook"
                 "evil-command-window-mode-hook" "diagnostics-mode-hook" "agenda-mode-hook"
-                "undo-history-mode-hook"))
+                "undo-history-mode-hook" "board-new-goal-mode-hook"))
 
 ;;; Several cursors
 

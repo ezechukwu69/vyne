@@ -57,6 +57,8 @@
           [(equal? (car (car left)) key) (car left)]
           [else (loop (cdr left))])))
 
+;; The form is in a card without padding, as a panel is short; the hosts are rows of a list,
+;; which are drawn taller than a card's rows and so stand outside one.
 ;; A host of the list: chosen (its form is the one below) or not.
 (define (%remote-row host chosen)
   (define name (list-ref host 1))
@@ -80,6 +82,7 @@
            (text (%remote-pad label 10) 'face 'ui-muted)
            (ui-field label (hash-ref state name) 'key (symbol->string name) 'width 40 'grow #t
                      'placeholder hint)))
+    (define note (hash-ref state 'note))
     (framed
      (list 'border 'none 'padding 1)
      (column
@@ -87,37 +90,47 @@
       (row (list 'gap 1)
            (text "Remote hosts" 'face 'ui-heading)
            (ui-fill)
-           (text (ui-keycaps "TAB") 'face 'ui-muted)
-           (text "next   " 'face 'ui-muted)
-           (text (ui-keycaps "RET") 'face 'ui-muted)
-           (text "press" 'face 'ui-muted))
-      (text "Hosts" 'face 'ui-muted)
+           (text (append (ui-keycaps "TAB") (list (list "next   " "ui-muted"))
+                         (ui-keycaps "RET") (list (list "press" "ui-muted")))))
+      (spacer 1)
+      (text (string-append "HOSTS · " (number->string (length hosts))) 'face 'subtle)
       (if (null? hosts)
-          (text "  None kept yet: fill in the form below and save it." 'face 'ui-muted)
+          (text "None kept yet: fill in the form below and save it." 'face 'subtle)
           (apply column (map (lambda (host) (%remote-row host (equal? (car host) key))) hosts)))
       (ui-row-button "New host" (list (list "  +  " "link") (list "New host" "ui-text")) (list) 'key "new")
       (spacer 1)
-      (text (if (equal? key "") "New host" (string-append "Host " (hash-ref state 'name))) 'face 'ui-muted)
-      (field "Name" 'name "what remote:NAME calls it")
-      (ui-choice "Transport" %remote-transport-labels (hash-ref state 'method) 'key "method")
-      (field "Host" 'host (if ssh? "an address, or a name of ~/.ssh/config" "the machine's tailnet name"))
-      (field "User" 'user "the one ssh would use")
-      (field "Port" 'port "22")
-      (if ssh?
-          (field "Key file" 'identity "optional: ~/.ssh/id_ed25519; asked for if the login wants one")
-          (text "tailscale ssh logs in as your tailnet allows, with no key file, and needs Tailscale SSH on that machine. Without it, choose ssh and its MagicDNS name."
-                'face 'ui-muted 'wrap #t))
-      (text "No password or passphrase is kept: ssh-agent or the prompt asks for them." 'face 'ui-muted 'wrap #t)
+      (framed (list 'border 'rounded)
+               (text (if (equal? key "") "NEW HOST" (string-append "HOST " (string-upcase (hash-ref state 'name))))
+                     'face 'subtle)
+               (field "Name" 'name "what remote:NAME calls it")
+               (row (list 'gap 1)
+                    (text (%remote-pad "Transport" 10) 'face 'ui-muted)
+                    (ui-choice "Transport" %remote-transport-labels (hash-ref state 'method) 'key "method" 'hide-label #t))
+               (field "Host" 'host (if ssh? "an address, or a name of ~/.ssh/config" "the machine's tailnet name"))
+               (field "User" 'user "the one ssh would use")
+               (field "Port" 'port "22")
+               (if ssh?
+                   (field "Key file" 'identity "optional: ~/.ssh/id_ed25519; asked for if the login wants one")
+                   (spacer 0))
+               (if ssh?
+                   (spacer 0)
+                   (text "tailscale ssh logs in as your tailnet allows, with no key file, and needs Tailscale SSH on that machine. Without it, choose ssh and its MagicDNS name."
+                         'face 'subtle 'wrap #t))
+               (text "No password or passphrase is kept: ssh-agent or the prompt asks for them." 'face 'subtle 'wrap #t))
       (spacer 1)
-      (ui-row-button "Save" (list (list "Save" "success")) (ui-keycaps "C-c C-s") 'key "save")
-      (ui-row-button "Connect" (list (list "Save and connect" "ui-text")) (ui-keycaps "C-c C-c") 'key "connect")
-      (if (equal? key "")
+      ;; What the last action said, just over the actions: a warning when it failed.
+      (if (equal? note "")
           (spacer 0)
-          (ui-row-button "Remove" (list (list "Remove" "warning")) (ui-keycaps "C-c C-d") 'key "remove"))
-      (ui-row-button "Leave" (list (list "Close" "ui-muted")) (ui-keycaps "C-g") 'key "leave")
-      (if (equal? (hash-ref state 'note) "")
-          (spacer 0)
-          (text (hash-ref state 'note) 'face (if (hash-ref state 'bad) 'warning 'ui-muted) 'wrap #t)))))
+          (if (hash-ref state 'bad)
+              (text (string-append "▲  " note) 'face 'warning 'wrap #t)
+              (text (string-append "✓  " note) 'face 'ui-muted 'wrap #t)))
+      (column
+       (ui-row-button "Save" (list (list "Save" "success")) (ui-keycaps "C-c C-s") 'key "save")
+       (ui-row-button "Connect" (list (list "Save and connect" "ui-text")) (ui-keycaps "C-c C-c") 'key "connect")
+       (if (equal? key "")
+           (spacer 0)
+           (ui-row-button "Remove" (list (list "Remove" "warning")) (ui-keycaps "C-c C-d") 'key "remove"))
+       (ui-row-button "Leave" (list (list "Close" "ui-muted")) (ui-keycaps "C-g") 'key "leave")))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define name (ui-event-name event))
