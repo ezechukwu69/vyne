@@ -1,0 +1,120 @@
+# HTTP client
+
+Write requests in a `.http` or `.rest` file, send the one at the cursor, and read the
+response in a panel. The format is that of VS Code's REST Client and JetBrains' HTTP client,
+so the same files work in all three. Requests are sent by the program that reads the
+file, never through a shell, and typing never waits for the network.
+
+```http
+@host = https://api.example.com
+@page = 2
+
+### list users
+# @name users
+GET {{host}}/users?page={{page}}
+Accept: application/json
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/users
+Content-Type: application/json
+
+{"id": "{{$uuid}}", "created": {{$timestamp}}}
+```
+
+## The file
+
+- `###` ends a request. Text after it names the request that follows.
+- A request is `METHOD URL [HTTP/1.1]` (a line with only a URL is a `GET`), then headers, a
+  blank line and the body. Lines under the request line that begin with a space and `?` or
+  `&` carry on the query.
+- `#` and `//` begin a comment. `# @name users` names a request.
+- `@name = value` defines a variable, used as `{{name}}` in the URL, the headers and the
+  body. A variable may use others. Variables of the file win over those of the
+  environment.
+- `{{$timestamp}}` (Unix seconds), `{{$uuid}}` and `{{$randomInt}}` (0 to 1000, or
+  `{{$randomInt 5 10}}`) are made fresh for each send.
+- A variable with no value is an error that names it, and nothing is sent.
+
+### Environments
+
+A file `http-client.env.json` beside the `.http` file holds named environments. The
+variables of `$shared` are in all of them:
+
+```json
+{
+  "$shared": { "host": "http://127.0.0.1:8080" },
+  "dev": { "token": "dev-token-123" },
+  "prod": { "token": "prod-token-456", "host": "https://api.example.com" }
+}
+```
+
+`M-x http-environment` (`C-c C-e`) chooses one for the file; it is kept until Vyne stops.
+The private variant of JetBrains (`http-client.private.env.json`) is not read.
+
+## Sending
+
+| Keys | Command | Does |
+|---|---|---|
+| `C-c C-c` | `http-send` | Send the request the cursor is in |
+| `C-c C-a` | `http-send-all` | Send all of the file's requests, one after another |
+| `C-c C-e` | `http-environment` | Choose the environment |
+| `C-c C-k` | `http-copy-as-curl` | Copy the request as a `curl` command |
+| `C-c C-r` | `http-response-panel` | Go to the response panel |
+| `M-n`, `M-p` | `http-next-request`, `http-previous-request` | Move between requests |
+| | `http-history` | List what was sent; `RET` opens the request |
+
+`n` and `p` alone would stop you typing those letters in a file you edit, so the mode's
+keys are `M-n` and `M-p`.
+
+The request waits no longer than the setting `http-timeout` (30 seconds, at most 120). A
+response that comes while you are typing does not take the keyboard: `C-c C-r` goes to it.
+
+Only `https` URLs are sent, and `http` to this machine (`localhost`, `127.0.0.1`, `[::1]`);
+the methods are `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`. These are the rules of
+[`http-request`](tasks.md#asking-a-web-server), which sends the request. Redirects are
+followed by its rules (at most five, never from `https` to `http`), no cookies are kept and
+no proxy is used.
+
+## The response panel
+
+A panel at the right shows the status, the time and the size as chips, the request, the
+headers (folded at first) and the body. A body of JSON is laid out two spaces to a level,
+its keys in the order they came; a body that is not text is not shown, and `w` saves it.
+At most 3,000 lines of a body are shown; `w` writes all of it.
+
+| Key | Does |
+|---|---|
+| `TAB` | Fold the headers, or open them |
+| `w` | Save the body to a file, exactly as it came; asks before replacing one |
+| `r` | Send the request again |
+| `c` | Copy it as `curl` |
+| `v` | Show what is masked, or mask it again |
+| `q` | Leave the panel |
+
+The cursor keys of a list (`C-n`, `C-p`, `C-v`, `M-v`) move in the body. The keys are
+shown at the foot of the panel.
+
+## What is masked and what is kept
+
+- The panel shows the request as it is written in the file, `{{token}}`, not as it was
+  sent. The values of `Authorization`, `Proxy-Authorization` and `Cookie` headers, those of
+  response headers of the same names and `Set-Cookie`, and every value of the environment of
+  four characters or more, are shown as `••••` wherever they appear in the headers and the
+  body of the panel. `v` shows them.
+- `c` and `http-copy-as-curl` copy the request with its values, to the clipboard you
+  asked for.
+- `http-history` keeps (in `http-history.jsonl` of the state directory, the last 500) the
+  method, the URL as written without its query, the status, the time, the name and the
+  place in the file. Never a header, a body, or the value of a variable.
+
+## Not there
+
+Response chaining (`{{users.response.body.$.id}}`), `< ./file` bodies, `# @prompt`,
+`http-client.private.env.json`, cookies and `OPTIONS`/`TRACE` requests are not done.
+
+## Colours
+
+`http-mode` colours the method, the URL, the header names, the `@variables`, `{{variables}}`
+and comments with [font lock](font-lock.md) and the faces `keyword`, `string`, `function`,
+`type` and `comment`.

@@ -1119,3 +1119,21 @@ about = "TUI: the UI toolkit's building blocks, as the window draws them"
 fixture = "ui-gallery"
 size = "36x112"
 keys = "wait:1500 C-c 0 wait:800"
+
+[[scenario]]
+name = "http-client"
+design = "Debug.dc.html"
+about = "An .http file and the response panel beside it: status, time and size as chips, the headers open with the cookie masked, a JSON body laid out (the time varies, so the chips are masked in the comparison)"
+fixture = "http-client"
+keys = "wait:2500 ctrl-c ctrl-e type(dev) enter wait:600 alt-n ctrl-c ctrl-c wait:2500 ctrl-c ctrl-r wait:600 tab wait:800"
+mask = [[758, 184, 170, 24]]
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-http-client"
+kind = "tui"
+about = "TUI: the same file and response panel, headers open"
+fixture = "http-client"
+size = "36x140"
+keys = "wait:2500 C-c C-e type(dev) RET wait:600 M-n C-c C-c wait:2500 C-c C-r wait:600 TAB wait:800"
+ignore_rows = [[4, 6]]

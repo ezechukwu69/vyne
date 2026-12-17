@@ -20,6 +20,7 @@ mod guides;
 mod help;
 mod host;
 mod http;
+mod http_client;
 mod interactive;
 mod killing;
 mod local_history;

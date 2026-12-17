@@ -551,6 +551,17 @@ fn run_example(command: &Command) {
             "vc-mg-next" | "vc-mg-previous" | "vc-jj-next" | "vc-jj-previous" => {
                 Some("There is no word here")
             }
+            // The example runs in no file of requests.
+            "http-send" | "http-copy-as-curl" => Some("No request here"),
+            "http-send-all" => Some("No request in this buffer"),
+            "http-environment" => Some("No http-client.env.json beside this file"),
+            "http-history-open" => Some("No request here"),
+            "http-next-request" => Some("No later request"),
+            "http-previous-request" => Some("No earlier request"),
+            "http-response-resend" => Some("No response to send again"),
+            "http-response-panel" => Some("No response yet"),
+            "http-response-copy-as-curl" => Some("No response to copy"),
+            "http-response-save" => Some("No response to save"),
             // The example runs in no note.
             "notes-backlinks" => Some("This buffer is not a note in the notes folder"),
             "notes-backlink-open" => Some("No note is chosen"),

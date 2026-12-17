@@ -2053,6 +2053,146 @@ Example:
 (%hooked-but "file-opened-hook" "greet")
 ```
 
+## `%http-curl`
+
+```scheme
+(%http-curl method url headers body)
+```
+
+Return a curl command for a request, headers as names and values one after another.
+
+Example:
+
+```scheme
+(%http-curl "GET" "http://127.0.0.1/" (list) "")
+```
+
+## `%http-environments`
+
+```scheme
+(%http-environments file)
+```
+
+Return the names of the environments in an http-client.env.json file, without $shared, or an empty list.
+
+Example:
+
+```scheme
+(%http-environments "/tmp/http-client.env.json")
+```
+
+## `%http-history`
+
+```scheme
+(%http-history)
+```
+
+Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file and line.
+
+Example:
+
+```scheme
+(%http-history)
+```
+
+## `%http-mask`
+
+```scheme
+(%http-mask text secrets)
+```
+
+Return a text with each of the secrets in it replaced by four dots.
+
+Example:
+
+```scheme
+(%http-mask "Bearer abcd1234" (list "abcd1234"))
+```
+
+## `%http-private-header?`
+
+```scheme
+(%http-private-header? name)
+```
+
+Return whether the value of a header of this name is never shown without being asked for.
+
+Example:
+
+```scheme
+(%http-private-header? "Authorization")
+```
+
+## `%http-remember!`
+
+```scheme
+(%http-remember! name method url status milliseconds file line)
+```
+
+Add a request to the history in the state directory: never a header, a body, the URL's query or a variable's value.
+
+Example:
+
+```scheme
+(%http-remember! "" "GET" "{{host}}/a" "200" "5" "/tmp/a.http" 1)
+```
+
+## `%http-requests`
+
+```scheme
+(%http-requests text)
+```
+
+Return the requests of an .http file's text, each as the strings name, method, URL as written, the first and last line of its block and the line of its request line, from 0.
+
+Example:
+
+```scheme
+(%http-requests "GET http://127.0.0.1/")
+```
+
+## `%http-resolve`
+
+```scheme
+(%http-resolve text line environment-file environment)
+```
+
+Return the request whose block holds a line, with its variables filled in, as three lists of strings: the name, method, URL, body and URL as written; the names and values of the headers one after another; and the secrets (values of the environment, and of Authorization, Cookie and Proxy-Authorization headers) to mask. A failure is one list, error and its reason, such as which variable has no value.
+
+Example:
+
+```scheme
+(%http-resolve "GET http://127.0.0.1/" 0 "" "")
+```
+
+## `%http-save`
+
+```scheme
+(%http-save path overwrite)
+```
+
+Write the last response's bytes to a file, and return exists if one is there and overwrite is #f, else a sentence saying what was done.
+
+Example:
+
+```scheme
+(%http-save "/tmp/body.json" #f)
+```
+
+## `%http-send`
+
+```scheme
+(%http-send method url headers body seconds)
+```
+
+Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. The bytes are kept for %http-save.
+
+Example:
+
+```scheme
+(%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30)
+```
+
 ## `%in-completion`
 
 ```scheme

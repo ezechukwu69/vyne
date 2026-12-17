@@ -16,6 +16,7 @@ pub mod health;
 mod helpers;
 mod host;
 mod http;
+mod http_client;
 mod loading;
 mod local_history;
 pub mod monitor;

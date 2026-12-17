@@ -1612,6 +1612,34 @@ any other key ends the search and does what it always does.
 | `notes-schedule` | `C-c C-s` | Ask for the date a heading is scheduled on and write it under the heading as SCHEDULED: <2026-12-10 Thu>; if it has a date, an empty answer removes it. The date is read as you type it and shown as it will be written: 6pm monday, 06:00 21/12, 12/12, tomorrow noon, in 2 weeks, next friday, 21 dec, +3d or 2026-12-10, with a time, a span of time (9-10:30am) and a repeater (+1w) where you want them. |
 | `notes-todo-cycle` | `C-c C-t` | Change the state of the heading the cursor is in to the next of todo-keywords: none, TODO, NEXT, DONE and none again. It works in notes and in Org files. |
 
+## HTTP client
+
+The [HTTP client](http-client.md) sends the requests of `.http` and `.rest` files and shows the response in a panel.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `%http-done` |  | Show the response of a request that was sent. |
+| `%http-environment-set` |  | Use the environment that was chosen for this .http file. |
+| `%http-response-overwrite` |  | Replace the file the body was to be saved to, if it was said yes. |
+| `%http-response-saved` |  | Write the response's body to the file that was asked for. |
+| `http-copy-as-curl` | `C-c C-k` | Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it. |
+| `http-environment` | `C-c C-e` | Choose the environment of this .http file: one of those in the http-client.env.json beside it, whose variables fill {{name}} (those of $shared are always there). Variables the file defines with @name = value win over the environment's. |
+| `http-history` |  | List the requests sent from .http files, newest first, with their status and time: RET opens the request in its file. It keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable. |
+| `http-history-mode` |  | The requests sent from .http files, newest first: RET opens the request in its file. |
+| `http-history-open` | `RET` | Open the request the cursor is on in the history in its file, in another window. |
+| `http-mode` |  | Write requests to send: a request line, headers, a blank line and a body, with ### between requests. C-c C-c sends the one at the cursor. |
+| `http-next-request` | `M-n` | Move to the request line of the next request in this .http file. |
+| `http-previous-request` | `M-p` | Move to the request line of the request before the cursor in this .http file. |
+| `http-response-copy-as-curl` | `c` | Copy the request of the response in the panel as a curl command, with its secrets in it. |
+| `http-response-fold` | `TAB` | Fold the headers of the response in the panel, or open them. |
+| `http-response-mode` |  | Keys of the response panel: TAB folds the headers, w saves the body, r sends the request again, c copies it as curl, v shows what is masked, q leaves. |
+| `http-response-panel` | `C-c C-r` | Go to the response panel, showing the last response; its keys are TAB, w, r, c, v and q. |
+| `http-response-resend` | `r` | Send the request of the response in the panel again, as it was sent. |
+| `http-response-reveal` | `v` | Show what the response panel masks (the values of Authorization and Cookie headers, and of your environment) as it is, or mask it again. |
+| `http-response-save` | `w` | Ask for a file and write the body of the response in the panel to it, exactly as it came; one that exists is replaced only after you say yes. |
+| `http-send` | `C-c C-c` | Send the request the cursor is in, in an .http file, and show the response in a panel. The editor does not wait: the request is given up after http-timeout seconds. Only https URLs, and http to this machine, are asked. |
+| `http-send-all` | `C-c C-a` | Send every request of this .http file one after another, showing each response in the panel in turn; one that fails is shown and the others still go. |
+
 ## Git
 
 See [Git](git.md).
