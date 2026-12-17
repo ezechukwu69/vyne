@@ -20,6 +20,8 @@ use crate::{Engine, Error, Result};
 
 /// A run still `starting` this long after it began, with no host, never got one.
 pub const START_GRACE_MS: u64 = 30_000;
+/// How long a run on another machine may go unheard from before it is lost (M58).
+pub const REMOTE_SILENCE_MS: u64 = 5 * 60_000;
 
 /// What the run directory shows of a live run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +109,17 @@ pub struct RemoteSeen {
     pub started: bool,
 }
 
+/// What has been seen of the runs on other machines, written by the threads that ask.
+#[derive(Default)]
+pub(crate) struct RemoteWatch {
+    /// What each run's directory last showed.
+    seen: BTreeMap<i64, RemoteSeen>,
+    /// When each run's host last answered.
+    heard: BTreeMap<i64, u64>,
+    /// The runs being asked about now.
+    asking: std::collections::BTreeSet<i64>,
+}
+
 /// The reconciler's decision, from what was observed alone.
 pub fn decide(seen: &Observed) -> Action {
     if let Some(exit) = &seen.exit {
@@ -164,26 +177,53 @@ impl Engine {
 
     /// Looks at the live runs on other machines, one `ssh` each, outside the lock: the beat
     /// does, so that the reconciles every screen asks for stay quick.
-    pub(crate) fn watch_remote(&self) -> Result<()> {
+    /// Asks each live run's host on another machine what its directory shows, each on a
+    /// thread of its own, so a slow or silent host holds up neither the beat nor the other
+    /// runs; a run still being asked about is not asked again. Returns the threads (the beat
+    /// lets them go; tests wait on them).
+    pub(crate) fn watch_remote(&self) -> Result<Vec<std::thread::JoinHandle<()>>> {
         let Some(remotes) = &self.remotes else {
-            return Ok(());
+            return Ok(Vec::new());
         };
-        let live = self.lock().read().live_runs()?;
-        let mut seen = BTreeMap::new();
-        for run in live {
-            let Some(host) = run.host.as_deref() else {
-                continue;
-            };
-            // A host that cannot be reached says nothing: the run waits for the next beat.
-            if let Ok(found) = remotes.observe(host, &run.dir) {
-                seen.insert(run.id, found);
-            }
-        }
-        *self
+        let live: Vec<RunRow> = self
+            .lock()
+            .read()
+            .live_runs()?
+            .into_iter()
+            .filter(|run| run.host.is_some())
+            .collect();
+        let mut watch = self
             .remote_seen
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = seen;
-        Ok(())
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ids: Vec<i64> = live.iter().map(|run| run.id).collect();
+        watch.seen.retain(|id, _| ids.contains(id));
+        watch.heard.retain(|id, _| ids.contains(id));
+        let mut asked = Vec::new();
+        for run in live {
+            if !watch.asking.insert(run.id) {
+                continue;
+            }
+            let (remotes, shared, clock) = (
+                remotes.clone(),
+                self.remote_seen.clone(),
+                self.clock.clone(),
+            );
+            let host = run.host.unwrap_or_default();
+            asked.push(std::thread::spawn(move || {
+                let found = remotes.observe(&host, &run.dir);
+                let mut watch = shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                watch.asking.remove(&run.id);
+                // A host that cannot be reached says nothing: the run waits, until it is lost.
+                if let Ok(found) = found {
+                    watch.seen.insert(run.id, found);
+                    watch.heard.insert(run.id, clock());
+                }
+            }));
+        }
+        Ok(asked)
     }
 
     /// Finds every live run again: reattaches, records exits, kills orphans and marks the
@@ -191,25 +231,34 @@ impl Engine {
     pub fn reconcile(&self) -> Result<Vec<PathBuf>> {
         let live = self.lock().read().live_runs()?;
         let now = (self.clock)();
-        let remote_seen = self
-            .remote_seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let (remote_seen, heard) = {
+            let watch = self
+                .remote_seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (watch.seen.clone(), watch.heard.clone())
+        };
         let mut decided = Vec::new();
         for run in live {
             if run.host.is_some() {
-                // A run on another machine is decided from what the last beat saw there.
-                let action = remote_seen.get(&run.id).map_or(Action::Wait, |found| {
-                    decide(&Observed {
-                        state: run.state,
-                        exit: found.exit.clone(),
-                        answers: found.alive,
-                        agent_alive: false,
-                        host_started: found.started,
-                        age_ms: now.saturating_sub(run.started_ms),
+                // A run on another machine is decided from what was last seen there; one whose
+                // host has not answered for too long is lost, and frees its place.
+                let last = heard.get(&run.id).copied().unwrap_or(run.started_ms);
+                let silent = now.saturating_sub(last) > REMOTE_SILENCE_MS;
+                let action = if silent {
+                    Action::Lost
+                } else {
+                    remote_seen.get(&run.id).map_or(Action::Wait, |found| {
+                        decide(&Observed {
+                            state: run.state,
+                            exit: found.exit.clone(),
+                            answers: found.alive,
+                            agent_alive: false,
+                            host_started: found.started,
+                            age_ms: now.saturating_sub(run.started_ms),
+                        })
                     })
-                });
+                };
                 decided.push((run, action, None, None, None));
                 continue;
             }
@@ -775,7 +824,9 @@ mod tests {
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Starting);
         // A host that does not answer leaves it too.
-        engine.watch_remote().unwrap();
+        for asked in engine.watch_remote().unwrap() {
+            asked.join().unwrap();
+        }
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Starting);
 
@@ -784,7 +835,9 @@ mod tests {
             alive: true,
             started: true,
         });
-        engine.watch_remote().unwrap();
+        for asked in engine.watch_remote().unwrap() {
+            asked.join().unwrap();
+        }
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Running);
 
@@ -816,7 +869,9 @@ mod tests {
             alive: false,
             started: true,
         });
-        engine.watch_remote().unwrap();
+        for asked in engine.watch_remote().unwrap() {
+            asked.join().unwrap();
+        }
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Exited);
         let _ = fs::remove_dir_all(&here);
@@ -824,12 +879,15 @@ mod tests {
     }
 
     #[test]
-    fn on_another_machine_each_ready_node_starts_in_a_worktree_of_its_own() {
+    fn on_another_machine_each_ready_node_starts_in_a_worktree_of_its_own_and_a_silent_one_is_lost()
+    {
         let elsewhere = Arc::new(Elsewhere::default());
+        let clock = Arc::new(std::sync::atomic::AtomicU64::new(1_000));
+        let time = clock.clone();
         let mut engine = Engine::new(
             Store::in_memory().unwrap(),
             None,
-            Arc::new(|| 1_000),
+            Arc::new(move || time.load(std::sync::atomic::Ordering::SeqCst)),
             Timing::default(),
         )
         .with_remotes(elsewhere.clone());
@@ -884,6 +942,28 @@ mod tests {
             .collect();
         assert_eq!(worktrees.len(), 2);
         assert_ne!(worktrees[0], worktrees[1]);
+
+        // Their host never answers: within the limit they wait, past it they are lost.
+        let lost = |engine: &Engine| {
+            for asked in engine.watch_remote().unwrap() {
+                asked.join().unwrap();
+            }
+            engine.reconcile().unwrap();
+            let runs = engine.lock().read().runs().unwrap();
+            runs.iter()
+                .filter(|run| run.state == RunState::Lost)
+                .count()
+        };
+        clock.store(
+            1_000 + REMOTE_SILENCE_MS,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        assert_eq!(lost(&engine), 0);
+        clock.store(
+            2_000 + REMOTE_SILENCE_MS,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        assert_eq!(lost(&engine), 2);
         let _ = fs::remove_dir_all(&here);
     }
 

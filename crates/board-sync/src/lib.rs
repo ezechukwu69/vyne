@@ -563,8 +563,8 @@ pub struct Engine {
     peek: Option<Peek>,
     /// What starts and watches agents on other machines (M57).
     remotes: Option<Arc<dyn runs::Remotes>>,
-    /// What the last beat saw of each live run on another machine, by run.
-    remote_seen: Mutex<std::collections::BTreeMap<i64, runs::RemoteSeen>>,
+    /// What was last seen of each live run on another machine, filled off the beat (M58).
+    remote_seen: Arc<Mutex<runs::RemoteWatch>>,
 }
 
 /// What reads the last `lines` rows of the screen of the run in a directory, as text: the
@@ -609,7 +609,7 @@ impl Engine {
             beat: Mutex::new(()),
             peek: None,
             remotes: None,
-            remote_seen: Mutex::new(std::collections::BTreeMap::new()),
+            remote_seen: Arc::default(),
         }
     }
 
