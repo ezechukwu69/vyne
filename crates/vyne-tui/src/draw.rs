@@ -287,14 +287,10 @@ impl Painter<'_> {
                     .put(x, y + row, &format!(" {} ", one_line(cap)), key, 0, right)
                     + 1;
             }
-            self.grid.put(
-                x,
-                y + row,
-                &one_line(&one.label),
-                label,
-                0,
-                right.saturating_sub(1),
-            );
+            let end = right.saturating_sub(1);
+            // A label that does not fit ends in an ellipsis, not mid-word.
+            let said = shortened(&one_line(&one.label), end.saturating_sub(x));
+            self.grid.put(x, y + row, &said, label, 0, end);
         }
     }
 
