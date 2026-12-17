@@ -396,4 +396,14 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     until(&mut s, |_| {
         engine.call("board.settings", json!({})).unwrap()["notify"] == "false"
     });
+
+    // M-x board-agents-run-on sets the machine the workers run on, and the folder there.
+    s.run("M-x");
+    answer(&mut s, "board-agents-run-on");
+    answer(&mut s, "ssh:devbox");
+    answer(&mut s, "~/work");
+    until(&mut s, |_| {
+        let settings = engine.call("board.settings", json!({})).unwrap();
+        settings["agent_host"] == "ssh:devbox" && settings["agent_root"] == "~/work"
+    });
 }

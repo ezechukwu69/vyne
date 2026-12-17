@@ -608,7 +608,16 @@ fn run_example(command: &Command) {
             }
             // With the Board built in, this editor has no engine: the commands that ask it,
             // and those that need a screen or a selection, say so.
-            "board-agents" | "board-goal" | "board-goals" | "board-open-link"
+            "board-agents"
+            | "board-goal"
+            | "board-goals"
+            | "board-open-link"
+            | "board-open"
+            | "board-dock-board"
+            | "board-dock-needs-you"
+            | "board-dock-knowledge"
+            | "board-dock-deliverables"
+            | "board-dock-settings"
                 if cfg!(feature = "board") =>
             {
                 Some("the board is not running in this editor")

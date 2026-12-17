@@ -716,6 +716,58 @@ mod tests {
     }
 
     #[test]
+    fn on_another_machine_one_worker_at_a_time_works_in_a_projects_folder() {
+        let elsewhere = Arc::new(Elsewhere::default());
+        let mut engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_remotes(elsewhere.clone());
+        let here = std::env::temp_dir().join(format!("vremote-two-{}", std::process::id()));
+        fs::create_dir_all(here.join(".git")).unwrap();
+        engine.runs = Some(here.join("runs"));
+        engine.vyne = Some(PathBuf::from("/usr/bin/false"));
+        let p = json!(here.to_string_lossy());
+        let call = |tool: &str, args: Value| engine.call(tool, args).unwrap();
+        call("board.set_setting", json!({"key": "agent_host", "value": "ssh:devbox"}));
+        call(
+            "board.set_setting",
+            json!({"key": "agent_program:claude-code", "value": "/usr/bin/false"}),
+        );
+        call(
+            "board.set_deliverable",
+            json!({"project": p, "deliverable": {"title": "Auth", "slug": "auth"}}),
+        );
+        let add = |title: &str, kind: Option<&str>| {
+            call(
+                "board.add_node",
+                json!({"project": p, "goal": "auth", "title": title, "kind": kind}),
+            )["node"]["id"]
+                .as_i64()
+                .unwrap()
+        };
+        let plan = add("Plan", Some("plan"));
+        add("Schema", None);
+        add("Login", None);
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(CardId(plan))?.unwrap();
+                card.node = NodeStatus::Done;
+                tx.save_card(&card)
+            })
+            .unwrap();
+
+        // Two ready nodes, one folder there: one is started, and the next beat starts none.
+        assert_eq!(engine.dispatch().unwrap().len(), 1);
+        assert_eq!(engine.dispatch().unwrap().len(), 0);
+        assert_eq!(elsewhere.started.lock().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&here);
+    }
+
+    #[test]
     fn the_node_follows_its_run_when_it_is_lost_or_ends() {
         let engine = Engine::new(
             Store::in_memory().unwrap(),

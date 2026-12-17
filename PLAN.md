@@ -3638,7 +3638,9 @@ owner to see them.)*
       build installed, the engine's socket tunnelled for its tools, `vyne agent-host` run over
       `ssh`; the row keeps the host. Each beat looks at those runs over `ssh` (exit, host alive);
       reconciles between beats do not. Accepting a remote node is refused, as its work is not
-      in a node branch here. Not done, as follow-ups: the host's own socket through a tunnel
+      in a node branch here. One worker at a time per host and project, as they share the
+      project's folder there. `M-x board-agents-run-on` sets the host and the folder (the
+      settings had only the old window's Settings screen). Not done, as follow-ups: the host's own socket through a tunnel
       (peek, tail and opening the agent's terminal from here), a worktree per node there and
       bringing its branch back into `task/<goal>`, and the master on another machine. Tested
       with a stand-in for `ssh` and with the scripts run in a local shell; never against a
@@ -3646,7 +3648,9 @@ owner to see them.)*
 - [ ] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S)
 
 **Done when:** the kanban is gone, the docs describe the master and the swarm, and the owner has
-decided whether the board is turned on.
+decided whether the board is turned on. *2026-12-17: built; waiting for the owner's word on
+the default features (with the board built in, the board and start examples and the board's
+tests pass), on `Stage`, and on bringing remote work back into a goal's branch.*
 
 ### M23 — Remote files over SSH
 

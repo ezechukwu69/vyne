@@ -179,8 +179,9 @@ need you`. `C-c b t` is shown beside it.
 
 ## Agents on other machines
 
-A node's worker can run on another machine, over ssh. Set the setting *Agents run on* to
-that host, or give a goal or a node a host of its own. Then:
+A node's worker can run on another machine, over ssh. `M-x board-agents-run-on` asks for the
+host (such as `ssh:devbox`, or `local` for this machine) and the folder there that holds your
+projects. Then:
 
 - The project is cloned there, into the *Agents run on* folder, by its folder name.
 - This build of Vyne is installed there.
@@ -192,6 +193,7 @@ The limits for now:
 - A worker there works in the project folder, not in a worktree of its own. Accepting its
   node is refused: bring its work into the goal's branch by hand.
 - You cannot peek at its screen, or open it, from here yet.
+- One worker at a time works in a project's folder there; the other ready nodes wait.
 - Vyne checks it every 10 seconds over ssh.
 
 ## Settings
@@ -200,8 +202,8 @@ The limits for now:
 |---------|------------|
 | Master agent | The master a new goal's form starts with |
 | Who accepts nodes | You, by default. The master's verdict is shown as a recommendation |
-| Agents run on | The host (and folder) where workers run, instead of this machine |
+| Agents run on | The host (and folder) where workers run, instead of this machine: `M-x board-agents-run-on` |
 | Notifications | On or off: `M-x board-notifications` |
 
-Only notifications has a command for now. The others were set on the old window's Settings
-screen, and have no screen in the editor yet.
+Master agent and Who accepts nodes have no command yet: they were set on the old window's
+Settings screen, which is gone.

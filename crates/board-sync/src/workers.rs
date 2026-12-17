@@ -383,6 +383,14 @@ impl Engine {
                 .filter(|run| run.role != MASTER)
                 .count() as u64;
             let mut room = max_agents(&read)?.saturating_sub(busy);
+            // On another machine every worker of a project works in its one folder there, so
+            // one at a time per host and project.
+            let mut elsewhere: Vec<(String, ProjectId)> = Vec::new();
+            for run in read.live_runs()? {
+                if let (Some(host), Some(card)) = (run.host, read.card(run.node)?) {
+                    elsewhere.push((host, card.project));
+                }
+            }
             let mut starts = Vec::new();
             let plans: Vec<Card> = read
                 .cards(None)?
@@ -417,6 +425,11 @@ impl Engine {
                     {
                         continue;
                     }
+                    let host = context.host_of(tx, card)?;
+                    let place = (host.clone(), card.project.clone());
+                    if !host.is_empty() && elsewhere.contains(&place) {
+                        continue;
+                    }
                     let (agent, model) = chosen(tx, card)?;
                     // An agent the board cannot start is left to take it with next_work.
                     let Some(program) = program(tx, &agent)? else {
@@ -429,8 +442,11 @@ impl Engine {
                         agent,
                         model,
                         program,
-                        host: context.host_of(tx, card)?,
+                        host,
                     });
+                    if !place.0.is_empty() {
+                        elsewhere.push(place);
+                    }
                     room -= 1;
                 }
             }

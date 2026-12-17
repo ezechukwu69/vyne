@@ -1280,6 +1280,36 @@
                     (string-append "Board notifications are " (string-downcase chosen)))]
       [else (prompt! cx "Board notifications: " "board-notifications" (list "On" "Off"))])))
 
+;; The machine the goals' workers run on (M57), and the folder there that holds the projects:
+;; the board's agent_host and agent_root settings. A node's or a goal's own host wins.
+(define %board-run-on #f)
+
+(%board-command "board-agents-run-on" "board"
+  "Choose the machine the goals' workers run on, such as ssh:devbox, or local for this one, and the folder there that holds the projects (empty for the home folder)."
+  "M-x b o a r d - a g e n t s - r u n - o n RET"
+  (lambda (cx)
+    (if %board?
+        (prompt-text! cx "Agents run on (a host such as ssh:devbox, or local): " "%board-run-on-host" "")
+        (message! cx "The Board is off in this build"))))
+
+(%board-command "%board-run-on-host" "board" "Keep the host typed and ask for the folder there." "M-x b o a r d - r u n - o n - h o s t RET"
+  (lambda (cx)
+    (define host (prompt-answer cx))
+    (when host
+      (set! %board-run-on (trim host))
+      (prompt-text! cx "Folder there (empty for the home folder): " "%board-run-on-root" ""))))
+
+(%board-command "%board-run-on-root" "board" "Set where the goals' workers run." "M-x b o a r d - r u n - o n - r o o t RET"
+  (lambda (cx)
+    (define root (prompt-answer cx))
+    (when (and %board-run-on root)
+      (define host (if (equal? %board-run-on "local") "" %board-run-on))
+      (%board-act! cx "board.set_setting" (hash "key" "agent_root" "value" (trim root)) "")
+      (%board-act! cx "board.set_setting" (hash "key" "agent_host" "value" host)
+                   (if (equal? host "") "Agents run on this machine"
+                       (string-append "Agents run on " host)))
+      (set! %board-run-on #f))))
+
 (when %board?
   (bind-key "C-c b t" "board-goals")
   (bind-key "C-c b n" "board-new-goal")
