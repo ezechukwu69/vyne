@@ -22,6 +22,7 @@ mod host;
 mod http;
 mod interactive;
 mod killing;
+mod local_history;
 mod menus;
 mod modes;
 mod notes;

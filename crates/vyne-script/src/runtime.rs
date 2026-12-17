@@ -65,6 +65,7 @@ const SOURCES: [(&str, &str); 43] = [
     ("formatting.scm", include_str!("formatting.scm")),
     ("spelling.scm", include_str!("spelling.scm")),
     ("notes.scm", include_str!("notes.scm")),
+    ("local-history.scm", include_str!("local-history.scm")),
     ("agenda.scm", include_str!("agenda.scm")),
     ("rectangles.scm", include_str!("rectangles.scm")),
     ("registers.scm", include_str!("registers.scm")),

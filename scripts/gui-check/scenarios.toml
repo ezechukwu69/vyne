@@ -1088,3 +1088,18 @@ about = "TUI: C-x p p, the project chosen and dired run in it: the project's own
 fixture = "project-known"
 size = "36x112"
 keys = "wait:1500 C-x p p wait:600 RET wait:600 type(dired) RET wait:1200"
+
+[[scenario]]
+name = "local-history"
+about = "C-x v H: the copies kept at each save of a file, newest first, with the second older one chosen"
+fixture = "local-history"
+keys = "wait:2500 ctrl-x v H wait-for:copies,+newest+first wait:400 n n wait:400"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-local-history"
+kind = "tui"
+about = "TUI: the copies local history kept of a file, newest first, with the second older one chosen"
+fixture = "local-history"
+size = "24x100"
+keys = "wait:2500 C-x v H wait:800 n n wait:400"

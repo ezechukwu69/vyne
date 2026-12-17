@@ -103,6 +103,19 @@ def project(base):
     return {"file": d / "src" / "main.rs", "cwd": d}
 
 
+def local_history(base):
+    """A file saved four times before, with its copies kept at fixed times: the timeline lists them."""
+    fx = project(base)
+    lines = MAIN_RS.splitlines(keepends=True)
+    cuts = [max(1, len(lines) * k // 5) for k in (2, 3, 4)] + [len(lines)]
+    stamps = [1795176000000 + 3600000 * 5 * n for n in range(4)]
+    init = ""
+    for cut, stamp in zip(cuts, stamps):
+        init += f"(local-history-record! {json.dumps(os.path.realpath(fx['file']))} {json.dumps(''.join(lines[:cut]))} 50 1048576 {stamp})\n"
+    fx["init"] = init
+    return fx
+
+
 def status_hidden(base):
     fx = project(base)
     fx["init"] = "(set-setting! 'status-line #f)\n"
@@ -696,7 +709,7 @@ FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "l
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history}
 
 
 def make(name, base):

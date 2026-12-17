@@ -18,6 +18,7 @@ mod host;
 mod http;
 mod loading;
 pub mod monitor;
+mod local_history;
 mod notes;
 mod outside;
 mod packages;

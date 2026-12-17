@@ -37,6 +37,7 @@
 - [Debugging](debugging.md)
 - [Going to a line](goto-line.md)
 - [Writing to another file](write-file.md)
+- [Local history](local-history.md)
 - [Directories](dired.md)
 - [The explorer](explorer.md)
 - [Files on other machines](remote.md)

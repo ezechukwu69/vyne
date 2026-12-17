@@ -1,0 +1,24 @@
+‹ main.rs ×   *local-history: /privat… ×
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *local-history: /private/tmp/vgc/tui-local-history-tui/vyne/src/main.rs* (Local histo…     6:0
+  /private/tmp/vgc/tui-local-history-tui/vyne/src/main.rs
+  4 copies, newest first
+
+    2026-11-21 03:00  455 B  +112 B
+    2026-11-20 22:00  343 B  +118 B
+  ▸ 2026-11-20 17:00  225 B  +83 B
+    2026-11-20 12:00  142 B  first copy
+
+
+
+
+
+
+
+
+
+
+
+
+
+  n  next         p  previous     RET  show       d  diff with b  r  restore      q  leave
