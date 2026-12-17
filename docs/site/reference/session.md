@@ -13,7 +13,8 @@ The Board's docked panels have been removed with the old Board: panel is "board"
 Example:
 
 ```scheme
-(board-dock! cx "needs-you")
+(with-handler (lambda (removed) (message! cx (to-string removed)))
+  (board-dock! cx "needs-you"))
 ```
 
 ## `board-open!`

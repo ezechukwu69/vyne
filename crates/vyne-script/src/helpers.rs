@@ -1125,7 +1125,7 @@ helpers! {
         "(board-open! cx \"\")";
     Context::dock_board => "board-dock!", "session", "cx panel",
         "The Board's docked panels have been removed with the old Board: panel is \"board\", \"needs-you\", \"knowledge\", \"deliverables\" or \"settings\", and the call fails saying the board comes back as buffers in the editor.",
-        "(board-dock! cx \"needs-you\")";
+        "(with-handler (lambda (removed) (message! cx (to-string removed)))\n  (board-dock! cx \"needs-you\"))";
     Context::disconnect => "disconnect!", "session", "cx",
         "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on. Where it would quit with files unsaved, the user is asked first; saves under way are waited for.",
         "(disconnect! cx)";
