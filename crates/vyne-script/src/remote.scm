@@ -235,7 +235,3 @@
 (%remote-key! "remote-hosts-connect" "connect" "Keep the host of the form and connect to it, from the remote hosts panel." "C-c C-c")
 (%remote-key! "remote-hosts-remove" "remove" "Remove the host of the form from the remote hosts panel." "C-c C-d")
 (%remote-key! "remote-hosts-close" "leave" "Close the remote hosts panel; what is saved stays." "C-g")
-
-(define-key-row! %remote-surface
-  (list (list "TAB" "next") (list "RET" "press") (list "C-c C-s" "save") (list "C-c C-c" "save and connect")
-        (list "C-c C-d" "remove") (list "C-g" "close")))
