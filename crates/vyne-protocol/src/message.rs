@@ -1183,6 +1183,10 @@ pub struct Line {
     /// that follows them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub folded: u64,
+    /// For a further row of a wrapped line: how many columns of blanks it starts with,
+    /// which are no part of its text. Its tab stops count from there.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub indent: u64,
 }
 
 /// A place in a buffer.

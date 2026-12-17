@@ -263,6 +263,7 @@ fn text_window(
                 hidden: &hidden,
                 tab: editor.tab_width(window),
                 spans: spans.as_ref(),
+                keep: editor.wrap_keeps(window),
             };
             let top = rows.start(editor.top_of(window)?);
             let most = window.rows + usize::from(offset > 0);
@@ -527,7 +528,8 @@ fn text_window(
         face: one.face.map(str::to_owned),
     })
     .collect();
-    let signs = signs(editor, window.buffer, text, first..first + lines.len());
+    let mut signs = signs(editor, window.buffer, text, first..first + lines.len());
+    fold_signs(editor, window, &mut signs, first..last);
     let changes = changes(editor, window.buffer, text, first..first + lines.len());
     let notes = notes(editor, session, window, &whole);
 
@@ -904,6 +906,31 @@ fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) ->
     signs.sort_by_key(|sign| sign.line);
     signs
 }
+
+/// The marks of lines that start something that may be folded, on those of these lines
+/// that have no other sign: `▾` where it is open and `▸` where the window has it folded.
+fn fold_signs(editor: &Editor, window: &Window, signs: &mut Vec<Sign>, lines: Range<usize>) {
+    if !editor.marks_folds(window.buffer) {
+        return;
+    }
+    let hidden = editor.hidden(window);
+    for &(under, _) in editor.foldable(window.buffer).iter() {
+        let taken = signs.iter().any(|sign| sign.line == under as u64);
+        if !lines.contains(&under) || hidden.holding(under).is_some() || taken {
+            continue;
+        }
+        let folded = hidden.holding(under + 1).is_some();
+        signs.push(Sign {
+            line: under as u64,
+            text: if folded { "▸" } else { "▾" }.to_owned(),
+            face: FOLD_MARKER_FACE.to_owned(),
+        });
+    }
+    signs.sort_by_key(|sign| sign.line);
+}
+
+/// The face of the marks of folds, which a click on is a toggle of the fold.
+pub const FOLD_MARKER_FACE: &str = "fold-marker";
 
 /// How each of these lines differs from the file's last commit, where it does.
 fn changes(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) -> Vec<LineChange> {
@@ -1650,6 +1677,7 @@ fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
         cut: end < range.end,
         continues: false,
         folded: 0,
+        indent: 0,
     }
 }
 
@@ -1757,6 +1785,7 @@ fn wrapped(
         let starts = rows.of(line);
         let after = line + 1;
         let after = rows.hidden.holding(after).map_or(after, |held| held.end);
+        let lead = rows.lead(line) as u64;
         let folded = (after - line - 1) as u64;
         // A line too long to be parted is shown as it is where none are wrapped, as
         // every line of a window that only folds is.
@@ -1776,6 +1805,7 @@ fn wrapped(
                     cut: false,
                     continues: index > 0,
                     folded: if index + 1 == starts.len() { folded } else { 0 },
+                    indent: if index > 0 { lead } else { 0 },
                 });
             shown.extend(found);
         }

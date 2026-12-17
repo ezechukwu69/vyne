@@ -342,6 +342,41 @@ pub fn fold_lines(text: &Text, parts: &[Range<usize>]) -> Vec<(usize, usize)> {
     folds.into_iter().collect()
 }
 
+/// The lines that may be folded by their indentation, for text without a grammar: for
+/// each line followed by more indented ones, in order, that line and the last of them.
+/// Blank lines belong to what they are between, and not to the end of it.
+// shortcut: a tab counts as eight columns of indentation, whatever the buffer's
+// tab-width; carry that in if mixed indentation is seen to fold wrongly.
+pub fn indent_folds(text: &Text) -> Vec<(usize, usize)> {
+    let mut folds = Vec::new();
+    // The lines still open, by their indentation, and the last line with text seen.
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut last_text = 0;
+    for line in 0..text.line_count() {
+        let held = text.slice(text.line_range(line)).unwrap_or_default();
+        let held = held.to_string();
+        if held.trim().is_empty() {
+            continue;
+        }
+        let indent = crate::wrap::columns(&held[..held.len() - held.trim_start().len()]);
+        while let Some(&(under, _)) = open.last().filter(|&&(_, deep)| deep >= indent) {
+            open.pop();
+            if last_text > under {
+                folds.push((under, last_text));
+            }
+        }
+        open.push((line, indent));
+        last_text = line;
+    }
+    for (under, _) in open.into_iter().rev() {
+        if last_text > under {
+            folds.push((under, last_text));
+        }
+    }
+    folds.sort_unstable();
+    folds
+}
+
 /// Whether a line starts by closing what an earlier one opened.
 fn closes(line: &str) -> bool {
     let line = line.trim_start();
@@ -539,5 +574,13 @@ mod tests {
         assert!(parsing.settle(&buffer, scheme, two, id).is_some());
         assert!(job.dropped.load(Ordering::Relaxed));
         assert!(parsing.tree().is_none());
+    }
+
+    #[test]
+    fn lines_fold_under_the_one_they_are_indented_beyond() {
+        let text = Text::from("a:\n  b:\n    c\n\n    d\n  e\nf\n  g\n\n");
+        // Blank lines at the end of a part are left out of it.
+        assert_eq!(indent_folds(&text), [(0, 5), (1, 4), (6, 7)]);
+        assert_eq!(indent_folds(&Text::from("a\nb")), []);
     }
 }

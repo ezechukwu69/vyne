@@ -84,6 +84,9 @@ pub enum Event {
     Focus(u64),
     /// What is offered beside a line of this window was clicked.
     Lens { window: u64, line: u64 },
+    /// The mark of a fold in the margin of this window was clicked: the cursor goes to
+    /// the line and the fold there is opened or closed.
+    Fold { window: u64, line: u64 },
     /// A place in the text of this window was clicked: the cursor goes there, or with
     /// `add` the place has one more, or loses the one on it. The line counts from
     /// zero, the column is in bytes of the buffer's line.
@@ -337,6 +340,18 @@ impl Frontend {
                 }
             }
             Event::Lens { window, line } => self.send(Request::Lens { window, line }),
+            Event::Fold { window, line } => {
+                self.moused = None;
+                self.send(Request::Click {
+                    window,
+                    line,
+                    column: 0,
+                    add: false,
+                });
+                self.send(Request::Command {
+                    name: "toggle-fold".to_owned(),
+                });
+            }
             Event::Click {
                 window,
                 line,

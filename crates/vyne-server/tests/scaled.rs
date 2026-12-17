@@ -232,3 +232,73 @@ fn a_family_is_wrapped_by_the_widths_the_client_measured() {
     scaled.hear("at most 64 fonts are measured, each by 95 widths of at most 1000");
     server.stop().unwrap();
 }
+
+/// The rows after a wrapped line's first are sent with the indentation of the line,
+/// unless the setting is off.
+#[test]
+fn wrapped_rows_keep_the_indent_of_their_line() {
+    let d = Directory::new();
+    let path = d.path("k.txt");
+    fs::write(&path, "  - alpha beta gamma delta epsilon\nplain words go on and on and on").unwrap();
+    for (keep, indent) in [(true, 4), (false, 0)] {
+        let server = common::isolated(Options {
+            scheme: Some(format!(
+                "(set-setting! 'wrap #t) (set-setting! 'wrap-keeps-indent {})",
+                if keep { "#t" } else { "#f" }
+            )),
+            ..Options::default()
+        })
+        .unwrap();
+        let mut client = client(&server, false);
+        client.send(Request::Resize { rows: 12 });
+        client.show(&path);
+        let window = client.window().id;
+        client.send(Request::Columns {
+            window,
+            columns: 20,
+            margin: 0,
+        });
+        client.until(|client| client.window().lines.len() > 3);
+        let lines = client.window().lines.clone();
+        assert_eq!(lines[0].indent, 0);
+        assert!(lines[1].continues && lines[1].indent == indent, "{keep}: {lines:?}");
+        // A line without a marker or indentation has nothing to keep.
+        let plain = lines.iter().find(|line| line.text.starts_with("plain")).unwrap();
+        assert_eq!(plain.indent, 0);
+        server.stop().unwrap();
+    }
+}
+
+/// Where there is no grammar the lines indented under another fold, and the margin marks
+/// them when the setting says so.
+#[test]
+fn indented_lines_fold_and_the_margin_marks_the_folds() {
+    let d = Directory::new();
+    let path = d.path("f.txt");
+    fs::write(&path, "top:\n  a\n  b\nnext\n  c\n").unwrap();
+    let server = common::isolated(Options {
+        scheme: Some("(set-setting! 'fold-markers #t)".to_owned()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = client(&server, false);
+    client.send(Request::Resize { rows: 12 });
+    client.show(&path);
+    let marks = |client: &TestClient| -> Vec<(u64, String)> {
+        let signs = &client.window().signs;
+        signs.iter().map(|sign| (sign.line, sign.text.clone())).collect()
+    };
+    client.until(|client| client.window().lines.len() == 6);
+    assert_eq!(marks(&client), [(0, "▾".to_owned()), (3, "▾".to_owned())]);
+    let window = client.window().id;
+    // What a click on the mark sends.
+    client.send(Request::Click { window, line: 0, column: 0, add: false });
+    client.send(Request::Command { name: "toggle-fold".to_owned() });
+    client.until(|client| client.window().lines[0].folded == 2);
+    assert_eq!(marks(&client), [(0, "▸".to_owned()), (3, "▾".to_owned())]);
+    client.run("C-c @ C-M-h");
+    client.until(|client| client.window().lines.len() == 3);
+    client.run("C-c @ C-M-s");
+    client.until(|client| client.window().lines.len() == 6);
+    server.stop().unwrap();
+}

@@ -285,7 +285,7 @@ are.
 | `select-inner-class` | `M-s i k` | Select what is within the class at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-comment` | `M-s i ;` | Select what is within the comment at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-function` | `M-s i f` | Select what is within the function at the cursor, or else the next. Again selects the one around that. |
-| `toggle-fold` | `C-c @ C-c`, `z a` | Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are. |
+| `toggle-fold` | `C-c @ C-c`, `z a` | Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts. |
 | `unfold-all` | `C-c @ C-M-s`, `z R` | Show every line the window has folded away of the buffer. |
 
 ## Arguments

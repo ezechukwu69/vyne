@@ -130,6 +130,9 @@ helpers! {
     Context::syntax_folds => "syntax-folds", "syntax", "cx",
         "Return the parts of the buffer that may be folded away, in order, each a list of the line it starts on and the last line to fold under that one, or #f if the buffer has no syntax. Lines count from zero.",
         "(syntax-folds cx)";
+    Context::indent_folds => "indent-folds", "syntax", "cx",
+        "Return the parts of the buffer that may be folded away by their indentation, in order, each a list of a line followed by more indented ones and the last of those: what folding does in a buffer with no grammar. Lines count from zero.",
+        "(indent-folds cx)";
     Context::folds => "folds", "display", "cx",
         "Return what the window folds away of the buffer, in order, each a list of a line and the last of the lines folded under it. Lines count from zero.",
         "(folds cx)";
@@ -1046,8 +1049,11 @@ helpers! {
         "Return the start and end of the smallest element, from its opening tag such as <p> to its closing one, that holds a position, or with inner true what is between the tags; #f if none does. A tag never closed is passed over.",
         "(enclosing-tag cx 0 #t)";
     Context::wrapped_rows => "wrapped-rows", "buffers", "cx line columns tab",
-        "Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them.",
+        "Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them. Rows after the first start where the line's indentation does, when wrap-keeps-indent is on.",
         "(wrapped-rows cx 0 80 8)";
+    Context::wrapped_lead => "wrapped-lead", "buffers", "cx line columns tab",
+        "Return how many columns the rows of a line after its first start in, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart: the width of its indentation and its list marker or comment leader, at most half of the columns, or 0 if wrap-keeps-indent is off.",
+        "(wrapped-lead cx 0 80 8)";
     Context::search_regexp_backward => "search-regexp-backward", "searching", "cx id pattern before",
         "As search-regexp, for the last stretch that begins before a position.",
         "(search-regexp-backward cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" (buffer-size cx))";

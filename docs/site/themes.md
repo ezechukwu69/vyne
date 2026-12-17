@@ -391,6 +391,11 @@ sideways. With wrapping, it goes on to further rows instead:
   numbered at its first row.
 - `C-v`, `M-v`, `C-l`, the wheel and `scroll-margin` count rows.
 - `C-n`, `C-p` and a repeated count such as `C-u 5 C-n` move by whole lines, not rows.
+- The rows after the first start where the line's text does: after its indentation, and
+  after the marker of a list item (`- `, `* `, `+ `, `1. `, `1) `) or the comment string of
+  the mode (`// `), so that the text stays in a column. At most half the window's width is
+  kept, and `(set-setting! 'wrap-keeps-indent #f)` turns it off, everywhere or by mode or
+  buffer.
 - A line over 100,000 bytes is not wrapped.
 - The command-line client does not wrap. Characters drawn wider than expected, such as
   some symbols, can make a row run past the edge until the cursor is on them.
@@ -481,6 +486,7 @@ such as text for a number, stops the file as any error does.
 | `show-whitespace`, `indent-guides` | `#f`, `0` | [Blanks and indentation](#blanks-and-indentation) |
 | `scroll-margin` | `0` | [Lines kept around the cursor](#scrolling) |
 | `wrap` | `#f` | Whether [long lines](#long-lines) go on to further rows |
+| `wrap-keeps-indent` | `#t` | Whether those rows [start at the line's indentation](#long-lines) |
 | `window-padding` | `4` | In pixels |
 | `margin-width` | `2` | [Columns for signs](#the-margin), left of the line numbers |
 | `title-bar`, `window-opacity`, `window-blur` | `#t`, `100`, `#f` | [How the window looks](gui.md#how-the-window-looks) |

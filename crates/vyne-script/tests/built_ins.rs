@@ -332,6 +332,8 @@ fn run_example(command: &Command) {
             "This buffer is not a theme file",
             // The examples run in a buffer without a grammar or a way to write comments.
             "This buffer has no syntax",
+            // An empty buffer has no lines indented under another.
+            "Nothing to fold here",
             "Nothing to take back",
             "This buffer has no comment syntax",
             // The buffer the examples run in is in no project.

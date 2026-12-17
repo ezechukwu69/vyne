@@ -567,18 +567,19 @@
 
 ;; Calls act with the parts that may be folded away: those of the syntax or, in a
 ;; buffer without it, those a language server names, which the command is run again
-;; with.
+;; with, or failing both the lines that are indented under another.
 (define (%with-folds cx command act)
   (define parts (syntax-folds cx))
   (define data (command-data cx))
   (cond
-    [parts (act parts)]
+    [(and parts (pair? parts)) (act parts)]
     [(not (null? data)) (act (%lines-of cx (cdr data)))]
-    [(language-server-buffer? cx) (ask-language-server! cx "folds" command)]
-    [else (message! cx "This buffer has no syntax")]))
+    [(and (not parts) (language-server-buffer? cx))
+     (ask-language-server! cx "folds" command)]
+    [else (act (indent-folds cx))]))
 
 (define-command "toggle-fold" "syntax"
-  "Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are."
+  "Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts."
   "C-c @ C-c"
   (lambda (cx)
     (define line (line-at cx (%syntax-head cx)))

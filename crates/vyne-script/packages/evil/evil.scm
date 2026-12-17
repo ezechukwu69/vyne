@@ -705,6 +705,8 @@
       (and (buffer-setting cx 'wrap) (window-width cx (current-window cx))))
     (define tab (or (buffer-setting cx 'tab-width) 8))
     (define (rows line) (wrapped-rows cx line columns tab))
+    ;; The blanks a row after the first keeps before its text.
+    (define (lead line index) (if (> index 0) (wrapped-lead cx line columns tab) 0))
     (define (along from to found)
       (if (< from to) (along (next-grapheme cx from) to (+ found 1)) found))
     (cond
@@ -714,6 +716,7 @@
        (define here (rows line))
        (define index (- (length (filter (lambda (start) (<= start point)) here)) 1))
        (define offset (along (list-ref here index) point 0))
+       (define from (lead line index))
        (let walk ([left count] [line line] [here here] [index index])
          (define further (+ index step))
          (define other (+ line step))
@@ -731,7 +734,9 @@
                   (previous-grapheme cx (list-ref here (+ index 1)))
                   (line-end cx line)))
             (list (min end
-                       (%evil-times offset (lambda (at) (min end (next-grapheme cx at))) start))
+                       (%evil-times (max 0 (- (+ offset from) (lead line index)))
+                                    (lambda (at) (min end (next-grapheme cx at)))
+                                    start))
                   'exclusive)]))])))
 
 (%evil-motion "evil-next-row" "Move down a row of a wrapped line." "g j" (%evil-row-motion 1))

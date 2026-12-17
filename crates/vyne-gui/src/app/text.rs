@@ -90,6 +90,8 @@ struct Drawn {
     row: Row,
     number: ShapedLine,
     sign: Option<ShapedLine>,
+    /// Whether the sign is the mark of a fold, which a click toggles.
+    fold: bool,
     /// The mark that stands at the edge where a note after the line's text is cut.
     ellipsis: Option<ShapedLine>,
     /// Where the mark of a change is drawn, and its colour.
@@ -394,6 +396,9 @@ impl TextArea {
                     let runs = [text_run(sign.text.len(), &font, look)];
                     shape(window, sign.text.clone().into(), &runs)
                 });
+                let fold = area
+                    .sign(&row)
+                    .is_some_and(|sign| sign.face == vyne_client::layout::FOLD_MARKER);
                 let ellipsis = row.trailing().map(|_| {
                     let face = row.marks.last().map_or("subtle", |mark| mark.face.as_str());
                     let look = Look {
@@ -426,6 +431,7 @@ impl TextArea {
                     row,
                     number,
                     sign,
+                    fold,
                     ellipsis,
                     change,
                     text,
@@ -750,6 +756,22 @@ impl Element for TextArea {
                     if let Some(sign) = &drawn.sign {
                         let beside = point(bounds.left() + prepared.margin, low);
                         paint_line(sign, beside, base, window, cx);
+                        if drawn.fold && live {
+                            let hit = Bounds::new(beside, size(cell * 2., height));
+                            let (editor, id, line) = (self.0.clone(), self.1, drawn.row.number);
+                            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                                let left = event.button == MouseButton::Left;
+                                if phase == DispatchPhase::Bubble
+                                    && left
+                                    && hit.contains(&event.position)
+                                {
+                                    editor.update(cx, |editor, cx| {
+                                        editor.happened(Event::Fold { window: id, line }, cx);
+                                    });
+                                    cx.stop_propagation();
+                                }
+                            });
+                        }
                     }
                     if let Some((bar, colour)) = drawn.change {
                         // Between the numbers and the text.

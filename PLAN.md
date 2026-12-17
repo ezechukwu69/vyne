@@ -4495,8 +4495,9 @@ terminal.
 - [x] Repeat maps: after a command in one, its next keys work alone, such as `o` after
       `C-x o`, for moving between and resizing windows and undo; maps defined in Scheme
       (from `repeat-mode`) (S–M) (done 2026-12-17, see [Repeat maps](docs/site/repeat-maps.md); the hint is the echo area's, shown with the keys the map takes)
-- [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
+- [x] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
+      (done 2026-12-17, see [Long lines](docs/site/themes.md#long-lines))
 - [x] Editable reference lists: edit the language server's references in their list and
       apply them to the files, as project search results do (from Emacs 31's xref) (M) (done 2026-12-17, see
       [Editing references](docs/site/project-search.md#editing-references))
@@ -4529,8 +4530,9 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 - [x] Diagnostics of the whole project from language servers, into the diagnostics list
       (Neovim `workspace_diagnostics`) (M) (done 2026-12-17, see
       [Everything wrong](docs/site/formatting.md#everything-wrong))
-- [ ] Fold markers in the gutter, the count of hidden lines, and folding by indentation
-      where there is no grammar (Emacs 31 hideshow) (M)
+- [x] Fold markers in the gutter, the count of hidden lines, and folding by indentation
+      where there is no grammar (Emacs 31 hideshow) (M) (done 2026-12-17, see
+      [Folding](docs/site/syntax.md#folding); markers are off unless `fold-markers` is set)
 - [x] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
       (done 2026-12-17, see [Other uses of a name](docs/site/language-servers.md#other-uses-of-a-name))
 - [x] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)

@@ -12,6 +12,9 @@ use crate::text::Text;
 /// Whether long lines go on to further rows.
 pub const WRAP_SETTING: &str = "wrap";
 
+/// Whether the rows after a wrapped line's first start at its indentation.
+pub const WRAP_KEEPS_INDENT_SETTING: &str = "wrap-keeps-indent";
+
 /// Lines of more bytes than this take one row, as working out where to part them
 /// would be felt in every key.
 pub const WRAPPED_BYTES: usize = 100_000;
@@ -63,19 +66,62 @@ pub(crate) fn columns_with(text: &str, tab: usize) -> usize {
 /// columns. A row ends after its last space or tab, or where it is full if it has
 /// none. One space may hang past the end.
 pub fn breaks(line: &str, columns: usize, tab: usize) -> Vec<usize> {
-    parted(line, columns.max(1), tab, |_, _, cells| cells)
+    parted(line, columns.max(1), tab, 0, 1, |_, _, cells| cells)
 }
 
 /// [`breaks`] of a line parts of which are drawn larger than the others, in rows of
 /// so many columns of the base size.
 pub fn breaks_spanned(line: &str, columns: usize, tab: usize, spans: &[Span]) -> Vec<usize> {
+    breaks_indented(line, columns, tab, spans, 0)
+}
+
+/// [`breaks_spanned`] with every row after the first starting `lead` columns in, where
+/// clients draw blanks.
+pub fn breaks_indented(
+    line: &str,
+    columns: usize,
+    tab: usize,
+    spans: &[Span],
+    lead: usize,
+) -> Vec<usize> {
     if spans.is_empty() {
-        return breaks(line, columns, tab);
+        return parted(line, columns.max(1), tab, lead, 1, |_, _, cells| cells);
     }
     let budget = columns.max(1).saturating_mul(100);
-    parted(line, budget, tab, |at, first, cells| {
+    parted(line, budget, tab, lead, 100, |at, first, cells| {
         advance(spans, at, first, cells)
     })
+}
+
+/// How many columns the rows after a line's first start in, to keep its indentation: its
+/// blanks, then a comment leader (`comment` is the buffer's `comment-string`) and a list
+/// marker with the blanks after them. At most half of `columns`; none if the line is
+/// nothing but that.
+pub fn prefix(line: &str, tab: usize, comment: &str, columns: usize) -> usize {
+    let mut rest = line.trim_start_matches([' ', '\t']);
+    let leader = comment.trim();
+    if !leader.is_empty() {
+        if let Some(after) = rest.strip_prefix(leader) {
+            rest = after.trim_start_matches(' ');
+        }
+    }
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match rest.as_bytes() {
+        [b'-' | b'*' | b'+', b' ', ..] => 1,
+        _ if (1..=9).contains(&digits)
+            && matches!(rest.as_bytes().get(digits), Some(b'.' | b')'))
+            && rest.as_bytes().get(digits + 1) == Some(&b' ') =>
+        {
+            digits + 1
+        }
+        _ => 0,
+    };
+    rest = rest[marker..].trim_start_matches(' ');
+    if rest.is_empty() {
+        return 0;
+    }
+    let kept = columns_with(&line[..line.len() - rest.len()], tab);
+    kept.min(columns / 2)
 }
 
 /// [`breaks`] by what each cluster costs of a row's budget, told its byte, its first
@@ -84,6 +130,8 @@ fn parted(
     line: &str,
     budget: usize,
     tab: usize,
+    lead: usize,
+    unit: usize,
     cost: impl Fn(usize, char, usize) -> usize,
 ) -> Vec<usize> {
     let mut found = Vec::new();
@@ -101,14 +149,14 @@ fn parted(
                 after_blank.take().filter(|&(byte, ..)| byte > start)
             {
                 start = byte;
-                column -= before;
-                used -= cost;
+                column = column - before + lead;
+                used = used - cost + lead * unit;
                 found.push(start);
             }
             // The word alone may be wider than a row.
             if over(column, used) && at > start {
                 start = at;
-                (column, used) = (0, 0);
+                (column, used) = (lead, lead * unit);
                 found.push(start);
             }
         }
@@ -352,9 +400,30 @@ pub struct Rows<'a> {
     // shortcut: a line not worked out is taken to be all of the base size, which only
     // movements of many windows' height at once reach.
     pub spans: Option<&'a Spans>,
+    /// For wrapped rows that keep the indentation of their line: the buffer's
+    /// `comment-string`.
+    pub keep: Option<&'a str>,
 }
 
 impl Rows<'_> {
+    /// How many columns the rows of a line after its first start in.
+    fn lead_of(&self, text: &str) -> usize {
+        let Some(comment) = self.keep.filter(|_| self.columns < usize::MAX) else {
+            return 0;
+        };
+        prefix(text, self.tab, comment, self.columns)
+    }
+
+    /// How many columns the rows of a line after its first start in.
+    pub fn lead(&self, line: usize) -> usize {
+        let range = self.text.line_range(line);
+        if range.len() > WRAPPED_BYTES {
+            return 0;
+        }
+        let text = self.text.slice(range).expect("a line of the text");
+        self.lead_of(&text)
+    }
+
     /// Where each row of a line begins.
     pub fn of(&self, line: usize) -> Vec<usize> {
         let range = self.text.line_range(line);
@@ -363,7 +432,8 @@ impl Rows<'_> {
             let text = self.text.slice(range.clone()).expect("a line of the text");
             let spans = self.spans.and_then(|spans| spans.get(&line));
             let spans = spans.map_or(&[][..], Vec::as_slice);
-            let found = breaks_spanned(&text, self.columns, self.tab, spans);
+            let lead = self.lead_of(&text);
+            let found = breaks_indented(&text, self.columns, self.tab, spans, lead);
             rows.extend(found.into_iter().map(|byte| range.start + byte));
         }
         rows
@@ -523,6 +593,31 @@ mod tests {
     }
 
     #[test]
+    fn rows_after_the_first_keep_the_indentation_and_the_marker() {
+        assert_eq!(prefix("    code", 8, "// ", 40), 4);
+        assert_eq!(prefix("  - item", 8, "// ", 40), 4);
+        assert_eq!(prefix("12. item", 8, "// ", 40), 4);
+        assert_eq!(prefix("  // - item", 8, "// ", 40), 7);
+        assert_eq!(prefix("*bold*", 8, "", 40), 0);
+        assert_eq!(prefix("    ", 8, "", 40), 0);
+        assert_eq!(prefix("- ", 8, "", 40), 0);
+        // Half the width at most.
+        assert_eq!(prefix("            deep", 8, "", 10), 5);
+        let line = "  - one two three four";
+        let kept = breaks_indented(line, 10, 8, &[], 4);
+        let mut starts = vec![0];
+        starts.extend(&kept);
+        let rows: Vec<&str> = starts
+            .iter()
+            .zip(kept.iter().copied().chain([line.len()]))
+            .map(|(&from, to)| &line[from..to])
+            .collect();
+        assert_eq!(rows, ["  - one ", "two ", "three ", "four"]);
+        // The rows after the first have room for six columns past the four.
+        assert!(rows[1..].iter().all(|row| 4 + row.len() <= 11));
+    }
+
+    #[test]
     fn folded_lines_take_no_rows() {
         let text = Text::from("a\nb\nc\nd\ne");
         let hidden = Hidden::new([1..3, 4..5]);
@@ -539,6 +634,7 @@ mod tests {
             hidden: &hidden,
             tab: TAB_WIDTH,
             spans: None,
+            keep: None,
         };
         assert_eq!(rows.forward(0, 9), (6, 1));
         assert_eq!(rows.back(6, 9), 0);
@@ -556,6 +652,7 @@ mod tests {
             hidden: &Hidden::default(),
             tab: TAB_WIDTH,
             spans: None,
+            keep: None,
         };
         assert_eq!(rows.of(0), [0, 3, 6]);
         assert_eq!(rows.start(5), 3);

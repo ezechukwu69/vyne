@@ -719,6 +719,33 @@ def long_lines(wrap):
     return make
 
 
+def wrap_indent(base):
+    """Indented text, list items and a comment, each longer than the window, with wrapping on."""
+    d = base / "wrapindent"
+    d.mkdir(parents=True)
+    path = d / "notes.txt"
+    words = "the rows after the first start where the text of the line does, under its indentation, not at the edge "
+    write(path, "Notes on wrapping\n"
+          f"    An indented paragraph: {words * 2}\n"
+          f"- A list item: {words * 2}\n"
+          f"  - A nested item: {words}\n"
+          f"12. A numbered item: {words * 2}\n"
+          f"// A comment: {words * 2}\n"
+          f"A plain line has nothing to keep: {words * 2}\n")
+    init = "(set-setting! 'wrap #t)\n(set-setting! 'comment-string \"// %s\")\n(set-setting! 'spell-check #f)\n"
+    return {"file": path, "cwd": d, "init": init}
+
+
+def folds(base):
+    """A file without a grammar whose lines are indented under others, with the fold markers on."""
+    d = base / "folds"
+    d.mkdir(parents=True)
+    path = d / "config.txt"
+    write(path, "server:\n  host: example.org\n  ports:\n    - 80\n    - 443\n  tls:\n    cert: a.pem\n"
+          "    key: a.key\ndatabase:\n  url: postgres://db\n  pool: 8\nlogging:\n  level: info\n  file: out.log\n")
+    return {"file": path, "cwd": d, "init": "(set-setting! 'fold-markers #t)\n(set-setting! 'spell-check #f)\n"}
+
+
 def names(base):
     """A file that uses one name in several places, and columns that line up."""
     d = base / "names"
@@ -730,7 +757,7 @@ def names(base):
     return {"file": path, "cwd": d}
 
 
-FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
+FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,

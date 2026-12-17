@@ -19,8 +19,8 @@ use vyne_core::{
     FillLayout, Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
     Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome,
     Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId,
-    WordMotion, WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in,
-    fold_lines, joined_pieces, line_found, matching_lines, occurrences, reindented, text_around,
+    WordMotion, WorkspaceAction, as_stored, breaks_indented, prefix, enclosing_pair, enclosing_tag, find_in,
+    fold_lines, indent_folds, joined_pieces, line_found, matching_lines, occurrences, reindented, text_around,
     word_around, word_motion,
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
@@ -731,6 +731,13 @@ impl Context {
         })
     }
 
+    pub(crate) fn indent_folds(self) -> Result<Vec<Vec<usize>>, String> {
+        self.with(|run| {
+            let folds = indent_folds(&run.call.snapshot.text);
+            Ok(folds.into_iter().map(|(under, last)| vec![under, last]).collect())
+        })
+    }
+
     pub(crate) fn folds(self) -> Result<Vec<Vec<usize>>, String> {
         self.with(|run| {
             let folds = run.call.folds.iter();
@@ -1096,10 +1103,35 @@ impl Context {
             if range.len() <= WRAPPED_BYTES {
                 let held = text.slice(range.clone()).unwrap_or_default();
                 let spans = run.call.spans.get(&line).map_or(&[][..], Vec::as_slice);
-                let after = breaks_spanned(&held, columns, tab.clamp(1, 16), spans);
+                let tab = tab.clamp(1, 16);
+                let lead = run.call.keep.as_deref().map_or(0, |comment| {
+                    prefix(&held, tab, comment, columns)
+                });
+                let after = breaks_indented(&held, columns, tab, spans, lead);
                 rows.extend(after.into_iter().map(|byte| range.start + byte));
             }
             Ok(rows)
+        })
+    }
+
+    pub(crate) fn wrapped_lead(
+        self,
+        line: isize,
+        columns: isize,
+        tab: isize,
+    ) -> Result<usize, String> {
+        let (line, columns, tab) = (unsigned(line)?, unsigned(columns)?, unsigned(tab)?);
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            if line > text.line_of(text.len()) {
+                return Err(format!("there is no line {line}"));
+            }
+            let range = text.line_range(line);
+            let held = text.slice(range.clone()).unwrap_or_default();
+            let kept = run.call.keep.as_deref().filter(|_| range.len() <= WRAPPED_BYTES);
+            Ok(kept.map_or(0, |comment| {
+                prefix(&held, tab.clamp(1, 16), comment, columns)
+            }))
         })
     }
 

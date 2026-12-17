@@ -405,6 +405,7 @@ mod tests {
                 cut: false,
                 continues: false,
                 folded: 0,
+                indent: 0,
             }],
             cursor: Position { line: 2, column: 3 },
             selections: Vec::new(),

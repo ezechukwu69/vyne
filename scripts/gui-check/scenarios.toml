@@ -1149,3 +1149,48 @@ fixture = "http-client"
 size = "36x140"
 keys = "wait:2500 C-c C-e type(dev) RET wait:600 M-n C-c C-c wait:2500 C-c C-r wait:600 TAB wait:800"
 ignore_rows = [[4, 6]]
+
+[[scenario]]
+name = "wrap-indent"
+about = "Wrapped rows start under their line's indentation, after a list marker or a comment leader; a plain line goes back to the edge"
+fixture = "wrap-indent"
+keys = "wait:2000"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-wrap-indent"
+kind = "tui"
+about = "TUI: the same, wrapped at the width of the screen"
+fixture = "wrap-indent"
+size = "30x80"
+keys = "wait:1500"
+
+[[scenario]]
+name = "fold-markers"
+about = "fold-markers on: a triangle pointing down in the margin of each line that starts something indented under it, in a file with no grammar"
+fixture = "folds"
+keys = "wait:2000"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "fold-markers-folded"
+about = "Two folds closed with C-c @ C-c: a triangle pointing right and how many lines each hides, in a muted face; the open fold keeps its down triangle"
+fixture = "folds"
+keys = "wait:2000 ctrl-c type(@) ctrl-c down ctrl-c type(@) ctrl-c wait:400"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-fold-markers"
+kind = "tui"
+about = "TUI: fold markers as single-cell glyphs, open"
+fixture = "folds"
+size = "24x80"
+keys = "wait:1500"
+
+[[scenario]]
+name = "tui-fold-markers-folded"
+kind = "tui"
+about = "TUI: two folds closed, with the number of lines each hides"
+fixture = "folds"
+size = "24x80"
+keys = "wait:1500 C-c @ C-c <down> C-c @ C-c wait:400"

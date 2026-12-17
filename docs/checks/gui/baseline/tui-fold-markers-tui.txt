@@ -1,0 +1,24 @@
+ *scratch* ×   config.txt ×
+────────────────────────────────────────────────────────────────────────────────
+ RW  config.txt (Text)                                                      1:0
+▾    1  server:
+     2    host: example.org
+▾    3    ports:
+     4      - 80
+     5      - 443
+▾    6    tls:
+     7      cert: a.pem
+     8      key: a.key
+▾    9  database:
+    10    url: postgres://db
+    11    pool: 8
+▾   12  logging:
+    13    level: info
+    14    file: out.log
+    15
+
+
+
+
+
+

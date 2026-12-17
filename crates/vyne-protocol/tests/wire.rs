@@ -120,6 +120,7 @@ fn messages() -> Vec<ServerMessage> {
                 cut: true,
                 continues: false,
                 folded: 0,
+                indent: 0,
             },
             Line {
                 start: 9,
@@ -127,6 +128,7 @@ fn messages() -> Vec<ServerMessage> {
                 cut: false,
                 continues: true,
                 folded: 0,
+                indent: 0,
             },
         ],
         cursor: at(4, 6),
