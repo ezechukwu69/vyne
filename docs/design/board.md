@@ -1,26 +1,54 @@
-# Vyne Board: design (M35, M36, M39, M40)
+# Vyne Board: design (M35, M36, M39, M40; screens as buffers, M56)
 
-Written 2026-12-02 for the owner to see **before** anything is built. The plan was
-approved on 2026-12-02. The design scheme has no board screen, so this follows
-its principles: text first, keyboard first, one interface for asking (no dialogs), faces
-not colours, and colour never the only signal. **Everything can be driven by the
-keyboard** (asked for by the owner on 2026-12-02): every action has a key, shown as a
-keycap, and focus is always visible; the pointer is optional. Sizes and faces are the scheme's; no new
-colour is introduced. Decisions made here are marked **(chosen)** and can be changed.
+Written 2026-12-02 for the owner to see **before** anything was built, and approved then.
+**On 2026-12-17 the Board window was removed.** The board is now a set of buffers in the
+editor's own window (see "The screens as buffers" below and
+[docs/board/graph-plan.md](../board/graph-plan.md)). Sections 1 to 8 describe the old
+window and are kept as history. What still applies is marked **(still applies)**.
 
-The screens are drawn on the owner's design canvas (kept privately, like the design
-itself): page **Agents**, row **Vyne Board**, beside the ACP agent screens they link to.
-Icons there are stroke icons on a 24-unit grid, drawn in face colours, as the window
-will draw them; the terminal client keeps its glyphs.
+Principles that still apply: text first, keyboard first, one interface for asking (no
+dialogs), faces not colours, and colour never the only signal. Everything can be driven by
+the keyboard: every action has a key, shown as a keycap, and focus is always visible. No
+new colour is introduced; faces are the scheme's.
 
-Sections 1 to 7 cover the Workflow screen, the detail panel, Needs You, Import review, the
-start screen and the tray. The Agents, Deliverables, Rules, Knowledge, Projects and
-Settings screens are designed with their milestones (M37 to M47), from the same parts.
+The spec is [docs/board/CLAUDE.md](../board/CLAUDE.md). The master and its workers are
+agents with terminals of their own; the user writes to them with one-line messages.
 
-The spec is [docs/board/CLAUDE.md](../board/CLAUDE.md). It rules out any chat surface:
-the only text the user writes to an agent is an answer to its question, or a plan edit.
+## The screens as buffers (M56)
 
-## 1. The Board window
+Drawn in Scheme, in `crates/vyne-script/src/board.scm`, with the editor's own faces.
+
+- **Header.** The screen's name in `ui-heading`, then a muted summary. The goal screen's
+  header has the goal's name, a status chip, a count of its nodes (done, running, to
+  review, blocked) and its branch `⎇ task/<goal>`.
+- **Status chips** (still applies: a glyph and a word, never colour alone). Pending `○`
+  muted, ready `◇` info, running `⟳` info, blocked `⏸` warning, needs review `◆` keyword,
+  done `✓` success, failed `✖` error; goals add planning `◌`, plan proposed `◆`, needs you
+  `⏸`. A plan waiting for the user shows a warning chip "Plan proposed by the master".
+- **Lists.** Goals and agents are tables with a rounded border, a row per item, a chip in
+  the first column, and a keycap line of the screen's keys beneath. A count in `warning`
+  shows what needs you; an orphan agent is marked `⚠`.
+- **The graph.** A node is a box drawn with box characters, two lines: its glyph, id and
+  title in the status's face, then its worker's live state or its status in muted text.
+  Edges between nodes are lines in `subtle`; dashed lines in `ui-muted`. The node in focus
+  is drawn in the selected face. `v` swaps it for an outline: one row for each node, `▶`
+  at the focus, with what it needs.
+- **The master panel.** A card titled `◉ MASTER <agent>` (border in `warning` when held,
+  else `accent`), with how long it has run, counts, and a timeline of the latest 14 events,
+  each a glyph and a word in a face for its kind.
+- **The swarm.** A row of cards, one per running worker: title with `⟳` or `⏸ paused`,
+  the agent and its age, its files, and the last rows of its screen. The card of the node
+  in focus has an `accent` border.
+- **Density.** Padding of one cell, a gap of one line between parts, no decoration; keys
+  are `vc-keycap` caps followed by muted words.
+- **The mode line** shows `● master + N workers · M need you`, in `warning` when something
+  needs you.
+
+Colours, density and the keycap style above are the scheme's; the window-only parts below
+(sidebar, header bar in pixels, detail panel, tray, import review, start-screen tile
+sizes) are gone.
+
+## 1. The Board window *(gone)*
 
 ```
 ┌──────────────┬───────────────────────────────────────────────────────────────────────┐
@@ -52,7 +80,7 @@ the only text the user writes to an agent is an answer to its question, or a pla
   dialogs. **(chosen)** Because `board-ui` must not depend on Vyne's crates, it draws its
   own menu with the same faces and sizes.
 
-## 2. Workflow: three lanes, six columns
+## 2. Workflow: three lanes, six columns *(gone: no lanes, columns or cards; nodes of a graph replace them. The state symbols and faces carry over)*
 
 - The lanes Plan, Build and Test are stacked top to bottom, and each folds with `▾`/`▸`
   like a section in Git's status. Each lane's name has a word and a face: Plan `keyword`,
@@ -84,7 +112,7 @@ the only text the user writes to an agent is an answer to its question, or a pla
 - Keys: arrows or `h j k l` move between cards, `RET` opens the detail panel, `/` filters
   the board through the command menu.
 
-## 3. The detail panel
+## 3. The detail panel *(gone: RET on a node shows its detail in a buffer)*
 
 Opens at the right, 34% of the window, on `surface`, with a `border` line at its left.
 `q` closes it. **(chosen)**
@@ -113,7 +141,7 @@ SOURCES
 - Source links are `file:line` and open in Vyne's main window.
 - Actions are keycaps, as in the command menu.
 
-## 4. Needs You
+## 4. Needs You *(gone: a blocked node and the master are asked through `m`; a notification opens the goal)*
 
 A card in Needs You shows the question in the panel with its answer box:
 
@@ -130,7 +158,7 @@ Should the relay start the engine when none is running, or fail?
   question and its answer, which are kept on the card. **(chosen)**
 - Desktop notifications use the same text, and open `vyne://board/<project>/<card>`.
 
-## 5. Import review (M40)
+## 5. Import review (M40) *(gone)*
 
 *Removed 2026-12-17 with `board-import`: kept as history.*
 
@@ -151,7 +179,7 @@ Accept everything above  [ 0.80 ]  ████████░░   a accept   r
 - Nothing reaches the board until accepted, unless auto-accept above the threshold is
   turned on in Settings.
 
-## 6. Vyne's start screen (M35)
+## 6. Vyne's start screen (M35) *(changed: its Board tile opens the goals)*
 
 ```
             Vyne
@@ -169,7 +197,7 @@ Accept everything above  [ 0.80 ]  ████████░░   a accept   r
   px, like the command menu's. **(chosen)**
 - "Open Board" is the first row. `b` on a recent project opens that project's board.
 
-## 7. Tray and menu bar
+## 7. Tray and menu bar *(gone)*
 
 *Removed 2026-12-17 with `board-tray`: kept as history.*
 
@@ -185,7 +213,7 @@ Quit Vyne
 The tray icon is Vyne's mark, with a dot in `warning` and a count when something needs
 you. Quitting asks first if agents are connected.
 
-## 8. In the terminal client
+## 8. In the terminal client *(gone: the board is no longer a window)*
 
 The board is drawn only in the window, because `board-ui` is GPUI. The terminal client
 shows the line `Vyne Board opens in the window: vyne board`. **(chosen; drawing it in the

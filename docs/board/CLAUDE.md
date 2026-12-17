@@ -2,13 +2,13 @@
 
 ## What this is
 
-**Vyne Board** is a module of **Vyne** (the GPUI app). It is a kanban for agent work, backed by a **sync engine** that hooks into every coding agent the user runs. That includes:
+**Vyne Board** is a module of **Vyne**. It runs **goals**: each goal has one **master** agent (a terminal agent such as Claude Code or Codex) that plans it as a graph of **nodes**; once you approve the plan, the engine starts a **worker** agent on each ready node, in a git worktree of its own, and merges each node you accept into the goal's branch. The board is a set of buffers in the editor (the goals, a goal, the agents), worked from the keyboard (M51–M57; the design is [graph-plan.md](graph-plan.md)). It is backed by a **sync engine** that also hooks into every coding agent the user runs. That includes:
 
 - **Vyne's own agents:** the ACP agent add-on, and terminal agents running inside Vyne.
 - **External desktop agents:** Claude Code desktop, and the ChatGPT desktop app (which shares Codex's MCP config).
 - **Terminal agents in separate terminals:** Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode, Amp, Goose, Aider, and any ACP agent.
 
-All of these agents share one **knowledge store** per project. It records what's planned, what's in progress and who holds it, what's done, the decisions made, and the conventions. The engine syncs; it is **not a chat app**.
+All of these agents share one **knowledge store** per project. It records what's planned, what's in progress and who holds it, what's done, the decisions made, and the conventions. The engine syncs; it is **not a chat app** (see *Talking to agents* below).
 
 ### Hard requirements
 
@@ -26,7 +26,7 @@ All of these agents share one **knowledge store** per project. It records what's
 | Invocation | What it does |
 |---|---|
 | `vyne` | Opens the Vyne main window (and starts the engine if it isn't running). |
-| `vyne board [--project <id>]` | Opened the **Board window**, which was removed on 2026-12-17; the board comes back as buffers in the editor (M56, see `graph-plan.md`). |
+| `vyne board [--project <folder>] [--goal <name>]` | Shows the goals, or one goal, as buffers of the running editor, starting a window if none runs. `vyne://board/<project>/<goal>` links do the same (the project is its folder or the folder's name). |
 | `vyne mcp [--project <id>]` | Stdio MCP relay. This command goes into every agent's MCP config. It connects to the running engine, or starts one headless if none is running. |
 | `vyne hook <event>` | Hook entry point for agents with lifecycle hooks. It reads the event JSON from stdin, forwards it to the engine, and prints the response. |
 | `vyne engine --background` | Runs the engine headless (its tray icon was removed on 2026-12-17). Normally started automatically; users rarely run this themselves. |
@@ -53,12 +53,12 @@ All of these agents share one **knowledge store** per project. It records what's
 
 Also:
 
-- Vyne's **start screen** has an "Open Board" tile, along with recent projects, each of which opens straight to its board.
-- The `vyne://board/<project>/<card>` deep links open a specific card. Desktop notifications for Needs You use these links.
+- Vyne's **start screen** has a Board tile, which shows the goals.
+- The `vyne://board/<project>/<goal>` links open a goal. Desktop notifications (macOS for now) use them: a master or agent that needs you, and a goal done.
 
 ### Build and packaging
 
-- There is one Cargo workspace and one binary target, `vyne`. The board and engine are library crates linked into it, behind a cargo feature `board` that is on by default.
+- There is one Cargo workspace and one binary target, `vyne`. The board and engine are library crates linked into it, behind a cargo feature `board`, off by default until the owner turns it back on.
 - MCP, the relay and the hooks are pure Rust (stdio, IPC, HTTP), with no external runtimes.
 - **Remote hosts:** the engine uploads a matching `vyne` build to `~/.vyne/bin/` on the remote, and runs `vyne relay --remote` there. Builds are cached per target triple and checked against a hash. If the remote's OS/arch has no build, the UI says so.
 
@@ -66,8 +66,8 @@ Also:
 
 ## Core principles
 
-- **No chat surface.** User→agent communication is structured only: deliverables, plan approval, answers to questions, and card actions.
-- **The sync engine doesn't launch coding agents.** Agents pull work over MCP and hooks. *Vyne itself* may launch agents in its own terminals or through ACP, because that's Vyne's job, not the engine's. Those agents then sync like any other.
+- **Talking to agents, without a conversation view.** User→agent communication is structured: goals, plan approval, answers to questions, node actions, and one-line messages (`m`) to the master or a worker, which the engine types into the agent's terminal and shows as one line in the timeline. `o` opens the agent's own terminal for anything longer. This relaxes the earlier "no chat surface" rule; whether a fuller conversation panel is wanted is the owner's open question 1 in [graph-plan.md](graph-plan.md).
+- **The engine starts the goal's agents.** A goal's master and its workers run under `vyne agent-host`, which outlives Vyne, on this machine or on the host the *Agents run on* setting names (M57). Other agents still pull work over MCP and hooks, as before.
 - **The orchestrator is the narrow exception.** It plans, assigns and suggests rules, with structured output only, and never edits code.
 - **Rules beat the orchestrator.** The user's active rules always win.
 - **The store is the source of truth.** All state changes go into the event log.
@@ -85,7 +85,10 @@ Also:
 | **Orchestrator** | Backend (`VyneAcp` (default), `AgentSession`, or `DirectApi`), model, policy thresholds, and budget. |
 | **Deliverable** | Title, description, acceptance criteria, tags, and an optional agent/model override. |
 | **Plan** | Ordered `PlanItem`s, written by the orchestrator by default and approved in the UI. |
-| **Card** | A plan, plan item or test scenario, with a stage, status, assignment, claim and steps. |
+| **Goal** | A deliverable with a master: its plan node, its graph, its branch `task/<goal>`. |
+| **Node** | A card in a goal's graph: its kind (plan, work, check), its needs, and a node status (open, running, blocked, needs review, done, failed). |
+| **Run** | One agent under `vyne agent-host`: master or worker, its node, its host (this machine or another), its run directory and its exit. |
+| **Card** | A plan, plan item or test scenario, with a stage, status, assignment, claim and steps. Nodes are cards. |
 | **Assignment** | `{agent, model}`, a source (`Override` / `Rule(id)` / `Orchestrator`), the reason, confidence and alternatives. |
 | **Rule** | A routing rule with an author (`User` / `Orchestrator`) and a status (`Active` / `Suggested` / `Rejected` / `Disabled`). |
 | **Claim** | A session's lease on a card, kept alive by heartbeats. Overlapping files are flagged. |
@@ -93,7 +96,7 @@ Also:
 | **Question** | A Needs You item raised by an agent or by the orchestrator. |
 | **Knowledge entry** | `Decision`, `Convention`, `ImplementedFeature`, `ModuleNote` or `KnownIssue`, linked to cards and files. |
 | **ImportCandidate** | An item found during the initial sync or a re-scan: its text, provenance (file:line / heading / commit / branch), fingerprint, proposed grouping, status and confidence. |
-| **Worktree** | One per deliverable: `<project>/.vyne/worktrees/<slug>` on branch `deliv/<slug>`. |
+| **Worktree** | One per node of a goal: `<project>/.vyne/worktrees/<goal>/<node>` on branch `task/<goal>/<node>`, merged into `task/<goal>` when accepted. A deliverable without a master keeps one worktree on `deliv/<slug>`. |
 
 ### Card lifecycle
 
@@ -104,7 +107,7 @@ Assigned → WaitingForAgent   (no live session matches the assignment)
 Queued → NeedsYou            (orchestrator unsure: user picks)
 ```
 
-The stages are **Plan → Build → Test**. An approved plan creates Build cards, a completed Build creates Test cards, and a failed Test can send its card back to Build. Build cards show what's being built and the steps taken. Test cards show every step, with screenshots on visual steps.
+The stages are **Plan → Build → Test**. They no longer show as lanes (the kanban was removed in M57), and in a goal with a master they do nothing: its checks are nodes the master planned. They stay for deliverables without a master, where an approved plan creates Build cards, a completed Build creates Test cards, and a failed Test can send its card back to Build; stored routing rules match on them. Build cards show what's being built and the steps taken. Test cards show every step, with screenshots on visual steps.
 
 ---
 
@@ -209,21 +212,21 @@ crates/
 ```
 
 - `board-*` crates must not depend on Vyne's editor/terminal crates. Vyne depends on them, not the other way round. Integration points are traits that Vyne implements: `VyneAcpAgent`, `TerminalLauncher`, `ProjectRegistry`.
-- `board-ui` exposes the **Board window** (standalone) and **panels** (the board, Needs You and Knowledge) that Vyne can dock in its main window. They share the same entities.
-- Only `board-sync` changes state. The UI and orchestrator send commands to it.
-- Use the GPUI version pinned by Vyne. Don't pin a different one.
+- The screens are Scheme, in `crates/vyne-script/src/board.scm`, drawn with the editor's toolkit, so they work in the window and the terminal. They call the engine with `%board-call` (the server installs it); the engine answers JSON.
+- Only `board-sync` changes state. The screens and orchestrator send commands to it.
+- What runs agents on other machines is the server's (`vyne-server/src/remote_board.rs`), given to the engine as `board_sync::Remotes`.
 
 ## UI
 
-- **Board window sidebar:** Projects · Agents · Rules · Deliverables · Workflow · Knowledge · Settings.
-- **Workflow:**
-  - Three swimlanes, Plan / Build / Test. Each has columns Queued · Waiting for agent · Ongoing · Needs You · Completed · Failed.
-  - Each card shows an agent·model chip with its source marker and origin (Vyne/external).
-  - The detail panel shows steps, diffs, screenshots, the plan editor, an answer box and "Why this agent?". Its actions are retry, reassign, turn into rule, cancel, needs (`N`: the cards it waits for, shown with which are still waiting), model (`m`: the agent and model it runs with), and host (`o`: the machine its agent runs on, over its deliverable's and Settings' Agents run on).
-  - The header shows the orchestrator's status and live sessions.
-- **Agents:** detected tools and live sessions (grouped by origin), Connect/Disconnect with a diff, the capability catalogue, and outcome stats. For Vyne terminal sessions, there's a "Jump to terminal" action; a waiting card's panel can start its agent in a Vyne terminal (`s`).
-- **Settings:** Start agents for waiting cards (on by default), Agents at once (how many sessions may hold cards), the model Claude Code and Codex run with, Orchestrator, Remotes, Background sync (keep running, start at login), Launcher entries (repair/re-register), and HTTP MCP endpoint (port, rotate token).
-- **Tray/menu bar:** *(removed 2026-12-17)* session count, Needs You count, Open Board, Pause sync, Quit.
+Buffers in the editor, every one worked from the keyboard alone (the keys are in [docs/site/board.md](../site/board.md)):
+
+- **Goals** (`*board: goals*`): each goal with its status, nodes and agents; new goal, open, approve, drop.
+- **New goal** (`*board: new goal*`): a form with a title, notes, files, links and the master's agent.
+- **A goal** (`*NAME · goal*`): its header, the master panel with the timeline, the graph drawn from the engine's layout (or an outline, `v`), and swarm cards with a peek at each live run's screen.
+- **Agents** (`*board: agents*`): every run with its node and goal, and hosts with no run (orphans).
+- **The mode line** counts masters, workers and what needs you.
+- **Settings** stay in the engine (`board.settings`), set from the screens and `M-x` commands such as `board-notifications`.
+- *(Removed 2026-12-17: the Board window, its Workflow lanes, docked panels and Rules screen, and the tray.)*
 
 ---
 
@@ -243,7 +246,7 @@ crates/
 11. **Remotes:** binary upload, `vyne relay --remote`, tunnels, artifact sync.
 12. **Polish:** DirectApi, budgets, escalation, overlap warnings, knowledge export.
 
-Each milestone ships with tests and a demo path.
+Each milestone ships with tests and a demo path. These were the kanban's milestones; the goal graph was built in M51–M57 of [PLAN.md](../../PLAN.md), as [graph-plan.md](graph-plan.md) sets out.
 
 ---
 
@@ -251,7 +254,7 @@ Each milestone ships with tests and a demo path.
 
 - Build with `cargo build -p vyne`. Run `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` and `cargo fmt` before calling a task done.
 - **Never add a second binary, a sidecar, or a dependency on an external runtime.** New entry points are subcommands of `vyne`.
-- **Never add a chat UI or a prompt box.** Use MCP tools, hooks or structured UI actions.
+- **Never add a conversation view** until the owner asks for one. One-line messages to agents and opening their terminal are the way to talk to them.
 - Every setting must be editable in the UI.
 - Agent configs must point at the absolute `vyne` path, and use `vyne mcp` / `vyne hook`.
 - New state transitions, resolver changes and claim logic need table-driven tests in `board-core`.
@@ -259,8 +262,8 @@ Each milestone ships with tests and a demo path.
 - Test IPC and single-instance behaviour with two real processes in integration tests, including what happens when the lock is stale after a crash.
 - Treat orchestrator output as untrusted, and validate it in `board-sync`.
 - Don't hardcode model names outside fixtures and docs.
-- Agents write only inside their deliverable's worktree.
+- Agents write only inside their node's worktree (on another machine, for now, the project's folder there).
 - Schema changes need a new migration. Never edit an applied one.
 - Use `thiserror` in library crates and `anyhow` only in the `vyne` crate.
-- GPUI code lives in `board-ui`. Shared types live in `board-core`.
+- The board's screens live in `board.scm`. Shared types live in `board-core`.
 - **Coordinate with the main Vyne codebase.** If a change needs something from Vyne (ACP, terminals, projects), add or extend a trait in `board-core`, and note it in `docs/vyne-integration.md`. Don't reach into Vyne internals.

@@ -134,6 +134,7 @@ fn running(tx: &board_store::Tx<'_>, node: i64, role: &str) -> i64 {
             dir: "/nowhere".to_owned(),
             worktree: "/nowhere".to_owned(),
             started_ms: 1_000,
+            host: None,
         })
         .unwrap();
     tx.set_run_state(run, RunState::Running, 1_000, None)
@@ -394,5 +395,15 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     answer(&mut s, "Off");
     until(&mut s, |_| {
         engine.call("board.settings", json!({})).unwrap()["notify"] == "false"
+    });
+
+    // M-x board-agents-run-on sets the machine the workers run on, and the folder there.
+    s.run("M-x");
+    answer(&mut s, "board-agents-run-on");
+    answer(&mut s, "ssh:devbox");
+    answer(&mut s, "~/work");
+    until(&mut s, |_| {
+        let settings = engine.call("board.settings", json!({})).unwrap();
+        settings["agent_host"] == "ssh:devbox" && settings["agent_root"] == "~/work"
     });
 }

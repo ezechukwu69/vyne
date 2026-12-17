@@ -265,6 +265,7 @@ impl Engine {
             role: Some(MASTER.to_owned()),
             agent: start.agent.clone(),
             model: start.model.clone(),
+            host: None,
         })?;
         Ok(json!({
             "run": started["run"],
@@ -347,6 +348,7 @@ impl Engine {
             role: Some(MASTER.to_owned()),
             agent: Some(old.agent.clone()),
             model: old.model.clone(),
+            host: None,
         })?;
         let id = started["run"]
             .as_i64()
@@ -457,6 +459,7 @@ impl Engine {
             .beat
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.watch_remote()?;
         self.reconcile()?;
         let restarted = self.restart_masters()?;
         let dispatched = self.dispatch()?;
@@ -688,6 +691,7 @@ mod tests {
                     dir: "/nowhere".to_owned(),
                     worktree: "/p".to_owned(),
                     started_ms: 1,
+                    host: None,
                 })?;
                 tx.set_run_state(run, RunState::Running, 1, None)?;
                 Ok::<_, Error>((card.id, run))
@@ -892,6 +896,7 @@ mod tests {
                     dir: "/nowhere".to_owned(),
                     worktree: "/p".to_owned(),
                     started_ms: 1,
+                    host: None,
                 })?;
                 tx.set_run_state(run, RunState::Running, 1, None)?;
                 Ok::<_, Error>(run)

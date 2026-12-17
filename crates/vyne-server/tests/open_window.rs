@@ -64,7 +64,7 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
     // The board, with no session of a window to show it in, is asked of the window process.
     let board = WindowKind::Board {
         project: Some("p1".to_owned()),
-        card: Some("7".to_owned()),
+        goal: Some("restore".to_owned()),
     };
     assert_eq!(
         ask_for(&mut control, None, None, board.clone()),
@@ -96,7 +96,7 @@ fn the_board_is_shown_in_a_session_of_a_window_when_one_is_open() {
     window.settle();
     let board = WindowKind::Board {
         project: None,
-        card: None,
+        goal: None,
     };
     assert_eq!(ask_for(&mut control, None, None, board), "board shown");
     window.until(|client| {

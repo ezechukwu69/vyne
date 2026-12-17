@@ -180,29 +180,29 @@
  (list 1 2 3 4 5 6 7 8 9))
 
 (define-command "board-dock-board" "start"
-  "Removed with the old Board: says that the board comes back as buffers in the editor."
+  "Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does."
   "M-x b o a r d - d o c k - b o a r d RET"
-  (lambda (cx) (if %board? (board-dock! cx "board") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 (define-command "board-dock-needs-you" "start"
-  "Removed with the old Board: says that the board comes back as buffers in the editor."
+  "Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does."
   "M-x b o a r d - d o c k - n e e d s - y o u RET"
-  (lambda (cx) (if %board? (board-dock! cx "needs-you") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 (define-command "board-dock-knowledge" "start"
-  "Removed with the old Board: says that the board comes back as buffers in the editor."
+  "Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does."
   "M-x b o a r d - d o c k - k n o w l e d g e RET"
-  (lambda (cx) (if %board? (board-dock! cx "knowledge") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 (define-command "board-dock-deliverables" "start"
-  "Removed with the old Board: says that the board comes back as buffers in the editor."
+  "Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does."
   "M-x b o a r d - d o c k - d e l i v e r a b l e s RET"
-  (lambda (cx) (if %board? (board-dock! cx "deliverables") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 (define-command "board-dock-settings" "start"
-  "Removed with the old Board: says that the board comes back as buffers in the editor."
+  "Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does."
   "M-x b o a r d - d o c k - s e t t i n g s RET"
-  (lambda (cx) (if %board? (board-dock! cx "settings") (%board-off cx))))
+  (lambda (cx) (if %board? (run-command! cx "board-goals") (%board-off cx))))
 
 ;; The old Board's docked panels are gone (2026-12-17), so their keys are unbound: the new
 ;; board's buffers take `C-c b` (M56).

@@ -3593,7 +3593,7 @@ owner to see them.)*
 
 **Bucket B, step 4.** Depends on M56.
 
-- [ ] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
+- [x] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
       Plan, Build and Test lanes, `Stage`, and card positions. The import review screen goes with
       them. *Partly done 2026-12-17, early, at the owner's word: `board-ui` (the window, its docked
       panels, the import review screen and Needs You notifications), `vyne-gui`'s `board`
@@ -3614,16 +3614,43 @@ owner to see them.)*
       Left: `WindowKind::Board` (M56 points it at the buffers), `Stage` and card positions (the
       engine and store still use them: `Stage` is every card's lane and `place_card` keeps the
       order of a stage), and draft cards, which can be added but, with `board.move_card` gone,
-      no longer promoted*
-- [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
+      no longer promoted* Done 2026-12-17: `place_card`, the ordering the kanban's dragging used, is gone, and
+      cards list in the order made (the store's `position` column stays: dropping it would need
+      a migration for nothing). `WindowKind::Board` stays as what a link and `vyne board` carry,
+      its `card` now `goal` (`vyne board --goal NAME`). `Stage` stays for the owner to decide:
+      stored routing rules match on it, a finished Build card makes a Test card, and the old
+      orchestrator's plans make Build cards, so removing it changes features that are kept. In
+      a goal with a master it does nothing: `follow` makes no Test card there (checked), so no
+      stray node appears in a graph. Whether to remove it with those features is a question
+      for the owner*
+- [x] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
       surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
-      [the design](docs/design/board.md) and a site page for the Board
-- [ ] Agents on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and the
-      engine reaches its socket through the SSH tunnel
+      [the design](docs/design/board.md) and a site page for the Board *Done 2026-12-17: the
+      spec describes goals, the master, workers, runs and the buffers; its chat rule now says
+      what was built (one-line messages, the agent's own terminal, no conversation view),
+      marked as waiting on the owner's question 1 in graph-plan.md. The wiring has an M57
+      section; the design notes keep the old window as history and describe the buffers;
+      [docs/site/board.md](docs/site/board.md) is rewritten for the screens*
+- [x] Agents on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and the
+      engine reaches its socket through the SSH tunnel *Done 2026-12-17, in part: a worker
+      whose node's host is another machine starts there (`board_sync::Remotes`, given by the
+      server's `remote_board::Agents`): the project readied in the Agents run on folder, the
+      build installed, the engine's socket tunnelled for its tools, `vyne agent-host` run over
+      `ssh`; the row keeps the host. Each beat looks at those runs over `ssh` (exit, host alive);
+      reconciles between beats do not. Accepting a remote node is refused, as its work is not
+      in a node branch here. One worker at a time per host and project, as they share the
+      project's folder there. `M-x board-agents-run-on` sets the host and the folder (the
+      settings had only the old window's Settings screen). Not done, as follow-ups: the host's own socket through a tunnel
+      (peek, tail and opening the agent's terminal from here), a worktree per node there and
+      bringing its branch back into `task/<goal>`, and the master on another machine. Tested
+      with a stand-in for `ssh` and with the scripts run in a local shell; never against a
+      real host*
 - [ ] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S)
 
 **Done when:** the kanban is gone, the docs describe the master and the swarm, and the owner has
-decided whether the board is turned on.
+decided whether the board is turned on. *2026-12-17: built; waiting for the owner's word on
+the default features (with the board built in, the board and start examples and the board's
+tests pass), on `Stage`, and on bringing remote work back into a goal's branch.*
 
 ### M23 — Remote files over SSH
 

@@ -384,7 +384,7 @@
                             'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
        (ui-model-set! cx %board-new-buffer "context" (list))])))
 
-(%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c f"
+(%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c b n C-c f"
   (lambda (cx)
     (define path (prompt-answer cx))
     (if path
@@ -393,27 +393,27 @@
 
 (%board-command "board-new-goal-selection" "board"
   "Add the region of the buffer you came from to the new goal's context."
-  "C-c s"
+  "C-c b n C-c s"
   (lambda (cx)
     (if %board-came-from
         (%board-add-context! cx "text" (string-append "selection " (car %board-came-from)) (cadr %board-came-from))
         (message! cx "No region was selected where you came from"))))
 
-(%board-command "board-new-goal-link" "board" "Add a link to the new goal's context." "C-c l"
+(%board-command "board-new-goal-link" "board" "Add a link to the new goal's context." "C-c b n C-c l"
   (lambda (cx)
     (define link (prompt-answer cx))
     (if link
         (unless (equal? (trim link) "") (%board-add-context! cx "link" (trim link) (trim link)))
         (prompt-text! cx "Link: " "board-new-goal-link" ""))))
 
-(%board-command "board-new-goal-note" "board" "Add a note to the new goal's context." "C-c n"
+(%board-command "board-new-goal-note" "board" "Add a note to the new goal's context." "C-c b n C-c n"
   (lambda (cx)
     (define note (prompt-answer cx))
     (if note
         (unless (equal? (trim note) "") (%board-add-context! cx "text" "note" (trim note)))
         (prompt-text! cx "Note: " "board-new-goal-note" ""))))
 
-(%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c p"
+(%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c b n C-c p"
   (lambda (cx)
     (ui-update! cx %board-new-buffer
                 (lambda (state) (hash-insert state 'agent (modulo (+ 1 (hash-ref state 'agent)) (length %board-agents)))))))
@@ -1279,6 +1279,36 @@
                     (hash "key" "notify" "value" (if (equal? chosen "On") "true" "false"))
                     (string-append "Board notifications are " (string-downcase chosen)))]
       [else (prompt! cx "Board notifications: " "board-notifications" (list "On" "Off"))])))
+
+;; The machine the goals' workers run on (M57), and the folder there that holds the projects:
+;; the board's agent_host and agent_root settings. A node's or a goal's own host wins.
+(define %board-run-on #f)
+
+(%board-command "board-agents-run-on" "board"
+  "Choose the machine the goals' workers run on, such as ssh:devbox, or local for this one, and the folder there that holds the projects (empty for the home folder)."
+  "M-x b o a r d - a g e n t s - r u n - o n RET"
+  (lambda (cx)
+    (if %board?
+        (prompt-text! cx "Agents run on (a host such as ssh:devbox, or local): " "%board-run-on-host" "")
+        (message! cx "The Board is off in this build"))))
+
+(%board-command "%board-run-on-host" "board" "Keep the host typed and ask for the folder there." "M-x b o a r d - r u n - o n - h o s t RET"
+  (lambda (cx)
+    (define host (prompt-answer cx))
+    (when host
+      (set! %board-run-on (trim host))
+      (prompt-text! cx "Folder there (empty for the home folder): " "%board-run-on-root" ""))))
+
+(%board-command "%board-run-on-root" "board" "Set where the goals' workers run." "M-x b o a r d - r u n - o n - r o o t RET"
+  (lambda (cx)
+    (define root (prompt-answer cx))
+    (when (and %board-run-on root)
+      (define host (if (equal? %board-run-on "local") "" %board-run-on))
+      (%board-act! cx "board.set_setting" (hash "key" "agent_root" "value" (trim root)) "")
+      (%board-act! cx "board.set_setting" (hash "key" "agent_host" "value" host)
+                   (if (equal? host "") "Agents run on this machine"
+                       (string-append "Agents run on " host)))
+      (set! %board-run-on #f))))
 
 (when %board?
   (bind-key "C-c b t" "board-goals")

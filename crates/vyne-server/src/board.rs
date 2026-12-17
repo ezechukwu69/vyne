@@ -154,7 +154,10 @@ pub fn engine(socket: &Path) -> Option<Arc<board_sync::Engine>> {
         Ok(engine) => Some(Arc::new(
             engine
                 .with_server_socket(socket)
-                .with_peek(Arc::new(crate::peek::peek)),
+                .with_peek(Arc::new(crate::peek::peek))
+                .with_remotes(Arc::new(crate::remote_board::Agents {
+                    server: socket.to_owned(),
+                })),
         )),
         Err(error) => {
             eprintln!("vyne: the board's store cannot be opened, so there is no engine: {error}");

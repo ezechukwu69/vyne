@@ -1,155 +1,209 @@
 # The Board
 
-> **The Board window has been removed.** The board is being rebuilt as buffers in the
-> editor's own window, around one master agent and the agents it starts. Until it is back,
-> `vyne board`, `C-c v`, the start screen's Board controls and `vyne://board` links say so.
-> The *Vyne Board* launcher entry, the menu-bar icon, import from the codebase, and the
-> Rules screen's commands were removed too. The rest of this page describes the old window,
-> for reference.
+The Board is where coding agents work on a goal for you. It is a set of buffers in the
+editor's own window. You never need the mouse.
 
-Vyne Board is a kanban of the work your coding agents do. `vyne board`, the **Vyne Board**
-launcher entry, `C-c v` and the start screen's **Open Board** tile open it. Every screen
-works from the keyboard and with the mouse.
+You give a **goal**. One **master** agent (a terminal agent such as Claude Code or Codex)
+plans it as a graph of **nodes**. You read the plan and approve it. Then Vyne starts a
+**worker** for each node that is ready. Each worker has its own git worktree, on the branch
+`task/<goal>/<node>`. When you accept a node, its work is merged into the goal's branch,
+`task/<goal>`.
 
-## Lanes, columns and drafts
+The Board's commands exist only in a build with the `board` feature, which is off by
+default for now. Without it, none of the commands below is there.
 
-The Workflow screen has three lanes, **Plan**, **Build** and **Test**. Each has the columns
-**Drafts**, Queued, Waiting for agent, Ongoing, Needs you, Completed and Failed. A card's
-column is its state; Drafts, Completed and Failed are narrow until they hold the card in
-focus (Drafts: until they hold any card).
+## Opening the Board
 
-A **draft** is a card that is not ready. No routing rule, no orchestrator and no agent sees
-it: it is never assigned, offered or claimed. When it is ready, promote it: it joins the
-queue, and the rules give it an agent as they do any new card. A draft can be given an agent
-ahead (its menu's give to an agent): it stays a draft, and once promoted it goes straight to
-that agent and model, not the rules'; if no session of it is running, the Board starts one (Claude Code or Codex). A
-queued card that is not held can go back among the drafts; it loses its agent.
+| Key | Command | What it does |
+|-----|---------|--------------|
+| `C-c b t` | `board-goals` | The list of goals |
+| `C-c b g` | `board-goal` | Pick a goal by name and open it |
+| `C-c b n` | `board-new-goal` | The form for a new goal |
+| `C-c b a` | `board-agents` | Every agent the Board started |
+| `C-c b m` | `board-message-master` | Message a master |
 
-A queued card no rule gives an agent waits for the orchestrator, when it is on. When it is
-off (as it is at first), any agent of the card's project may take it: `next_work` offers it,
-and the agent that claims it has it. Claude Code is told so when it starts and with each of
-your prompts in that project, as context, since it never asks the board by itself; that
-prompt hook comes with `vyne integrations install` (run it again after updating Vyne).
+Each opens in this window. With `C-u` first, it opens in another window.
 
-A Claude Code or Codex in a Vyne terminal that waits at its prompt is reused: the Board types the next
-card of its project into it, also after it finished others, and starts no new agent there. A
-card with a model picked for it goes to a new agent, unless the idle one reported that exact
-model. Reuse relies on the agent's hooks: run `vyne integrations install` for Claude Code,
-and `vyne integrations install --agent codex` for Codex, then trust the two new hooks once
-with `/hooks` in Codex, which skips them until you do. Vyne starts Codex with `--no-daemon`,
-so a Codex you started before this is not reused, and neither is one on another host.
+From a shell, `vyne board` opens the list of goals in the running editor, and starts a
+window if none runs. `vyne board --project FOLDER --goal NAME` opens one goal.
+A link, `vyne://board/<project>/<goal>`, does the same. The project is its folder, or the
+folder's name.
 
-- `n` (or **New draft** in the right-click menu) asks for a title and makes a draft in the
-  lane of the card in focus, in the project shown. With **All projects** shown, a draft
-  needs a card in focus to know its project.
-- `L` promotes the draft in focus; `H` puts the queued card in focus back among the drafts.
+The start screen's **Board** tile shows the goals.
 
-## Moving cards
+## The goals list
 
-Cards keep the order you give them.
+One row for each goal: its status, title, project, how many nodes are done, how many need
+you, and whether its master runs. The list reads again every 5 seconds.
 
-| Keys | What it does |
-|---|---|
-| `K` / `J` | Move the card up or down its column; at the top or bottom, on into the lane above or below (its stage changes) |
-| `H` | A queued card goes to Drafts |
-| `L` | A draft is promoted to Queued |
+| Key | Does |
+|-----|------|
+| `j` `k` | Move to the next or earlier goal |
+| `RET` | Open the goal |
+| `n` | A new goal |
+| `A` | Approve the plan the goal's master proposed |
+| `D` | Drop the goal, after asking. Its branches are kept |
+| `a` | The agents |
+| `g` | Read the Board again |
 
-With the mouse, **drag a card**. While you drag, a line shows where it lands: above the card
-under the pointer, or at the end of a column. The column under the pointer is tinted green
-if the card can land there and red if it cannot. A card can be dropped:
+## A new goal
 
-- in **Drafts** or **Queued** of any lane, which makes it a draft or queues it;
-- in its own column, to reorder it, or in the same column of another lane.
+`n` in the list, or `C-c b n`, opens a form. If you came from a file, the project is that
+file's project.
 
-A card in another column, such as Ongoing, keeps its column: its state is the agent's.
-`p` in a card's panel puts it in plan, build or test from a menu, without carrying it across
-the lanes. A card an agent holds keeps its stage. Moving a card to another stage queues it again with
-no agent, because the rules that chose its agent go by its stage. A drag and the keys save
-the same move.
+- **Title** and **Description**. `TAB` and `M-TAB` move between the fields.
+- **Context**: what the master should know. Add a file, the selection you came from, a
+  link, or a note. `x` takes out the item at the cursor.
+- **Master agent**: Claude Code or Codex.
+- **Start the plan**: *After I approve it* or *At once*.
 
-## The mouse
+| Key | Does |
+|-----|------|
+| `C-c C-c` | Make the goal and start its master |
+| `C-c C-k` | Leave without making it |
+| `C-c f` | Add a file |
+| `C-c s` | Add the selection you came from |
+| `C-c l` | Add a link |
+| `C-c n` | Add a note |
+| `C-c p` | Choose the next master agent |
+| `f` `s` `l` `n` `p` `x` | The same, and remove, when the cursor is in the context list rather than a field |
 
-| Where | Click | Double click | Right click |
-|---|---|---|---|
-| A card | Focus it | Open its panel | Its menu: open, promote or draft, put in a stage, attach, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
-| A row of a list | Choose it | Press `RET` on it | The screen's menu |
-| A lane's title | Fold or unfold it | | |
-| A screen or project in the sidebar | Go to it (a click on the project shown shows all) | | |
-| The project's name in the header | The project menu (`C-x p p`) | | |
-| A tab (Rules, Deliverables) | Go to it | | |
-| A key in the card's panel (retry, reassign, cancel, close…) | Press that key | | |
-| **⋯ Actions** in the header | The screen's menu | | |
-| Anywhere else | | | The screen's menu |
+The goal needs a title and a project. The goal's screen opens at once and fills in when
+the master has started. If the master cannot start, you are told why; `R` starts it again.
 
-Each menu lists what the keys do there and presses the key of the item you choose; a click
-outside a menu closes it. The wheel (or a trackpad) scrolls the lanes, both ways, and every
-list.
+## The goal screen
 
-## Agents on another machine
+Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It has:
 
-`s` in a card's panel starts its agent in a Vyne terminal. To start it on another machine
-instead, set **Agents run on** in Settings to a host as the [agent picker](agent-panel.md#agents-on-another-machine)
-takes one (`ssh:name`, `tailscale:name`, `user@name` or a name of your `~/.ssh/config`), and
-**Projects there** to the folder there that projects go in (`~` if empty). The card's project
-is cloned there by its folder's name, when it is not there yet, and the agent runs in it
-over `ssh -t`. The agents the Board starts by itself for waiting cards go there too.
+- A **header**: the goal's name and status, a count of its nodes (done, running, to
+  review, blocked), and its branch.
+- When the plan waits for you, a line **Plan proposed by the master**. Press `A` to
+  approve it, or `b` to ask the master again, with a note.
+- The **master panel** at the left. It shows whether the master runs, how long it has,
+  and a **timeline**, newest first: decisions the master made, what you did, messages,
+  merges, conflicts, overlaps of files, and runs starting and ending.
+- The **graph** at the right: each node is a box, joined to the nodes it needs by lines.
+  A node shows its status and, when a worker runs, the agent and what it does now.
+  The node in focus is highlighted.
+- The **swarm** below: a card for each running worker, with its agent, its files and the
+  last rows of its screen. This is a peek.
 
-Each card can name its own host: `o` in a card's panel opens a menu of the machines, the
-hosts of your `~/.ssh/config` and your tailnet's machines as the agent picker lists them, with
-**default**, **local** (this machine) and **other…**, which types a host (`user@name` works),
-and a deliverable has a **Runs on** field that its cards follow. Its **Agent**, **Model**
-and **Runs on** are chosen from menus (`RET`), each with an item to type one instead. A card's own host beats its
-deliverable's, which beats **Agents run on**; empty follows the next. The agents the Board
-starts by itself for waiting cards go to the card's host too, and the panel's **Runs on**
-line shows where.
+`v` swaps the graph for an **outline**: one row for each node, in the order it can be
+done, with what it needs.
 
-The agent there is given the Board's tools, so it claims, reports and completes its card as
-one here does. For that, Vyne installs its own build in `~/.vyne/bin/` on that host (on the
-first start, and again when Vyne changes) and tunnels the Board to it over `ssh` for as long
-as Vyne's server runs. A host of another OS or CPU needs a build for it in
-`builds/<target triple>/vyne` in Vyne's data directory.
+A node's status is one of: pending, ready, running, blocked, needs review, done, failed.
+A goal is also planning, plan proposed, or needs you.
 
-If the host asks for a password, a key's passphrase or whether to trust its key, Vyne asks
-in the editor, in a prompt that shows dots, once for the shared connection the agent's
-terminal then uses (kept 10 minutes after the last use). The Board's tools need a login that
-asks nothing (a key or an agent): where there is none, or there is no build for the host,
-`s` still starts the agent and says why it has no tools, and you move the card yourself.
+| Key | Does |
+|-----|------|
+| `h` `l` | Go to a node the node in focus needs, or one that needs it |
+| `j` `k` | Go to the next or earlier node in the layer |
+| `RET` | Show the node: its detail, handoff, review note and changes |
+| `SPC` | Peek at the worker's screen: its last 40 rows |
+| `o` | Open the agent's own terminal |
+| `v` | Graph or outline |
+| `m` | Message the worker of the node, or the master if none runs |
+| `M` | Message the master |
+| `a` | Accept the node |
+| `b` | Send the node back to its worker, with a note |
+| `r` | Retry the node |
+| `p` | Pause the worker, or resume it |
+| `K` | Stop the worker, after asking |
+| `A` | Approve the plan |
+| `H` | Hold the master, or let it go |
+| `R` | Start the master again |
+| `P` | Ask the master to plan the node again |
+| `F` | Ask the master to fix the node's merge conflict |
+| `e` | Change the node's title |
+| `+` | Add a node, which needs the node in focus |
+| `=` | Make the node need another node |
+| `-` | Take a node out of what the node needs |
+| `g` | Read again |
 
-## Attachments
+When the master is held, workers go on and nothing new starts. `RET` and `SPC` show their
+text in a buffer of its own, `*board: node*` and `*board: peek*`.
 
-A card or a draft can carry what its agent needs to read: screenshots and other pictures,
-files, pieces of text and links. Its agent is given them with the card when it takes it,
-pictures and files as paths it can open; a draft's wait with it until it is promoted.
+## The agents screen
 
-- Drop files from the Finder on a card or on its open panel.
-- Or press `A` in the panel (or choose **Attach…** in the card's right-click menu): **A
-  picture or file…** opens the file picker, **A piece of text** and **A link** ask for one.
-  Links must start with `http://` or `https://`.
-- The panel lists them: pictures are shown, texts begin there, and a click opens a link
-  in the browser or a file with its app. `✕` removes one.
+`a` in the list, or `C-c b a`. One row for each agent: its state, the agent, its goal and
+node, how long it has run, and what it does now. Masters come first, then live workers,
+then ended ones. The last rows of the screen of the agent at the cursor show in a panel.
 
-A picture or file is copied into the project, in `.vyne/attachments`, so it stays when the
-original goes; that folder holds a `.gitignore` that keeps the copies out of git. A project
-Vyne has no folder for takes texts and links only. Attachments belong to their card's
-project: no other project's agent is given them.
+An **orphan** is an agent still running that no node owns. It is marked with a warning.
 
-## Its look
+| Key | Does |
+|-----|------|
+| `j` `k` | Move |
+| `RET` | Open the agent's terminal |
+| `SPC` | Peek at its screen |
+| `m` | Message it |
+| `p` | Pause it, or resume it |
+| `g` | Go to its node in the goal screen |
+| `K` | Stop it, after asking. On an orphan, kill it |
+| `r` | Start it again |
+| `x` | Take an ended agent out of the list |
+| `a` | Adopt an orphan onto a node of its own |
 
-The Board draws with Vyne's own settings, the ones editor windows use: the
-`interface-font-family` (else `font-family`), the `interface-font-size` (else `font-size`),
-the `line-height`, the `text-scale`, and the theme chosen for each appearance
-(`theme-dark`, `theme-light`), from its faces `bg`, `surface`, `raised`, `menu-selected`,
-`border`, `text`, `muted`, `subtle`, `accent`, `key`, `error`, `warning`, `info`,
-`success`, `keyword`, `type`, `diff-added` and `diff-removed`. When you change a setting or
-the theme, the Board follows. A face a theme does not give is Vyne Night's or Day's. See
-[Themes and settings](themes.md).
+## Talking to agents
 
-## Projects stay apart
+`m` sends a one-line message. On the master panel it goes to the master; otherwise to the
+worker of the node in focus. `M` and `C-c b m` always go to the master. `C-c b m` works from
+any buffer: in a goal's buffer it picks that goal, otherwise you choose one.
 
-Each project's cards, drafts and import settings are its own: a project's cards move only
-among its own, and the import settings (sources, depth, threshold, write-back) are kept per
-project. An agent works only on cards of the project it started in (by `--project`, or by
-its directory); an agent started outside every project is offered nothing. Shared-file
-warnings compare a card only with the cards of its own project. Routing rules can be
-global (`*`) or a project's; the orchestrator, its budget and the background-sync settings
-are yours, for all projects.
+`o` opens the agent's own terminal. What it showed is replayed, and your keys go to it.
+Leaving it leaves the agent running.
+
+There is no conversation view. Whether a fuller one is wanted has not been decided.
+
+## Accepting, retrying and stopping
+
+When a worker is done, its node is **needs review**. You then:
+
+- `a` **accept**: its work is merged into the goal's branch. If the merge conflicts, the
+  node is blocked. `F` asks the master to have a worker fix it.
+- `b` **send back**, with a note: the node goes to its worker again with your note.
+- `r` **retry** a failed or blocked node.
+- `K` **stop** a worker. Its node fails; `r` retries it.
+
+Agents run under their own host process, so they go on if you quit Vyne. When you come
+back, the Board finds them again.
+
+## Notifications and the mode line
+
+Vyne shows a desktop notification when a master or an agent needs you, and once when a goal
+is done. Clicking one opens the goal. For now this works on macOS only. `M-x
+board-notifications` turns them on or off. They never take the keyboard.
+
+The mode line shows a count while the Board is in use, such as `● master + 3 workers · 1
+need you`. `C-c b t` is shown beside it.
+
+## Agents on other machines
+
+A node's worker can run on another machine, over ssh. `M-x board-agents-run-on` asks for the
+host (such as `ssh:devbox`, or `local` for this machine) and the folder there that holds your
+projects. Then:
+
+- The project is cloned there, into the *Agents run on* folder, by its folder name.
+- This build of Vyne is installed there.
+- `vyne agent-host` runs the agent, so it goes on if Vyne quits.
+
+The limits for now:
+
+- The master always runs on this machine.
+- A worker there works in the project folder, not in a worktree of its own. Accepting its
+  node is refused: bring its work into the goal's branch by hand.
+- You cannot peek at its screen, or open it, from here yet.
+- One worker at a time works in a project's folder there; the other ready nodes wait.
+- Vyne checks it every 10 seconds over ssh.
+
+## Settings
+
+| Setting | What it is |
+|---------|------------|
+| Master agent | The master a new goal's form starts with |
+| Who accepts nodes | You, by default. The master's verdict is shown as a recommendation |
+| Agents run on | The host (and folder) where workers run, instead of this machine: `M-x board-agents-run-on` |
+| Notifications | On or off: `M-x board-notifications` |
+
+Master agent and Who accepts nodes have no command yet: they were set on the old window's
+Settings screen, which is gone.

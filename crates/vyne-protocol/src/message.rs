@@ -295,12 +295,13 @@ pub enum WindowKind {
     /// The editor, which `path` and `session` are for.
     #[default]
     Editor,
-    /// Vyne Board, on a project if one is named, and on one of its cards (as
-    /// `vyne://board/<project>/<card>` says). Neither `path` nor `session` apply.
+    /// The board's buffers in the editor (M56): a goal when one is named, as
+    /// `vyne://board/<project>/<goal>` names it (the project its folder or the folder's name),
+    /// else the list of goals. Neither `path` nor `session` apply.
     Board {
         project: Option<String>,
         #[serde(default)]
-        card: Option<String>,
+        goal: Option<String>,
     },
 }
 

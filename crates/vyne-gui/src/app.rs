@@ -91,7 +91,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
 }
 
 /// Has a `vyne://board/...` link, which macOS hands to the running app as an event and not
-/// as an argument, asked for of the window process, which may be this one, with the card it
+/// as an argument, asked for of the window process, which may be this one, with the goal it
 /// names. A thread, as the callback has no way to wait.
 fn open_links(application: &gpui::Application, socket: &Path) {
     let socket = socket.to_owned();
@@ -104,7 +104,7 @@ fn open_links(application: &gpui::Application, socket: &Path) {
                 socket.clone(),
                 WindowKind::Board {
                     project: link.project,
-                    card: link.card,
+                    goal: link.goal,
                 },
             );
             std::thread::spawn(move || vyne_server::request_window(&socket, None, None, kind));

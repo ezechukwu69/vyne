@@ -61,6 +61,8 @@ pub struct NewRun {
     pub dir: String,
     pub worktree: String,
     pub started_ms: u64,
+    /// `None`: this machine; else the host it runs on (M57).
+    pub host: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,8 +187,8 @@ impl Tx<'_> {
     /// Adds a run, `starting`. The engine writes `run.json` and starts the host only after.
     pub fn new_run(&self, run: &NewRun) -> Result<i64> {
         self.0.execute(
-            "INSERT INTO agent_runs (node, role, agent, model, dir, worktree, state, started_ms) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'starting', ?7)",
+            "INSERT INTO agent_runs (node, role, agent, model, dir, worktree, state, started_ms, \
+             host) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'starting', ?7, ?8)",
             params![
                 run.node.0,
                 run.role,
@@ -194,7 +196,8 @@ impl Tx<'_> {
                 run.model,
                 run.dir,
                 run.worktree,
-                stored(run.started_ms)
+                stored(run.started_ms),
+                run.host
             ],
         )?;
         Ok(self.0.last_insert_rowid())
@@ -326,6 +329,7 @@ mod tests {
                     dir: String::new(),
                     worktree: "/w".to_owned(),
                     started_ms: 5,
+                    host: None,
                 })?;
                 tx.set_run_dir(id, "/runs/1")?;
                 tx.set_run_pids(id, Some(10), Some(11), Some("then"))?;

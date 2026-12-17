@@ -603,7 +603,33 @@ fn run_example(command: &Command) {
             // The example's buffer is no file of a project.
             "project-find-matching-file" => Some("This buffer is not a file of a project"),
             // The example is not in a terminal.
-            "terminal-previous-prompt" | "terminal-next-prompt" => Some("example is not a terminal"),
+            "terminal-previous-prompt" | "terminal-next-prompt" => {
+                Some("example is not a terminal")
+            }
+            // With the Board built in, this editor has no engine: the commands that ask it,
+            // and those that need a screen or a selection, say so.
+            "board-agents"
+            | "board-goal"
+            | "board-goals"
+            | "board-open-link"
+            | "board-open"
+            | "board-dock-board"
+            | "board-dock-needs-you"
+            | "board-dock-knowledge"
+            | "board-dock-deliverables"
+            | "board-dock-settings"
+                if cfg!(feature = "board") =>
+            {
+                Some("the board is not running in this editor")
+            }
+            "board-agent-open" if cfg!(feature = "board") => Some("No agent here"),
+            "board-goal-open-at" if cfg!(feature = "board") => Some("No goal here"),
+            "board-message-master" if cfg!(feature = "board") => {
+                Some("No goals: C-c b t lists them")
+            }
+            "board-new-goal-selection" if cfg!(feature = "board") => {
+                Some("No region was selected where you came from")
+            }
             // The Board is off in the default build; its commands say so.
             name if name.starts_with("board-") || name.starts_with("start-board-") => {
                 Some("The Board is off in this build")

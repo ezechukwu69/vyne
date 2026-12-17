@@ -1868,10 +1868,10 @@ impl Core {
         }
         // The board is buffers of the editor (M56): a link or `vyne board` shows them in a
         // session that has a window, or else in a new window, which runs the same command.
-        if let vyne_protocol::WindowKind::Board { project, card } = &kind {
+        if let vyne_protocol::WindowKind::Board { project, goal } = &kind {
             vyne_script::set_board_link(
                 project.clone().unwrap_or_default(),
-                card.clone().unwrap_or_default(),
+                goal.clone().unwrap_or_default(),
             );
             let shown = self
                 .connections

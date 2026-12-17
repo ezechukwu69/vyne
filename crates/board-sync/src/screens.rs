@@ -725,6 +725,7 @@ impl Engine {
                         dir: dir.to_owned(),
                         worktree: cwd.clone(),
                         started_ms: context.now,
+                        host: None,
                     })?;
                     tx.log(
                         context.now,
@@ -872,6 +873,7 @@ mod tests {
                     dir: "/nowhere".to_owned(),
                     worktree: "/p".to_owned(),
                     started_ms: 1,
+                    host: None,
                 })?;
                 tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
                 Ok::<_, Error>(run)

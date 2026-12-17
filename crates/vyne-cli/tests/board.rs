@@ -183,7 +183,7 @@ fn vyne_board_asks_the_window_process_to_show_the_board() {
                 kind,
                 WindowKind::Board {
                     project: Some("p1".to_owned()),
-                    card: None
+                    goal: None
                 }
             );
             break;
