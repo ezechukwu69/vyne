@@ -481,7 +481,9 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
    the reconciler, and a test that kills `vyne server` with `kill -9` and finds the agent alive
    and reattached.
 2. **M52: the goal graph model.** Node statuses and `next`, the migration (context, handoffs,
-   messages), cycle checks, readiness, the event kinds, and live agent status.
+   messages), cycle checks, readiness, the event kinds, and live agent status. **(built; see
+   `wiring.md`, "The goal graph".)** Node statuses sit beside the old card statuses until M57,
+   since `board-ui` still reads the old ones; nothing pauses a run before M53.
 3. **M53: the master.** The master run, its tools, the durable event feed with its cursor,
    decisions with reasons, validation, hold and replace, the restart path, and the headless
    fallback.

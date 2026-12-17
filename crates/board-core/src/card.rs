@@ -625,7 +625,8 @@ mod tests {
         use crate::node::NodeStatus as N;
         let mut card = assigned();
         assert_eq!(card.node, N::Open);
-        let steps: Vec<(&str, fn(&mut Card) -> Result<(), CardError>, N)> = vec![
+        type Step = fn(&mut Card) -> Result<(), CardError>;
+        let steps: Vec<(&str, Step, N)> = vec![
             (
                 "claim",
                 |c| c.claim(ME, "claude", vec![], 2, LEASE),

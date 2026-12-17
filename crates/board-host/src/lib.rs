@@ -194,6 +194,9 @@ pub enum Reply {
         running: bool,
         agent_pid: u32,
         exit: Option<Exit>,
+        /// When the agent last printed anything, in ms since the epoch.
+        #[serde(default)]
+        last_output_ms: Option<u64>,
     },
     Error {
         message: String,
@@ -345,6 +348,7 @@ struct Shared {
     clients: Vec<(u64, SyncSender<Vec<u8>>)>,
     next_client: u64,
     exit: Option<Exit>,
+    output_ms: Option<u64>,
 }
 
 fn locked(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -400,6 +404,7 @@ fn serve(dir: &Path, helper: &str) -> io::Result<()> {
         clients: Vec::new(),
         next_client: 0,
         exit: None,
+        output_ms: None,
     }));
     let master = Arc::new(master);
     let (typed, typing) = mpsc::channel::<Vec<u8>>();
@@ -462,6 +467,7 @@ fn read_output(mut reader: File, dir: &Path, shared: &Mutex<Shared>) {
         log.append(part);
         let mut shared = locked(shared);
         shared.ring.extend(part);
+        shared.output_ms = Some(now_ms());
         let over = shared.ring.len().saturating_sub(RING);
         shared.ring.drain(..over);
         // A full channel drops its client rather than wait for it.
@@ -540,11 +546,15 @@ fn answer(
                 agent_pid,
             },
             Request::Status => {
-                let exit = locked(shared).exit.clone();
+                let (exit, last_output_ms) = {
+                    let shared = locked(shared);
+                    (shared.exit.clone(), shared.output_ms)
+                };
                 Reply::Status {
                     running: exit.is_none(),
                     agent_pid,
                     exit,
+                    last_output_ms,
                 }
             }
             Request::Tail { lines } => Reply::Tail {
@@ -695,9 +705,15 @@ impl Client {
     }
 
     /// Whether the agent runs, and how it ended if it did.
-    pub fn status(&mut self) -> Result<(bool, Option<Exit>)> {
+    /// Whether the agent runs, its exit if it ended, and when it last printed.
+    pub fn status(&mut self) -> Result<(bool, Option<Exit>, Option<u64>)> {
         match self.ask(&Request::Status)? {
-            Reply::Status { running, exit, .. } => Ok((running, exit)),
+            Reply::Status {
+                running,
+                exit,
+                last_output_ms,
+                ..
+            } => Ok((running, exit, last_output_ms)),
             other => Err(Error::Host(format!("unexpected {other:?}"))),
         }
     }

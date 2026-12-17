@@ -189,6 +189,12 @@ pub enum Command {
         /// An entry this one replaces: it leaves search and injection.
         supersedes: Option<KnowledgeId>,
     },
+    /// What the agent says it is doing now (M52): the board shows it with its live state.
+    #[serde(rename = "report_status")]
+    ReportStatus {
+        session_id: SessionId,
+        status: String,
+    },
     #[serde(rename = "report_step")]
     ReportStep {
         session_id: SessionId,
@@ -1203,6 +1209,17 @@ impl Context<'_> {
         // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
         // agents working side by side in one project are not taken for one.
         let tab = payload["vyne_tab"].as_str();
+        // An agent the board started says which run it is (`vyne hook` passes it): its hook
+        // events feed its live state.
+        if let Some(hook) =
+            board_core::node::Hook::of_event(event, payload["message"].as_str().unwrap_or_default())
+            && let Some(run) = payload["vyne_run"]
+                .as_str()
+                .and_then(|run| run.parse().ok())
+            && tx.read().run(run)?.is_some_and(|row| row.state.is_live())
+        {
+            tx.set_run_hook(run, hook.as_str(), self.now)?;
+        }
         let mine: Vec<Session> = tx
             .read()
             .open_sessions()?
@@ -1875,6 +1892,15 @@ impl Context<'_> {
                     &json!({ "id": id }),
                 )?;
                 Ok(json!({ "id": id }))
+            }
+            Command::ReportStatus { session_id, status } => {
+                text("status", &status, TITLE)?;
+                let session = self.session(tx, session_id)?;
+                let run = tx.read().run_of_session(session.id.0)?.ok_or_else(|| {
+                    Error::refused("only an agent the board started has a status to report")
+                })?;
+                tx.set_run_report(run.id, &status, self.now)?;
+                Ok(json!({}))
             }
             Command::ReportStep {
                 session_id,

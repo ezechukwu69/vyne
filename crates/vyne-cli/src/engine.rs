@@ -157,6 +157,11 @@ mod with_board {
         ) {
             object.insert("vyne_tab".to_owned(), serde_json::Value::String(tab));
         }
+        // Set by the engine on an agent it started under a host (M52).
+        if let (Some(object), Ok(run)) = (payload.as_object_mut(), std::env::var("VYNE_BOARD_RUN"))
+        {
+            object.insert("vyne_run".to_owned(), serde_json::Value::String(run));
+        }
         if let (Some(object), Some(agent)) = (payload.as_object_mut(), agent) {
             object.insert("vyne_agent".to_owned(), agent.into());
         }

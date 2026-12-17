@@ -122,6 +122,30 @@ plan is [graph-plan.md](graph-plan.md); the code is `board-host` and `board-sync
   with signal 15. Ends are recorded once: a run already ended is not changed, so two
   reconciles at once log one event.
 
+## The goal graph (M52)
+
+A goal is a deliverable and its nodes are its cards. Each card keeps its old status for the
+current Board UI and a node status beside it (`cards.node_status`, `board_core::node`); either
+set moves the other, until M57 retires the old one.
+
+- **Calls** (`board-sync/src/goals.rs`): `board.goal` (status, nodes with *pending*/*ready* from
+  their edges, context, messages), `board.add_node`, `board.add_context`,
+  `board.remove_context`, `board.message` and `board.node_action` (by `user`, or by `master`
+  with its reason as `note`; logged as `user_action` or `decision`). Edges are `needs`, and an
+  edge that would make a cycle is refused (`node::would_cycle`).
+- **Runs move their nodes.** `board.run_start` starts the node. When the reconciler ends a run
+  it moves the node: a lost or failed run puts it back to open (blocked once `LOST_LIMIT`
+  attempts are behind it); an exit goes by `node::on_exit` (a node the agent already completed
+  or failed only records it; exit 0 without a report is blocked, "ended without reporting",
+  with the log's last lines; any other exit fails it).
+- **`VYNE_BOARD_RUN`.** The engine sets it on an agent it starts. `vyne mcp` passes it to
+  `sync_start`, which binds the session to the live run and answers with the run's node and
+  role; the relay drops a `run` the agent names itself. `vyne hook` passes it as `vyne_run`.
+- **Live state.** `report_status` (only for a session bound to a run), the run's last hook event
+  (`tool_use`, `permission`, `stop`) and when its agent last printed (the host's `Status`
+  reply, stored by the reconciler's poll) give `node::live_state`, shown as `live` in
+  `board.runs`.
+
 ## The engine (M37)
 
 `vyne-server` (feature `board`) opens the store at `<state dir>/board/board.db` and passes

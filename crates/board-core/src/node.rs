@@ -441,6 +441,34 @@ pub enum Hook {
     Stop,
 }
 
+impl Hook {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Hook::ToolUse => "tool_use",
+            Hook::Permission => "permission",
+            Hook::Stop => "stop",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Hook::ToolUse, Hook::Permission, Hook::Stop]
+            .into_iter()
+            .find(|hook| hook.as_str() == name)
+    }
+
+    /// What a Claude Code or Codex hook event says of the agent, if anything: a notification
+    /// counts only when it asks for a permission.
+    pub fn of_event(event: &str, message: &str) -> Option<Self> {
+        match event {
+            "PreToolUse" | "PostToolUse" | "UserPromptSubmit" => Some(Hook::ToolUse),
+            "PermissionRequest" => Some(Hook::Permission),
+            "Notification" if message.contains("permission") => Some(Hook::Permission),
+            "Stop" => Some(Hook::Stop),
+            _ => None,
+        }
+    }
+}
+
 /// What is known of a run, for its live state. Times are in ms.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {

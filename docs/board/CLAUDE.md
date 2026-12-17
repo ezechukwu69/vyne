@@ -160,7 +160,7 @@ When a project is first connected, and whenever the user clicks **Re-scan**, the
 
 ### MCP tools
 
-`sync_start`, `next_work`, `claim`/`release`, `get_context`, `search_knowledge`, `record_knowledge`, `report_step`, `attach_screenshot`, `ask_user`, `complete_card`/`fail_card`, plus the orchestrator-only tools `submit_plan`, `assign`, `propose_rule`. (`submit_plan` is also allowed for agents that a rule routes Plan work to.)
+`sync_start`, `next_work`, `claim`/`release`, `get_context`, `search_knowledge`, `record_knowledge`, `report_status` (agents the board started), `report_step`, `attach_screenshot`, `ask_user`, `complete_card`/`fail_card`, plus the orchestrator-only tools `submit_plan`, `assign`, `propose_rule`. (`submit_plan` is also allowed for agents that a rule routes Plan work to.)
 
 ---
 

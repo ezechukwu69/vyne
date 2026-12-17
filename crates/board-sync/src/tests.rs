@@ -1561,7 +1561,7 @@ fn an_agent_starts_on_its_cards_host_else_its_deliverables_else_the_setting() {
 }
 
 #[test]
-fn an_agent_started_under_a_host_is_bound_to_its_run_and_node() {
+fn an_agent_started_under_a_host_is_bound_to_its_run_and_reports_its_live_state() {
     let rig = Rig::new();
     let card = rig.card(Some("claude"));
     let run = rig
@@ -1596,4 +1596,55 @@ fn an_agent_started_under_a_host_is_bound_to_its_run_and_node() {
         )
         .unwrap_err();
     assert!(unknown.contains("no live run"), "{unknown}");
+
+    // Its live state: what it reports, then its tool's hook events. The run is still within
+    // its start grace, so the reconciler in `board.runs` leaves it be.
+    let live = |rig: &Rig| {
+        let runs = rig.ok("board.runs", json!({}));
+        let row = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == run)
+            .unwrap()
+            .clone();
+        (
+            row["live"].as_str().unwrap().to_owned(),
+            row["report"].clone(),
+        )
+    };
+    assert_eq!(live(&rig).0, "starting");
+    rig.ok(
+        "report_status",
+        json!({ "session_id": session, "status": "reading the store" }),
+    );
+    assert_eq!(
+        live(&rig),
+        ("working".to_owned(), json!("reading the store"))
+    );
+    rig.advance(10);
+    let hook = |event: &str, message: &str| {
+        rig.ok(
+            "board.hook",
+            json!({ "event": event, "payload": {
+                "cwd": "/p", "vyne_run": run.to_string(), "message": message,
+            }}),
+        );
+    };
+    hook("Notification", "Claude needs your permission to use Bash");
+    assert_eq!(live(&rig).0, "waiting_for_permission");
+    rig.advance(10);
+    hook("PostToolUse", "");
+    assert_eq!(live(&rig).0, "working");
+    rig.advance(10_000);
+    assert_eq!(live(&rig).0, "thinking");
+
+    let outsider = rig.ok("sync_start", json!({ "agent": "codex", "cwd": "/p" }));
+    let refused = rig
+        .call(
+            "report_status",
+            json!({ "session_id": outsider["session_id"], "status": "hi" }),
+        )
+        .unwrap_err();
+    assert!(refused.contains("board started"), "{refused}");
 }

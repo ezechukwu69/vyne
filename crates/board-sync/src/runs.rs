@@ -71,17 +71,19 @@ pub fn decide(seen: &Observed) -> Action {
 }
 
 /// Looks at a run's directory and its host.
-fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>) {
+fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>, Option<u64>) {
     let dir = Path::new(&run.dir);
     let host: Option<Proc> = board_host::read_json(&dir.join(board_host::HOST_PID));
     let agent: Option<Proc> = board_host::read_json(&dir.join(board_host::AGENT_PID));
     let mut exit: Option<Exit> = board_host::read_json(&dir.join(board_host::EXIT));
-    let mut answers = false;
+    let (mut answers, mut output_ms) = (false, None);
     if exit.is_none()
-        && let Ok((running, said)) = Client::connect(dir).and_then(|mut host| host.status())
+        && let Ok((running, said, printed)) =
+            Client::connect(dir).and_then(|mut host| host.status())
     {
         answers = running;
         exit = said;
+        output_ms = printed;
     }
     // The pid the row holds is the one to trust if the file is gone.
     let agent = agent.or_else(|| {
@@ -98,7 +100,7 @@ fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>) {
         host_started: host.is_some(),
         age_ms: now.saturating_sub(run.started_ms),
     };
-    (seen, host, agent)
+    (seen, host, agent, output_ms)
 }
 
 impl Engine {
@@ -113,17 +115,23 @@ impl Engine {
         let now = (self.clock)();
         let mut decided = Vec::new();
         for run in live {
-            let (seen, host, agent) = observe(&run, now);
+            let (seen, host, agent, output_ms) = observe(&run, now);
             let action = decide(&seen);
             if action == Action::Orphan
                 && let Some(agent) = &agent
             {
                 agent.kill_group();
             }
-            decided.push((run, action, host, agent));
+            decided.push((run, action, host, agent, output_ms));
         }
         self.lock().transaction(|tx| {
-            for (run, action, host, agent) in &decided {
+            for (run, action, host, agent, output_ms) in &decided {
+                // The poll that finds the run also says when its agent last printed.
+                if let Some(at) = *output_ms
+                    && run.output_ms.is_none_or(|before| at > before)
+                {
+                    tx.set_run_output(run.id, at)?;
+                }
                 if host.is_some() || agent.is_some() {
                     tx.set_run_pids(
                         run.id,
@@ -305,21 +313,34 @@ impl Engine {
     /// Every run, after reconciling, and the run directories with no row.
     pub(crate) fn list_runs(&self) -> Result<Value> {
         let strays = self.reconcile()?;
-        let runs: Vec<Value> = self
-            .lock()
-            .read()
-            .runs()?
-            .into_iter()
-            .map(|run| {
-                json!({
-                    "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
-                    "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
-                    "agent_pid": run.agent_pid, "exit_code": run.exit_code,
-                    "exit_signal": run.exit_signal, "started_ms": run.started_ms,
-                    "ended_ms": run.ended_ms,
-                })
-            })
-            .collect();
+        let now = (self.clock)();
+        let store = self.lock();
+        let read = store.read();
+        let mut runs = Vec::new();
+        for run in read.runs()? {
+            let node = read.card(run.node)?.map(|card| card.node);
+            // shortcut: no run is paused until M53 gives the user a way to pause one.
+            let seen = node::Seen {
+                exited: !run.state.is_live(),
+                paused: false,
+                asked: node == Some(node::NodeStatus::Blocked),
+                reported_ms: run.report_ms,
+                hook: run
+                    .hook
+                    .as_deref()
+                    .and_then(node::Hook::parse)
+                    .zip(run.hook_ms),
+                output_ms: run.output_ms,
+            };
+            runs.push(json!({
+                "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
+                "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
+                "agent_pid": run.agent_pid, "exit_code": run.exit_code,
+                "exit_signal": run.exit_signal, "started_ms": run.started_ms,
+                "ended_ms": run.ended_ms, "session": run.session, "report": run.report,
+                "live": node::live_state(&seen, now).as_str(),
+            }));
+        }
         Ok(json!({ "runs": runs, "strays": strays }))
     }
 

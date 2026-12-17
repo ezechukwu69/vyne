@@ -3326,9 +3326,13 @@ engine that comes back, in the window or headless, reattaches to it.
       `board.remove_context`, `board.message` and `board.node_action` (by the user, or by the
       master with its reason) in `board-sync/src/goals.rs`. A goal is *proposed* while its
       `plan` node needs review. Holding the master comes in M53*
-- [ ] The live state of agents (M): `report_status`, Claude Code's hook events, and how long the
+- [x] The live state of agents (M): `report_status`, Claude Code's hook events, and how long the
       output has been quiet, giving starting, working, thinking, waiting for permission, asked,
-      paused, quiet and exited
+      paused, quiet and exited. *Done 2026-12-17. `report_status` is an agent tool for a session
+      bound to a run; `vyne hook` passes `VYNE_BOARD_RUN` as `vyne_run`, and tool, permission
+      and stop events are kept on the run; the host's `Status` reply says when the agent last
+      printed, which the reconciler's 10 s poll stores. `board.runs` gives each run's `live`
+      state and report. Nothing pauses a run yet, so *paused* waits for M53*
 - [x] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run, node and role. A live host
       holds the claim without heartbeats. *Done 2026-12-17. `vyne mcp` passes the variable, and
       the relay drops any `run` the agent names itself. A relay that reconnects binds its new
