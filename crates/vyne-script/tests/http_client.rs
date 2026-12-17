@@ -343,3 +343,34 @@ fn c_c_c_n_writes_a_sample_environment_file_once_and_opens_it() {
     s.run("C-c C-n");
     assert_eq!(fs::read_to_string(&path).unwrap(), "{\"mine\": {}}");
 }
+
+#[test]
+fn c_c_c_v_makes_a_value_a_variable_and_a_lens_above_each_request_offers_it() {
+    let text = "GET https://example.com/a\nAuthorization: Bearer abc-secret\n\n###\nGET https://example.com/b\n";
+    let (directory, mut s) = opened("http-add-variable", text);
+    let buffer = s.editor.session(A).unwrap().window().buffer;
+    let lenses: Vec<usize> = s
+        .editor
+        .decorations(buffer)
+        .iter()
+        .filter(|one| one.key == "http-lens")
+        .map(|one| one.line)
+        .collect();
+    assert_eq!(lenses, vec![0, 4], "a lens above each request line");
+    // On the header's line, the token alone is offered, named token; $shared is chosen.
+    s.run("C-n C-c C-v");
+    s.run("RET");
+    s.run("$ s h a r e d RET");
+    assert!(s.text().contains("Authorization: Bearer {{token}}\n"), "{}", s.text());
+    let json = fs::read_to_string(directory.0.join("http-client.env.json")).unwrap();
+    assert!(json.contains("\"$shared\": {\n    \"token\": \"abc-secret\"\n  }"), "{json}");
+    // A selection is taken as it is; a name with a value there is kept unless you say yes.
+    s.run("C-x h C-c C-v");
+    s.run("C-a C-k t o k e n RET");
+    s.run("$ s h a r e d RET");
+    s.heard();
+    s.run("RET");
+    assert!(s.heard().join(" ").contains("Nothing was added"));
+    let kept = fs::read_to_string(directory.0.join("http-client.env.json")).unwrap();
+    assert_eq!(kept, json);
+}

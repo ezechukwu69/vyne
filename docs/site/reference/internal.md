@@ -2291,6 +2291,62 @@ Example:
 (%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30 "/tmp")
 ```
 
+## `%http-set-variable`
+
+```scheme
+(%http-set-variable file environment name value overwrite)
+```
+
+Set a variable in a .env file (environment an empty string) or in an environment of a JSON file, making it if missing and keeping the rest as it is written: return done, exists if it has a value and overwrite is #f, or why it was not written.
+
+Example:
+
+```scheme
+(%http-set-variable "/tmp/.env" "" "token" "abc" #f)
+```
+
+## `%http-value-on-line`
+
+```scheme
+(%http-value-on-line line)
+```
+
+Return the value a line of an .http file offers to be made a variable (a header's, the token alone after Bearer or Basic, or an @name = value's), as its start and end in the line's bytes and a name to suggest; or an empty list.
+
+Example:
+
+```scheme
+(%http-value-on-line "X-Key: abc")
+```
+
+## `%http-variable-name?`
+
+```scheme
+(%http-variable-name? name)
+```
+
+Return whether a text can name a variable of an .http file: letters, digits, \_, - and ., and not empty.
+
+Example:
+
+```scheme
+(%http-variable-name? "api_key")
+```
+
+## `%http-variable-targets`
+
+```scheme
+(%http-variable-targets file)
+```
+
+Return where a variable can be added beside a file of requests, given the path of its http-client.env.json: rows of what to offer, the file, and the JSON environment (an empty string for a .env file).
+
+Example:
+
+```scheme
+(%http-variable-targets "/tmp/http-client.env.json")
+```
+
 ## `%in-completion`
 
 ```scheme

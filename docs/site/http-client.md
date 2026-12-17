@@ -98,6 +98,24 @@ writing this one first if there is none:
 The JSON file is usually kept in Git, so it holds no secrets: put tokens in `.env.dev` and
 the like.
 
+### Making a value a variable
+
+Select a value, such as a token in a header, and press `C-c C-v` (`http-add-variable`), or
+click the row above the request that offers it. With nothing selected, the value of the
+header or `@name = value` on the cursor's line is taken; after `Bearer` or `Basic`, only the
+token. You name the variable (a header's value suggests a name, `token` for a token), then
+choose where it goes:
+
+- `.env`, in every environment, or `.env.NAME` for one of them;
+- `$shared` or one environment of `http-client.env.json`.
+
+A file that is not there is made. The value is added at the end of the environment, and the
+rest of the file stays as it is written, its order and spacing too; `{{name}}` then takes
+the value's place. A name that has a value there already is replaced only if you say yes.
+Secrets belong in the `.env` files, which most projects leave out of Git.
+
+The row above each request is the setting `http-code-lenses`; set it to `#f` for none.
+
 `M-x http-environment` (`C-c C-e`) chooses one for the file; it is kept until Vyne stops.
 The private variant of JetBrains (`http-client.private.env.json`) is not read.
 
@@ -157,6 +175,7 @@ sends: change it to `curl`'s `-F` by hand.
 | `C-c C-c` | `http-send` | Send the request the cursor is in |
 | `C-c C-a` | `http-send-all` | Send all of the file's requests, one after another |
 | `C-c C-e` | `http-environment` | Choose the environment |
+| `C-c C-v` | `http-add-variable` | Make the selected value, or the header's on the line, a variable |
 | `C-c C-n` | `http-environment-file` | Open `http-client.env.json`, writing a sample first if there is none |
 | `C-c C-k` | `http-copy-as-curl` | Copy the request as a `curl` command |
 | `C-c C-r` | `http-response-panel` | Go to the response panel |

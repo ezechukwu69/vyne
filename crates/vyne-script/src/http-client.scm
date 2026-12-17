@@ -33,6 +33,26 @@
             "file"
             "Write a sample http-client.env.json, with $shared, dev and prod, at a path unless a file is there: return created, exists, or why it could not be written."
             "(%http-create-environment \"/tmp/http-client.env.json\")")
+(%document! "%http-variable-targets"
+            "internal"
+            "file"
+            "Return where a variable can be added beside a file of requests, given the path of its http-client.env.json: rows of what to offer, the file, and the JSON environment (an empty string for a .env file)."
+            "(%http-variable-targets \"/tmp/http-client.env.json\")")
+(%document! "%http-set-variable"
+            "internal"
+            "file environment name value overwrite"
+            "Set a variable in a .env file (environment an empty string) or in an environment of a JSON file, making it if missing and keeping the rest as it is written: return done, exists if it has a value and overwrite is #f, or why it was not written."
+            "(%http-set-variable \"/tmp/.env\" \"\" \"token\" \"abc\" #f)")
+(%document! "%http-value-on-line"
+            "internal"
+            "line"
+            "Return the value a line of an .http file offers to be made a variable (a header's, the token alone after Bearer or Basic, or an @name = value's), as its start and end in the line's bytes and a name to suggest; or an empty list."
+            "(%http-value-on-line \"X-Key: abc\")")
+(%document! "%http-variable-name?"
+            "internal"
+            "name"
+            "Return whether a text can name a variable of an .http file: letters, digits, _, - and ., and not empty."
+            "(%http-variable-name? \"api_key\")")
 (%document! "%http-mask"
             "internal"
             "text secrets"
@@ -577,10 +597,117 @@
        (list "C-c C-a" "http-send-all")
        (list "C-c C-e" "http-environment")
        (list "C-c C-n" "http-environment-file")
+       (list "C-c C-v" "http-add-variable")
        (list "C-c C-k" "http-copy-as-curl")
        (list "C-c C-r" "http-response-panel")
        (list "M-n" "http-next-request")
        (list "M-p" "http-previous-request")))
+
+;;; A value made a variable: the selection, or the value on the cursor's line, goes to a .env
+;;; file or the JSON file beside this one, and {{name}} takes its place.
+
+(define-setting 'http-code-lenses #t)
+(document-setting! 'http-code-lenses
+  "When true, a row above each request of an .http file offers to make the selected value a variable, as C-c C-v does.")
+
+;; While the prompts are open: the buffer, where the value is, the value, and the places offered.
+(define %http-adding #f)
+
+;; The selected value, or the one on the cursor's line: (start end value suggested-name), or #f.
+(define (%http-value-to-add cx)
+  (define chosen (filter (lambda (s) (not (= (car s) (cadr s)))) (selections cx)))
+  (if (pair? chosen)
+      (let* ([one (car chosen)]
+             [start (min (car one) (cadr one))]
+             [end (max (car one) (cadr one))])
+        (list start end (buffer-substring cx start end) ""))
+      (let* ([line (%http-line cx)]
+             [from (line-start cx line)]
+             [found (%http-value-on-line (buffer-substring cx from (line-end cx line)))])
+        (if (null? found)
+            #f
+            (let ([start (+ from (string->number (car found)))]
+                  [end (+ from (string->number (cadr found)))])
+              (list start end (buffer-substring cx start end) (caddr found)))))))
+
+(define-command "http-add-variable" "http"
+  "Make the selected value, or with none the value of the header or @name = value on the cursor's line, a variable: name it, choose where it goes (a .env file, which most projects leave out of Git, or an environment of http-client.env.json, made if missing), and {{name}} takes its place. A name that has a value there is replaced only if you say so."
+  "M-x h t t p - a d d - v a r i a b l e RET"
+  (lambda (cx)
+    (define path (%http-environment-file cx))
+    (define found (%http-value-to-add cx))
+    (cond
+      [(equal? path "") (message! cx "Save this buffer as a file first")]
+      [(not found) (message! cx "Select a value, or put the cursor on a header or @name = value line")]
+      [(equal? (trim (list-ref found 2)) "") (message! cx "The selection is empty")]
+      [else
+       (set! %http-adding (list (buffer-name cx) found (%http-variable-targets path)))
+       (prompt-text! cx "Variable name: " "%http-add-variable-named" (list-ref found 3))])))
+
+(define-command "%http-add-variable-named" "http" "Ask where the variable being added goes."
+  "M-x % h t t p - a d d - v a r i a b l e - n a m e d RET"
+  (lambda (cx)
+    (define name (trim (or (prompt-answer cx) "")))
+    (cond
+      [(not %http-adding) #f]
+      [(or (equal? name "") (not (%http-variable-name? name)))
+       (set! %http-adding #f)
+       (message! cx "A variable's name is letters, digits, _, - and ., with no space")]
+      [else
+       (set! %http-adding (append %http-adding (list name)))
+       (prompt! cx (string-append "Add " name " to: ") "%http-add-variable-to"
+                (map car (list-ref %http-adding 2)))])))
+
+
+;; Writes the variable, asking first to replace one; force is whether that was said yes to.
+(define (%http-add-variable-in! cx target force)
+  (define found (list-ref %http-adding 1))
+  (define name (list-ref %http-adding 3))
+  (define done (%http-set-variable (cadr target) (caddr target) name (list-ref found 2) force))
+  (cond
+    [(equal? done "exists")
+     (set! %http-adding (append %http-adding (list target)))
+     (prompt! cx (string-append name " has a value in " (car target) ". Replace it? ")
+              "%http-add-variable-replace" (list "no" "yes"))]
+    [(equal? done "done")
+     (set! %http-adding #f)
+     (replace! cx (car found) (cadr found) (string-append "{{" name "}}"))
+     (message! cx (string-append "Added " name " to " (car target)))]
+    [else (set! %http-adding #f) (message! cx done)]))
+
+(define-command "%http-add-variable-to" "http" "Add the variable to the place chosen."
+  "M-x % h t t p - a d d - v a r i a b l e - t o RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define target
+      (and %http-adding answer
+           (let ([rows (filter (lambda (row) (equal? (car row) answer)) (list-ref %http-adding 2))])
+             (and (pair? rows) (car rows)))))
+    (if target
+        (%http-add-variable-in! cx target #f)
+        (begin (set! %http-adding #f) (message! cx "Nothing was added")))))
+
+(define-command "%http-add-variable-replace" "http" "Replace the variable's value, if it was said yes."
+  "M-x % h t t p - a d d - v a r i a b l e - r e p l a c e RET"
+  (lambda (cx)
+    (if (and %http-adding (equal? (prompt-answer cx) "yes"))
+        (%http-add-variable-in! cx (list-ref %http-adding 4) #t)
+        (begin (set! %http-adding #f) (message! cx "Nothing was added")))))
+
+;; The rows above each request that offer C-c C-v, for the mouse; the key does the same.
+(define (%http-draw-lenses! cx)
+  (define name (buffer-name cx))
+  (undecorate! cx name "http-lens")
+  (when (buffer-setting cx 'http-code-lenses)
+    (for-each (lambda (row)
+                (decorate-line! cx name "http-lens" (string->number (list-ref row 5)) 'above
+                                "Add the selected value as a variable  C-c C-v" 'code-lens
+                                "http-add-variable"))
+              (%http-requests (%http-text cx)))))
+
+(add-hook! "http-mode-hook" "http-lenses" %http-draw-lenses!)
+(add-hook! "file-saved-hook" "http-lenses"
+           (lambda (cx) (when (equal? (major-mode cx) "http-mode") (%http-draw-lenses! cx))))
 
 ;;; The history.
 

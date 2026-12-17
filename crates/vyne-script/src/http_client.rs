@@ -630,6 +630,237 @@ fn create_environment(path: String) -> Result<String, String> {
     )
 }
 
+/// Where a variable can be added beside a file of requests, as rows: what the prompt shows,
+/// the file, and the environment of the JSON file ("" for a `.env` file).
+fn variable_targets(path: &str) -> Vec<Vec<String>> {
+    let Some(directory) = Path::new(path).parent() else {
+        return Vec::new();
+    };
+    let row = |label: String, file: &Path, section: &str| {
+        vec![label, file.display().to_string(), section.to_owned()]
+    };
+    let mut rows = vec![row(
+        ".env, in every environment".to_owned(),
+        &directory.join(".env"),
+        "",
+    )];
+    let names = environment_names(path);
+    for name in &names {
+        rows.push(row(
+            format!(".env.{name}"),
+            &directory.join(format!(".env.{name}")),
+            "",
+        ));
+    }
+    let json = Path::new(path);
+    rows.push(row(
+        "$shared of http-client.env.json".to_owned(),
+        json,
+        "$shared",
+    ));
+    let mut in_json: Vec<String> = Vec::new();
+    if let Ok(Value::Object(object)) = std::fs::read_to_string(json)
+        .map_err(|_| ())
+        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|_| ()))
+    {
+        in_json.extend(
+            object
+                .keys()
+                .filter(|key| key.as_str() != "$shared")
+                .cloned(),
+        );
+    }
+    for name in in_json {
+        rows.push(row(format!("{name} of http-client.env.json"), json, &name));
+    }
+    rows
+}
+
+/// The entries of the JSON object whose `{` is at `open`: each key, and where its value begins
+/// and ends (from after the `:` to before the `,` or `}`); and where its `}` is. The text is
+/// JSON already, checked before, so it is only walked.
+fn json_entries(text: &str, open: usize) -> (Vec<(String, usize, usize)>, usize) {
+    let bytes = text.as_bytes();
+    let mut entries = Vec::new();
+    let (mut depth, mut at) = (0usize, open);
+    let mut key: Option<String> = None;
+    let mut value_start = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                let end = end.min(bytes.len() - 1);
+                if depth == 1 && key.is_none() && value_start <= at {
+                    key = serde_json::from_str(&text[at..=end]).ok();
+                }
+                at = end;
+            }
+            b':' if depth == 1 => value_start = at + 1,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(key) = key.take() {
+                        entries.push((key, value_start, at));
+                    }
+                    return (entries, at);
+                }
+            }
+            b',' if depth == 1 => {
+                if let Some(key) = key.take() {
+                    entries.push((key, value_start, at));
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    (entries, bytes.len())
+}
+
+/// Text with an entry added at the end of the object from `open` to `close`, on a line of its
+/// own with that indent.
+fn insert_entry(text: &str, open: usize, close: usize, entry: &str, indent: &str) -> String {
+    let before = text[..close].trim_end();
+    let empty = before.len() == open + 1;
+    let comma = if empty { "" } else { "," };
+    let tail = if empty {
+        format!("\n{}", &indent[2..])
+    } else {
+        text[before.len()..close].to_owned()
+    };
+    format!("{before}{comma}\n{indent}{entry}{tail}{}", &text[close..])
+}
+
+/// The value a line of a file of requests offers to be made a variable, with no selection: a
+/// header's (a token's alone after `Bearer` or `Basic`) or an `@name = value`'s. Its start and
+/// end in the line's bytes, and a name to suggest; or nothing.
+fn value_on_line(line: &str) -> Vec<String> {
+    let found =
+        |start: usize, end: usize, name: String| vec![start.to_string(), end.to_string(), name];
+    let trimmed = line.trim_end();
+    if let Some((name, value)) = variable(trimmed) {
+        let start = trimmed.len() - value.len();
+        return found(start, trimmed.len(), name.to_owned());
+    }
+    let Some((name, value)) = trimmed.split_once(':') else {
+        return Vec::new();
+    };
+    let first = name.split_whitespace().next().unwrap_or("");
+    if name.trim().is_empty() || name.contains(char::is_whitespace) || METHODS.contains(&first) {
+        return Vec::new();
+    }
+    let mut start = name.len() + 1 + (value.len() - value.trim_start().len());
+    let mut suggested = name.trim().to_ascii_lowercase().replace('-', "_");
+    for scheme in ["Bearer ", "Basic "] {
+        if trimmed[start..].starts_with(scheme) {
+            start += scheme.len();
+            suggested = "token".to_owned();
+        }
+    }
+    if start >= trimmed.len() || trimmed[start..].starts_with("{{") {
+        return Vec::new();
+    }
+    found(start, trimmed.len(), suggested)
+}
+
+/// A `.env` value as it is written: in quotes when it has a space, a `#` or a quote.
+fn dotenv_value(value: &str) -> String {
+    if value.contains([' ', '#', '"', '\'', '\t']) {
+        let quote = if value.contains('"') { '\'' } else { '"' };
+        format!("{quote}{value}{quote}")
+    } else {
+        value.to_owned()
+    }
+}
+
+/// Sets a variable in a `.env` file (section "") or an environment of the JSON file, making
+/// either if it is not there: "done", "exists" if it has a value and `force` is false, or
+/// why it could not be written. A JSON file is written again laid out, its keys in order.
+fn set_variable(file: String, section: String, name: String, value: String, force: bool) -> String {
+    let path = Path::new(&file);
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let written = if section.is_empty() {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let at = lines.iter().position(|line| {
+            let line = line.trim_start();
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            line.split_once('=')
+                .is_some_and(|(key, _)| key.trim() == name)
+        });
+        let line = format!("{name}={}", dotenv_value(&value));
+        match at {
+            Some(_) if !force => return "exists".to_owned(),
+            Some(at) => lines[at] = line,
+            None => lines.push(line),
+        }
+        lines.join("\n") + "\n"
+    } else {
+        if !text.trim().is_empty()
+            && !matches!(serde_json::from_str::<Value>(&text), Ok(Value::Object(_)))
+        {
+            return format!("{file} is not a JSON object, so nothing was added");
+        }
+        let text = if text.trim().is_empty() {
+            "{\n}\n".to_owned()
+        } else {
+            text
+        };
+        let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+        let top = text.find('{').unwrap_or(0);
+        let (entries, close) = json_entries(&text, top);
+        match entries.iter().find(|entry| entry.0 == section) {
+            None => insert_entry(
+                &text,
+                top,
+                close,
+                &format!(
+                    "{}: {{\n    {}: {}\n  }}",
+                    quoted(&section),
+                    quoted(&name),
+                    quoted(&value)
+                ),
+                "  ",
+            ),
+            Some(&(_, start, end)) => {
+                if !text[start..end].trim_start().starts_with('{') {
+                    return format!("{section} in {file} is not an object, so nothing was added");
+                }
+                let open = start + text[start..].find('{').unwrap_or(0);
+                let (variables, inner) = json_entries(&text, open);
+                match variables.iter().find(|entry| entry.0 == name) {
+                    Some(_) if !force => return "exists".to_owned(),
+                    Some(&(_, value_start, value_end)) => {
+                        let old = &text[value_start..value_end];
+                        let lead = old.len() - old.trim_start().len();
+                        let trail = old.len() - old.trim_end().len();
+                        format!(
+                            "{}{}{}",
+                            &text[..value_start + lead],
+                            quoted(&value),
+                            &text[value_end - trail..]
+                        )
+                    }
+                    None => insert_entry(
+                        &text,
+                        open,
+                        inner,
+                        &format!("{}: {}", quoted(&name), quoted(&value)),
+                        "    ",
+                    ),
+                }
+            }
+        }
+    };
+    match std::fs::write(path, written) {
+        Ok(()) => "done".to_owned(),
+        Err(error) => format!("{file} was not written: {error}"),
+    }
+}
+
 /// The value of a header, by its name in any case.
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers
@@ -799,6 +1030,17 @@ pub(crate) fn register(engine: &mut Engine) {
     });
     engine.register_fn("%http-send", send);
     engine.register_fn("%http-create-environment", create_environment);
+    engine.register_fn("%http-variable-targets", |path: String| {
+        variable_targets(&path)
+    });
+    engine.register_fn("%http-set-variable", set_variable);
+    engine.register_fn("%http-value-on-line", |line: String| value_on_line(&line));
+    engine.register_fn("%http-variable-name?", |name: String| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    });
     engine.register_fn("%http-mask", |text: String, secrets: Vec<String>| {
         mask(&text, &secrets)
     });
@@ -1024,6 +1266,78 @@ mod tests {
             b"{\"a\": 1}".to_vec()
         );
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn variables_are_added_to_dotenv_and_json_files_and_kept_unless_forced() {
+        let directory = std::env::temp_dir().join(format!("vyne-http-set-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let json = directory.join("http-client.env.json");
+        let dev = directory.join(".env.dev");
+        std::fs::write(&dev, "# mine\nhost=x\n").unwrap();
+        let file = |path: &Path| path.display().to_string();
+        let set = |path: &Path, section: &str, name: &str, value: &str, force: bool| {
+            set_variable(
+                file(path),
+                section.to_owned(),
+                name.to_owned(),
+                value.to_owned(),
+                force,
+            )
+        };
+        assert_eq!(set(&dev, "", "token", "a b#c", false), "done");
+        assert_eq!(set(&dev, "", "host", "y", false), "exists");
+        assert_eq!(set(&dev, "", "host", "y", true), "done");
+        let text = std::fs::read_to_string(&dev).unwrap();
+        assert_eq!(text, "# mine\nhost=y\ntoken=\"a b#c\"\n");
+        assert_eq!(dotenv(&text)["token"], "a b#c");
+        // The JSON file is made, and its keys keep their order.
+        assert_eq!(set(&json, "dev", "z", "1", false), "done");
+        assert_eq!(set(&json, "$shared", "a", "2", false), "done");
+        assert_eq!(set(&json, "dev", "z", "3", false), "exists");
+        let written = std::fs::read_to_string(&json).unwrap();
+        assert_eq!(
+            written,
+            "{\n  \"dev\": {\n    \"z\": \"1\"\n  },\n  \"$shared\": {\n    \"a\": \"2\"\n  }\n}\n"
+        );
+        assert_eq!(set(&json, "dev", "z", "q\"r", true), "done");
+        assert_eq!(set(&json, "dev", "y", "4", false), "done");
+        let written = std::fs::read_to_string(&json).unwrap();
+        assert_eq!(
+            written,
+            "{\n  \"dev\": {\n    \"z\": \"q\\\"r\",\n    \"y\": \"4\"\n  },\n  \"$shared\": {\n    \"a\": \"2\"\n  }\n}\n"
+        );
+
+        let labels: Vec<String> = variable_targets(&file(&json))
+            .into_iter()
+            .map(|row| row[0].clone())
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                ".env, in every environment",
+                ".env.dev",
+                "$shared of http-client.env.json",
+                "dev of http-client.env.json"
+            ]
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_line_offers_its_header_or_variable_value() {
+        assert_eq!(
+            value_on_line("Authorization: Bearer abc.def"),
+            vec!["22", "29", "token"]
+        );
+        assert_eq!(
+            value_on_line("X-Api-Key: k1"),
+            vec!["11", "13", "x_api_key"]
+        );
+        assert_eq!(value_on_line("@host = http://a:1"), vec!["8", "18", "host"]);
+        assert!(value_on_line("GET https://a/b").is_empty());
+        assert!(value_on_line("Accept: {{kind}}").is_empty());
+        assert!(value_on_line("").is_empty());
     }
 
     #[test]

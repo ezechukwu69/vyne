@@ -1639,6 +1639,7 @@ The [HTTP client](http-client.md) sends the requests of `.http` and `.rest` file
 | `%http-environment-set` |  | Use the environment that was chosen for this .http file. |
 | `%http-response-overwrite` |  | Replace the file the body was to be saved to, if it was said yes. |
 | `%http-response-saved` |  | Write the response's body to the file that was asked for. |
+| `http-add-variable` | `C-c C-v` | Make the selected value, or with none the value of the header or @name = value on the cursor's line, a variable: name it, choose where it goes (a .env file, which most projects leave out of Git, or an environment of http-client.env.json, made if missing), and {{name}} takes its place. A name that has a value there is replaced only if you say so. |
 | `http-copy-as-curl` | `C-c C-k` | Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it. |
 | `http-environment` | `C-c C-e` | Choose the environment of this .http file: one of those in the http-client.env.json beside it, or a .env.NAME file beside it, whose variables fill {{name}} (those of $shared and of .env are always there, and the .env files win over the JSON). Variables the file defines with @name = value win over the environment's. |
 | `http-environment-file` | `C-c C-n` | Open the http-client.env.json beside this .http file, first writing one with $shared, dev and prod if there is none. Keep secrets in .env files beside it instead, which most projects leave out of Git. |

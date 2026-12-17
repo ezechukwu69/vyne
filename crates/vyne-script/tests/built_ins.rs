@@ -567,6 +567,9 @@ fn run_example(command: &Command) {
                 "No http-client.env.json or .env.NAME file beside this file: C-c C-n makes one",
             ),
             "http-response-copy-line" => Some("No response to copy from"),
+            "http-add-variable" => {
+                Some("Select a value, or put the cursor on a header or @name = value line")
+            }
             "http-history-open" => Some("No request here"),
             "http-next-request" => Some("No later request"),
             "http-previous-request" => Some("No earlier request"),

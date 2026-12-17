@@ -5,18 +5,18 @@
      2                                                                        │  c   curl  v   reveal  y   copy line
      3  ### list users                                                        │  o   open as text  q   leave
      4  # @name users                                                         │ ──────────────────────────────────────────
-     5  GET {{host}}/users?page={{page}}                                      │  200  4 ms  159 B
-     6  Accept: application/json                                              │ GET {{host}}/users?page={{page}}   # users
+        Add the selected value as a variable  C-c C-v                         │  200  3 ms  159 B
+     5  GET {{host}}/users?page={{page}}                                      │ GET {{host}}/users?page={{page}}   # users
+     6  Accept: application/json                                              │
      7  Authorization: Bearer {{token}}                                       │
-     8                                                                        │
-     9  ###                                                                   │   ▾ Headers (5)
-    10  POST {{host}}/users                                                   │     content-type: application/json; charset=utf-8
-    11  Content-Type: application/json                                        │     content-length: 159
-    12                                                                        │     x-request-id: req-1
-    13  {"name": "Ada"}                                                       │     set-cookie: ••••
-    14                                                                        │     connection: close
-                                                                              │   Body
-                                                                              │     {
+     8                                                                        │   ▾ Headers (5)
+     9  ###                                                                   │     content-type: application/json; charset=utf-8
+        Add the selected value as a variable  C-c C-v                         │     content-length: 159
+    10  POST {{host}}/users                                                   │     x-request-id: req-1
+    11  Content-Type: application/json                                        │     set-cookie: ••••
+    12                                                                        │     connection: close
+    13  {"name": "Ada"}                                                       │   Body
+    14                                                                        │     {
                                                                               │       "page": 1,
                                                                               │       "total": 2,
                                                                               │       "users": [
