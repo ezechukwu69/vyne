@@ -900,8 +900,15 @@ impl Painter<'_> {
             let y = room.y + room.height.saturating_sub(1);
             self.grid.fill(room.x, y, room.width, 1, plain);
             let line = format!("{why} — q closes, r runs it again");
+            let tone = Style {
+                foreground: self
+                    .palette
+                    .own_foreground(if screen.failed { "error" } else { "success" })
+                    .or(muted.foreground),
+                ..muted
+            };
             self.grid
-                .put(room.x, y, &line, muted, 0, room.x + room.width);
+                .put(room.x, y, &line, tone, 0, room.x + room.width);
         }
         if let Some(label) = vyne_client::term::state(screen) {
             let width = label.chars().count();

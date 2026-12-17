@@ -50,6 +50,9 @@ pub enum Motion {
     HalfDown,
     PageUp,
     PageDown,
+    /// `[[` and `]]`: the row of the previous or the next shell prompt.
+    PrevPrompt,
+    NextPrompt,
 }
 
 /// What a client needs to draw copy mode, counted from the top of the view.
@@ -85,6 +88,8 @@ pub struct CopyMode {
     /// The row at the top of the view.
     top: usize,
     searched: Option<(String, bool)>,
+    /// The rows shell prompts began on, in order.
+    prompts: Vec<usize>,
 }
 
 impl CopyMode {
@@ -103,9 +108,17 @@ impl CopyMode {
             mark: None,
             top: history,
             searched: None,
+            prompts: Vec::new(),
         };
         mode.cursor.col = mode.cursor.col.min(mode.last_col(row));
         mode
+    }
+
+    /// Tells it where the shell prompts are, for `[[` and `]]`.
+    #[must_use]
+    pub fn with_prompts(mut self, prompts: Vec<usize>) -> Self {
+        self.prompts = prompts;
+        self
     }
 
     fn last_col(&self, row: usize) -> usize {
@@ -221,6 +234,14 @@ impl CopyMode {
                     .saturating_sub(n)
                     .clamp(self.top, last)
             }
+            Motion::PrevPrompt => {
+                let mut before = self.prompts.iter().rev().filter(|at| **at < row);
+                to.row = before.nth(n - 1).copied().unwrap_or(row);
+            }
+            Motion::NextPrompt => {
+                let after = self.prompts.iter().filter(|at| **at > row);
+                to.row = after.clone().nth(n - 1).or(after.last()).copied().unwrap_or(row);
+            }
             Motion::HalfUp => shift = -((half * n) as isize),
             Motion::HalfDown => shift = (half * n) as isize,
             Motion::PageUp => shift = -((page * n) as isize),
@@ -238,6 +259,8 @@ impl CopyMode {
                 | Motion::ViewTop
                 | Motion::ViewMiddle
                 | Motion::ViewBottom
+                | Motion::PrevPrompt
+                | Motion::NextPrompt
         );
         if by_place {
             vertical = false;
@@ -508,6 +531,22 @@ mod tests {
         assert_eq!(at(&m), (0, 6));
         m.go(Motion::FirstNonBlank, 0);
         assert_eq!(at(&m), (0, 0));
+    }
+
+    #[test]
+    fn prompt_motions_go_to_the_rows_prompts_began_on() {
+        let rows: Vec<Vec<char>> = (0..20).map(|n| format!("row{n}").chars().collect()).collect();
+        let mut m = CopyMode::new(rows, 5, Pos { row: 4, col: 0 }).with_prompts(vec![3, 9, 14]);
+        m.go(Motion::PrevPrompt, 0);
+        assert_eq!(at(&m).0, 14);
+        m.go(Motion::PrevPrompt, 2);
+        assert_eq!(at(&m).0, 3);
+        m.go(Motion::PrevPrompt, 0);
+        assert_eq!(at(&m).0, 3);
+        m.go(Motion::NextPrompt, 0);
+        assert_eq!(at(&m).0, 9);
+        m.go(Motion::NextPrompt, 5);
+        assert_eq!(at(&m).0, 14);
     }
 
     #[test]

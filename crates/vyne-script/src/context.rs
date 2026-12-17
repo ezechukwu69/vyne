@@ -1854,6 +1854,10 @@ impl Context {
         self.act(Action::SignalProcess { buffer, signal })
     }
 
+    pub(crate) fn terminal_prompt(self, buffer: String, forward: bool) -> Result<(), String> {
+        self.act(Action::TerminalPrompt { buffer, forward })
+    }
+
     pub(crate) fn kill_process(self, buffer: String) -> Result<(), String> {
         let signal = None;
         self.act(Action::SignalProcess { buffer, signal })

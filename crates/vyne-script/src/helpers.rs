@@ -607,6 +607,9 @@ helpers! {
     Context::signal_process => "signal-process!", "processes", "cx buffer signal",
         "After the command ends, send a signal to the program writing into the buffer of this name and to all it started: \"INT\", \"TERM\", \"KILL\", \"HUP\", \"QUIT\", \"STOP\", \"CONT\", \"USR1\" or \"USR2\". A message says if none is running there.",
         "(signal-process! cx \"*compilation*\" \"INT\")";
+    Context::terminal_prompt => "terminal-jump-prompt!", "processes", "cx buffer forward",
+        "After the command ends, scroll the terminal in the buffer of this name to the shell prompt before the one at the top of its view, or after it with forward true (to the live screen past the last). Prompts are the places the shell told the terminal of with OSC 133 `A`. A message says if the buffer is not a terminal.",
+        "(terminal-jump-prompt! cx \"*terminal*\" #f)";
     Context::kill_process => "kill-process!", "processes", "cx buffer",
         "After the command ends, end the program writing into the buffer of this name and all it started: they are asked to end, and after a second made to. A message says if none is running there.",
         "(kill-process! cx \"*compilation*\")";

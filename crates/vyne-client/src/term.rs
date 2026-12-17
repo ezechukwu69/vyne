@@ -226,6 +226,7 @@ mod tests {
             mouse: 0,
             history: 5,
             ended: None,
+            failed: false,
             offset: 3,
             copy: Some(vyne_protocol::TermCopy {
                 cursor: (5, 3),

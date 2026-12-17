@@ -3954,6 +3954,7 @@ impl Editor {
         let mut panels = Vec::new();
         let mut beside = false;
         let mut writes = Vec::new();
+        let mut prompts = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
         let mut tabbed = Vec::new();
@@ -4029,6 +4030,10 @@ impl Editor {
                 }
                 Action::WriteProcess { buffer, text, echo } => {
                     writes.push((buffer, text, echo));
+                    continue;
+                }
+                Action::TerminalPrompt { buffer, forward } => {
+                    prompts.push((buffer, forward));
                     continue;
                 }
                 Action::SetSegment { name, spans } => {
@@ -4455,6 +4460,7 @@ impl Editor {
                 | Action::StartProcess(_)
                 | Action::SignalProcess { .. }
                 | Action::WriteProcess { .. }
+                | Action::TerminalPrompt { .. }
                 | Action::RunLens { .. }
                 | Action::AnswerServer { .. }
                 | Action::AskWaiting
@@ -4649,6 +4655,11 @@ impl Editor {
         // After the texts, which may head the output.
         for (name, signal) in signals {
             if let Err(text) = self.signal_process(&name, signal, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        for (name, forward) in prompts {
+            if let Err(text) = self.terminal_prompt(&name, forward, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }

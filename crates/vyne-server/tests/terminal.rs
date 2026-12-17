@@ -398,6 +398,9 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
     // The program ends, and the screen says so.
     type_in(&mut a, "exit 3\n");
     a.until(|c| c.terminal().is_some_and(|t| t.ended.is_some()));
+    let screen = a.terminal().unwrap();
+    assert_eq!(screen.ended.as_deref(), Some("Process exited 3"));
+    assert!(screen.failed);
 
     // r runs it again in the same buffer.
     a.press("r");
@@ -409,6 +412,31 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
         rows.iter()
             .any(|row| row.trim_start_matches('$').trim() == "again")
     });
+}
+
+fn prompts_marked_by_osc_133_are_jumped_between() {
+    let (_server, mut a) = client();
+    type_in(
+        &mut a,
+        "i=1; while [ $i -le 12 ]; do printf '\\033]133;A\\007prompt%d\\nout\\nout\\n' $i; i=$((i+1)); done\n",
+    );
+    a.until(|c| c.rows().iter().any(|row| row.starts_with("prompt12")));
+    let top = |c: &TestClient| c.rows().first().cloned().unwrap_or_default();
+    // Back: the top of the view is a prompt each time, and each one is an earlier one.
+    a.press("C-] p");
+    a.until(|c| c.terminal().is_some_and(|t| t.offset > 0));
+    let first = top(&a);
+    assert!(first.starts_with("prompt"), "{first}");
+    a.press("C-] p");
+    a.until(|c| top(c).starts_with("prompt") && top(c) != first);
+    // Forward: back to the one jumped from.
+    a.press("C-] n");
+    a.until(|c| top(c) == first);
+    // Past the last, the live screen.
+    for _ in 0..12 {
+        a.press("C-] n");
+    }
+    a.until(|c| c.terminal().is_some_and(|t| t.offset == 0));
 }
 
 fn an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link() {
@@ -460,6 +488,8 @@ fn main() {
     println!("a_program_that_disambiguates_gets_keys_it_can_tell_apart ... ok");
     a_program_that_asks_for_everything_gets_events_alternates_and_text();
     println!("a_program_that_asks_for_everything_gets_events_alternates_and_text ... ok");
+    prompts_marked_by_osc_133_are_jumped_between();
+    println!("prompts_marked_by_osc_133_are_jumped_between ... ok");
     an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link();
     println!("an_osc_8_link_shows_its_target_and_only_a_web_one_is_a_link ... ok");
 }

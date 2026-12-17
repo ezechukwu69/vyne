@@ -873,6 +873,9 @@ pub struct TermScreen {
     /// Why the program is no longer running, once it is not.
     #[serde(default)]
     pub ended: Option<String>,
+    /// Whether it ended in failure, which `ended` is drawn in the error face for.
+    #[serde(default)]
+    pub failed: bool,
     /// How many rows back the view is scrolled; the cursor is not shown then.
     #[serde(default)]
     pub offset: u32,

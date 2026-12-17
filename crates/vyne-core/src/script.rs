@@ -329,6 +329,8 @@ pub enum Action {
         text: Option<String>,
         echo: bool,
     },
+    /// Scroll the terminal of a buffer to the previous or the next shell prompt.
+    TerminalPrompt { buffer: String, forward: bool },
     /// Tell the language servers what was done to files.
     FilesChanged(Vec<FileChange>),
     /// Ask the language servers what they would change before this is done to files,
