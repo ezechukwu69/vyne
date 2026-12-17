@@ -90,6 +90,8 @@ struct Drawn {
     row: Row,
     number: ShapedLine,
     sign: Option<ShapedLine>,
+    /// The mark that stands at the edge where a note after the line's text is cut.
+    ellipsis: Option<ShapedLine>,
     /// Where the mark of a change is drawn, and its colour.
     change: Option<(Bar, u32)>,
     text: Shaped,
@@ -392,6 +394,15 @@ impl TextArea {
                     let runs = [text_run(sign.text.len(), &font, look)];
                     shape(window, sign.text.clone().into(), &runs)
                 });
+                let ellipsis = row.trailing().map(|_| {
+                    let face = row.marks.last().map_or("subtle", |mark| mark.face.as_str());
+                    let look = Look {
+                        underline: false,
+                        ..palette.look([face])
+                    };
+                    let runs = [text_run('…'.len_utf8(), &font, look)];
+                    shape(window, "…".into(), &runs)
+                });
                 let change = area.change(&row).map(|change| {
                     let colour = palette.foreground(&change.face);
                     let bar = match change.kind.as_str() {
@@ -415,6 +426,7 @@ impl TextArea {
                     row,
                     number,
                     sign,
+                    ellipsis,
                     change,
                     text,
                 }
@@ -708,6 +720,11 @@ impl Element for TextArea {
                     if top + drawn.height <= bounds.top() || top >= bounds.bottom() {
                         continue;
                     }
+                    // A panel over the foot of the window leaves a part of a row: it is not
+                    // drawn, but for a view that is between rows by scrolling.
+                    if prepared.raised == px(0.) && top + drawn.height > bounds.bottom() + px(1.) {
+                        continue;
+                    }
                     let height = drawn.height;
                     let stretch = match prepared.metrics.cursor_line {
                         CursorLine::Row => Some((bounds.left(), bounds.right())),
@@ -847,6 +864,24 @@ impl Element for TextArea {
                             let tall = base * piece.scale;
                             let at = point(origin.x + piece.x, top + height - tall);
                             paint_line(&piece.line, at, tall, window, cx);
+                        }
+                        // A note cut at the edge ends in a mark that says so.
+                        if let (Some(from), Some(dots)) = (drawn.row.trailing(), &drawn.ellipsis) {
+                            let right = text_bounds.right();
+                            if x(drawn.row.text.len()) > right && x(from) < right {
+                                let back = match (drawn.behind, drawn.row.current) {
+                                    (Some(behind), _) => behind,
+                                    (None, true) => prepared.current_line,
+                                    (None, false) => prepared.composing_behind,
+                                };
+                                let cut = Bounds::from_corners(
+                                    point(right - cell, top),
+                                    point(right, top + height),
+                                );
+                                window.paint_quad(fill(cut, rgb(back)));
+                                let at = point(right - cell, top + height - base);
+                                paint_line(dots, at, base, window, cx);
+                            }
                         }
                         for &(at, arms, colour) in &drawn.text.lines {
                             // From the row's top to its bottom and across its whole cell, so

@@ -839,7 +839,14 @@
   (list (list "RET" "open") (list "h" "close folder") (list "n p" "move") (list "a" "new") (list "r" "rename")
         (list "d" "delete…") (list "/" "filter") (list "." "root here") (list "q" "leave")))
 
+;; The row of keys at the foot, as the explorer's is, for a directory listing.
+(define-key-row! (lambda (cx) (hash-try-get %dired (buffer-name cx)))
+  (list (list "RET" "open") (list "n p" "move") (list "m u" "mark") (list "d" "flag delete")
+        (list "x" "delete flagged") (list "q" "leave")))
+
 ;; A picture opened in a window: its zoom keys are the core's (the picture's surface takes them).
+(define-major-mode "image-mode" "Image"
+  "Show this buffer as a picture." (list "*.png" "*.jpg" "*.jpeg" "*.gif" "*.webp" "*.bmp"))
 (define-key-row!
   (lambda (cx)
     (define name (string-downcase (buffer-name cx)))

@@ -116,7 +116,8 @@ pub(super) fn prepare(
         selected: popup.selected,
         behind: palette.either_background("menu", "raised"),
         border: palette.either_foreground("popup-border", "subtle"),
-        chosen: palette.either_background("menu-selected", "selection"),
+        // The chosen row is as it is in a surface's list, so that popups have one look.
+        chosen: palette.either_background("ui-selected", "selection"),
     }
 }
 
@@ -158,7 +159,12 @@ impl Drawn {
                 rgb(self.border),
                 BorderStyle::Solid,
             ));
-            window.with_content_mask(Some(ContentMask { bounds: shown }), |window| {
+            // Inside the border, which the chosen row's fill is not to cover.
+            let inside = Bounds::new(
+                point(left + edge, top + edge),
+                size(wide - edge * 2., high - edge * 2.),
+            );
+            window.with_content_mask(Some(ContentMask { bounds: inside }), |window| {
                 for (number, (text, detail, icon)) in self.rows.iter().enumerate() {
                     let top = top + height * number as f32;
                     if self.selected == Some(number as u64) {

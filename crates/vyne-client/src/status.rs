@@ -103,7 +103,7 @@ pub fn message_area(view: &View, error: Option<&str>, composing: &str, slow: boo
         None => shown.extend(view.message.as_ref().map(|text| words(text, "text"))),
     }
     if !view.keys.is_empty() {
-        shown.push(words(format!("{}-", view.keys), "text"));
+        shown.push(words(&view.keys, "text"));
     }
     if let Some(command) = view.running.as_ref().filter(|_| slow) {
         shown.push(words(format!("waiting for {command}"), "muted"));
@@ -594,7 +594,7 @@ mod tests {
         view.keys = "C-x".to_owned();
         assert_eq!(
             message_area(&view, None, "", false),
-            [words("saved", "text"), words("C-x-", "text")]
+            [words("saved", "text"), words("C-x", "text")]
         );
         assert_eq!(
             message_area(&view, Some("no"), "", false)[0],

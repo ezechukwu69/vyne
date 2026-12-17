@@ -483,6 +483,8 @@
 
 ;; A shell in a window of its own: the user's, as $SHELL names it, else sh. Each is in a
 ;; buffer of its own, named *terminal*, *terminal<2>* and so on.
+(define-major-mode "terminal-mode" "Terminal"
+  "Show this buffer as a terminal." (list "*terminal*" "*>*"))
 (define (%terminal-name cx n)
   (define name (if (= n 1) "*terminal*" (string-append "*terminal<" (to-string n) ">*")))
   (if (buffer-id cx name) (%terminal-name cx (+ n 1)) name))

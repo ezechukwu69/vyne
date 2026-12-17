@@ -537,6 +537,9 @@ fn piece(
                         }));
                         div()
                             .flex_none()
+                            // As wide as its cells, not as its glyphs: a mark wider than a cell
+                            // would carry every column after it off the header's.
+                            .w(drawing.cell * text.chars().count() as f32)
                             .text_color(rgb(look.foreground))
                             // A cell in a face with a colour behind it is a chip.
                             .when_some(look.background, |cell, back| {
@@ -686,7 +689,15 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
             )
             .into_any_element();
     }
-    dressed(drawing, span.text, look).into_any_element()
+    // As wide as the columns it was counted as, so that a line is as long as it was measured.
+    let width = look
+        .scale
+        .is_none()
+        .then(|| drawing.cell * count(&span.text) as f32);
+    dressed(drawing, span.text, look)
+        .flex_none()
+        .when_some(width, |text, width| text.w(width))
+        .into_any_element()
 }
 
 /// Text as a face has it.
