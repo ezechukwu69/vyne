@@ -277,16 +277,19 @@
 (define (%http-keys-row)
   (define (cap key label)
     (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
-  (append (cap "TAB" "fold") (cap "w" "save") (cap "r" "resend") (cap "c" "curl")
-          (cap "v" "reveal") (cap "q" "leave")
-          (list (%ui-grow))))
+  (list (apply row (cons (list 'gap 1) (append (cap "TAB" "fold") (cap "w" "save") (cap "r" "resend"))))
+        (apply row (cons (list 'gap 1) (append (cap "c" "curl") (cap "v" "reveal") (cap "q" "leave"))))))
 
+;; As the design's Debug panel: the title and the keys above, a rule, then the sections.
 (define-component "http-response"
   (lambda (state)
     (framed
-     (list 'border 'none 'full #t 'tab-key "tab")
+     (list 'border 'none 'full #t 'tab-key "tab" 'background 'agenda-panel)
      (framed (list 'border 'none 'padding 1)
              (column (list 'gap 0)
+                     (text "HTTP response" 'face 'ui-heading)
+                     (apply column (cons (list 'gap 0) (%http-keys-row)))
+                     (separator)
                      (row (list 'gap 1)
                           (text (append (hash-ref state 'chips)
                                         (if (equal? (hash-ref state 'time) "") (list) (list (list (string-append " " (hash-ref state 'time) " ") "chip-muted")))
@@ -296,10 +299,7 @@
                                           (if (equal? (hash-ref state 'name) "") "" (string-append "   # " (hash-ref state 'name))))
                            'face 'ui-muted)))
      (framed (list 'border 'none 'padding 1 'grow #t)
-             (ui-list %http-model 'label "Response" 'rows 1 'grow #t 'focus #t))
-     (framed (list 'border 'none 'background 'agenda-panel)
-             (separator)
-             (apply row (cons (list 'gap 1) (cons (spacer 1) (%http-keys-row)))))))
+             (ui-list %http-model 'label "Response" 'rows 1 'grow #t 'focus #t))))
   ;; TAB is the panel's, to fold the headers, and does not move between elements.
   (lambda (state event)
     (when (and (equal? (ui-event-name event) "activate") (equal? (ui-event-key event) "tab"))
@@ -310,7 +310,7 @@
 (define-major-mode "http-response-mode" "HTTP response"
   "Keys of the response panel: TAB folds the headers, w saves the body, r sends the request again, c copies it as curl, v shows what is masked, q leaves."
   (list %http-name))
-(display-rule! 'http-response (list 'name %http-name) (list 'panel-right) (list 'columns 72) #t)
+(display-rule! 'http-response (list 'name %http-name) (list 'panel-right) (list 'columns 52) #t)
 (set-setting-for! (list 'mode 'http-response-mode) 'line-numbers 'off)
 
 (define (%http-show! cx)
