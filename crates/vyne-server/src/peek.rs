@@ -14,32 +14,68 @@ use std::time::{Duration, Instant};
 
 use vyne_core::terminal::{Basic, Emulator};
 
-/// The size of the screen a peek keeps.
-const COLS: usize = 120;
-const ROWS: usize = 40;
+/// The size of the screen a peek keeps when no window has said its own.
+const COLS: u16 = 120;
+const ROWS: u16 = 40;
 /// How long a first look waits for the host's replay.
 const FIRST_LOOK: Duration = Duration::from_millis(500);
 
-/// The rows of each watched run's screen, by its run directory.
-type Screens = Mutex<BTreeMap<PathBuf, Arc<Mutex<Vec<String>>>>>;
+/// What a watched run's screen holds: its rows, its size, and a size the emulator is yet to take.
+struct Screen {
+    rows: Vec<String>,
+    size: (u16, u16),
+    resize: Option<(u16, u16)>,
+    /// The host's socket, to tell it the new size.
+    host: UnixStream,
+}
+
+/// Each watched run's screen, by its run directory.
+type Screens = Mutex<BTreeMap<PathBuf, Arc<Mutex<Screen>>>>;
 
 fn screens() -> &'static Screens {
     static SCREENS: OnceLock<Screens> = OnceLock::new();
     SCREENS.get_or_init(Screens::default)
 }
 
+/// The size a window asked for, kept to what a terminal can be.
+fn clamped((cols, rows): (u16, u16)) -> (u16, u16) {
+    (cols.clamp(20, 500), rows.clamp(5, 200))
+}
+
+fn send(stream: &mut UnixStream, request: &board_host::Request) -> Option<()> {
+    let mut line = serde_json::to_vec(request).ok()?;
+    line.push(b'\n');
+    stream.write_all(&line).ok()
+}
+
 /// The last `lines` rows of the run's screen that hold anything, or `None` when its host
-/// cannot be reached or nothing is on the screen yet.
-pub fn peek(dir: &Path, lines: usize) -> Option<String> {
+/// cannot be reached or nothing is on the screen yet. `size` is the window it is shown in: the
+/// screen, and the agent's terminal with it, take that size (120 by 40 when it is `None`).
+pub fn peek(dir: &Path, lines: usize, size: Option<(u16, u16)>) -> Option<String> {
+    let size = size.map(clamped);
     let found = screens()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(dir)
         .cloned();
     let screen = match found {
-        Some(screen) => screen,
+        Some(screen) => {
+            if let Some(size) = size {
+                let mut held = screen.lock().unwrap_or_else(PoisonError::into_inner);
+                if held.size != size {
+                    held.size = size;
+                    held.resize = Some(size);
+                    let request = board_host::Request::Resize {
+                        cols: size.0,
+                        rows: size.1,
+                    };
+                    send(&mut held.host, &request);
+                }
+            }
+            screen
+        }
         None => {
-            let screen = watch(dir)?;
+            let screen = watch(dir, size)?;
             let deadline = Instant::now() + FIRST_LOOK;
             while Instant::now() < deadline && text(&screen, lines).is_none() {
                 thread::sleep(Duration::from_millis(20));
@@ -50,8 +86,9 @@ pub fn peek(dir: &Path, lines: usize) -> Option<String> {
     text(&screen, lines)
 }
 
-fn text(screen: &Mutex<Vec<String>>, lines: usize) -> Option<String> {
-    let rows = screen.lock().unwrap_or_else(PoisonError::into_inner);
+fn text(screen: &Mutex<Screen>, lines: usize) -> Option<String> {
+    let held = screen.lock().unwrap_or_else(PoisonError::into_inner);
+    let rows = &held.rows;
     let end = rows.iter().rposition(|row| !row.trim().is_empty())? + 1;
     let start = end.saturating_sub(lines);
     Some(
@@ -64,12 +101,19 @@ fn text(screen: &Mutex<Vec<String>>, lines: usize) -> Option<String> {
 }
 
 /// Attaches to the run's host and keeps its screen until the host hangs up.
-fn watch(dir: &Path) -> Option<Arc<Mutex<Vec<String>>>> {
+fn watch(dir: &Path, size: Option<(u16, u16)>) -> Option<Arc<Mutex<Screen>>> {
     let mut stream = UnixStream::connect(dir.join(board_host::SOCKET)).ok()?;
-    let mut line = serde_json::to_vec(&board_host::Request::Attach).ok()?;
-    line.push(b'\n');
-    stream.write_all(&line).ok()?;
-    let screen = Arc::new(Mutex::new(Vec::new()));
+    send(&mut stream, &board_host::Request::Attach)?;
+    let (cols, rows) = size.unwrap_or((COLS, ROWS));
+    if size.is_some() {
+        send(&mut stream, &board_host::Request::Resize { cols, rows })?;
+    }
+    let screen = Arc::new(Mutex::new(Screen {
+        rows: Vec::new(),
+        size: (cols, rows),
+        resize: None,
+        host: stream.try_clone().ok()?,
+    }));
     screens()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -78,14 +122,18 @@ fn watch(dir: &Path) -> Option<Arc<Mutex<Vec<String>>>> {
     let started = thread::Builder::new()
         .name("vyne-agent-peek".to_owned())
         .spawn(move || {
-            let mut emulator = Basic::new(COLS, ROWS);
+            let mut emulator = Basic::new(cols.into(), rows.into());
             let mut ignored = Vec::new();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
                 if let Ok(board_host::Reply::Output { data }) = serde_json::from_str(&line) {
+                    let mut held = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                    if let Some((cols, rows)) = held.resize.take() {
+                        emulator.resize(cols.into(), rows.into());
+                    }
                     emulator.feed(&board_host::decode(&data), &mut ignored);
                     ignored.clear();
-                    *kept.lock().unwrap_or_else(PoisonError::into_inner) = emulator.screen().text();
+                    held.rows = emulator.screen().text();
                 }
             }
             screens()
@@ -107,15 +155,53 @@ fn watch(dir: &Path) -> Option<Arc<Mutex<Vec<String>>>> {
 mod tests {
     use super::*;
 
+    fn screen(rows: &[&str]) -> Mutex<Screen> {
+        Mutex::new(Screen {
+            rows: rows.iter().map(|row| (*row).to_owned()).collect(),
+            size: (COLS, ROWS),
+            resize: None,
+            host: UnixStream::pair().unwrap().0,
+        })
+    }
+
     #[test]
     fn a_peek_is_the_last_rows_that_hold_anything() {
-        let screen = Mutex::new(
-            ["one", "two  ", "three", "", "  "]
-                .map(str::to_owned)
-                .to_vec(),
-        );
+        let screen = screen(&["one", "two  ", "three", "", "  "]);
         assert_eq!(text(&screen, 2).as_deref(), Some("two\nthree"));
         assert_eq!(text(&screen, 9).as_deref(), Some("one\ntwo\nthree"));
-        assert_eq!(text(&Mutex::new(vec![String::new()]), 3), None);
+        assert_eq!(text(&self::screen(&[""]), 3), None);
+    }
+
+    #[test]
+    fn a_window_asks_for_a_size_a_terminal_can_be() {
+        assert_eq!(clamped((80, 24)), (80, 24));
+        assert_eq!(clamped((0, 0)), (20, 5));
+        assert_eq!(clamped((9999, 9999)), (500, 200));
+    }
+
+    #[test]
+    fn a_new_window_size_is_sent_to_the_host_and_taken_by_the_screen() {
+        use std::io::Read;
+        let (host, mut far) = UnixStream::pair().unwrap();
+        let dir = PathBuf::from("/peek-size-test");
+        let held = Arc::new(Mutex::new(Screen {
+            host,
+            ..screen(&["x"]).into_inner().unwrap()
+        }));
+        screens().lock().unwrap().insert(dir.clone(), held.clone());
+        assert_eq!(peek(&dir, 1, Some((80, 24))).as_deref(), Some("x"));
+        assert_eq!(held.lock().unwrap().resize, Some((80, 24)));
+        // The same size again says nothing more.
+        peek(&dir, 1, Some((80, 24)));
+        peek(&dir, 1, None);
+        drop(held);
+        screens().lock().unwrap().remove(&dir);
+        let mut said = [0; 64];
+        far.set_nonblocking(true).unwrap();
+        let n = far.read(&mut said).unwrap();
+        assert_eq!(
+            &said[..n],
+            b"{\"type\":\"resize\",\"cols\":80,\"rows\":24}\n"
+        );
     }
 }
