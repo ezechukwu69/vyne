@@ -406,4 +406,21 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         let settings = engine.call("board.settings", json!({})).unwrap();
         settings["agent_host"] == "ssh:devbox" && settings["agent_root"] == "~/work"
     });
+
+    // M-x board-master-agent and M-x board-who-accepts set the master and who accepts nodes.
+    s.run("M-x");
+    answer(&mut s, "board-master-agent");
+    answer(&mut s, "Codex");
+    until(&mut s, |_| {
+        engine.call("board.settings", json!({})).unwrap()["master_agent"] == "codex"
+    });
+    s.run("M-x");
+    answer(&mut s, "board-who-accepts");
+    answer(&mut s, "The master, but not some paths");
+    answer(&mut s, "src/db, Cargo.toml");
+    until(&mut s, |_| {
+        let settings = engine.call("board.settings", json!({})).unwrap();
+        settings["who_accepts"] == "master_except"
+            && settings["accept_paths"] == "src/db, Cargo.toml"
+    });
 }

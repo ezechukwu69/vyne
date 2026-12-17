@@ -188,22 +188,21 @@ projects. Then:
 - This build of Vyne is installed there.
 - `vyne agent-host` runs the agent, so it goes on if Vyne quits.
 
-The limits for now:
-
-- The master always runs on this machine.
 - A worker there works in a worktree of its own, on the node's branch, as here. Accepting
   its node brings that branch here (committing what it left uncommitted) and merges it.
-- You cannot peek at its screen, or open it, from here yet.
-- Vyne checks it every 10 seconds over ssh.
+- You peek at it, open it with `o`, message it and stop it as one here: its socket is
+  forwarded here over ssh.
+- Vyne checks it every 10 seconds over ssh, without holding up anything else. One whose
+  machine has not answered for 5 minutes is marked lost, and its place goes to the next node.
+
+The master always runs on this machine.
 
 ## Settings
 
 | Setting | What it is |
 |---------|------------|
-| Master agent | The master a new goal's form starts with |
-| Who accepts nodes | You, by default. The master's verdict is shown as a recommendation |
+| Master agent | The master a new goal's form starts with: `M-x board-master-agent` |
+| Who accepts nodes | You (the default), the master, or the master but for nodes touching paths you name: `M-x board-who-accepts`. When you accept, the master's verdict is shown as a recommendation |
 | Agents run on | The host (and folder) where workers run, instead of this machine: `M-x board-agents-run-on` |
 | Notifications | On or off: `M-x board-notifications` |
 
-Master agent and Who accepts nodes have no command yet: they were set on the old window's
-Settings screen, which is gone.

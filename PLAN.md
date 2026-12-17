@@ -3671,9 +3671,18 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       (`board_git::fetch_node`), merges it as a local node, then removes the worktree there.
       Remote workers run side by side again. Tested with local copies and a local shell, never
       a real host; the fetch runs under the store's lock, as the merge does*
-- [ ] Remote checks (M): bounded and concurrent, off the beat's other work; a run whose host
+- [x] Remote checks (M): bounded and concurrent, off the beat's other work; a run whose host
       never answers times out, is marked lost and frees its slot; peek and open a remote agent
-- [ ] Settings commands (S): the master agent and who accepts nodes
+      *Done 2026-12-17: each remote run is asked on a thread of its own (`watch_remote`), never
+      twice at once; one unheard from for 5 minutes (`REMOTE_SILENCE_MS`) is lost. Its host
+      socket is forwarded here with `ssh -L` (`board_exec::Tunnel::bring`), so peek, `o`,
+      messages and stop reach it as a run here. The goal view's runs now carry `dir`, which
+      `o` and its peeks needed even for local runs. Tested with a stand-in ssh, never a real
+      host; a forward lasts until its ssh or the server ends*
+- [x] Settings commands (S): the master agent and who accepts nodes *Done 2026-12-17:
+      `M-x board-master-agent` (the `master_agent` setting, which the New goal form starts
+      with) and `M-x board-who-accepts` (with the paths kept for "the master, but not
+      some paths")*
 - [x] Notifications on Linux (S)
       *2026-12-17: `notify-send` with an Open action, run on its own thread; a click runs this executable
       with the `vyne://` link; a missing `notify-send` is ignored. Not tried on a real Linux desktop,
