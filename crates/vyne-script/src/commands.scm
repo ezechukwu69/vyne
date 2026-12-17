@@ -644,6 +644,11 @@
   (lambda (cx) (resize-window! cx "right" (- 0 (or (prefix-argument cx) 1)))))
 (bind-key "C-x {" "shrink-window-horizontally")
 
+(define-command "shrink-window" "windows"
+  "Make this window a line shorter, or as many lines as the argument says; taller if it is negative."
+  "M-x s h r i n k - w i n d o w RET"
+  (lambda (cx) (resize-window! cx "below" (- 0 (or (prefix-argument cx) 1)))))
+
 (define-command "set-window-width" "windows"
   "Give this window a width in columns of text: as the argument says, or ask for it."
   "M-x s e t - w i n d o w - w i d t h RET"
@@ -2131,3 +2136,26 @@
 (set-setting-for! (list 'mode 'scheme-mode) 'completion-characters "_-!?*<>=+/")
 (set-setting-for! (list 'mode 'css-mode) 'completion-characters "_-")
 (bind-key-in "scheme-mode" "C-c C-c" "eval-buffer")
+
+;; Repeat maps: after a command that one holds, its keys work alone until any other key
+;; is pressed (the setting repeat-mode, docs/site/repeat-maps.md).
+
+(%document! "define-repeat-map!"
+            "keys"
+            "name keys"
+            "Declare a repeat map, which is the keymap named repeat: and its name: after a command bound in it has run, whether by its own keys or by the ones that enter the map, each of keys runs its command alone, until any other key is pressed, which then does what it always does. Each of keys is a list of a key as typed and a command, given as bind-key takes it.  A map of a name already declared gains the keys; take one back with unbind-key-in on \"repeat:\" and the name. Maps do not work in Evil's states, in prompts and searches, or while the setting repeat-mode is off."
+            "(define-repeat-map! \"scroll\" (list (list \"n\" \"next-line\") (list \"p\" \"previous-line\")))")
+
+(define (define-repeat-map! name keys)
+  (for-each (lambda (bound) (bind-key-in (string-append "repeat:" name) (car bound) (cadr bound)))
+            keys))
+
+(define-repeat-map! "windows"
+  (list (list "o" "other-window") (list "O" "other-window-backward")))
+(define-repeat-map! "resize"
+  (list (list "^" "enlarge-window") (list "v" "shrink-window")
+        (list "}" "enlarge-window-horizontally") (list "{" "shrink-window-horizontally")))
+(define-repeat-map! "undo"
+  (list (list "u" "undo") (list "r" "undo-redo")))
+(define-repeat-map! "buffers"
+  (list (list "<right>" "next-buffer") (list "<left>" "previous-buffer")))

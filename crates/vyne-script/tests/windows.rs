@@ -400,3 +400,66 @@ fn quitting_leads_out_of_two_buffers_that_replaced_each_other() {
     s.run("C-x 4 q");
     assert_eq!(shown(&s), first);
 }
+
+fn focus(s: &Server) -> Option<usize> {
+    let state = s.editor.session(A).unwrap();
+    state.layout().windows().iter().position(|&id| id == state.window().id)
+}
+
+#[test]
+fn c_x_capital_o_goes_back_a_window() {
+    let mut s = Server::new();
+    s.run("C-x 3 C-x 3 C-x O");
+    assert_eq!(focus(&s), Some(2));
+    s.run("C-x O");
+    assert_eq!(focus(&s), Some(1));
+}
+
+#[test]
+fn after_c_x_o_the_o_keys_repeat_until_another_key_ends_the_map() {
+    let mut s = Server::new();
+    s.run("C-x 3 C-x 3 C-x o");
+    assert_eq!(focus(&s), Some(1));
+    assert_eq!(s.editor.session(A).unwrap().echo(), Some("Repeat with O, o"));
+    s.run("o");
+    assert_eq!(focus(&s), Some(2));
+    s.run("O O");
+    assert_eq!(focus(&s), Some(0));
+    // Any other key ends the map and does what it always does: it is typed.
+    s.run("x");
+    assert!(s.text().contains('x'));
+    assert_eq!(focus(&s), Some(0));
+    s.run("o");
+    assert!(s.text().contains("xo"));
+    assert_eq!(focus(&s), Some(0));
+}
+
+#[test]
+fn a_repeat_map_stays_out_of_the_way_when_off_and_in_a_prompt() {
+    let mut s = Server::new();
+    s.run("C-x 3 C-x o");
+    s.run("C-g o");
+    assert!(s.text().contains('o'), "C-g ends the map");
+    let mut s = Server::new();
+    s.eval("(set-setting! 'repeat-mode #f)").unwrap();
+    s.run("C-x 3 C-x o");
+    assert_eq!(s.editor.session(A).unwrap().echo(), None);
+    s.run("o");
+    assert!(s.text().contains('o'));
+    // A key that is in no map and a prompt that opens in between end it too.
+    let mut s = Server::new();
+    s.run("C-x 3 C-x o M-x");
+    s.run("o");
+    assert!(!s.text().contains('o'), "the prompt took it");
+}
+
+#[test]
+fn undo_repeats_with_u_and_redo_with_r() {
+    let mut s = Server::new();
+    s.run("a b C-x u");
+    let undone = s.text();
+    s.run("r");
+    assert_ne!(s.text(), undone, "r redid it");
+    s.run("u");
+    assert_eq!(s.text(), undone);
+}

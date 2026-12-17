@@ -88,6 +88,7 @@ mod popups;
 mod processes;
 mod projects;
 mod questions;
+mod repeat;
 mod revert;
 mod rewrite;
 mod signature;
@@ -1437,6 +1438,8 @@ pub struct Session {
     reading: Option<(String, bool)>,
     /// The command the next key runs if it is this one.
     offered: Option<(Key, String)>,
+    /// The repeat map whose keys the next key may be one of.
+    repeating: Option<String>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The last thing it was told because it attached, which what its client does
@@ -5016,6 +5019,7 @@ impl Editor {
                 menu: None,
                 reading: None,
                 offered: None,
+                repeating: None,
                 echo: None,
                 greeting: None,
                 prompt: None,
@@ -5977,6 +5981,8 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        // Every key ends a repeat map, unless it is one of its own.
+        let repeating = state.repeating.take();
         // C-g always gets out of a sequence, and puts a signature away, with what
         // completion is still looking for. Candidates on show have the key bound.
         if key == quit_key() {
@@ -6030,6 +6036,19 @@ impl Editor {
             && state.search.is_none()
             && self.surface_key(session, key, effects)
         {
+            return;
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if let Some(map) = repeating
+            && let Some(command) = self.repeat_key(session, &map, key)
+        {
+            if let Some(state) = self.sessions.get_mut(&session) {
+                state.invoked = Some(key);
+            }
+            self.run(session, &command, Asked::Nothing, effects);
+            self.repeat_enter(session, &command);
             return;
         }
         let Some(state) = self.sessions.get_mut(&session) else {
@@ -6105,6 +6124,7 @@ impl Editor {
                     return;
                 }
                 self.run(session, &command, Asked::Nothing, effects);
+                self.repeat_enter(session, &command);
             }
             Lookup::Unbound => {
                 let keys = std::mem::take(&mut state.pending);

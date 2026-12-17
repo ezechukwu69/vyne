@@ -11,6 +11,7 @@ development: it can be tried, but is not ready for daily work.
 - [Commands and keys](keys.md): what the built-in commands do
 - [Prompts](prompts.md): running commands and finding buffers and files
 - [Windows](windows.md): splitting the screen and switching buffers
+- [Repeat maps](repeat-maps.md): keys that work alone after `C-x o`, resizing, undo
 - [Where buffers open](display-rules.md): rules for the window a buffer appears in
 - [Killing and saving buffers](buffers.md): closing buffers and saving several files
 - [Searching](search.md): finding text in a buffer as you type

@@ -4391,9 +4391,9 @@ terminal.
       components
 - [ ] Window layouts: rotate, flip and transpose the windows of a frame, and swap two
       windows, keeping each window's buffer (from Emacs 31) (S)
-- [ ] Repeat maps: after a command in one, its next keys work alone, such as `o` after
+- [x] Repeat maps: after a command in one, its next keys work alone, such as `o` after
       `C-x o`, for moving between and resizing windows and undo; maps defined in Scheme
-      (from `repeat-mode`) (S–M)
+      (from `repeat-mode`) (S–M) (done 2026-12-17, see [Repeat maps](docs/site/repeat-maps.md); the hint is the echo area's, shown with the keys the map takes)
 - [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
 - [x] Editable reference lists: edit the language server's references in their list and
