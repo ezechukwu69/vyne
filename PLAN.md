@@ -3538,7 +3538,9 @@ terminal.
       over the fields, a four-row description (`ui-field 'rows`), the choices boxed with their
       labels above (`ui-choice 'hide-label`), a warning notice by the buttons only when one
       applies, one side card for what happens next, the canvas's key row, and no Evil state;
-      GUI checks `board-new-goal` and `board-new-goal-notice`
+      GUI checks `board-new-goal` and `board-new-goal-notice`. The goals and agents screens
+      took the canvases' foot key rows, an empty state in place of an empty table, and a peek
+      that fills the screen (GUI checks `board-goals` and `board-agents`)
 - [x] The Goal screen (L): the master panel with its timeline of what it knows and decides, the
       graph, and the swarm of workers with live peeks. It has the keys in
       [the plan](docs/board/graph-plan.md#keys), including `m` to message the master or a worker,

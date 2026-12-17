@@ -1229,3 +1229,15 @@ name = "board-new-goal-notice"
 design = "BoardNewTask.dc.html"
 about = "C-c C-c on a new goal with no title: the notice of why it is not made stands above the buttons, in the warning face with its mark, and the keyboard moved on to the master's choice"
 keys = "wait:2000 ctrl-c b n wait:800 ctrl-c ctrl-c wait:400 tab tab wait:400"
+
+[[scenario]]
+name = "board-goals"
+design = "BoardGraph.dc.html"
+about = "C-c b t: the goals of the board, none yet"
+keys = "wait:2000 ctrl-c b t wait:1500"
+
+[[scenario]]
+name = "board-agents"
+design = "BoardAgents.dc.html"
+about = "C-c b a: the agents of the board, none running"
+keys = "wait:2000 ctrl-c b a wait:1500"
