@@ -650,13 +650,27 @@ Example:
 (word-boundary cx 0 "next" #f)
 ```
 
+## `wrapped-lead`
+
+```scheme
+(wrapped-lead cx line columns tab)
+```
+
+Return how many columns the rows of a line after its first start in, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart: the width of its indentation and its list marker or comment leader, at most half of the columns, or 0 if wrap-keeps-indent is off.
+
+Example:
+
+```scheme
+(wrapped-lead cx 0 80 8)
+```
+
 ## `wrapped-rows`
 
 ```scheme
 (wrapped-rows cx line columns tab)
 ```
 
-Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them. Rows after the first start where the line's indentation does, as [`wrap-keeps-indent`](../configuration.md) says.
+Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start. For a client that draws scaled faces, lines about the cursor of a buffer that wraps are parted by the width their text is drawn at, as the window parts them. Rows after the first start where the line's indentation does, when wrap-keeps-indent is on.
 
 Example:
 

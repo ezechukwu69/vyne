@@ -2070,6 +2070,8 @@ pub struct Editor {
     /// Where a new session starts.
     last_workspace: WorkspaceId,
     locals: Locals,
+    /// What each buffer may have folded, for the version of its text it was found in.
+    foldable: std::sync::Mutex<BTreeMap<BufferId, (Version, Arc<Vec<(usize, usize)>>)>>,
     /// The commands that read the clipboard before they run.
     pasting: BTreeSet<String>,
     /// Whether any script has a source of completions to ask.
@@ -2153,6 +2155,7 @@ impl Editor {
             next_workspace: 0,
             last_workspace: WorkspaceId(0),
             locals: Locals::default(),
+            foldable: Default::default(),
             pasting: BTreeSet::new(),
             scripts_complete_words: false,
             beside: BTreeMap::new(),

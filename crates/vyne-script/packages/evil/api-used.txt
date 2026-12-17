@@ -135,6 +135,7 @@ window-height
 window-ids
 window-width
 word-boundary
+wrapped-lead
 wrapped-rows
 write-file!
 write-file-anyway!

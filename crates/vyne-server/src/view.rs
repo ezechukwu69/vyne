@@ -528,7 +528,8 @@ fn text_window(
         face: one.face.map(str::to_owned),
     })
     .collect();
-    let signs = signs(editor, window.buffer, text, first..first + lines.len());
+    let mut signs = signs(editor, window.buffer, text, first..first + lines.len());
+    fold_signs(editor, window, &mut signs, first..last);
     let changes = changes(editor, window.buffer, text, first..first + lines.len());
     let notes = notes(editor, session, window, &whole);
 
@@ -905,6 +906,31 @@ fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) ->
     signs.sort_by_key(|sign| sign.line);
     signs
 }
+
+/// The marks of lines that start something that may be folded, on those of these lines
+/// that have no other sign: `▾` where it is open and `▸` where the window has it folded.
+fn fold_signs(editor: &Editor, window: &Window, signs: &mut Vec<Sign>, lines: Range<usize>) {
+    if !editor.marks_folds(window.buffer) {
+        return;
+    }
+    let hidden = editor.hidden(window);
+    for &(under, _) in editor.foldable(window.buffer).iter() {
+        let taken = signs.iter().any(|sign| sign.line == under as u64);
+        if !lines.contains(&under) || hidden.holding(under).is_some() || taken {
+            continue;
+        }
+        let folded = hidden.holding(under + 1).is_some();
+        signs.push(Sign {
+            line: under as u64,
+            text: if folded { "▸" } else { "▾" }.to_owned(),
+            face: FOLD_MARKER_FACE.to_owned(),
+        });
+    }
+    signs.sort_by_key(|sign| sign.line);
+}
+
+/// The face of the marks of folds, which a click on is a toggle of the fold.
+pub const FOLD_MARKER_FACE: &str = "fold-marker";
 
 /// How each of these lines differs from the file's last commit, where it does.
 fn changes(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) -> Vec<LineChange> {

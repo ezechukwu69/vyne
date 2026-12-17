@@ -145,7 +145,7 @@ pub use status::{
     SEGMENTS, STATUS_HOOK, STYLE_SETTING, Segment, SegmentChange, SegmentLine, USUAL_STYLE,
 };
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme, line_weight};
-pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
+pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines, indent_folds};
 pub use text::Text;
 pub use vim::{
     WordMotion, enclosing_pair, enclosing_tag, query_replace_matches, replace_in_lines, word_motion,

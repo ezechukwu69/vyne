@@ -2040,6 +2040,7 @@ function (http-request method url headers body options)
 function (http-request! cx method url headers body then)
 function (ignored-entries number)
 function (image options)
+function (indent-folds cx)
 function (inhibit-read-only! cx)
 function (join-undo! cx on)
 function (jump-to-bookmark! cx name . list)
@@ -2458,6 +2459,7 @@ function (workspace-buffers cx name)
 function (workspace-directory cx name)
 function (workspace-name cx)
 function (workspace-names cx)
+function (wrapped-lead cx line columns tab)
 function (wrapped-rows cx line columns tab)
 function (write-file! cx path command)
 function (write-file-anyway! cx path)
@@ -2934,6 +2936,7 @@ setting evil-leader string
 setting evil-local-leader string
 setting explorer-follow boolean
 setting fill-column integer
+setting fold-markers boolean
 setting font-fallbacks string
 setting font-family string
 setting font-features string

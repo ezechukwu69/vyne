@@ -1212,11 +1212,21 @@ fn page_rows(
         let across = across.count();
         // As far along, by what is drawn.
         let x = spans.map(|spans| x_of(text, spans, head) - x_of(text, spans, row));
+        // The blanks a row keeps before its text count as columns along it.
+        let lead = |row: usize| {
+            let line = text.line_of(row);
+            let continued = row > text.line_range(line).start;
+            if continued { wrapped.lead(line) } else { 0 }
+        };
+        let from = lead(row);
         let row = if target > line {
             wrapped.forward(row, apart).0
         } else {
             wrapped.back(row, apart)
         };
+        let to = lead(row);
+        let across = (across + from).saturating_sub(to);
+        let x = x.map(|x| (x + from * 100).saturating_sub(to * 100));
         // As far along the row it comes to, which ends before the next begins.
         let next = wrapped.forward(row, 1);
         let last = text.line_range(text.line_of(row)).end;

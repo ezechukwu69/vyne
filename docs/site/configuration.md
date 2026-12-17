@@ -138,6 +138,7 @@ This changes every window of the server.
 | `scroll-margin` | `0` | [Lines kept around the cursor](themes.md#scrolling) |
 | `git-indicators` | `#t` | Whether [what has changed since the last commit](git.md) is shown; Git is not run for it otherwise |
 | `wrap` | `#f` | Whether [long lines](themes.md#long-lines) go on to further rows |
+| `fold-markers` | `#f` | Whether the margin [marks the lines that start a fold](syntax.md#folding) |
 | `wrap-keeps-indent` | `#t` | Whether those rows [start at the line's indentation](themes.md#long-lines) |
 | `grammar` | `""` | The [grammar](syntax.md#choosing-a-buffers-grammar) a buffer is parsed by; set it by mode or pattern |
 | `grammar-directory` | `""` | Where [your own grammars](syntax.md#grammars-of-your-own) are built; empty is with Vyne's state |

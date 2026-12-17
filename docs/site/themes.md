@@ -395,7 +395,7 @@ sideways. With wrapping, it goes on to further rows instead:
   after the marker of a list item (`- `, `* `, `+ `, `1. `, `1) `) or the comment string of
   the mode (`// `), so that the text stays in a column. At most half the window's width is
   kept, and `(set-setting! 'wrap-keeps-indent #f)` turns it off, everywhere or by mode or
-  buffer. Moving by rows counts characters, so the blanks kept are no part of a column.
+  buffer.
 - A line over 100,000 bytes is not wrapped.
 - The command-line client does not wrap. Characters drawn wider than expected, such as
   some symbols, can make a row run past the edge until the cursor is on them.

@@ -1328,6 +1328,16 @@ impl Painter<'_> {
                 0,
                 x + text.marks.max(1).min(gutter),
             );
+            if sign.face == layout::FOLD_MARKER {
+                let place = self.rect(x, y, text.marks.max(1).min(gutter), 1);
+                self.hits.hits.push((
+                    place,
+                    Action::Fold {
+                        window: text.window.id,
+                        line: row.number,
+                    },
+                ));
+            }
         }
         let number = text.number(row);
         if !number.is_empty() {

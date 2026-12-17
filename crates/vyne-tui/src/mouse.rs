@@ -33,6 +33,11 @@ pub enum Action {
         window: u64,
         line: u64,
     },
+    /// The mark of a fold in the margin, which a click opens or closes the fold of.
+    Fold {
+        window: u64,
+        line: u64,
+    },
     /// A row of a window's text, which a click puts the cursor in. `left` is the
     /// column of the screen where the row's text begins, before it is shifted
     /// sideways by `shift`.
@@ -255,6 +260,15 @@ impl Mouse {
                     vec![
                         Event::Focus(*window),
                         Event::Lens {
+                            window: *window,
+                            line: *line,
+                        },
+                    ]
+                }
+                Some(Action::Fold { window, line }) => {
+                    vec![
+                        Event::Focus(*window),
+                        Event::Fold {
                             window: *window,
                             line: *line,
                         },

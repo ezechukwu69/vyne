@@ -12,10 +12,17 @@ const TAB_WIDTH: usize = 8;
 /// Shows where part of a very long line was left out.
 const MORE: char = '…';
 
-/// Follows a line that others are folded away under.
-const FOLDED: &str = " ⋯";
+/// What follows a line that others are folded away under: how many.
+fn folded_note(lines: u64) -> String {
+    match lines {
+        1 => " … 1 line".to_owned(),
+        _ => format!(" … {lines} lines"),
+    }
+}
 const FOLDED_FACE: &str = "comment";
 
+/// The face of the mark in the margin of a line that starts a fold, which a click toggles.
+pub const FOLD_MARKER: &str = "fold-marker";
 /// The face of selected text.
 pub const SELECTION: &str = "selection";
 /// The face of what is offered beside a line, which a click runs.
@@ -184,8 +191,11 @@ struct Shown {
     /// Whether a further row of the line follows, which has the places after this
     /// part and the line break.
     goes_on: bool,
-    /// Whether the mark of folded lines follows the text.
+    /// Whether the mark of folded lines follows the text, and how long it is.
     folded: bool,
+    folded_len: usize,
+    /// The columns of blanks a further row of a wrapped line starts with.
+    lead: usize,
     /// The stretches of `text` written within the line that are no part of it, in
     /// order, each with its face.
     within: Vec<(Range<usize>, String)>,
@@ -315,9 +325,13 @@ impl Shown {
         if line.cut {
             text.push(MORE);
         }
-        if line.folded > 0 {
-            text.push_str(FOLDED);
-        }
+        let folded_len = if line.folded > 0 {
+            let note = folded_note(line.folded);
+            text.push_str(&note);
+            note.len()
+        } else {
+            0
+        };
         Self {
             text,
             blanks,
@@ -326,7 +340,9 @@ impl Shown {
             end,
             start: line.start,
             goes_on,
+            lead,
             folded: line.folded > 0,
+            folded_len,
             within,
             drawn,
         }
@@ -384,7 +400,9 @@ impl Shown {
         if number < from.line || number > to.line {
             return None;
         }
-        let start = if number == from.line {
+        // A stretch from before a further row begins covers the blanks it starts with.
+        let before = self.lead > 0 && from.column < self.start;
+        let start = if number == from.line && !before {
             self.at(from.column)
         } else {
             0
@@ -480,7 +498,7 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 .iter()
                 .filter_map(|locked| shown.mark(number, locked.start, locked.end, &locked.face));
             let folded = shown.folded.then(|| Mark {
-                range: shown.text.len() - FOLDED.len()..shown.text.len(),
+                range: shown.text.len() - shown.folded_len..shown.text.len(),
                 face: FOLDED_FACE.to_owned(),
                 line_break: false,
             });
@@ -814,7 +832,7 @@ mod tests {
         };
         assert_eq!(shown(2, HEADING), "▸ a");
         assert_eq!(shown(0, HEADING), "▾ a");
-        assert_eq!(shown(2, "string"), "▾ a ⋯");
+        assert_eq!(shown(2, "string"), "▾ a … 2 lines");
     }
 
     fn conceal(line: u64, start: u64, end: u64, text: &str, face: Option<&str>) -> Conceal {
@@ -1077,7 +1095,7 @@ mod tests {
         let found = rows(&shown);
         let numbers: Vec<_> = found.iter().map(|row| row.number).collect();
         assert_eq!(numbers, [2, 8, 9]);
-        assert_eq!(found[0].text, "fn f() { ⋯");
+        assert_eq!(found[0].text, "fn f() { … 5 lines");
         assert_eq!(found[0].cursors, [cursor(8..9)]);
         assert!(found[1].cursors.is_empty());
     }

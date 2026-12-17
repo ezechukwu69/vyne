@@ -31,6 +31,20 @@ Example:
   (grammar-source! "zig" "https://github.com/tree-sitter-grammars/tree-sitter-zig" "v1.1.2"))
 ```
 
+## `indent-folds`
+
+```scheme
+(indent-folds cx)
+```
+
+Return the parts of the buffer that may be folded away by their indentation, in order, each a list of a line followed by more indented ones and the last of those: what folding does in a buffer with no grammar. Lines count from zero.
+
+Example:
+
+```scheme
+(indent-folds cx)
+```
+
 ## `load-grammar!`
 
 ```scheme

@@ -268,3 +268,37 @@ fn wrapped_rows_keep_the_indent_of_their_line() {
         server.stop().unwrap();
     }
 }
+
+/// Where there is no grammar the lines indented under another fold, and the margin marks
+/// them when the setting says so.
+#[test]
+fn indented_lines_fold_and_the_margin_marks_the_folds() {
+    let d = Directory::new();
+    let path = d.path("f.txt");
+    fs::write(&path, "top:\n  a\n  b\nnext\n  c\n").unwrap();
+    let server = common::isolated(Options {
+        scheme: Some("(set-setting! 'fold-markers #t)".to_owned()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = client(&server, false);
+    client.send(Request::Resize { rows: 12 });
+    client.show(&path);
+    let marks = |client: &TestClient| -> Vec<(u64, String)> {
+        let signs = &client.window().signs;
+        signs.iter().map(|sign| (sign.line, sign.text.clone())).collect()
+    };
+    client.until(|client| client.window().lines.len() == 6);
+    assert_eq!(marks(&client), [(0, "▾".to_owned()), (3, "▾".to_owned())]);
+    let window = client.window().id;
+    // What a click on the mark sends.
+    client.send(Request::Click { window, line: 0, column: 0, add: false });
+    client.send(Request::Command { name: "toggle-fold".to_owned() });
+    client.until(|client| client.window().lines[0].folded == 2);
+    assert_eq!(marks(&client), [(0, "▸".to_owned()), (3, "▾".to_owned())]);
+    client.run("C-c @ C-M-h");
+    client.until(|client| client.window().lines.len() == 3);
+    client.run("C-c @ C-M-s");
+    client.until(|client| client.window().lines.len() == 6);
+    server.stop().unwrap();
+}

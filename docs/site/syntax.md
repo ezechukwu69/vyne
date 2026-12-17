@@ -268,7 +268,7 @@ A changed `.editorconfig` applies once the file is reverted or opened again.
 
 ## Folding
 
-Folding shows a part's first line, with `⋯` after it, in place of all of them.
+Folding shows a part's first line, with `… 12 lines` after it in a muted face, saying how many it hides, in place of all of them.
 
 | Keys | Do |
 |---|---|
@@ -278,11 +278,20 @@ Folding shows a part's first line, with `⋯` after it, in place of all of them.
 | `C-c @ C-M-c` | `fold-cycle`: fold every outermost part, then only those one level down, then show everything; one key goes round (`z A` in Evil) |
 
 - In a buffer without a grammar the [language server](language-servers.md) names the
-  parts, if it can.
+  parts, if it can. Without either, or where a grammar names none, the parts are the lines
+  followed by more indented ones, down to the last of them: a heading with what is under
+  it, a Python function, a YAML key. Blank lines stay inside what they are between.
 - The parts are what the grammar names, such as functions, classes and comments, and,
   in the grammars with [indentation](#indentation) rules, what is between brackets that
   are on different lines. A last line that closes a part, such as with `}`, stays in
   view.
+- With `(set-setting! 'fold-markers #t)` (off unless set, and by mode or buffer with
+  `set-setting-for!`) the margin marks each line that starts a part with `▾` and each
+  line that is folded with `▸`, in a muted face. A click on the mark puts the cursor on
+  the line and toggles the fold, as `toggle-fold` does. A line with a diagnostic's sign or
+  a plugin's shows that instead, and the marks come from the grammar or the indentation:
+  not from a language server, and not in a buffer of over 20,000 lines. Folding itself
+  needs none of this: the keys above work with the markers off.
 - Moving by lines passes over what is folded. Anything else that takes a cursor into a
   fold, such as a search or `goto-line`, opens it. Moving by characters from the end of
   a folded line opens it too.
@@ -294,7 +303,7 @@ Folding shows a part's first line, with `⋯` after it, in place of all of them.
 - [Relative line numbers](configuration.md) count folded lines, while `C-u 5 C-n`
   counts only those that show.
 
-In Scheme, `syntax-folds`, `folds` and `set-folds!` give commands of your own the same
+In Scheme, `syntax-folds`, `indent-folds`, `folds` and `set-folds!` give commands of your own the same
 folds; the last takes any lines, with or without a grammar:
 
 ```scheme

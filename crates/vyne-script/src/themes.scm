@@ -54,6 +54,7 @@
           (%fore "number" (c "number"))
           (%fore "comment" (c "comment"))
           (%fore "code-lens" (c "comment"))
+          (%fore "fold-marker" (c "subtle"))
           (%fore "inlay-hint" (c "comment"))
           (%back "diff-heading" (c "surface"))
           (%back "symbol-highlight" (c "menu-selected"))
