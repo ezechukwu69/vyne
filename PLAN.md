@@ -316,6 +316,7 @@ its first leftover is built.
 | M55 | Board graph 5: agent terminals and peek | M | M51, M22 | B | 4 |
 | M56 | Board graph 6: the board's screens in Scheme | L | M54, M55, the toolkit item of M50 | B | 4 |
 | M57 | Board graph 7: cut over | M | M56 | B | 4 |
+| M58 | Board graph 8: the owner's decisions and the follow-ups | L | M57 | B (owner, 2026-12-17) | 4 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 | C | 5 |
 | M10 | External commands and AI agents | L | M2, M7 | C (overlaps M37 and M41) | 5 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
@@ -3645,12 +3646,35 @@ owner to see them.)*
       bringing its branch back into `task/<goal>`, and the master on another machine. Tested
       with a stand-in for `ssh` and with the scripts run in a local shell; never against a
       real host*
-- [ ] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S)
+- [x] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S) *The owner
+      agreed on 2026-12-17: done in M58*
 
 **Done when:** the kanban is gone, the docs describe the master and the swarm, and the owner has
 decided whether the board is turned on. *2026-12-17: built; waiting for the owner's word on
 the default features (with the board built in, the board and start examples and the board's
 tests pass), on `Stage`, and on bringing remote work back into a goal's branch.*
+
+### M58 — Board graph 8: the owner's decisions and the follow-ups
+
+**Bucket B, step 5.** Depends on M57. The owner answered M57's questions on 2026-12-17: the
+board goes back on by default, `Stage` goes, remote nodes get worktrees and are fetched, and
+there is no conversation panel (one-line messages and the agent's own terminal stay).
+
+- [ ] Remove `Stage` (L): every goal gets a master; the routing rules' stage match and the old
+      Build-to-Test flow go, with a migration for stored data (the owner is asked before any
+      data is dropped)
+- [ ] Remote nodes like local ones (M): a worktree and branch per node on the remote machine,
+      fetched here, so a remote node is accepted and merged as a local one is
+- [ ] Remote checks (M): bounded and concurrent, off the beat's other work; a run whose host
+      never answers times out, is marked lost and frees its slot; peek and open a remote agent
+- [ ] Settings commands (S): the master agent and who accepts nodes
+- [ ] Notifications on Linux (S)
+- [ ] `vyne board` with no window open opens one window, never two (S)
+- [ ] Peek follows the size of the window it is shown in, not a fixed 120×40 (S)
+- [ ] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
+
+**Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
+local ones, and every follow-up M57 listed is done.
 
 ### M23 — Remote files over SSH
 

@@ -66,7 +66,7 @@ Also:
 
 ## Core principles
 
-- **Talking to agents, without a conversation view.** User→agent communication is structured: goals, plan approval, answers to questions, node actions, and one-line messages (`m`) to the master or a worker, which the engine types into the agent's terminal and shows as one line in the timeline. `o` opens the agent's own terminal for anything longer. This relaxes the earlier "no chat surface" rule; whether a fuller conversation panel is wanted is the owner's open question 1 in [graph-plan.md](graph-plan.md).
+- **Talking to agents, without a conversation view.** User→agent communication is structured: goals, plan approval, answers to questions, node actions, and one-line messages (`m`) to the master or a worker, which the engine types into the agent's terminal and shows as one line in the timeline. `o` opens the agent's own terminal for anything longer. This relaxes the earlier "no chat surface" rule; the owner decided on 2026-12-17 that there is no conversation panel.
 - **The engine starts the goal's agents.** A goal's master and its workers run under `vyne agent-host`, which outlives Vyne, on this machine or on the host the *Agents run on* setting names (M57). Other agents still pull work over MCP and hooks, as before.
 - **The orchestrator is the narrow exception.** It plans, assigns and suggests rules, with structured output only, and never edits code.
 - **Rules beat the orchestrator.** The user's active rules always win.

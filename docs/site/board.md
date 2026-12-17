@@ -153,7 +153,7 @@ any buffer: in a goal's buffer it picks that goal, otherwise you choose one.
 `o` opens the agent's own terminal. What it showed is replayed, and your keys go to it.
 Leaving it leaves the agent running.
 
-There is no conversation view. Whether a fuller one is wanted has not been decided.
+There is no conversation view, by design: a message is one line, and the agent's own terminal is for anything longer.
 
 ## Accepting, retrying and stopping
 
