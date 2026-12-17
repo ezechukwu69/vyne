@@ -287,10 +287,11 @@ fn environment_names(path: &str) -> Vec<String> {
     {
         for entry in entries.flatten() {
             let file = entry.file_name();
-            if let Some(name) = file.to_str().and_then(|file| file.strip_prefix(".env.")) {
-                if !name.is_empty() && !DOTENV_TEMPLATES.contains(&name) {
-                    names.insert(name.to_owned());
-                }
+            if let Some(name) = file.to_str().and_then(|file| file.strip_prefix(".env."))
+                && !name.is_empty()
+                && !DOTENV_TEMPLATES.contains(&name)
+            {
+                names.insert(name.to_owned());
             }
         }
     }
@@ -1367,7 +1368,7 @@ mod tests {
         assert!(resolve(file, 0, path, "example").is_err());
         // With a JSON file, its environments are offered too, and the more particular wins.
         std::fs::write(
-            &path,
+            path,
             r#"{"prod": {"token": "json-prod"}, "dev": {"token": "json-dev"}}"#,
         )
         .unwrap();

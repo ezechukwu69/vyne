@@ -28,6 +28,7 @@ project-replace-apply!
 project-replace-discard!
 project-replace-plan!
 project-replace-undo!
+project-reserve!
 project-search!
 project-search-end!
 prompt!

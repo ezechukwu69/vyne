@@ -1475,19 +1475,29 @@ pub(crate) fn resolve(root: &Path, rev: &str) -> Result<String, String> {
 /// to be compared with.
 fn integration_base(root: &Path) -> Result<Vec<String>, String> {
     let asked = |arguments: &[&str]| repository::query(root, arguments).map(text_of).ok();
-    let named = asked(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
-        .filter(|name| !name.is_empty())
-        .or_else(|| asked(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]))
-        .or_else(|| {
-            ["main", "master", "origin/main", "origin/master"]
-                .into_iter()
-                .find(|name| resolve(root, name).is_ok())
-                .map(str::to_owned)
-        })
-        .ok_or("This branch has no upstream, and there is no main or master to compare with")?;
+    let named = asked(&[
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+    ])
+    .filter(|name| !name.is_empty())
+    .or_else(|| asked(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]))
+    .or_else(|| {
+        ["main", "master", "origin/main", "origin/master"]
+            .into_iter()
+            .find(|name| resolve(root, name).is_ok())
+            .map(str::to_owned)
+    })
+    .ok_or("This branch has no upstream, and there is no main or master to compare with")?;
     let (target, head) = (resolve(root, &named)?, resolve(root, "HEAD")?);
-    if asked(&["rev-parse", "--abbrev-ref", "HEAD"]).is_some_and(|branch| named.ends_with(&format!("/{branch}")) || named == branch) && target == head {
-        return Err(format!("This is {named} itself: there is nothing else to compare it with"));
+    if asked(&["rev-parse", "--abbrev-ref", "HEAD"])
+        .is_some_and(|branch| named.ends_with(&format!("/{branch}")) || named == branch)
+        && target == head
+    {
+        return Err(format!(
+            "This is {named} itself: there is nothing else to compare it with"
+        ));
     }
     let base = text_of(repository::query(root, &["merge-base", &target, &head])?);
     Ok(vec![named, base])
@@ -2083,7 +2093,8 @@ pub(crate) fn register(engine: &mut Engine) {
                 "keep" => false,
                 other => return Err(format!("{other} is not a way to take a hunk")),
             };
-            let (text, count) = diff::with_hunks(&old, &new, diff::CONTEXT, &|at| (at == hunk) != revert);
+            let (text, count) =
+                diff::with_hunks(&old, &new, diff::CONTEXT, &|at| (at == hunk) != revert);
             if hunk >= count {
                 return Err("no such hunk".to_owned());
             }

@@ -68,6 +68,11 @@ command agent-reject-all
 command agent-resume
 command agent-resume-chosen
 command agent-resumed
+command agent-run-open
+command agent-run-open-chosen
+command agent-run-open-read
+command agent-run-stop
+command agent-run-stop-chosen
 command agent-send
 command agent-session-close
 command agent-session-open
@@ -114,12 +119,17 @@ command bicep-mode
 command bitbake-mode
 command blade-mode
 command blueprint-mode
+command board-agents-mode
 command board-dock-board
 command board-dock-deliverables
 command board-dock-knowledge
 command board-dock-needs-you
 command board-dock-settings
+command board-goal-mode
+command board-goals-mode
+command board-new-goal-mode
 command board-open
+command board-open-link
 command bookmark-delete
 command bookmark-jump
 command bookmark-list
@@ -655,23 +665,34 @@ command hoon-mode
 command hosts-mode
 command html-mode
 command htmldjango-mode
+command http-add-variable
 command http-copy-as-curl
 command http-environment
+command http-environment-file
 command http-history
+command http-history-compare
 command http-history-mode
 command http-history-open
+command http-history-refresh
+command http-history-show
 command http-mode
 command http-next-request
 command http-previous-request
 command http-response-copy-as-curl
+command http-response-copy-line
 command http-response-fold
 command http-response-mode
+command http-response-next-line
+command http-response-open
 command http-response-panel
+command http-response-previous-line
 command http-response-resend
 command http-response-reveal
 command http-response-save
+command http-response-text-mode
 command http-send
 command http-send-all
+command http-sign-out
 command hurl-mode
 command hy-mode
 command hyprlang-mode
@@ -743,6 +764,7 @@ command lint-fix
 command list-diagnostics
 command list-language-servers
 command list-outside-access
+command list-project-diagnostics
 command llvm-mir-mode
 command llvm-mir-yaml-mode
 command llvm-mode
@@ -859,6 +881,7 @@ command opencl-mode
 command openscad-mode
 command org-mode
 command other-window
+command other-window-backward
 command p-mode
 command package-checked
 command package-continue
@@ -919,9 +942,11 @@ command project-add
 command project-dired
 command project-find-dir
 command project-find-file
+command project-find-matching-file
 command project-find-regexp
 command project-forget-project
 command project-kill-buffers
+command project-references-list
 command project-reload-settings
 command project-results-abort
 command project-results-applied
@@ -974,6 +999,7 @@ command quint-mode
 command quit-window
 command r-mode
 command racket-mode
+command recent-keys-mode
 command recenter-top-bottom
 command recompile
 command recover-this-file
@@ -1050,6 +1076,7 @@ command sh-mode
 command shellcheckrc-mode
 command show-change
 command show-moniker
+command shrink-window
 command shrink-window-horizontally
 command signature-help
 command skip-match
@@ -1638,6 +1665,7 @@ command vhdl-mode
 command vhs-mode
 command view-echo-area-messages
 command view-language-server-log
+command view-recent-keys
 command vim-mode
 command vue-mode
 command wast-mode
@@ -1713,6 +1741,7 @@ face diff-heading
 face diff-removed
 face diff-removed-word
 face error
+face fold-marker
 face function
 face git-added
 face git-changed
@@ -1967,6 +1996,7 @@ function (define-menu name title description groups)
 function (define-minor-mode name title description)
 function (define-project-command! name description procedure)
 function (define-reload! mode command)
+function (define-repeat-map! name keys)
 function (define-setting name value)
 function (define-snippet-source! name procedure)
 function (define-status-segment! name side priority . procedure)
@@ -2170,6 +2200,7 @@ function (read-key! cx command)
 function (read-key-sequence! cx command)
 function (read-number label)
 function (read-text label)
+function (recent-keys cx)
 function (recentered! cx step)
 function (recover! cx)
 function (redo! cx)
@@ -2410,6 +2441,7 @@ function (vc-git-unmerged-hunks root path)
 function (vc-git-unstage-files root paths)
 function (vc-git-untracked-hunks root path)
 function (vc-git-worktree-act root action path branch start)
+function (vc-git-worktree-paths root)
 function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-home-path path)
@@ -2515,6 +2547,10 @@ mode bicep-mode major
 mode bitbake-mode major
 mode blade-mode major
 mode blueprint-mode major
+mode board-agents-mode major
+mode board-goal-mode major
+mode board-goals-mode major
+mode board-new-goal-mode major
 mode bookmark-list-mode major
 mode bovex-mode major
 mode c++-mode major
@@ -2648,6 +2684,7 @@ mode htmldjango-mode major
 mode http-history-mode major
 mode http-mode major
 mode http-response-mode major
+mode http-response-text-mode major
 mode hurl-mode major
 mode hy-mode major
 mode hyprlang-mode major
@@ -2773,6 +2810,7 @@ mode quarto-mode major
 mode quint-mode major
 mode r-mode major
 mode racket-mode major
+mode recent-keys-mode major
 mode regex-mode major
 mode rego-mode major
 mode remote-hosts-mode major
@@ -2958,6 +2996,9 @@ setting grammar string
 setting grammar-directory string
 setting grammar-fetching boolean
 setting history-order boolean
+setting http-code-lenses boolean
+setting http-keep-responses boolean
+setting http-open-sign-in boolean
 setting http-timeout integer
 setting indent-guides integer
 setting indent-unit string
@@ -2993,6 +3034,7 @@ setting prompt-position string
 setting python-language-server string
 setting python-language-servers-together boolean
 setting read-only-libraries boolean
+setting repeat-mode boolean
 setting save-history boolean
 setting save-workspaces boolean
 setting scroll-margin integer

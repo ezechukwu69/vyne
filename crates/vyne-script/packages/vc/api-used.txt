@@ -131,6 +131,7 @@ undo!
 vc-apply-suggestions
 vc-askpass-answer
 vc-askpass-next
+vc-diff-hunk-text
 vc-diffedit-apply
 vc-diffedit-asked
 vc-diffedit-cancel
@@ -156,6 +157,7 @@ vc-git-file-version-lines
 vc-git-file-versions
 vc-git-hook-text
 vc-git-hooks
+vc-git-integration-base
 vc-git-log
 vc-git-log-total
 vc-git-numstat

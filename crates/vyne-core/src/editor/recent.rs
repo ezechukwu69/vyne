@@ -26,7 +26,10 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        let secret = state.prompt.as_ref().is_some_and(|prompt| prompt.is_secret());
+        let secret = state
+            .prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.is_secret());
         if !secret && !state.keys.replaying {
             state.keys.note(keys, command);
         }
@@ -35,7 +38,10 @@ impl Editor {
     /// Adds the keys noted since the buffer was last written to it, if it is open and
     /// a window shows it.
     pub(super) fn settle_recent_keys(&mut self, effects: &mut Vec<Effect>) {
-        let found = self.buffers.iter().find(|(_, open)| open.name == RECENT_KEYS && open.read_only);
+        let found = self
+            .buffers
+            .iter()
+            .find(|(_, open)| open.name == RECENT_KEYS && open.read_only);
         let Some(&id) = found.map(|(id, _)| id) else {
             self.recent_shown = None;
             return;
@@ -51,7 +57,11 @@ impl Editor {
         // Text a command wrote is as of the keys noted by then.
         let shown = match self.recent_shown {
             Some(shown) if shown.buffer == id && shown.version == version => shown,
-            _ => Shown { buffer: id, version, noted },
+            _ => Shown {
+                buffer: id,
+                version,
+                noted,
+            },
         };
         let new = usize::try_from(noted - shown.noted).unwrap_or(usize::MAX);
         let state = &self.sessions[&session];
@@ -61,11 +71,19 @@ impl Editor {
             let end = self.buffers[&id].buffer.text().len();
             let too_many = |text: &Text| {
                 let kept = text.line_count() - 1;
-                if kept > LOSSAGE { text.line_range(kept - LOSSAGE).start } else { 0 }
+                if kept > LOSSAGE {
+                    text.line_range(kept - LOSSAGE).start
+                } else {
+                    0
+                }
             };
             self.extend_log(id, end, added, too_many, effects);
         }
         let version = self.buffers[&id].buffer.version();
-        self.recent_shown = Some(Shown { buffer: id, version, noted });
+        self.recent_shown = Some(Shown {
+            buffer: id,
+            version,
+            noted,
+        });
     }
 }

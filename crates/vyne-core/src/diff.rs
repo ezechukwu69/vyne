@@ -278,7 +278,8 @@ pub fn with_hunks(
     for (at, one) in replaced.iter().enumerate() {
         if at > 0 {
             let before = &replaced[at - 1];
-            let apart = one.first > (before.first + before.old.len()).saturating_add(context.saturating_mul(2));
+            let apart = one.first
+                > (before.first + before.old.len()).saturating_add(context.saturating_mul(2));
             hunks += usize::from(apart);
         }
         hunk_of.push(hunks);
@@ -288,7 +289,9 @@ pub fn with_hunks(
         .iter()
         .filter(|edit| {
             let line = text.line_of(edit.start);
-            let at = replaced.partition_point(|one| one.first <= line).saturating_sub(1);
+            let at = replaced
+                .partition_point(|one| one.first <= line)
+                .saturating_sub(1);
             hunk_of.get(at).is_none_or(|hunk| keep(*hunk))
         })
         .collect();

@@ -422,7 +422,22 @@ See [the start screen](start-screen.md). The digit keys and `q` work only in it.
 
 | Command | Keys | Does |
 |---|---|---|
-| `board-open` | `C-c v` | Ask for the Vyne Board, the same as running vyne board: its window has been removed, so for now this says so. |
+| `agent-run-open` | `C-c a g` | Open the terminal of one of the board's running agents, a goal's master or a worker: what it shows is replayed, and keys go to it. Leaving or killing the buffer leaves the agent running; C-] k stops it, after asking. |
+| `agent-run-open-chosen` |  | Open the terminal of the agent run the user chose. |
+| `agent-run-open-read` |  | Offer the board's running agents to open, as the task that asks the board read them. |
+| `agent-run-stop` |  | Stop the board agent whose terminal this is, after asking: it is asked to quit, and its worktree is kept. |
+| `agent-run-stop-chosen` |  | Stop the agent if the user said so. |
+| `board-agents-mode` |  | The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan. |
+| `board-dock-board` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-deliverables` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-knowledge` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-needs-you` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-settings` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-goal-mode` |  | A goal: h and l follow edges, j and k move in a layer, RET shows the node, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes. |
+| `board-goals-mode` |  | The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes. |
+| `board-new-goal-mode` |  | A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c. |
+| `board-open` | `C-c v` | Show the board's goals, the same as running vyne board: C-c b t does too. |
+| `board-open-link` |  | Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals. |
 | `start-screen` | `C-c s` | Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board. |
 | `start-screen-close` | `q` | Close the start screen. |
 | `start-mode` |  | Show this buffer as the start screen. |
@@ -1638,10 +1653,15 @@ The [HTTP client](http-client.md) sends the requests of `.http` and `.rest` file
 
 | Command | Keys | What it does |
 |---|---|---|
+| `%http-add-variable-named` |  | Ask where the variable being added goes. |
+| `%http-add-variable-replace` |  | Replace the variable's value, if it was said yes. |
+| `%http-add-variable-to` |  | Add the variable to the place chosen. |
+| `%http-device-code` |  | Show the code to sign in with on another device, and wait for that sign-in. |
 | `%http-done` |  | Show the response of a request that was sent. |
 | `%http-environment-set` |  | Use the environment that was chosen for this .http file. |
 | `%http-response-overwrite` |  | Replace the file the body was to be saved to, if it was said yes. |
 | `%http-response-saved` |  | Write the response's body to the file that was asked for. |
+| `%http-signed-in` |  | Send the request that waited for a sign-in, once the sign-in has ended. |
 | `http-add-variable` | `C-c C-v` | Make the selected value, or with none the value of the header or @name = value on the cursor's line, a variable: name it, choose where it goes (a .env file, which most projects leave out of Git, or an environment of http-client.env.json, made if missing), and {{name}} takes its place. A name that has a value there is replaced only if you say so. |
 | `http-copy-as-curl` | `C-c C-k` | Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it. |
 | `http-environment` | `C-c C-e` | Choose the environment of this .http file: one of those in the http-client.env.json beside it, or a .env.NAME file beside it, whose variables fill {{name}} (those of $shared and of .env are always there, and the .env files win over the JSON). Variables the file defines with @name = value win over the environment's. |

@@ -239,7 +239,11 @@ fn a_family_is_wrapped_by_the_widths_the_client_measured() {
 fn wrapped_rows_keep_the_indent_of_their_line() {
     let d = Directory::new();
     let path = d.path("k.txt");
-    fs::write(&path, "  - alpha beta gamma delta epsilon\nplain words go on and on and on").unwrap();
+    fs::write(
+        &path,
+        "  - alpha beta gamma delta epsilon\nplain words go on and on and on",
+    )
+    .unwrap();
     for (keep, indent) in [(true, 4), (false, 0)] {
         let server = common::isolated(Options {
             scheme: Some(format!(
@@ -261,9 +265,15 @@ fn wrapped_rows_keep_the_indent_of_their_line() {
         client.until(|client| client.window().lines.len() > 3);
         let lines = client.window().lines.clone();
         assert_eq!(lines[0].indent, 0);
-        assert!(lines[1].continues && lines[1].indent == indent, "{keep}: {lines:?}");
+        assert!(
+            lines[1].continues && lines[1].indent == indent,
+            "{keep}: {lines:?}"
+        );
         // A line without a marker or indentation has nothing to keep.
-        let plain = lines.iter().find(|line| line.text.starts_with("plain")).unwrap();
+        let plain = lines
+            .iter()
+            .find(|line| line.text.starts_with("plain"))
+            .unwrap();
         assert_eq!(plain.indent, 0);
         server.stop().unwrap();
     }
@@ -286,14 +296,24 @@ fn indented_lines_fold_and_the_margin_marks_the_folds() {
     client.show(&path);
     let marks = |client: &TestClient| -> Vec<(u64, String)> {
         let signs = &client.window().signs;
-        signs.iter().map(|sign| (sign.line, sign.text.clone())).collect()
+        signs
+            .iter()
+            .map(|sign| (sign.line, sign.text.clone()))
+            .collect()
     };
     client.until(|client| client.window().lines.len() == 6);
     assert_eq!(marks(&client), [(0, "▾".to_owned()), (3, "▾".to_owned())]);
     let window = client.window().id;
     // What a click on the mark sends.
-    client.send(Request::Click { window, line: 0, column: 0, add: false });
-    client.send(Request::Command { name: "toggle-fold".to_owned() });
+    client.send(Request::Click {
+        window,
+        line: 0,
+        column: 0,
+        add: false,
+    });
+    client.send(Request::Command {
+        name: "toggle-fold".to_owned(),
+    });
     client.until(|client| client.window().lines[0].folded == 2);
     assert_eq!(marks(&client), [(0, "▸".to_owned()), (3, "▾".to_owned())]);
     client.run("C-c @ C-M-h");

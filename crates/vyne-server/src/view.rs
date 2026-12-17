@@ -636,7 +636,9 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
             let told = terminal.and_then(|((cols, rows), ended)| match name {
                 "state" => Some("TERM".to_owned()),
                 "position" => Some(format!("{cols}×{rows}")),
-                "modes" if ended => Some(exit.map_or("ended".to_owned(), |(_, chip, _)| format!(" {chip} "))),
+                "modes" if ended => {
+                    Some(exit.map_or("ended".to_owned(), |(_, chip, _)| format!(" {chip} ")))
+                }
                 "modes" => Some("⟳ running".to_owned()),
                 _ => None,
             });
@@ -672,7 +674,11 @@ fn status(editor: &Editor, open: &OpenBuffer, buffer: BufferId, line: SegmentLin
             let spans = match &told {
                 Some(said) if said.starts_with('⟳') => vec![(said.clone(), "success".to_owned())],
                 Some(said) if name == "modes" && exit.is_some() => {
-                    let face = if exit.is_some_and(|(_, _, ok)| *ok) { "chip-success" } else { "chip-error" };
+                    let face = if exit.is_some_and(|(_, _, ok)| *ok) {
+                        "chip-success"
+                    } else {
+                        "chip-error"
+                    };
                     vec![(said.clone(), face.to_owned())]
                 }
                 Some(_) => Vec::new(),

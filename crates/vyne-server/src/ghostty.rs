@@ -274,10 +274,7 @@ impl Emulator for Ghostty {
         let total = self.terminal.total_rows().unwrap_or(0);
         (0..total)
             .filter(|&y| {
-                let at = Point::Screen(PointCoordinate {
-                    x: 0,
-                    y: y as u32,
-                });
+                let at = Point::Screen(PointCoordinate { x: 0, y: y as u32 });
                 self.terminal
                     .grid_ref(at)
                     .and_then(|found| found.row())

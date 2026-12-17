@@ -38,8 +38,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne --version | --help";
 
 /// What a Board command says in a build without the Board.
-const BOARD_OFF: &str =
-    "the Board is not in this build: build with `--features board`";
+const BOARD_OFF: &str = "the Board is not in this build: build with `--features board`";
 
 const HELP: &str = "\
 The Board (board, mcp, hook, engine, integrations, vyne://board) is off in the default build while

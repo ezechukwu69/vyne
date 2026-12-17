@@ -616,8 +616,7 @@ mod tests {
         let there = fake.0.join("there.sock");
         let _listening = std::os::unix::net::UnixListener::bind(&there).unwrap();
         let here = fake.0.join("here.sock");
-        let mut tunnel =
-            Tunnel::bring(&fake.executor(), &there.to_string_lossy(), &here).unwrap();
+        let mut tunnel = Tunnel::bring(&fake.executor(), &there.to_string_lossy(), &here).unwrap();
         assert!(tunnel.running());
         assert!(std::os::unix::net::UnixStream::connect(&here).is_ok());
         let log = std::fs::read_to_string(fake.0.join("ssh.log")).unwrap();

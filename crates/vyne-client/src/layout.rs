@@ -216,7 +216,11 @@ impl Shown {
         let mut places = Vec::new();
         let mut blanks = Vec::new();
         // A further row of a wrapped line starts under its line's indentation.
-        let lead = if line.continues { line.indent as usize } else { 0 };
+        let lead = if line.continues {
+            line.indent as usize
+        } else {
+            0
+        };
         text.extend(std::iter::repeat_n(' ', lead));
         let mut column = lead;
         let mut within = Vec::new();

@@ -34,7 +34,12 @@ pub fn command_of<'a>(maps: &'a BTreeMap<String, Keymap>, map: &str, key: Key) -
 pub fn hint(map: &Keymap) -> String {
     let keys: Vec<String> = map
         .bindings()
-        .map(|(keys, _)| keys.iter().map(Key::to_string).collect::<Vec<_>>().join(" "))
+        .map(|(keys, _)| {
+            keys.iter()
+                .map(Key::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect();
     format!("Repeat with {}", keys.join(", "))
 }
@@ -122,8 +127,14 @@ mod tests {
     fn the_keys_of_the_active_map_run_and_others_are_not_taken() {
         let maps = maps();
         let key = |text: &str| Key::sequence(text).unwrap()[0];
-        assert_eq!(command_of(&maps, "repeat:windows", key("o")), Some("other-window"));
-        assert_eq!(command_of(&maps, "repeat:windows", key("O")), Some("other-window-backward"));
+        assert_eq!(
+            command_of(&maps, "repeat:windows", key("o")),
+            Some("other-window")
+        );
+        assert_eq!(
+            command_of(&maps, "repeat:windows", key("O")),
+            Some("other-window-backward")
+        );
         // The key of another map, and one nothing is bound to, are left to run as usual.
         assert_eq!(command_of(&maps, "repeat:windows", key("u")), None);
         assert_eq!(command_of(&maps, "repeat:windows", key("x")), None);
