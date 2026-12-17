@@ -412,7 +412,9 @@
 ;; The master agent the board-master-agent setting names, chosen in the new goal's form.
 (%board-command "%board-new-goal-master" "board" "Choose the master agent of the settings in the New goal form." "M-x b o a r d - n e w - g o a l - m a s t e r RET"
   (lambda (cx)
-    (define settings (%board-answer cx))
+    ;; Read quietly: a board that cannot answer leaves the form's first agent.
+    (define data (command-data cx))
+    (define settings (and (pair? data) (equal? (car data) "ok") (%board-read (cadr data))))
     (define agent (and settings (%s settings "master_agent")))
     (define index (let loop ([agents %board-agents] [i 0])
                     (cond [(null? agents) #f]
