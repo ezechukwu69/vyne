@@ -1134,8 +1134,12 @@ mod tests {
         // Each segment's faces are laid over one another in this order. The first is
         // under the cursor.
         assert_eq!(faces[1], ["first"]);
-        assert_eq!(faces[2], ["first", "second", "isearch"]);
-        assert_eq!(faces[3], ["first", "second", "selection", "isearch"]);
+        // The current match of a search has a selection's fill over its own face.
+        assert_eq!(faces[2], ["first", "second", "isearch", "selection"]);
+        assert_eq!(
+            faces[3],
+            ["first", "second", "selection", "isearch", "selection"]
+        );
     }
 
     #[test]

@@ -656,6 +656,7 @@ command hy-mode
 command hyprlang-mode
 command idris-mode
 command iex-mode
+command image-mode
 command imenu
 command import-zed-theme
 command indent-for-tab
@@ -740,6 +741,7 @@ command markdoc-mode
 command markdown-live-toggle
 command markdown-mode
 command markdown-preview
+command markdown-preview-mode
 command markdown-rustdoc-mode
 command matlab-mode
 command maximize-window
@@ -838,6 +840,7 @@ command package-remove
 command package-rollback
 command package-sync
 command package-update
+command packages-mode
 command pascal-mode
 command passwd-mode
 command pem-mode
@@ -874,8 +877,11 @@ command previous-syntax-capture
 command prisma-mode
 command process-monitor
 command process-monitor-close
+command process-monitor-details
 command process-monitor-force
 command process-monitor-forced
+command process-monitor-mode
+command process-monitor-read
 command process-monitor-stop
 command process-monitor-stopped
 command project-add
@@ -1085,6 +1091,7 @@ command teal-mode
 command templ-mode
 command tera-mode
 command terminal
+command terminal-mode
 command terminal-open-link
 command terminal-port-embedded
 command terminal-port-external
@@ -2562,6 +2569,7 @@ mode hy-mode major
 mode hyprlang-mode major
 mode idris-mode major
 mode iex-mode major
+mode image-mode major
 mode ini-mode major
 mode ink-mode major
 mode inko-mode major
@@ -2611,6 +2619,7 @@ mode mail-mode major
 mode make-mode major
 mode markdoc-mode major
 mode markdown-mode major
+mode markdown-preview-mode major
 mode markdown-rustdoc-mode major
 mode matlab-mode major
 mode mermaid-mode major
@@ -2641,6 +2650,7 @@ mode opencl-mode major
 mode openscad-mode major
 mode org-mode major
 mode p-mode major
+mode packages-mode major
 mode pascal-mode major
 mode passwd-mode major
 mode pem-mode major
@@ -2658,6 +2668,7 @@ mode pod-mode major
 mode ponylang-mode major
 mode powershell-mode major
 mode prisma-mode major
+mode process-monitor-mode major
 mode project-results-edit-mode major
 mode project-results-mode major
 mode prolog-mode major
@@ -2733,6 +2744,7 @@ mode tcl-mode major
 mode teal-mode major
 mode templ-mode major
 mode tera-mode major
+mode terminal-mode major
 mode text-mode major
 mode textproto-mode major
 mode tfvars-mode major
