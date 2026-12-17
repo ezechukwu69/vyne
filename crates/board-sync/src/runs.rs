@@ -88,6 +88,23 @@ pub trait Remotes: Send + Sync {
     ) -> std::result::Result<(), String>;
     /// Removes a merged node's worktree and branch on `host`. Best effort.
     fn forget(&self, host: &str, worktree: &str);
+    /// A directory here whose host socket reaches the host of the run directory `dir` on
+    /// `host`, so it is peeked at, typed to and opened as a run here is (M58). It may not
+    /// answer yet: the forward is made in the background.
+    fn here(&self, _host: &str, _dir: &str) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// Where the host of `run` is reached from here: its directory, or for a live run on another
+/// machine the directory its socket is forwarded to.
+pub(crate) fn near(remotes: Option<&dyn Remotes>, run: &RunRow) -> String {
+    match (&run.host, remotes) {
+        (Some(host), Some(remotes)) if run.state.is_live() => remotes
+            .here(host, &run.dir)
+            .map_or_else(|| run.dir.clone(), |dir| dir.to_string_lossy().into_owned()),
+        _ => run.dir.clone(),
+    }
 }
 
 /// Where a run on another machine was started.
@@ -512,7 +529,8 @@ impl Engine {
             let node = read.card(run.node)?.map(|card| card.node);
             runs.push(json!({
                 "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
-                "dir": run.dir, "worktree": run.worktree, "state": run.state.as_str(),
+                "dir": near(self.remotes.as_deref(), &run), "worktree": run.worktree,
+                "state": run.state.as_str(), "host": run.host,
                 "host_pid": run.host_pid,
                 "agent_pid": run.agent_pid, "exit_code": run.exit_code,
                 "exit_signal": run.exit_signal, "started_ms": run.started_ms,
@@ -536,7 +554,8 @@ impl Engine {
             .read()
             .run(id)?
             .ok_or_else(|| Error::refused(format!("there is no run {id}")))?;
-        let dir = Path::new(&run.dir);
+        let near = near(self.remotes.as_deref(), &run);
+        let dir = Path::new(&near);
         // A live run's screen as it shows, where the engine's host keeps one (Peek, M55);
         // else what it printed, escapes and all.
         if run.state.is_live()
@@ -745,6 +764,10 @@ mod tests {
             self.forgotten.lock().unwrap().push(worktree.to_owned());
         }
 
+        fn here(&self, host: &str, dir: &str) -> Option<PathBuf> {
+            Some(PathBuf::from(format!("/near/{host}{dir}")))
+        }
+
         fn observe(&self, _host: &str, _dir: &str) -> std::result::Result<RemoteSeen, String> {
             self.seen
                 .lock()
@@ -947,6 +970,10 @@ mod tests {
             .collect();
         assert_eq!(worktrees.len(), 2);
         assert_ne!(worktrees[0], worktrees[1]);
+        // A live one is reached, peeked at and opened through the directory near here.
+        let listed = engine.list_runs().unwrap();
+        let dir = listed["runs"][0]["dir"].as_str().unwrap();
+        assert!(dir.starts_with("/near/ssh:devbox/home/u/runs/"), "{dir}");
 
         // Their host never answers: within the limit they wait, past it they are lost.
         let lost = |engine: &Engine| {

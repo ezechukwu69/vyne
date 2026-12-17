@@ -96,7 +96,7 @@ Also:
 | **Question** | A Needs You item raised by an agent or by the orchestrator. |
 | **Knowledge entry** | `Decision`, `Convention`, `ImplementedFeature`, `ModuleNote` or `KnownIssue`, linked to cards and files. |
 | **ImportCandidate** | An item found during the initial sync or a re-scan: its text, provenance (file:line / heading / commit / branch), fingerprint, proposed grouping, status and confidence. |
-| **Worktree** | One per node of a goal: `<project>/.vyne/worktrees/<goal>/<node>` on branch `task/<goal>/<node>`, merged into `task/<goal>` when accepted. A deliverable without a master keeps one worktree on `deliv/<slug>`. |
+| **Worktree** | One per node of a goal: `<project>/.vyne/worktrees/<goal>.nodes/<node>` on branch `task/<goal>-node-<node>` (on another machine too, fetched here on accept), merged into `task/<goal>` when accepted. A deliverable without a master keeps one worktree on `deliv/<slug>`. |
 
 ### Card lifecycle
 
@@ -262,7 +262,7 @@ Each milestone ships with tests and a demo path. These were the kanban's milesto
 - Test IPC and single-instance behaviour with two real processes in integration tests, including what happens when the lock is stale after a crash.
 - Treat orchestrator output as untrusted, and validate it in `board-sync`.
 - Don't hardcode model names outside fixtures and docs.
-- Agents write only inside their node's worktree (on another machine, for now, the project's folder there).
+- Agents write only inside their node's worktree, here or on another machine.
 - Schema changes need a new migration. Never edit an applied one.
 - Use `thiserror` in library crates and `anyhow` only in the `vyne` crate.
 - The board's screens live in `board.scm`. Shared types live in `board-core`.

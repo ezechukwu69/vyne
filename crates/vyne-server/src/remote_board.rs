@@ -8,11 +8,28 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use board_core::{Auth, Remote};
-use board_exec::{Builds, Executor, Session, quote};
+use board_exec::{Builds, Executor, Session, Tunnel, quote};
 use board_sync::{RemoteSeen, RemoteStarted};
 
 static ENGINE: OnceLock<PathBuf> = OnceLock::new();
 static SESSIONS: Mutex<BTreeMap<String, Session>> = Mutex::new(BTreeMap::new());
+
+/// The forwards of remote agents' host sockets, by the directory here they are forwarded to;
+/// `None` while one is being made.
+// shortcut: a forward lasts until its ssh ends or the server does, not until its run ends;
+// close it on the run's end if many remote runs are ever peeked at in one sitting.
+static NEAR: Mutex<BTreeMap<PathBuf, Option<Tunnel>>> = Mutex::new(BTreeMap::new());
+
+/// The directory here a run directory on a host is forwarded to: short, as a socket's path
+/// must be.
+fn near_dir(host: &str, dir: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (host, dir).hash(&mut hasher);
+    std::env::temp_dir()
+        .join("vyne-near")
+        .join(format!("{:016x}", hasher.finish()))
+}
 
 /// The engine's socket, which the tunnels forward. Only the first is kept.
 pub fn set_engine(socket: PathBuf) {
@@ -140,6 +157,50 @@ impl board_sync::Remotes for Agents {
             .map_err(|error| error.to_string())?;
         board_git::fetch_node(here, &format!("{name}:{worktree}"), goal, node)
             .map_err(|error| error.to_string())
+    }
+
+    fn here(&self, host: &str, dir: &str) -> Option<PathBuf> {
+        let near = near_dir(host, dir);
+        let mut forwards = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
+        match forwards.get_mut(&near) {
+            Some(None) => return Some(near),
+            Some(Some(tunnel)) => {
+                if tunnel.running() {
+                    return Some(near);
+                }
+            }
+            None => {}
+        }
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            // Only this user reaches the agent through it.
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&near)
+                .ok()?;
+        }
+        forwards.insert(near.clone(), None);
+        let (_, remote) = remote_of(host);
+        let (there, socket) = (
+            format!("{dir}/{}", board_host::SOCKET),
+            near.join(board_host::SOCKET),
+        );
+        let key = near.clone();
+        std::thread::spawn(move || {
+            let made = Tunnel::bring(&Executor::ssh(remote), &there, &socket);
+            let mut forwards = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
+            match made {
+                Ok(tunnel) => {
+                    forwards.insert(key, Some(tunnel));
+                }
+                // Asked again on the next look.
+                Err(_) => {
+                    forwards.remove(&key);
+                }
+            }
+        });
+        Some(near)
     }
 
     fn forget(&self, host: &str, worktree: &str) {

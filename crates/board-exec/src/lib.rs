@@ -355,6 +355,55 @@ impl Tunnel {
     }
 }
 
+impl Tunnel {
+    /// `ssh -L`: forwards `remote_socket` (absolute, on the remote) to `local_socket` here, and
+    /// waits for it to exist here (M58: a remote agent's host, peeked at and typed to here).
+    pub fn bring(executor: &Executor, remote_socket: &str, local_socket: &Path) -> Result<Self> {
+        let Executor::Ssh { remote, program } = executor else {
+            return Err(Error::Bad("a tunnel needs a remote".into()));
+        };
+        let mut command = ssh_base(remote, program)?;
+        let forward = format!("{}:{remote_socket}", local_socket.display());
+        command
+            .args(["-N", "-o", "ExitOnForwardFailure=yes"])
+            .args(["-o", "StreamLocalBindUnlink=yes", "-L", &forward])
+            .args(["--", &remote.host])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let program = format!("{program:?}");
+        let child = command
+            .spawn()
+            .map_err(|source| Error::Spawn { program, source })?;
+        let mut tunnel = Self { child };
+        let deadline = Instant::now() + TUNNEL_PATIENCE;
+        loop {
+            if let Some(status) = tunnel.child.try_wait()? {
+                let mut why = String::new();
+                if let Some(mut err) = tunnel.child.stderr.take() {
+                    let _ = err.read_to_string(&mut why);
+                }
+                return Err(Error::Tunnel(format!(
+                    "ssh ended ({status}): {}",
+                    why.trim()
+                )));
+            }
+            if local_socket.exists() {
+                return Ok(tunnel);
+            }
+            if Instant::now() > deadline {
+                return Err(Error::Tunnel("timed out".into()));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Whether its `ssh` still runs.
+    pub fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
 impl Drop for Tunnel {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -558,6 +607,21 @@ mod tests {
         let remote = format!("{}/r/engine.sock", executor.home().unwrap());
         let tunnel = Tunnel::open(&executor, &remote, &local).unwrap();
         assert!(std::os::unix::net::UnixStream::connect(&remote).is_ok());
+        drop(tunnel);
+    }
+
+    #[test]
+    fn a_socket_there_is_brought_here_and_goes_with_its_owner() {
+        let fake = Fake::new("bring");
+        let there = fake.0.join("there.sock");
+        let _listening = std::os::unix::net::UnixListener::bind(&there).unwrap();
+        let here = fake.0.join("here.sock");
+        let mut tunnel =
+            Tunnel::bring(&fake.executor(), &there.to_string_lossy(), &here).unwrap();
+        assert!(tunnel.running());
+        assert!(std::os::unix::net::UnixStream::connect(&here).is_ok());
+        let log = std::fs::read_to_string(fake.0.join("ssh.log")).unwrap();
+        assert!(log.contains("StreamLocalBindUnlink=yes -L"), "{log}");
         drop(tunnel);
     }
 

@@ -1,14 +1,16 @@
 #!/bin/sh
 # A stand-in for `ssh` in tests: runs the command on this machine, with a HOME of its own
-# beside this script. `-R remote:local` becomes a symlink, and `-N` then waits to be killed.
+# beside this script. `-R remote:local` and `-L local:remote` become a symlink, and `-N` then
+# waits to be killed.
 # The arguments are appended to ssh.log beside the script.
 here=$(cd "$(dirname "$0")" && pwd)
 echo "$*" >> "$here/ssh.log"
-tunnel=""; forward=""
+tunnel=""; forward=""; back=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|-p|-i|-J|-l) shift 2 ;;
     -R) forward="$2"; shift 2 ;;
+    -L) back="$2"; shift 2 ;;
     -N) tunnel=1; shift ;;
     --) shift; break ;;
     *) shift ;;
@@ -17,7 +19,10 @@ done
 shift # the host
 HOME="$here/home"; export HOME
 mkdir -p "$HOME"
-if [ -n "$tunnel" ]; then
+if [ -n "$tunnel" ] && [ -n "$back" ]; then
+  ln -sf "${back#*:}" "${back%%:*}"
+  exec sleep 600
+elif [ -n "$tunnel" ]; then
   mkdir -p "$(dirname "${forward%%:*}")"
   ln -sf "${forward#*:}" "${forward%%:*}"
   exec sleep 600

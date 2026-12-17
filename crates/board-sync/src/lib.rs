@@ -95,6 +95,9 @@ const MODELS: &[&str] = &["model.claude-code", "model.codex"];
 /// Vyne's agent picker takes one, and the folder there projects are cloned into.
 const AGENT_HOST: &str = "agent_host";
 const AGENT_ROOT: &str = "agent_root";
+/// The agent a new goal's master is, unless the goal names one (M58): `claude-code` (the
+/// default) or `codex`.
+pub const MASTER_AGENT: &str = "master_agent";
 /// The most `max_agents` may be.
 const MOST_AGENTS: u64 = 20;
 
@@ -2224,9 +2227,17 @@ impl Context<'_> {
                 }
                 let most = max_agents(&read)?;
                 settings.insert(MAX_AGENTS.to_owned(), Value::String(most.to_string()));
-                for key in MODELS.iter().chain(&[AGENT_HOST, AGENT_ROOT]) {
+                for key in MODELS
+                    .iter()
+                    .chain(&[AGENT_HOST, AGENT_ROOT, swarm::ACCEPT_PATHS])
+                {
                     let model = read.setting(key)?.unwrap_or_default();
                     settings.insert((*key).to_owned(), Value::String(model));
+                }
+                for (key, default) in [(MASTER_AGENT, "claude-code"), (swarm::WHO_ACCEPTS, "user")]
+                {
+                    let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
+                    settings.insert(key.to_owned(), Value::String(value));
                 }
                 let port = read.setting(HTTP_PORT)?;
                 settings.insert(
@@ -2268,6 +2279,10 @@ impl Context<'_> {
                         "who accepts nodes is user, master or master_except",
                     ));
                 }
+                let master = key == MASTER_AGENT;
+                if master {
+                    orchestrator::name("agent", &value)?;
+                }
                 let paths = key == swarm::ACCEPT_PATHS;
                 if paths {
                     let named: Vec<String> = value
@@ -2294,6 +2309,7 @@ impl Context<'_> {
                     && !model
                     && !text
                     && !accepts
+                    && !master
                     && !paths
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))

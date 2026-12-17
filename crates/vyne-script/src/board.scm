@@ -389,7 +389,20 @@
        (ui-set-state! cx %board-new-buffer
                       (hash 'project project 'title "" 'description "" 'context (list) 'agent 0 'start 0
                             'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
-       (ui-model-set! cx %board-new-buffer "context" (list))])))
+       (ui-model-set! cx %board-new-buffer "context" (list))
+       (%board-ask! cx #f "board.settings" (hash) "%board-new-goal-master")])))
+
+;; The master agent the board-master-agent setting names, chosen in the new goal's form.
+(%board-command "%board-new-goal-master" "board" "Choose the master agent of the settings in the New goal form." "M-x b o a r d - n e w - g o a l - m a s t e r RET"
+  (lambda (cx)
+    (define settings (%board-answer cx))
+    (define agent (and settings (%s settings "master_agent")))
+    (define index (let loop ([agents %board-agents] [i 0])
+                    (cond [(null? agents) #f]
+                          [(equal? (caar agents) agent) i]
+                          [else (loop (cdr agents) (+ i 1))])))
+    (when (and index (member %board-new-buffer (buffer-names cx)))
+      (ui-set-state! cx %board-new-buffer (hash-insert (ui-state %board-new-buffer) 'agent index)))))
 
 (%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c b n C-c f"
   (lambda (cx)
@@ -1286,6 +1299,48 @@
                     (hash "key" "notify" "value" (if (equal? chosen "On") "true" "false"))
                     (string-append "Board notifications are " (string-downcase chosen)))]
       [else (prompt! cx "Board notifications: " "board-notifications" (list "On" "Off"))])))
+
+;; The agent a new goal's master is (M58): the board's master_agent setting.
+(%board-command "board-master-agent" "board"
+  "Choose the agent a new goal's master is, unless the New goal form picks another."
+  "M-x b o a r d - m a s t e r - a g e n t RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define agent (and chosen (assoc chosen (map (lambda (a) (list (cadr a) (car a))) %board-agents))))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [agent
+       (%board-act! cx "board.set_setting" (hash "key" "master_agent" "value" (cadr agent))
+                    (string-append "New goals' masters are " chosen))]
+      [else (prompt! cx "Master agent: " "board-master-agent" (map cadr %board-agents))])))
+
+;; Who accepts a finished node (M53, set here since M58): the board's who_accepts setting,
+;; and for "the master, but not these paths" the paths the user keeps.
+(define %board-accepts
+  (list (list "Me" "user") (list "The master" "master") (list "The master, but not some paths" "master_except")))
+
+(%board-command "board-who-accepts" "board"
+  "Choose who accepts a finished node: you, the master, or the master but for nodes that touch paths you name."
+  "M-x b o a r d - w h o - a c c e p t s RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define who (and chosen (assoc chosen %board-accepts)))
+    (cond
+      [(not %board?) (message! cx "The Board is off in this build")]
+      [(and who (equal? (cadr who) "master_except"))
+       (prompt-text! cx "Paths you accept, by commas: " "%board-accept-paths" "")]
+      [who
+       (%board-act! cx "board.set_setting" (hash "key" "who_accepts" "value" (cadr who))
+                    (string-append "Finished nodes are accepted by " (string-downcase chosen)))]
+      [else (prompt! cx "Who accepts finished nodes: " "board-who-accepts" (map car %board-accepts))])))
+
+(%board-command "%board-accept-paths" "board" "Keep the paths typed, and let the master accept the other nodes." "M-x b o a r d - a c c e p t - p a t h s RET"
+  (lambda (cx)
+    (define paths (prompt-answer cx))
+    (when paths
+      (%board-act! cx "board.set_setting" (hash "key" "accept_paths" "value" (trim paths)) "")
+      (%board-act! cx "board.set_setting" (hash "key" "who_accepts" "value" "master_except")
+                   (string-append "The master accepts finished nodes, but not those touching " (trim paths))))))
 
 ;; The machine the goals' workers run on (M57), and the folder there that holds the projects:
 ;; the board's agent_host and agent_root settings. A node's or a goal's own host wins.

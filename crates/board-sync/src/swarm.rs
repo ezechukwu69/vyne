@@ -464,6 +464,7 @@ impl Context<'_> {
             };
             runs.push(json!({
                 "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
+                "dir": crate::runs::near(self.remotes, &run), "host": run.host,
                 "model": run.model, "state": run.state.as_str(),
                 "live": crate::runs::live_of(&run, status, self.now).as_str(),
                 "report": run.report, "paused": run.paused_ms.is_some(),
@@ -1187,13 +1188,13 @@ impl Engine {
     pub(crate) fn apply(&self, effect: Effect) -> Result<()> {
         match effect {
             Effect::Deliver(id) => self.deliver(id),
-            Effect::Signal { dir, signal } => Client::connect(Path::new(&dir))
+            Effect::Signal { dir, signal } => Client::connect(&self.reach(&dir))
                 .and_then(|mut host| host.signal(signal))
                 .map_err(|error| {
                     Error::refused(format!("the agent's host did not answer: {error}"))
                 }),
             Effect::Stop { dir } => {
-                let dir = Path::new(&dir).to_owned();
+                let dir = self.reach(&dir);
                 let mut host = Client::connect(&dir).map_err(|error| {
                     Error::refused(format!("the agent's host did not answer: {error}"))
                 })?;
@@ -1214,6 +1215,18 @@ impl Engine {
                 Ok(())
             }
         }
+    }
+
+    /// Where the host of the run directory `dir` is reached from here (`runs::near`).
+    fn reach(&self, dir: &str) -> std::path::PathBuf {
+        let run = (self.remotes.is_some() && !Path::new(dir).exists())
+            .then(|| self.lock().read().runs().ok())
+            .flatten()
+            .and_then(|runs| runs.into_iter().find(|run| run.dir == dir));
+        std::path::PathBuf::from(run.map_or_else(
+            || dir.to_owned(),
+            |run| crate::runs::near(self.remotes.as_deref(), &run),
+        ))
     }
 
     /// Types a stored message into its agent's terminal, then Enter, and marks it delivered.
@@ -1237,7 +1250,8 @@ impl Engine {
         if !run.state.is_live() {
             return Ok(());
         }
-        let typed = Client::connect(Path::new(&run.dir)).and_then(|mut host| {
+        let near = crate::runs::near(self.remotes.as_deref(), &run);
+        let typed = Client::connect(Path::new(&near)).and_then(|mut host| {
             host.input(row.body.as_bytes())?;
             // Enter a moment later, so that the agent reads it as typed and not pasted.
             thread::sleep(Duration::from_millis(300));
