@@ -86,6 +86,20 @@ Example:
 (project-replace-undo! cx 1 "show-undone")
 ```
 
+## `project-reserve!`
+
+```scheme
+(project-reserve! cx id)
+```
+
+After the command ends, keep a project search's number for lines you list yourself, such as the places a language server gives, so that project-lines-apply! and project-replace-undo! work on it. Nothing is searched, and project-replace-plan! says it cannot be planned. project-search-end! lets it go.
+
+Example:
+
+```scheme
+(project-reserve! cx 1)
+```
+
 ## `project-search!`
 
 ```scheme

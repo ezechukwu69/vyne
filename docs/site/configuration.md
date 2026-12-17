@@ -190,6 +190,7 @@ This changes every window of the server.
 | `read-only-libraries` | `#t` | Whether [a library's file you jump to](language-servers.md#libraries) is opened read-only |
 | `completion-icons` | `#t` | Whether [each completion has a symbol](completion.md#symbols) for what it is |
 | `inline-diagnostics` | `#t` | Whether what a language server says is [written in the text](language-servers.md#diagnostics) |
+| `inline-diagnostics-style` | `"end"` | Where it is written: `"end"` of the line, or `"under"` it, on rows of their own pointing at the column |
 | `inline-diagnostics-lines` | `"all"` | Which lines have it written: `"all"`, or `"current"` for the cursor's only |
 | `diagnostic-error-sign` | `"✖"` | The symbol [beside a line](language-servers.md#diagnostics) with an error; `""` shows none |
 | `diagnostic-warning-sign` | `"▲"` | The symbol beside a line with a warning |

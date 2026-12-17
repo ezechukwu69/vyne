@@ -354,6 +354,7 @@ fn run_example(command: &Command) {
             "No language server serves this buffer",
             "Nowhere to go back to",
             "Inline diagnostics off",
+            "Inline diagnostics under the lines",
             "No code lens on this line",
             "Code lenses off",
             "Inlay hints on",

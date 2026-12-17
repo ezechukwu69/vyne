@@ -474,7 +474,8 @@
           (text (ui-keycaps "RET")) (text "go" 'face 'ui-muted)
           (text (ui-keycaps "n p")) (text "next / prev" 'face 'ui-muted)
           (text (ui-keycaps "f")) (text "format buffer" 'face 'ui-muted)
-          (text (ui-keycaps ".")) (text "quick fix" 'face 'ui-muted))))
+          (text (ui-keycaps ".")) (text "quick fix" 'face 'ui-muted)
+          (text (ui-keycaps "P")) (text "whole project" 'face 'ui-muted))))
   (lambda (state event)
     (define cx (ui-event-context))
     (cond
@@ -497,6 +498,13 @@
   "C-c !"
   (lambda (cx) (ask-all-diagnostics! cx "%diagnostics-listed")))
 (bind-key "C-c !" "list-diagnostics")
+
+(define-command "list-project-diagnostics" "languages"
+  "Ask the language servers for what is wrong in the whole project, not only in the files open, and list it with the rest, a file after another. A server that cannot give it says so; the list fills as the others answer."
+  "M-x l i s t - p r o j e c t - d i a g n o s t i c s RET"
+  (lambda (cx)
+    (ask-project-diagnostics! cx)
+    (ask-all-diagnostics! cx "%diagnostics-listed")))
 
 (define-command "%diagnostics-listed" "languages" "Show the list of diagnostics."
   "M-x % d i a g n o s t i c s - l i s t e d RET"
@@ -613,6 +621,7 @@
        (list "f" "diagnostics-format")
        (list "." "diagnostics-fix")
        (list "g" "list-diagnostics")
+       (list "P" "list-project-diagnostics")
        (list "q" "quit-window")))
 
 (define-reload! "diagnostics-mode" "list-diagnostics")

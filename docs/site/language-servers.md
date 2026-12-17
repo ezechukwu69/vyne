@@ -60,7 +60,8 @@ What you ask of a language server is under `C-c c`, for "code". Type `C-c c` and
 `M-.` goes to a definition, `M-?` lists references, `M-,` goes back, and `M-g n` and
 `M-g p` go between [diagnostics](#diagnostics). Where there are several places to go to,
 each is listed with its path from the project's root (in full if it is outside), its line
-and column, and the line of code. To bind a key of your own in the group:
+and column, and the line of code. The places of `M-?` are a buffer of their own, like
+[project search's results](project-search.md#editing-references). To bind a key of your own in the group:
 
 ```scheme
 (bind-key "C-c c x" "lsp-restart")
@@ -93,15 +94,22 @@ settings `diagnostic-error-sign`, `diagnostic-warning-sign`, `diagnostic-info-si
 What is wrong is also written in the text. Each line ends with the first words of the worst
 thing on it, and `(+1)` if there is one more. On the cursor's line the whole of every one is
 written on rows below it, parted to fit the window; these rows are not part of the file.
-`M-x toggle-inline-diagnostics` turns this off and on for the buffer, and the setting
-`inline-diagnostics` for all of them:
+`M-x toggle-inline-diagnostics` goes round three ways for the buffer: at the end of the
+line, **under the line**, and off. Under the line, each diagnostic has rows of its own below
+its line, with a `└─` at its column and a `│` from the ones to its left that stack above it;
+long messages are parted over up to four rows. The setting `inline-diagnostics-style` (`"end"`
+or `"under"`) picks it for all buffers, and `inline-diagnostics` turns them all off:
+
+```scheme
+(set-setting! 'inline-diagnostics-style 'under)
+```
 
 ```scheme
 (set-setting! 'inline-diagnostics #f)
 ```
 
 To keep the other lines clear and have only the cursor's written, in full below it, set
-`inline-diagnostics-lines` to `current`. Margin symbols and underlines show on every line
+`inline-diagnostics-lines` to `current` (under the line, only the cursor's line has rows). Margin symbols and underlines show on every line
 either way.
 
 ```scheme
@@ -190,6 +198,10 @@ Pause with the cursor on a name and its other uses in the buffer are marked, whe
 server says them. The marks stay while the cursor is on one of them and the text is
 unchanged. Their face is `symbol-highlight`.
 
+While `rename-symbol` asks for the new name, every place of the name is marked the same way
+in every window that shows the buffer, until you give the name or press `C-g`. They are asked
+of the server once typing pauses.
+
 To turn this off, for all buffers or some:
 
 ```scheme
@@ -244,7 +256,7 @@ They are asked for again a moment after you stop typing, and take the face `inla
 | Keys | Do |
 |---|---|
 | `M-.` | `go-to-definition`: go to where the thing at the cursor is defined |
-| `M-?` | `find-references`: list where it is used, and go to the one you choose |
+| `M-?` | `find-references`: list where it is used in a buffer to go through and [edit](project-search.md#editing-references) |
 | `M-,` | `go-back`: return to where you were |
 | `M-g i` | [`imenu`](syntax.md#symbols): go to one of the symbols the server finds in the buffer, or [search the project](syntax.md#in-the-whole-project) for one |
 | `C-h .` | Show what the server says of it, such as its type, in `*documentation*`, a popup at the bottom |

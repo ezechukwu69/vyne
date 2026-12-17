@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, inline-diagnostics-style, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 ;; The grammar of each major mode that has one, which vyne health reads.
@@ -313,6 +313,7 @@
 ;; Whether what a language server says is written in the text, not only marked.
 (define-setting 'inline-diagnostics #t)
 (define-setting 'inline-diagnostics-lines 'all)
+(define-setting 'inline-diagnostics-style 'end)
 ;; Whether what a language server offers beside lines is shown.
 (define-setting 'code-lenses #t)
 (define-setting 'inlay-hints #f)
@@ -793,6 +794,8 @@
                    "Whether what a language server says is written in the text: briefly at the end of each line, and in full under the cursor's line.")
 (document-setting! 'inline-diagnostics-lines
                    "Which lines inline diagnostics are written on: all, each briefly and the cursor's in full, or current, the cursor's only.")
+(document-setting! 'inline-diagnostics-style
+                   "Where inline diagnostics are written: end, briefly at the end of each line and in full under the cursor's, or under, each in full on rows of their own under its line with a mark pointing at its column.")
 (document-setting! 'inlay-hints
                    "Whether what a language server would say of the code, such as the types of names and the names of arguments, is written within the lines, or in a window that wraps them at their ends. The command toggle-inlay-hints turns it on and off for one buffer.")
 (document-setting! 'git-indicators

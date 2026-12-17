@@ -340,6 +340,8 @@ struct Abilities {
     /// It is asked for diagnostics, and says whether a change to one file may
     /// change those of another.
     pulls: Option<bool>,
+    /// It gives the diagnostics of its whole project when asked.
+    workspace_pulls: bool,
 }
 
 impl Abilities {
@@ -381,6 +383,7 @@ impl Abilities {
             pulls: capabilities["diagnosticProvider"]
                 .as_object()
                 .map(|one| one.get("interFileDependencies") == Some(&Value::Bool(true))),
+            workspace_pulls: capabilities["diagnosticProvider"]["workspaceDiagnostics"] == true,
         }
     }
 }
@@ -473,6 +476,8 @@ struct Client {
     /// The requests for diagnostics it has yet to answer, each with the document
     /// and the number of the text.
     pulling: BTreeMap<u64, (BufferId, i64)>,
+    /// The requests for the diagnostics of the whole project it has yet to answer.
+    workspacing: BTreeSet<u64>,
     /// The requests for what the parts of a document are, in the same way, each with
     /// the answer it asked for changes to.
     coloring: BTreeMap<u64, (BufferId, i64, Option<String>)>,
@@ -616,6 +621,7 @@ impl Client {
         }
         self.lensing.clear();
         self.pulling.clear();
+        self.workspacing.clear();
         self.coloring.clear();
         self.hinting.clear();
         self.typing.clear();
@@ -1552,6 +1558,19 @@ impl Servers {
                 command,
                 data,
             } => self.files_will_change(session, &changes, command, data),
+            DocumentJob::WorkspaceDiagnostics { buffer } => {
+                let mut out = Vec::new();
+                for client in &mut self.clients {
+                    if client.documents.contains_key(&buffer) {
+                        self.last += 1;
+                        out.push(client.ask_workspace_diagnostics(SHUTDOWN + self.last));
+                    }
+                }
+                if out.is_empty() {
+                    out.push(Out::Say("No language server serves this buffer".to_owned()));
+                }
+                out
+            }
             DocumentJob::Restart { buffer } => {
                 let mut out = Vec::new();
                 for client in &mut self.clients {
@@ -1830,6 +1849,9 @@ impl Servers {
         if let Some((buffer, number, previous)) = client.coloring.remove(&id) {
             let said = client.colored(buffer, number, previous, message, &self.documents);
             return said.into_iter().collect();
+        }
+        if client.workspacing.remove(&id) {
+            return client.workspace_pulled(message, &self.documents);
         }
         if let Some((buffer, number)) = client.pulling.remove(&id) {
             let said = client.pulled(buffer, number, message, &self.documents);
@@ -2177,6 +2199,7 @@ impl Servers {
                     edits: edit::Edits::default(),
                     lensing: BTreeMap::new(),
                     pulling: BTreeMap::new(),
+                    workspacing: BTreeSet::new(),
                     coloring: BTreeMap::new(),
                     hinting: BTreeMap::new(),
                     executable: Vec::new(),

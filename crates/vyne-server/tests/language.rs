@@ -216,6 +216,30 @@ fn a_server_is_told_what_changes_and_what_it_says_is_shown() {
     a.run("C-p");
     assert_eq!(written(&a), full);
     let toggle = "M-x t o g g l e - i n l i n e - d i a g n o s t i c s RET";
+    // Then on rows of their own under the lines, pointing at the column, for all lines.
+    a.run(toggle);
+    a.hear("Inline diagnostics under the lines");
+    let plain = |text: &str| {
+        let mut out = String::new();
+        let mut face = false;
+        for c in text.chars() {
+            match c {
+                '\u{1}' => face = true,
+                '\u{2}' => face = false,
+                _ if !face => out.push(c),
+                _ => {}
+            }
+        }
+        out
+    };
+    let rows: Vec<_> = written(&a)
+        .into_iter()
+        .map(|(_, text, below)| (plain(&text), below))
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.iter().all(|(_, below)| *below));
+    assert!(rows[0].0.trim_start().starts_with("└─ a face"), "{rows:?}");
+    assert!(rows[1].0.trim_start().starts_with("and more"), "{rows:?}");
     a.run(toggle);
     a.hear("Inline diagnostics off");
     assert!(written(&a).is_empty());
@@ -1567,6 +1591,96 @@ fn a_pause_marks_the_other_uses_of_what_is_at_the_cursor() {
 }
 
 #[test]
+fn references_are_listed_to_be_edited_and_changed_in_every_file_at_once() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "let one = 1;\nuse one;\n");
+    let other = d.file("b.rs", "one();\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({ "textDocumentSync": 2, "referencesProvider": {} }));
+    fake.expect("textDocument/didOpen");
+    let place = |file: &str, line: u64, character: u64| {
+        let start = json!({ "line": line, "character": character });
+        json!({ "uri": format!("file://{file}"), "range": { "start": start, "end": start } })
+    };
+    a.run("M-?");
+    let question = fake.expect_request("textDocument/references");
+    let found = json!([place(&other, 0, 0), place(&path, 1, 4), place(&path, 0, 4)]);
+    fake.say(json!({ "id": question["id"], "result": found }));
+    // Each file's places are under its name, in order of lines.
+    a.until(|client| client.text().contains("b.rs"));
+    let shown = a.text();
+    assert!(shown.starts_with("References in "), "{shown}");
+    assert!(
+        shown.contains("▾ a.rs  2 matches\n     1  let one = 1;\n     2  use one;\n▾ b.rs  1 match\n     1  one();"),
+        "{shown}"
+    );
+    // A line is edited, and the change asked about and made in the file.
+    a.run("M-x p r o j e c t - r e s u l t s - e d i t RET");
+    a.run("M-< C-n C-n C-n C-e !");
+    a.run("C-c C-c");
+    a.run("y e s RET");
+    a.hear("Replaced in 1 line of 1 buffer");
+    a.run("C-x w p");
+    a.run("C-x b a . r s RET");
+    assert_eq!(a.text(), "let one = 1;\nuse one;!\n");
+    // The list reads as the file does, and the change is undone as it was made.
+    a.run("C-x b * s e a r c h * RET");
+    assert!(a.text().contains("     2  use one;!"), "{}", a.text());
+    a.run("M-x p r o j e c t - r e s u l t s - u n d o RET");
+    a.hear("Undid the replacement");
+    a.run("C-x w p");
+    a.run("C-x b a . r s RET");
+    assert_eq!(a.text(), "let one = 1;\nuse one;\n");
+}
+
+#[test]
+fn renaming_marks_every_use_until_the_name_is_given_or_dropped() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "one = one;\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "documentHighlightProvider": true,
+        "renameProvider": { "prepareProvider": true },
+    }));
+    fake.expect("textDocument/didOpen");
+    let marked = |client: &TestClient| -> Vec<(u64, u64)> {
+        let faces = client.window().font_lock.iter();
+        let ours = faces.filter(|one| one.face == "symbol-highlight");
+        ours.map(|one| (one.start.column, one.end.column)).collect()
+    };
+    let at = |from: u64, to: u64| {
+        let place = |character| json!({ "line": 0, "character": character });
+        json!({ "range": { "start": place(from), "end": place(to) } })
+    };
+    a.run("C-c c r");
+    let wanted = fake.expect_request("textDocument/prepareRename");
+    fake.say(json!({ "id": wanted["id"], "result": at(0, 3)["range"] }));
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    // Asked once typing pauses, as for the cursor.
+    a.run("x");
+    let wanted = fake.expect_request("textDocument/documentHighlight");
+    fake.say(json!({ "id": wanted["id"], "result": [at(0, 3), at(6, 9)] }));
+    a.until(|client| marked(client) == [(0, 3), (6, 9)]);
+    // Dropping the prompt leaves those of the cursor alone, which go as it leaves.
+    a.run("C-g C-n");
+    a.until(|client| marked(client).is_empty());
+}
+
+#[test]
 fn imenu_lists_the_symbols_a_server_gives_and_else_those_of_the_grammar() {
     let d = Directory::new();
     d.file("Cargo.toml", "");
@@ -2046,6 +2160,42 @@ fn a_server_is_asked_what_is_wrong_and_what_it_sends_stays_beside_that() {
     let answer = json!({ "kind": "full", "items": [] });
     fake.say(json!({ "id": again["id"], "result": answer }));
     a.until(|client| marked(client).len() == 1);
+}
+
+#[test]
+fn the_diagnostics_of_the_whole_project_are_asked_for_when_the_server_gives_them() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "one two\n");
+    let other = d.file("b.rs", "three\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let does = json!({ "identifier": "mine", "interFileDependencies": true, "workspaceDiagnostics": true });
+    fake.start(json!({ "textDocumentSync": 2, "diagnosticProvider": does }));
+    a.run("M-x l i s t - p r o j e c t - d i a g n o s t i c s RET");
+    let asked = fake.expect_request("workspace/diagnostic");
+    assert_eq!(asked["params"]["identifier"], "mine");
+    let at = |character: u64| json!({ "line": 0, "character": character });
+    let wrong = json!({ "range": { "start": at(0), "end": at(3) }, "message": "elsewhere" });
+    let item = json!({ "kind": "full", "uri": format!("file://{other}"), "items": [wrong] });
+    fake.say(json!({ "id": asked["id"], "result": { "items": [item] } }));
+    a.hear("1 diagnostics in 1 files");
+}
+
+#[test]
+fn a_server_that_does_not_give_project_diagnostics_says_so() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "one two\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({ "textDocumentSync": 2 }));
+    a.run("M-x l i s t - p r o j e c t - d i a g n o s t i c s RET");
+    a.hear("does not give the diagnostics of a whole project");
 }
 
 #[test]

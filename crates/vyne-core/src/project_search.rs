@@ -409,6 +409,9 @@ pub enum ProjectAction {
         template: String,
         then: String,
     },
+    /// Keep a number for lines a script lists itself, so that `Lines` and `Undo` work on
+    /// it as they do on a search, which a replacement cannot be planned from.
+    Reserve { id: u64 },
     /// Make the plan, and tell `applied`, the number, how many lines were changed and
     /// in how many buffers, and for each line left, its file, line and why.
     Apply { id: u64, then: String },

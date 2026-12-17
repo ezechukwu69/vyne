@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use super::{Editor, SessionId, Window};
 use crate::local::{
     CODE_LENSES_SETTING, INLINE_DIAGNOSTICS_LINES_SETTING, INLINE_DIAGNOSTICS_SETTING,
+    INLINE_DIAGNOSTICS_STYLE_SETTING,
 };
 use crate::wrap::{TAB_WIDTH, breaks};
 use crate::{BufferId, Lens, Setting, Severity};
@@ -42,6 +43,13 @@ impl Editor {
         matches!(wanted, Some(Setting::Text(lines)) if lines == "current")
     }
 
+    /// Whether what language servers say is written on rows of their own under each line,
+    /// pointing at the column, rather than at the ends of lines.
+    pub fn writes_diagnostics_under(&self, buffer: BufferId) -> bool {
+        let wanted = self.setting_in(buffer, INLINE_DIAGNOSTICS_STYLE_SETTING);
+        matches!(wanted, Some(Setting::Text(style)) if style == "under")
+    }
+
     /// A setting's value in a buffer.
     pub(super) fn setting_in(&self, buffer: BufferId, name: &str) -> Option<&Setting> {
         let open = self.buffers.get(&buffer)?;
@@ -56,7 +64,12 @@ impl Editor {
         let focused = self.sessions.get(&session);
         let focused = focused.is_some_and(|state| state.window.id == window.id);
         let most = ROWS.min(window.rows / 2);
-        if !focused || most == 0 || !self.writes_diagnostics(window.buffer) {
+        // Under every line they take rows of the server's own, which the core need not keep.
+        if !focused
+            || most == 0
+            || !self.writes_diagnostics(window.buffer)
+            || self.writes_diagnostics_under(window.buffer)
+        {
             return Vec::new();
         }
         let Some(open) = self.buffers.get(&window.buffer) else {

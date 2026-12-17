@@ -1860,6 +1860,7 @@ function (apply-file-changes number changes)
 function (apply-formatted! cx id version text save command)
 function (ask-all-diagnostics! cx command)
 function (ask-language-server! cx question command)
+function (ask-project-diagnostics! cx)
 function (ask-language-server-question! cx)
 function (ask-servers-before-files! cx changes command data)
 function (balance-windows! cx)
@@ -2132,6 +2133,7 @@ function (project-replace-plan! cx id matches template command)
 function (project-replace-undo! cx id command)
 function (project-root path)
 function (project-search! cx id root text options command)
+function (project-reserve! cx id)
 function (project-search-end! cx id)
 function (project-state root name)
 function (project-state-remove! root name)
@@ -2943,6 +2945,7 @@ setting indent-unit string
 setting inlay-hints boolean
 setting inline-diagnostics boolean
 setting inline-diagnostics-lines string
+setting inline-diagnostics-style string
 setting insert-final-newline boolean
 setting interface-font-family string
 setting interface-font-size integer

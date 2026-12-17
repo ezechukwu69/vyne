@@ -69,6 +69,18 @@ a header or number cannot change. `C-c C-c` (or `C-x C-s`) lists what would chan
 left unsaved: a line that is no longer as the search found it, unsaved changes included, is
 left alone and reported. `no` goes on editing, and `C-c C-k` gives up the changes.
 
+### Editing references
+
+`M-?` (`find-references`) lists the places a language server finds a name used as a buffer of
+this kind, each file under its name with its lines, headed `References in …`. `RET`, `o`,
+`n` and `p` go to a place and between them, and `e` edits the lines exactly as above: `C-c C-c`
+shows what would change in `*search changes*` and asks, `yes` changes them in the files'
+buffers (left unsaved) as one step that `u` undoes, a header or line number cannot change, and
+a line that is no longer as it was listed is left alone and reported. A place that is the only
+one is gone to at once. `r` and `w` do not apply to references, and `g` shows the lines
+again; the list is not asked of the server again. Without the search package, `M-?` offers the
+places as a menu.
+
 ## Replacing
 
 `r` asks for the text to put in place of the matches (`$1` and `${name}` for groups of a

@@ -322,9 +322,29 @@ keys = "wait:1500 ctrl-c type(!) wait:800"
 
 [[scenario]]
 name = "inline-diagnostics-off"
-about = "Diagnostic text at the ends of lines is on by default; C-c c e turns it off"
+about = "Diagnostic text at the ends of lines is on by default; C-c c e twice (under the lines, then off) turns it off"
+fixture = "lsp"
+keys = "wait:1500 ctrl-c c e ctrl-c c e"
+
+[[scenario]]
+name = "inline-diagnostics-under"
+design = "Diagnostics.dc.html"
+about = "C-c c e once: each diagnostic on rows of its own under its line, pointing at the column, several stacked"
 fixture = "lsp"
 keys = "wait:1500 ctrl-c c e"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "references-list"
+about = "M-? lists where a name is used as a buffer of headers over lines, to edit with e like project search's results"
+fixture = "lsp"
+keys = "wait:1500 ctrl-n ctrl-n ctrl-n ctrl-e ctrl-b ctrl-b alt-? wait:1200"
+
+[[scenario]]
+name = "rename-highlight"
+about = "C-c c r: every place of the name is marked while the new name is typed"
+fixture = "lsp"
+keys = "wait:1500 ctrl-n ctrl-n ctrl-n ctrl-e ctrl-b ctrl-b ctrl-c c r wait:1200 type(x) wait:1500"
 
 [[scenario]]
 name = "code-lenses"

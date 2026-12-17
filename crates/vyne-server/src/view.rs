@@ -435,9 +435,12 @@ fn text_window(
         .flatten();
     // The other uses of what is at the cursor of the window with the keyboard.
     let uses = focused.then(|| editor.symbol_highlights(session));
+    // And every place of what a new name is asked for, in any window that shows them.
+    let renaming = editor.renaming_highlights(window.buffer);
     let uses = uses
         .unwrap_or_default()
         .iter()
+        .chain(renaming)
         .filter(|range| range.start <= *shown.end() && range.end >= *shown.start())
         .take(DIAGNOSTICS)
         .map(|range| Highlight {
@@ -1051,6 +1054,18 @@ fn notes(
         within: None,
     };
     let only = editor.writes_diagnostics_at_cursor_only(window.buffer);
+    if editor.writes_diagnostics_under(window.buffer) {
+        let tab = editor.tab_width(window);
+        let kept = |line: usize| shown(line) && (!only || cursor == Some(line));
+        notes.extend(rows_pointing(
+            editor.diagnostics(window.buffer),
+            text,
+            tab,
+            kept,
+        ));
+        notes.sort_by_key(|note| note.line);
+        return notes;
+    }
     let mut ends: BTreeMap<usize, (Severity, &str, usize)> = BTreeMap::new();
     let said = editor.diagnostics(window.buffer);
     for one in &said {
@@ -1083,6 +1098,88 @@ fn notes(
     notes.sort_by_key(|note| note.line);
     notes
 }
+
+/// The rows under each line that has diagnostics, as Neovim's `virtual_lines` has them: one
+/// for each, the one furthest right first, a mark at its column, and `│` at the columns of
+/// those whose rows come after.
+// shortcut: columns count characters and tabs, not wide ones, and a line of wrapped rows has
+// them counted from its start; draw wide characters and wrapped columns exactly when asked.
+fn rows_pointing(
+    mut said: Vec<std::borrow::Cow<'_, vyne_core::Diagnostic>>,
+    text: &Text,
+    tab: usize,
+    kept: impl Fn(usize) -> bool,
+) -> Vec<Note> {
+    said.sort_by_key(|one| one.range.start);
+    let mut notes = Vec::new();
+    let mut at = 0;
+    while at < said.len() {
+        let line = text.line_of(said[at].range.start);
+        let end = said[at..]
+            .iter()
+            .position(|one| text.line_of(one.range.start) != line)
+            .map_or(said.len(), |count| at + count);
+        let these = &said[at..end];
+        at = end;
+        if !kept(line) {
+            continue;
+        }
+        let start = text.line_range(line).start;
+        let columns: Vec<usize> = these
+            .iter()
+            .map(|one| {
+                let before = text.slice(start..one.range.start).unwrap_or_default();
+                before.chars().fold(0, |column, c| match c {
+                    '\t' => (column / tab.max(1) + 1) * tab.max(1),
+                    _ => column + 1,
+                })
+            })
+            .collect();
+        for (index, one) in these.iter().enumerate().rev() {
+            let face = diagnostic_face(one.severity, false);
+            let named: Vec<&str> = [&one.source, &one.code]
+                .into_iter()
+                .filter(|word| !word.is_empty())
+                .map(String::as_str)
+                .collect();
+            let mut message = one.message.trim_end().to_owned();
+            if !named.is_empty() {
+                message = format!("{message} [{}]", named.join(" "));
+            }
+            for (part, words) in message.lines().take(UNDER_ROWS).enumerate() {
+                let words = &words[..words.floor_char_boundary(NOTE_BYTES)];
+                // The earlier diagnostics' marks run down past this row.
+                let mut row = String::new();
+                let mut width = 0;
+                for (before, &column) in columns[..index].iter().enumerate() {
+                    let face = diagnostic_face(these[before].severity, false);
+                    row.push_str(&format!(
+                        "\u{1}{face}\u{2}{}",
+                        " ".repeat(column.saturating_sub(width))
+                    ));
+                    row.push_str(&format!("\u{1}{face}\u{2}│"));
+                    width = column + 1;
+                }
+                let gap = columns[index].saturating_sub(width);
+                let mark = if part == 0 { "└─ " } else { "   " };
+                row.push_str(&format!("\u{1}{face}\u{2}{}{mark}{words}", " ".repeat(gap)));
+                notes.push(Note {
+                    line: line as u64,
+                    text: row,
+                    face: face.to_owned(),
+                    below: true,
+                    above: false,
+                    clickable: false,
+                    within: None,
+                });
+            }
+        }
+    }
+    notes
+}
+
+/// The most rows of one diagnostic written under a line.
+const UNDER_ROWS: usize = 4;
 
 /// What a language server says of the text at the cursor, the worst first, in one
 /// line.

@@ -142,6 +142,20 @@ Example:
 (ask-language-server-question! cx)
 ```
 
+## `ask-project-diagnostics!`
+
+```scheme
+(ask-project-diagnostics! cx)
+```
+
+After the command ends, ask the language servers of this buffer for what is wrong in their whole project, not only in the open files. What they say is added to what ask-all-diagnostics! lists, and the diagnostics-changed-hook runs as it comes; a server that cannot say it is named in a message.
+
+Example:
+
+```scheme
+(ask-project-diagnostics! cx)
+```
+
 ## `ask-servers-before-files!`
 
 ```scheme
