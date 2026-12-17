@@ -7,7 +7,9 @@
 
                   ────────────────────────────────────────────────────────────────
 
-                 ▸▤  Open file                                           C-x C-f
+                 ▸▦  Open Board                                            C-c v
+
+                  ▤  Open file                                           C-x C-f
 
                   ▭  Open project                                        C-x p p
 
@@ -15,16 +17,14 @@
 
                   RECENT PROJECTS
 
-                  ▭  vyne                …-works-here/development/rust/vyne
+                  ▭  vyne                …lopment/rust/vyne      ▦  board  b 1
 
-                  ▭  dotfiles            …ks-here/development/rust/dotfiles
+                  ▭  dotfiles            …ent/rust/dotfiles      ▦  board  b 2
 
-                  ▭  laravel-rust-core…  …ment/rust/laravel-rust-core-0.1.4
+                  ▭  laravel-rust-core…  …l-rust-core-0.1.4      ▦  board  b 3
 
                   [x] Show this when Vyne opens with no file
 
 
 
-
-
-  TAB  move               RET  press              1–9  open a project     q  close
+  TAB  move          RET  press         1–9  open a proj…  b   1–9  its boa…  q  close
