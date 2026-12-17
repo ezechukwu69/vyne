@@ -180,7 +180,7 @@ sends: change it to `curl`'s `-F` by hand.
 | `C-c C-k` | `http-copy-as-curl` | Copy the request as a `curl` command |
 | `C-c C-r` | `http-response-panel` | Go to the response panel |
 | `M-n`, `M-p` | `http-next-request`, `http-previous-request` | Move between requests |
-| | `http-history` | List what was sent; `RET` opens the request |
+| | `http-history` | List what was sent, to show a kept response again or compare two |
 
 `n` and `p` alone would stop you typing those letters in a file you edit, so the mode's
 keys are `M-n` and `M-p`.
@@ -239,6 +239,32 @@ motions work there and `q` still leaves.
 - `http-history` keeps (in `http-history.jsonl` of the state directory, the last 500) the
   method, the URL as written without its query, the status, the time, the name and the
   place in the file. Never a header, a body, or the value of a variable.
+- Each response is kept, as the next section says, with what the panel masks written as
+  `••••`. Masking hides only what Vyne knows is secret: the headers above and the values of
+  variables. A body that holds other private data, such as people's names or addresses, is
+  kept as it came. Set `http-keep-responses` to `#f` to keep none.
+
+## Kept responses and the history
+
+Each response, once it has come, is kept in a folder `.http-responses` beside the `.http`
+file, a JSON file each, named by the time, the request's name (or method) and the status.
+The folder gets a `.gitignore` of its own, so Git leaves it out without your `.gitignore`
+naming it. The 200 newest are kept, and of each body its first 2 MB. The setting
+`http-keep-responses` (on at first) turns this off.
+
+`M-x http-history` lists what was sent from every `.http` file, newest first, with the
+status and the time; `●` marks a request whose response was kept. In the list:
+
+| Key | Does |
+|---|---|
+| `RET` | Show the kept response in the response panel, as it came |
+| `d` | Compare it with the response kept before it of the same request, as a diff |
+| `o` | Open the request in its file |
+| `g` | List them again, with those sent since (`g r` with [Evil](evil.md) on) |
+| `q` | Leave |
+
+A kept response in the panel holds no secrets to show, and `r`, `c` and `w` there say to
+send the request from its file instead; `y` and `o` work as with any response.
 
 ## Not there
 

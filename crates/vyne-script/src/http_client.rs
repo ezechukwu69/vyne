@@ -944,13 +944,165 @@ fn save(path: String, force: bool) -> String {
     }
 }
 
+/// The folder beside a file of requests where its responses are kept, with a `.gitignore`
+/// of its own so that Git leaves it out.
+const KEPT_FOLDER: &str = ".http-responses";
+/// How many responses a folder keeps, the oldest going first, and how much of a body each.
+const KEPT_MOST: usize = 200;
+const KEPT_BODY_BYTES: usize = 2_000_000;
+
+/// Keeps a response beside its file, masked: `fields` are the directory, the file, the line,
+/// the name, method, URL as written, status, milliseconds, size, kind and body as shown;
+/// `headers` names and values one after another. Returns the kept file, or "" if none was
+/// written.
+fn keep(fields: Vec<String>, headers: Vec<String>, secrets: Vec<String>) -> String {
+    let [
+        directory,
+        file,
+        line,
+        name,
+        method,
+        written,
+        status,
+        ms,
+        size,
+        kind,
+        body,
+    ] = <[String; 11]>::try_from(fields).unwrap_or_else(|_| Default::default());
+    if directory.is_empty() {
+        return String::new();
+    }
+    let folder = Path::new(&directory).join(KEPT_FOLDER);
+    if std::fs::create_dir_all(&folder).is_err() {
+        return String::new();
+    }
+    let ignore = folder.join(".gitignore");
+    if !ignore.exists() {
+        let _ = std::fs::write(
+            &ignore,
+            "# Responses Vyne keeps of the .http files here.\n*\n",
+        );
+    }
+    let headers: Vec<Value> = headers
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [key, _] if is_private(key) => Some(serde_json::json!([key, MASK])),
+            [key, value] => Some(serde_json::json!([key, mask(value, &secrets)])),
+            _ => None,
+        })
+        .collect();
+    let mut body = mask(&body, &secrets);
+    if body.len() > KEPT_BODY_BYTES {
+        let mut end = KEPT_BODY_BYTES;
+        while !body.is_char_boundary(end) {
+            end -= 1;
+        }
+        body.truncate(end);
+        body.push_str("\n... the rest was not kept\n");
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let slug: String = (if name.is_empty() { &method } else { &name })
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let path = folder.join(format!(
+        "{}-{:03}-{slug}.{status}.json",
+        now.as_secs(),
+        now.subsec_millis()
+    ));
+    let entry = serde_json::json!({
+        "at": now.as_secs(), "file": file, "line": line, "name": name, "method": method,
+        "written": mask(&written, &secrets), "status": status, "ms": ms, "size": size,
+        "kind": kind, "headers": headers, "body": body,
+    });
+    let text = serde_json::to_string_pretty(&entry).unwrap_or_default();
+    if std::fs::write(&path, text + "\n").is_err() {
+        return String::new();
+    }
+    prune_kept(&folder);
+    path.display().to_string()
+}
+
+/// Leaves the newest `KEPT_MOST` responses of a folder; their names begin with the time.
+fn prune_kept(folder: &Path) {
+    let mut kept: Vec<_> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|kind| kind == "json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    kept.sort();
+    for old in kept.iter().take(kept.len().saturating_sub(KEPT_MOST)) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// A kept response: its name, method, URL as written, file and line, then as `%http-send`
+/// gives a new one: "ok", the status, milliseconds, size, kind and body, and the headers'
+/// names and values. An empty list if it is gone or cannot be read.
+fn kept(path: String) -> Vec<String> {
+    let Ok(Value::Object(entry)) = std::fs::read_to_string(&path)
+        .map_err(|_| ())
+        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|_| ()))
+    else {
+        return Vec::new();
+    };
+    let word = |key: &str| match entry.get(key) {
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    let mut out: Vec<String> = ["name", "method", "written", "file", "line"]
+        .into_iter()
+        .map(word)
+        .collect();
+    out.push("ok".to_owned());
+    out.extend(
+        ["status", "ms", "size", "kind", "body"]
+            .into_iter()
+            .map(word),
+    );
+    if let Some(Value::Array(headers)) = entry.get("headers") {
+        for pair in headers {
+            if let Some([Value::String(key), Value::String(value)]) =
+                pair.as_array().map(Vec::as_slice)
+            {
+                out.push(key.clone());
+                out.push(value.clone());
+            }
+        }
+    }
+    out
+}
+
 fn history_file() -> Option<std::path::PathBuf> {
     vyne_core::state_directory().map(|directory| directory.join("http-history.jsonl"))
 }
 
 /// Keeps a request in the history: what it was and what came, never a header, a body, a
 /// query, or a variable's value (the URL is as the file wrote it).
-fn remember(name: &str, method: &str, url: &str, status: &str, ms: &str, file: &str, line: i64) {
+#[allow(clippy::too_many_arguments)]
+fn remember(
+    name: &str,
+    method: &str,
+    url: &str,
+    status: &str,
+    ms: &str,
+    file: &str,
+    line: i64,
+    kept: &str,
+) {
     let Some(path) = history_file() else { return };
     let url = url.split('?').next().unwrap_or(url);
     let at = SystemTime::now()
@@ -958,7 +1110,7 @@ fn remember(name: &str, method: &str, url: &str, status: &str, ms: &str, file: &
         .map_or(0, |since| since.as_secs());
     let entry = serde_json::json!({
         "at": at, "name": name, "method": method, "url": url,
-        "status": status, "ms": ms, "file": file, "line": line,
+        "status": status, "ms": ms, "file": file, "line": line, "kept": kept,
     });
     let mut lines: Vec<String> = std::fs::read_to_string(&path)
         .unwrap_or_default()
@@ -974,7 +1126,7 @@ fn remember(name: &str, method: &str, url: &str, status: &str, ms: &str, file: &
 }
 
 /// The history, newest first, as rows of how long ago, name, method, URL, status,
-/// milliseconds, file and line.
+/// milliseconds, file, line and the response kept ("" for none).
 fn history() -> Vec<Vec<String>> {
     let Some(path) = history_file() else {
         return Vec::new();
@@ -1001,6 +1153,7 @@ fn history() -> Vec<Vec<String>> {
                 word("ms"),
                 word("file"),
                 word("line"),
+                entry["kept"].as_str().unwrap_or("").to_owned(),
             ]
         })
         .collect()
@@ -1060,11 +1213,14 @@ pub(crate) fn register(engine: &mut Engine) {
          status: String,
          ms: String,
          file: String,
-         line: i64| {
-            remember(&name, &method, &url, &status, &ms, &file, line);
+         line: i64,
+         kept: String| {
+            remember(&name, &method, &url, &status, &ms, &file, line, &kept);
         },
     );
     engine.register_fn("%http-history", history);
+    engine.register_fn("%http-keep!", keep);
+    engine.register_fn("%http-kept", kept);
 }
 
 /// As [`resolve`], with a failure as the one row `error` and the reason, which Scheme says

@@ -570,7 +570,9 @@ fn run_example(command: &Command) {
             "http-add-variable" => {
                 Some("Select a value, or put the cursor on a header or @name = value line")
             }
-            "http-history-open" => Some("No request here"),
+            "http-history-open" | "http-history-show" | "http-history-compare" => {
+                Some("No request here")
+            }
             "http-next-request" => Some("No later request"),
             "http-previous-request" => Some("No earlier request"),
             "http-response-resend" => Some("No response to send again"),

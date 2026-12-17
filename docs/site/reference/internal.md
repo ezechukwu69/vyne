@@ -2185,12 +2185,40 @@ Example:
 (%http-history)
 ```
 
-Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file and line.
+Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file, line and the file its response is kept in (or an empty string).
 
 Example:
 
 ```scheme
 (%http-history)
+```
+
+## `%http-keep!`
+
+```scheme
+(%http-keep! fields headers secrets)
+```
+
+Keep a response in .http-responses beside its file, which has a .gitignore of its own, with the secrets masked and at most 200 kept: fields are the directory, file, line, name, method, URL as written, status, milliseconds, size, kind and body as shown; headers their names and values one after another. Return the kept file, or an empty string.
+
+Example:
+
+```scheme
+(%http-keep! (list "/tmp" "/tmp/a.http" "1" "" "GET" "{{host}}/" "200" "5" "2" "text" "ok") (list) (list))
+```
+
+## `%http-kept`
+
+```scheme
+(%http-kept file)
+```
+
+Return a kept response: its name, method, URL as written, file and line, then as %http-send returns one (ok, status, milliseconds, size, kind, body and the headers); or an empty list if it cannot be read.
+
+Example:
+
+```scheme
+(%http-kept "/tmp/.http-responses/1-000-GET.200.json")
 ```
 
 ## `%http-mask`
@@ -2224,15 +2252,15 @@ Example:
 ## `%http-remember!`
 
 ```scheme
-(%http-remember! name method url status milliseconds file line)
+(%http-remember! name method url status milliseconds file line kept)
 ```
 
-Add a request to the history in the state directory: never a header, a body, the URL's query or a variable's value.
+Add a request to the history in the state directory, with the file its response is kept in (or an empty string): never a header, a body, the URL's query or a variable's value.
 
 Example:
 
 ```scheme
-(%http-remember! "" "GET" "{{host}}/a" "200" "5" "/tmp/a.http" 1)
+(%http-remember! "" "GET" "{{host}}/a" "200" "5" "/tmp/a.http" 1 "")
 ```
 
 ## `%http-requests`

@@ -374,3 +374,51 @@ fn c_c_c_v_makes_a_value_a_variable_and_a_lens_above_each_request_offers_it() {
     let kept = fs::read_to_string(directory.0.join("http-client.env.json")).unwrap();
     assert_eq!(kept, json);
 }
+
+#[test]
+fn responses_are_kept_masked_beside_the_file_and_the_history_shows_and_compares_them() {
+    let url = serve();
+    let (directory, mut s) = opened(
+        "http-kept",
+        &format!("GET {url}/head\nAuthorization: Bearer {{{{token}}}}\n"),
+    );
+    fs::write(directory.0.join(".env"), "token=kept-secret-1\n").unwrap();
+    s.run("C-c C-c");
+    shown(&mut s);
+    let folder = directory.0.join(".http-responses");
+    assert_eq!(fs::read_to_string(folder.join(".gitignore")).unwrap().lines().last(), Some("*"));
+    let kept: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|kind| kind == "json"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    let text = fs::read_to_string(&kept[0]).unwrap();
+    // The server says back the header it was sent; the token is masked wherever it is.
+    assert!(text.contains("bearer ••••") && !text.contains("kept-secret-1"), "{text}");
+    // The history shows it again: its line is found by this server's own address.
+    s.run("C-c C-c");
+    until(&mut s, |_| fs::read_dir(&folder).unwrap().count() == 3);
+    s.run("M-x h t t p - h i s t o r y RET");
+    s.run("C-x b * h t t p - h i s t o r y * RET");
+    let listed = s.text();
+    let at = listed.lines().position(|line| line.contains(&url)).unwrap();
+    assert!(listed.lines().nth(at).unwrap().ends_with("●"), "{listed}");
+    s.run("M-<");
+    for _ in 0..at {
+        s.run("C-n");
+    }
+    s.run("d");
+    assert!(
+        s.editor.buffers().any(|(_, buffer)| buffer.name() == "*http-compare*"),
+        "the two kept responses are compared"
+    );
+    s.run("C-x b * h t t p - h i s t o r y * RET");
+    s.run("RET");
+    let rows = panel_rows(&s);
+    assert!(rows.iter().any(|row| row.contains("bearer ••••")), "{rows:?}");
+    s.heard();
+    s.run("C-c C-r r");
+    assert!(s.heard().join(" ").contains("kept from before"));
+}

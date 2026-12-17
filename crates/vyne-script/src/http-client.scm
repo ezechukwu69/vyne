@@ -4,6 +4,9 @@
 ;; http to this machine, is asked: see http-request. See docs/site/http-client.md.
 
 (define-setting 'http-timeout 30)
+(define-setting 'http-keep-responses #t)
+(document-setting! 'http-keep-responses
+  "When true, each response of an .http file is kept, with its secrets masked, in a folder .http-responses beside the file, which has a .gitignore of its own; the 200 newest are kept. http-history lists them and RET there shows one again.")
 (document-setting! 'http-timeout
   "How many seconds a request of an .http file may take, connect included, from 1 to 120, before it is given up with an error.")
 
@@ -75,14 +78,24 @@
             "(%http-save \"/tmp/body.json\" #f)")
 (%document! "%http-remember!"
             "internal"
-            "name method url status milliseconds file line"
-            "Add a request to the history in the state directory: never a header, a body, the URL's query or a variable's value."
-            "(%http-remember! \"\" \"GET\" \"{{host}}/a\" \"200\" \"5\" \"/tmp/a.http\" 1)")
+            "name method url status milliseconds file line kept"
+            "Add a request to the history in the state directory, with the file its response is kept in (or an empty string): never a header, a body, the URL's query or a variable's value."
+            "(%http-remember! \"\" \"GET\" \"{{host}}/a\" \"200\" \"5\" \"/tmp/a.http\" 1 \"\")")
 (%document! "%http-history"
             "internal"
             ""
-            "Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file and line."
+            "Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file, line and the file its response is kept in (or an empty string)."
             "(%http-history)")
+(%document! "%http-keep!"
+            "internal"
+            "fields headers secrets"
+            "Keep a response in .http-responses beside its file, which has a .gitignore of its own, with the secrets masked and at most 200 kept: fields are the directory, file, line, name, method, URL as written, status, milliseconds, size, kind and body as shown; headers their names and values one after another. Return the kept file, or an empty string."
+            "(%http-keep! (list \"/tmp\" \"/tmp/a.http\" \"1\" \"\" \"GET\" \"{{host}}/\" \"200\" \"5\" \"2\" \"text\" \"ok\") (list) (list))")
+(%document! "%http-kept"
+            "internal"
+            "file"
+            "Return a kept response: its name, method, URL as written, file and line, then as %http-send returns one (ok, status, milliseconds, size, kind, body and the headers); or an empty list if it cannot be read."
+            "(%http-kept \"/tmp/.http-responses/1-000-GET.200.json\")")
 
 ;;; The mode.
 
@@ -200,9 +213,18 @@
       (define context (hash-ref %http-sent (car data)))
       (set! %http-sent (hash-remove %http-sent (car data)))
       (define ok (equal? (cadr data) "ok"))
+      (define kept
+        (if (and ok (setting 'http-keep-responses))
+            (%http-keep! (list (hash-ref context 'directory) (hash-ref context 'file)
+                               (number->string (hash-ref context 'line)) (hash-ref context 'name)
+                               (hash-ref context 'method) (hash-ref context 'written)
+                               (caddr data) (cadddr data) (list-ref data 4) (list-ref data 5)
+                               (list-ref data 6))
+                         (list-tail data 7) (hash-ref context 'secrets))
+            ""))
       (%http-remember! (hash-ref context 'name) (hash-ref context 'method) (hash-ref context 'written)
                        (if ok (caddr data) "error") (if ok (cadddr data) "0")
-                       (hash-ref context 'file) (hash-ref context 'line))
+                       (hash-ref context 'file) (hash-ref context 'line) kept)
       (set! %http-shown
             (if ok
                 (hash 'context context 'status (string->number (caddr data)) 'ms (cadddr data)
@@ -382,9 +404,12 @@
   "Send the request of the response in the panel again, as it was sent."
   "M-x h t t p - r e s p o n s e - r e s e n d RET"
   (lambda (cx)
-    (if %http-shown
-        (%http-start! cx (hash-ref %http-shown 'context))
-        (message! cx "No response to send again"))))
+    (cond [(not %http-shown) (message! cx "No response to send again")]
+          [(hash-contains? (hash-ref %http-shown 'context) 'kept) (message! cx %http-kept-note)]
+          [else (%http-start! cx (hash-ref %http-shown 'context))])))
+
+(define %http-kept-note
+  "This response was kept from before: send its request from its file, which o in http-history opens")
 
 (define (%http-copy-curl! cx context)
   (copy! cx (list (%http-curl (hash-ref context 'method) (hash-ref context 'url)
@@ -395,17 +420,18 @@
   "Copy the request of the response in the panel as a curl command, with its secrets in it."
   "M-x h t t p - r e s p o n s e - c o p y - a s - c u r l RET"
   (lambda (cx)
-    (if %http-shown
-        (%http-copy-curl! cx (hash-ref %http-shown 'context))
-        (message! cx "No response to copy"))))
+    (cond [(not %http-shown) (message! cx "No response to copy")]
+          [(hash-contains? (hash-ref %http-shown 'context) 'kept) (message! cx %http-kept-note)]
+          [else (%http-copy-curl! cx (hash-ref %http-shown 'context))])))
 
 (define-command "http-response-save" "http"
   "Ask for a file and write the body of the response in the panel to it, exactly as it came; one that exists is replaced only after you say yes."
   "M-x h t t p - r e s p o n s e - s a v e RET"
   (lambda (cx)
-    (if %http-shown
-        (prompt-file! cx "Save body to: " "%http-response-saved" (default-directory cx))
-        (message! cx "No response to save"))))
+    (cond [(not %http-shown) (message! cx "No response to save")]
+          [(hash-contains? (hash-ref %http-shown 'context) 'kept)
+           (message! cx (string-append "This response was kept from before, in " (hash-ref (hash-ref %http-shown 'context) 'kept)))]
+          [else (prompt-file! cx "Save body to: " "%http-response-saved" (default-directory cx))])))
 
 (define %http-saving #f)
 
@@ -712,11 +738,11 @@
 ;;; The history.
 
 (define-major-mode "http-history-mode" "HTTP history"
-  "The requests sent from .http files, newest first: RET opens the request in its file."
+  "The requests sent from .http files, newest first: RET shows the response kept of one, d compares it with the one kept before it of the same request, o opens the request in its file, g lists them again, q leaves."
   (list "*http-history*"))
 
 (define-command "http-history" "http"
-  "List the requests sent from .http files, newest first, with their status and time: RET opens the request in its file. It keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable."
+  "List the requests sent from .http files, newest first, with their status and time: RET shows the response kept of one in the panel, d compares it with the one before, o opens the request in its file. The list keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable; the responses are kept, masked, beside their files (see http-keep-responses)."
   "M-x h t t p - h i s t o r y RET"
   (lambda (cx)
     (set! %http-history-rows (%http-history))
@@ -728,6 +754,7 @@
                                         (string-append (list-ref row 0) "  " (list-ref row 2) " " (list-ref row 3)
                                                        "  " (list-ref row 4) "  " (list-ref row 5) " ms"
                                                        (if (equal? (list-ref row 1) "") "" (string-append "  # " (list-ref row 1)))
+                                                       (if (equal? (list-ref row 8) "") "" "  ●")
                                                        "\n"))
                                       %http-history-rows))))
     (display-buffer cx "*http-history*")))
@@ -742,5 +769,83 @@
           (open-file! cx (list-ref row 6))
           (show-at-line! cx (string->number (list-ref row 7))))
         (message! cx "No request here"))))
-(bind-key-in "http-history-mode" "RET" "http-history-open")
+(define (%http-history-row cx)
+  (define n (%http-line cx))
+  (and (< n (length %http-history-rows)) (list-ref %http-history-rows n)))
+
+;; A kept response as the panel shows one, from what %http-kept returns.
+(define (%http-shown-of data path)
+  (define context
+    (hash 'name (list-ref data 0) 'method (list-ref data 1) 'url (list-ref data 2)
+          'written (list-ref data 2) 'file (list-ref data 3)
+          'line (or (string->number (list-ref data 4)) 1) 'headers (list) 'body ""
+          'secrets (list) 'directory "" 'kept path))
+  (define sent (list-tail data 5))
+  (hash 'context context 'status (string->number (list-ref sent 1)) 'ms (list-ref sent 2)
+        'size (list-ref sent 3) 'kind (list-ref sent 4) 'body (list-ref sent 5)
+        'headers (list-tail sent 6)))
+
+(define-command "http-history-show" "http"
+  "Show in the response panel the response kept of the request the cursor is on in the history, as it came, its secrets masked."
+  "M-x h t t p - h i s t o r y - s h o w RET"
+  (lambda (cx)
+    (define row (%http-history-row cx))
+    (define path (if row (list-ref row 8) ""))
+    (define data (if (equal? path "") (list) (%http-kept path)))
+    (cond [(not row) (message! cx "No request here")]
+          [(equal? path "") (message! cx "No response was kept of this request")]
+          [(null? data) (message! cx "Its kept response is gone")]
+          [else
+           (set! %http-shown (%http-shown-of data path))
+           (set! %http-folded #t)
+           (set! %http-revealed #f)
+           (%http-show! cx)])))
+
+;; A kept response as text to compare: the status, the headers and the body.
+(define (%http-kept-text data)
+  (define sent (list-tail data 5))
+  (string-append (list-ref sent 1) "\n"
+                 (apply string-append
+                        (map (lambda (pair) (string-append (car pair) ": " (cdr pair) "\n"))
+                             (%http-pairs (list-tail sent 6))))
+                 "\n" (list-ref sent 5)))
+
+(define-command "http-history-compare" "http"
+  "Compare the response kept of the request the cursor is on in the history with the one kept before it of the same request (the same method, URL as written and file), as a diff."
+  "M-x h t t p - h i s t o r y - c o m p a r e RET"
+  (lambda (cx)
+    (define row (%http-history-row cx))
+    (define same
+      (and row
+           (filter (lambda (other)
+                     (and (equal? (list-ref other 2) (list-ref row 2))
+                          (equal? (list-ref other 3) (list-ref row 3))
+                          (equal? (list-ref other 6) (list-ref row 6))
+                          (not (equal? (list-ref other 8) ""))))
+                   (list-tail %http-history-rows (+ (%http-line cx) 1)))))
+    (cond [(not row) (message! cx "No request here")]
+          [(equal? (list-ref row 8) "") (message! cx "No response was kept of this request")]
+          [(null? same) (message! cx "No response of this request was kept before it")]
+          [else
+           (define now (%http-kept (list-ref row 8)))
+           (define before (%http-kept (list-ref (car same) 8)))
+           (if (or (null? now) (null? before))
+               (message! cx "A kept response is gone")
+               (begin
+                 (set-diff-text! cx "*http-compare*"
+                                 (string-append (list-ref row 2) " " (list-ref row 3) ", "
+                                                (list-ref (car same) 0) " and " (list-ref row 0))
+                                 (%http-kept-text before) (%http-kept-text now) "" 3)
+                 (display-buffer cx "*http-compare*")))])))
+
+(define-command "http-history-refresh" "http"
+  "List the requests sent from .http files again, with those sent since."
+  "M-x h t t p - h i s t o r y - r e f r e s h RET"
+  (lambda (cx) (run-command! cx "http-history")))
+
+(bind-key-in "http-history-mode" "RET" "http-history-show")
+(bind-key-in "http-history-mode" "o" "http-history-open")
+(bind-key-in "http-history-mode" "d" "http-history-compare")
+(bind-key-in "http-history-mode" "g" "http-history-refresh")
+(define-reload! "http-history-mode" "http-history-refresh")
 (bind-key-in "http-history-mode" "q" "quit-window")

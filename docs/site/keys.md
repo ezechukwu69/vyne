@@ -1643,9 +1643,12 @@ The [HTTP client](http-client.md) sends the requests of `.http` and `.rest` file
 | `http-copy-as-curl` | `C-c C-k` | Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it. |
 | `http-environment` | `C-c C-e` | Choose the environment of this .http file: one of those in the http-client.env.json beside it, or a .env.NAME file beside it, whose variables fill {{name}} (those of $shared and of .env are always there, and the .env files win over the JSON). Variables the file defines with @name = value win over the environment's. |
 | `http-environment-file` | `C-c C-n` | Open the http-client.env.json beside this .http file, first writing one with $shared, dev and prod if there is none. Keep secrets in .env files beside it instead, which most projects leave out of Git. |
-| `http-history` |  | List the requests sent from .http files, newest first, with their status and time: RET opens the request in its file. It keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable. |
-| `http-history-mode` |  | The requests sent from .http files, newest first: RET opens the request in its file. |
-| `http-history-open` | `RET` | Open the request the cursor is on in the history in its file, in another window. |
+| `http-history` |  | List the requests sent from .http files, newest first, with their status and time: RET shows the response kept of one in the panel, d compares it with the one before, o opens the request in its file. The list keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable; the responses are kept, masked, beside their files (see http-keep-responses). |
+| `http-history-compare` | `d` | Compare the response kept of the request the cursor is on in the history with the one kept before it of the same request (the same method, URL as written and file), as a diff. |
+| `http-history-mode` |  | The requests sent from .http files, newest first: RET shows the response kept of one, d compares it with the one kept before it of the same request, o opens the request in its file, g lists them again, q leaves. |
+| `http-history-open` | `o` | Open the request the cursor is on in the history in its file, in another window. |
+| `http-history-refresh` | `g` | List the requests sent from .http files again, with those sent since. |
+| `http-history-show` | `RET` | Show in the response panel the response kept of the request the cursor is on in the history, as it came, its secrets masked. |
 | `http-mode` |  | Write requests to send: a request line, headers, a blank line and a body, with ### between requests. C-c C-c sends the one at the cursor. |
 | `http-next-request` | `M-n` | Move to the request line of the next request in this .http file. |
 | `http-previous-request` | `M-p` | Move to the request line of the request before the cursor in this .http file. |
