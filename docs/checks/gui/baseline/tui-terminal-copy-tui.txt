@@ -1,6 +1,6 @@
  *scratch* ×   main.rs ×   ❯ *terminal* ×
 ────────────────────────────────────────────────────────────────────────────────
- RO  TERM *terminal* (Fundamental)                             ⟳ running  80×16
+ RO  TERM *terminal* (Terminal)                                ⟳ running  80×16
 sh-3.2$ echo hello from the shell                                         ⏸ copy
 hello from the shell
 sh-3.2$
