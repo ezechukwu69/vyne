@@ -109,7 +109,9 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     // With the lock held, a board socket left here belongs to no running engine.
     #[cfg(feature = "board")]
     if let Some(engine) = engine.clone() {
+        let runs = engine.clone();
         vyne_script::set_card_lookup(move || crate::board::held_cards(&engine));
+        vyne_script::set_run_lookup(move || crate::board::agent_runs(&runs));
     }
     #[cfg(feature = "board")]
     let (_engine, _host) = {

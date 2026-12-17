@@ -348,6 +348,13 @@ impl Engine {
             .run(id)?
             .ok_or_else(|| Error::refused(format!("there is no run {id}")))?;
         let dir = Path::new(&run.dir);
+        // A live run's screen as it shows, where the engine's host keeps one (Peek, M55);
+        // else what it printed, escapes and all.
+        if run.state.is_live()
+            && let Some(text) = self.peek.as_ref().and_then(|peek| peek(dir, lines))
+        {
+            return Ok(json!({ "run": id, "text": text, "screen": true }));
+        }
         let text = Client::connect(dir)
             .and_then(|mut host| host.tail(lines))
             .unwrap_or_else(|_| last_lines(dir, lines));

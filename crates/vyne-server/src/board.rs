@@ -151,7 +151,11 @@ pub fn engine(socket: &Path) -> Option<Arc<board_sync::Engine>> {
                 .map_err(|error| error.to_string())
         });
     match opened {
-        Ok(engine) => Some(Arc::new(engine.with_server_socket(socket))),
+        Ok(engine) => Some(Arc::new(
+            engine
+                .with_server_socket(socket)
+                .with_peek(Arc::new(crate::peek::peek)),
+        )),
         Err(error) => {
             eprintln!("vyne: the board's store cannot be opened, so there is no engine: {error}");
             None
@@ -175,6 +179,48 @@ pub fn host(engine: Arc<board_sync::Engine>) -> crate::host::Running {
 
 /// The cards that agents hold, as rows of the folder and tab of the session that holds each,
 /// and the card's label, from the engine's cards and live sessions.
+/// The board's agent runs, live first, as rows of the run's label (`#3 master auth` or
+/// `#4 worker #12 Login`), its directory and its state: for `agent-run-open` (M55).
+pub fn agent_runs(engine: &board_sync::Engine) -> Vec<[String; 3]> {
+    let (Ok(runs), Ok(cards)) = (
+        engine.call("board.runs", serde_json::json!({})),
+        engine.call("board.cards", serde_json::json!({})),
+    ) else {
+        return Vec::new();
+    };
+    let cards = cards["cards"].as_array().cloned().unwrap_or_default();
+    let mut rows: Vec<(bool, [String; 3])> = runs["runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|run| {
+            let card = cards.iter().find(|card| card["id"] == run["node"]);
+            let goal = card
+                .and_then(|card| card["deliverable"].as_str())
+                .unwrap_or("");
+            let what = match (run["role"].as_str(), card) {
+                (Some("master"), _) => format!("master {goal}"),
+                (role, Some(card)) => format!(
+                    "{} #{} {}",
+                    role.unwrap_or("agent"),
+                    card["id"],
+                    card["title"].as_str().unwrap_or("")
+                ),
+                (role, None) => role.unwrap_or("agent").to_owned(),
+            };
+            let state = run["state"].as_str().unwrap_or("").to_owned();
+            let live = matches!(state.as_str(), "starting" | "running");
+            let label = format!("#{} {what}", run["id"]);
+            (
+                live,
+                [label, run["dir"].as_str().unwrap_or("").to_owned(), state],
+            )
+        })
+        .collect();
+    rows.sort_by_key(|(live, _)| !*live);
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
 pub fn held_cards(engine: &board_sync::Engine) -> Vec<[String; 3]> {
     let (Ok(cards), Ok(sessions)) = (
         engine.call("board.cards", serde_json::json!({})),

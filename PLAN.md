@@ -3479,14 +3479,33 @@ board calls over IPC: a shell script cannot speak MCP)*
 
 **Bucket B, step 4.** Depends on M51 and M22.
 
-- [ ] A Vyne terminal backed by an agent host (M). Opening it attaches, replays the buffer and
+- [x] A Vyne terminal backed by an agent host (M). Opening it attaches, replays the buffer and
       sends a resize so the agent redraws. Keys go to the host. Killing the buffer only detaches,
       and stopping the agent asks first. It works in the window and the terminal client
-- [ ] Peek (S): a headless emulator for each live run, in the engine's process, giving the last
+      *(2026-12-17: a terminal whose command is `@agent-run <run dir>` (`board_host::ATTACH`) is
+      a second backend in `vyne-server/src/terminals.rs`. It speaks the host's socket instead of
+      a PTY: what the host streams goes through a pipe to the same emulator thread, keys and
+      replies are `Input`, a resize is `Resize`, and signals go through the host. Closing the
+      buffer, or the editor, sends `Detach`. `C-c a g` (`agent-run-open`) lists the board's
+      live runs (`#3 master auth`, `#4 worker #12 Login`) and opens or shows `*agent …*`. In
+      it, `C-] k` runs `agent-run-stop`, which asks before sending `TERM`. Both clients draw it,
+      since it is a terminal buffer like any other. M56's screens open it from a run)*
+- [x] Peek (S): a headless emulator for each live run, in the engine's process, giving the last
       rows of the screen as text, for the board and for the master's `worker_output`
+      *(2026-12-17: `vyne-server/src/peek.rs` attaches to a run's host the first time it is
+      asked, without sending a size. It keeps a 120×40 emulator until the host hangs up. The
+      engine gets it as `Engine::with_peek`, and `board.run_tail` (and so `worker_output`)
+      answers with the screen's last rows and `screen: true`. It falls back to the raw tail
+      where there is no engine host or nothing is drawn yet)*
 
 **Done when:** the master's and every worker's terminal can be opened, typed to, left and
 reopened across a restart of Vyne, and their last lines show without opening them.
+*(2026-12-17: `terminals::tests::an_agents_terminal_replays_its_host_types_to_it_and_only_leaves_it`
+covers attach, replay, typing, resize, stop and leave against a host's socket. In
+`agent_host.rs`, `a_runs_screen_is_peeked_without_opening_it_across_a_restart` covers Peek
+under the real server, typed to and read again after the server is killed and started
+again, and M51's tests cover the host outliving Vyne. Not tried by hand in the window or
+the terminal client)*
 
 ### M56 — Board graph 6: the board's screens in Scheme
 

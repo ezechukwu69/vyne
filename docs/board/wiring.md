@@ -228,6 +228,27 @@ and `branch`. `report_new_work {card_id, title, why, files?}` is a `new_work` ev
 node gets no Test/Fix follow-up cards, and a node with a live worker the board started can be
 claimed only by that worker's session.
 
+## Agent terminals and Peek (M55)
+
+- **Terminal.** A terminal buffer whose command is `["@agent-run", <run dir>]`
+  (`board_host::ATTACH`, mirrored as `vyne_core::AGENT_RUN`) attaches to that run's host instead
+  of starting a program: `Backend::Host` in `vyne-server/src/terminals.rs`. It sends `Attach`,
+  which replays the host's ring, then `Resize` with the buffer's size. The host's `Output`
+  lines are decoded into a pipe that the usual emulator thread reads. Typing and the
+  emulator's replies are `Input`, resizes are `Resize`, signals are `Signal`. `Kill` (stop) is
+  `TERM`. Closing the buffer, or dropping every terminal, is `Detach`, and the agent goes on.
+  When the host hangs up, the end is `exit.json`'s code or signal, or "left".
+- **Scheme.** `(%agent-runs)` (internal; `vyne_script::set_run_lookup`, set by the server
+  from `board.runs` and `board.cards`) gives rows of label, directory and state. `C-c a g`
+  `agent-run-open` reads them in a task, offers the live ones and opens
+  `*agent #<run> <role> …*` (or shows it if it is running). In such a terminal, `C-] k` runs
+  `agent-run-stop`, which asks, then `(signal-process! cx buffer "TERM")`.
+- **Peek.** `vyne-server/src/peek.rs`: `peek(dir, lines)` attaches once per run directory,
+  without a resize, and keeps a 120×40 `Basic` emulator fed on a thread until the host hangs
+  up. It answers with the last rows that hold anything. The server's engine is built
+  `with_peek(peek)`, and `board.run_tail` on a live run answers `{run, text, screen: true}`
+  from it, or the raw tail without.
+
 ## The engine (M37)
 
 `vyne-server` (feature `board`) opens the store at `<state dir>/board/board.db` and passes

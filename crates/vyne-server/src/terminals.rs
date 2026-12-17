@@ -77,9 +77,8 @@ pub(crate) struct Terminal {
     shared: Arc<Mutex<Shared>>,
     /// Whether the editor has been told of a change since it last looked.
     told: Arc<AtomicBool>,
-    master: OwnedFd,
+    backend: Backend,
     input: SyncSender<Vec<u8>>,
-    group: Pid,
     over: Arc<AtomicBool>,
     /// The keys the program was sent that have not come up.
     held: Vec<vyne_core::KeyCode>,
@@ -97,6 +96,17 @@ pub(crate) struct Snapshot {
 pub(crate) struct Terminals {
     notify: Notify,
     running: BTreeMap<BufferId, Terminal>,
+}
+
+/// What a terminal's program runs on.
+enum Backend {
+    /// A pseudoterminal of this process, its program the leader of `group`.
+    Pty { master: OwnedFd, group: Pid },
+    /// An agent's host (M55), which outlives the terminal: closing the buffer only detaches.
+    #[cfg(feature = "board")]
+    Host {
+        socket: Arc<Mutex<std::os::unix::net::UnixStream>>,
+    },
 }
 
 fn locked(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -123,6 +133,27 @@ impl Terminals {
                 rows,
             } => {
                 self.closed(buffer);
+                #[cfg(feature = "board")]
+                if command
+                    .first()
+                    .is_some_and(|first| first == board_host::ATTACH)
+                {
+                    let dir = command.get(1).map(Path::new).unwrap_or(Path::new(""));
+                    return match attach(dir, cols, rows, (buffer, process), &self.notify) {
+                        Ok(terminal) => {
+                            self.running.insert(buffer, terminal);
+                            None
+                        }
+                        Err(error) => Some(Event::ProcessEnded {
+                            buffer,
+                            process,
+                            end: ProcessEnd::Failed(format!(
+                                "cannot reach the agent's host in {}: {error}",
+                                dir.display()
+                            )),
+                        }),
+                    };
+                }
                 match start(
                     &command,
                     &directory,
@@ -237,29 +268,13 @@ impl Terminals {
             }
             TerminalJob::Resize { buffer, cols, rows } => {
                 let terminal = self.running.get(&buffer)?;
-                let size = Winsize {
-                    ws_row: rows,
-                    ws_col: cols,
-                    ws_xpixel: 0,
-                    ws_ypixel: 0,
-                };
-                // A program learns of the new size by the signal this causes.
-                let _ = tcsetwinsize(&terminal.master, size);
+                terminal.resize(cols, rows);
                 // The emulator's thread makes it, before it reads more.
                 locked(&terminal.shared).resize = Some((cols.into(), rows.into()));
                 None
             }
             TerminalJob::Signal { buffer, name } => {
-                let signal = match name.as_str() {
-                    "INT" => Signal::INT,
-                    "TERM" => Signal::TERM,
-                    "KILL" => Signal::KILL,
-                    "HUP" => Signal::HUP,
-                    "QUIT" => Signal::QUIT,
-                    "STOP" => Signal::STOP,
-                    "CONT" => Signal::CONT,
-                    _ => return None,
-                };
+                let signal = signal_named(&name)?;
                 self.running.get(&buffer)?.signal(signal);
                 None
             }
@@ -270,10 +285,11 @@ impl Terminals {
         }
     }
 
-    /// Ends the program of a buffer that is no longer there to show it.
+    /// Ends the program of a buffer that is no longer there to show it. An agent's host is
+    /// only left: the agent goes on.
     pub(crate) fn closed(&mut self, buffer: BufferId) {
         if let Some(terminal) = self.running.remove(&buffer) {
-            terminal.ask_to_end();
+            terminal.leave();
         }
     }
 
@@ -300,7 +316,11 @@ impl Terminals {
 impl Drop for Terminals {
     fn drop(&mut self) {
         for terminal in self.running.values() {
-            terminal.signal(Signal::KILL);
+            match terminal.backend {
+                Backend::Pty { .. } => terminal.signal(Signal::KILL),
+                #[cfg(feature = "board")]
+                Backend::Host { .. } => terminal.leave(),
+            }
         }
     }
 }
@@ -316,16 +336,79 @@ impl Terminal {
     }
 
     fn signal(&self, signal: Signal) {
-        if !self.over.load(Ordering::Acquire) {
-            let _ = kill_process_group(self.group, signal);
+        if self.over.load(Ordering::Acquire) {
+            return;
+        }
+        match &self.backend {
+            Backend::Pty { group, .. } => {
+                let _ = kill_process_group(*group, signal);
+            }
+            #[cfg(feature = "board")]
+            Backend::Host { socket } => {
+                let name = match signal {
+                    Signal::INT => "INT",
+                    Signal::KILL => "KILL",
+                    Signal::HUP => "HUP",
+                    Signal::QUIT => "QUIT",
+                    Signal::STOP => "STOP",
+                    Signal::CONT => "CONT",
+                    _ => "TERM",
+                };
+                tell_host(
+                    socket,
+                    &board_host::Request::Signal {
+                        signal: name.to_owned(),
+                    },
+                );
+            }
         }
     }
 
-    /// Hangs up, as closing a terminal does, and makes sure after a while.
+    /// Tells the program its screen's new size.
+    fn resize(&self, cols: u16, rows: u16) {
+        match &self.backend {
+            Backend::Pty { master, .. } => {
+                let size = Winsize {
+                    ws_row: rows,
+                    ws_col: cols,
+                    ws_xpixel: 0,
+                    ws_ypixel: 0,
+                };
+                // A program learns of the new size by the signal this causes.
+                let _ = tcsetwinsize(master, size);
+            }
+            #[cfg(feature = "board")]
+            Backend::Host { socket } => {
+                tell_host(socket, &board_host::Request::Resize { cols, rows });
+            }
+        }
+        // The emulator's thread makes it, before it reads more.
+        locked(&self.shared).resize = Some((cols.into(), rows.into()));
+    }
+
+    /// The buffer is gone: a program of its own is ended, an agent's host only left.
+    fn leave(&self) {
+        match &self.backend {
+            Backend::Pty { .. } => self.ask_to_end(),
+            #[cfg(feature = "board")]
+            Backend::Host { socket } => {
+                tell_host(socket, &board_host::Request::Detach);
+                let _ = locked_socket(socket).shutdown(std::net::Shutdown::Both);
+            }
+        }
+    }
+
+    /// Hangs up, as closing a terminal does, and makes sure after a while. An agent is asked
+    /// to quit (`TERM`): its host ends it, and the run records how.
     fn ask_to_end(&self) {
+        let group = match &self.backend {
+            Backend::Pty { group, .. } => *group,
+            #[cfg(feature = "board")]
+            Backend::Host { .. } => return self.signal(Signal::TERM),
+        };
         self.signal(Signal::HUP);
         self.signal(Signal::CONT);
-        let (group, over) = (self.group, self.over.clone());
+        let over = self.over.clone();
         let _ = thread::Builder::new()
             .name("vyne-terminal-end".to_owned())
             .spawn(move || {
@@ -476,9 +559,143 @@ fn start(
     Ok(Terminal {
         shared,
         told,
-        master,
+        backend: Backend::Pty { master, group },
         input,
-        group,
+        over,
+        held: Vec::new(),
+    })
+}
+
+fn signal_named(name: &str) -> Option<Signal> {
+    Some(match name {
+        "INT" => Signal::INT,
+        "TERM" => Signal::TERM,
+        "KILL" => Signal::KILL,
+        "HUP" => Signal::HUP,
+        "QUIT" => Signal::QUIT,
+        "STOP" => Signal::STOP,
+        "CONT" => Signal::CONT,
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "board")]
+fn locked_socket(
+    socket: &Mutex<std::os::unix::net::UnixStream>,
+) -> MutexGuard<'_, std::os::unix::net::UnixStream> {
+    socket.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sends the host a request; its reply is read, and passed over, by the terminal's thread.
+#[cfg(feature = "board")]
+fn tell_host(socket: &Mutex<std::os::unix::net::UnixStream>, request: &board_host::Request) {
+    if let Ok(mut line) = serde_json::to_vec(request) {
+        line.push(b'\n');
+        let _ = locked_socket(socket).write_all(&line);
+    }
+}
+
+/// A terminal on an agent's host (M55): attaches, which replays what the host holds, and
+/// sends the size, so the agent draws its screen again. What the host streams is fed to the
+/// emulator through a pipe, as a program's output is; typing goes to the host as `Input`.
+/// The host and its agent outlive it: the end it tells is the host's hanging up, with the
+/// agent's exit if it ended.
+#[cfg(feature = "board")]
+fn attach(
+    dir: &Path,
+    cols: u16,
+    rows: u16,
+    (buffer, process): (BufferId, u64),
+    notify: &Notify,
+) -> io::Result<Terminal> {
+    use std::io::BufRead;
+    use std::os::unix::net::UnixStream;
+    let stream = UnixStream::connect(dir.join(board_host::SOCKET))?;
+    let socket = Arc::new(Mutex::new(stream.try_clone()?));
+    tell_host(&socket, &board_host::Request::Attach);
+    tell_host(&socket, &board_host::Request::Resize { cols, rows });
+    let (from_host, mut to_emulator_end) = io::pipe()?;
+    let reader = File::from(OwnedFd::from(from_host));
+    thread::Builder::new()
+        .name("vyne-agent-host-read".to_owned())
+        .spawn(move || {
+            for line in io::BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                if let Ok(board_host::Reply::Output { data }) = serde_json::from_str(&line)
+                    && to_emulator_end
+                        .write_all(&board_host::decode(&data))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })?;
+    let shared = Arc::new(Mutex::new(Shared {
+        screen: Screen::new(cols.into(), rows.into()),
+        history: 0,
+        resize: None,
+        scrolls: Vec::new(),
+        copy_steps: Vec::new(),
+        prompt_jumps: Vec::new(),
+        copy: None,
+    }));
+    let told = Arc::new(AtomicBool::new(false));
+    let over = Arc::new(AtomicBool::new(false));
+    let (input, typed) = mpsc::sync_channel::<Vec<u8>>(WAITING);
+    let writer = socket.clone();
+    thread::Builder::new()
+        .name("vyne-agent-host-write".to_owned())
+        .spawn(move || {
+            for part in typed {
+                tell_host(
+                    &writer,
+                    &board_host::Request::Input {
+                        data: board_host::encode(&part),
+                    },
+                );
+            }
+        })?;
+    let for_replies = input.clone();
+    let (theirs, told_by, over_by, notify) =
+        (shared.clone(), told.clone(), over.clone(), notify.clone());
+    let dir = dir.to_path_buf();
+    thread::Builder::new()
+        .name("vyne-agent-host-screen".to_owned())
+        .spawn(move || {
+            read_from(
+                reader,
+                (cols, rows),
+                &theirs,
+                &told_by,
+                &notify,
+                buffer,
+                &for_replies,
+            );
+            over_by.store(true, Ordering::Release);
+            let exit: Option<board_host::Exit> = board_host::read_json(&dir.join(board_host::EXIT));
+            let end = match exit {
+                Some(board_host::Exit {
+                    code: Some(code), ..
+                }) => ProcessEnd::Exited(code),
+                Some(board_host::Exit {
+                    signal: Some(signal),
+                    ..
+                }) => ProcessEnd::Signalled(signal),
+                _ => ProcessEnd::Failed(
+                    "left: the agent goes on in its host, and opening it again attaches".to_owned(),
+                ),
+            };
+            notify(Event::ProcessEnded {
+                buffer,
+                process,
+                end,
+            });
+        })?;
+    Ok(Terminal {
+        shared,
+        told,
+        backend: Backend::Host { socket },
+        input,
         over,
         held: Vec::new(),
     })
@@ -802,7 +1019,9 @@ impl Terminals {
         each(&mut view.root, &mut |window| {
             let buffer = BufferId(window.buffer);
             if let Some(snapshot) = self.snapshot(buffer) {
-                let ended = editor.terminal_exit(buffer).map(|(line, _, ok)| (line.clone(), *ok));
+                let ended = editor
+                    .terminal_exit(buffer)
+                    .map(|(line, _, ok)| (line.clone(), *ok));
                 window.terminal = Some(Box::new(wire(
                     &snapshot.screen,
                     snapshot.history,
@@ -934,6 +1153,109 @@ fn mouse_report(modes: &Modes, button: u8, col: u16, row: u16, press: bool) -> V
 mod tests {
     use super::*;
     use vyne_core::terminal::Basic;
+
+    /// A host that answers `Attach` with what it holds, and records every other request.
+    #[cfg(feature = "board")]
+    fn fake_host(dir: &Path) -> std::sync::mpsc::Receiver<board_host::Request> {
+        use std::io::BufRead;
+        let listener =
+            std::os::unix::net::UnixListener::bind(dir.join(board_host::SOCKET)).unwrap();
+        let (told, heard) = mpsc::channel();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut writer = stream.try_clone().unwrap();
+            for line in io::BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                let request: board_host::Request = serde_json::from_str(&line).unwrap();
+                if request == board_host::Request::Attach {
+                    let output = board_host::Reply::Output {
+                        data: board_host::encode(b"agent says hi\r\n> "),
+                    };
+                    let mut line = serde_json::to_vec(&output).unwrap();
+                    line.push(b'\n');
+                    writer.write_all(&line).unwrap();
+                }
+                if told.send(request).is_err() {
+                    break;
+                }
+            }
+        });
+        heard
+    }
+
+    #[cfg(feature = "board")]
+    #[test]
+    fn an_agents_terminal_replays_its_host_types_to_it_and_only_leaves_it() {
+        let dir = std::env::temp_dir().join(format!("vyne-attach-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let heard = fake_host(&dir);
+        let mut terminals = Terminals::new(Arc::new(|_| {}));
+        let buffer = BufferId(7);
+        let start = TerminalJob::Start {
+            buffer,
+            process: 1,
+            command: vec![
+                board_host::ATTACH.to_owned(),
+                dir.to_string_lossy().into_owned(),
+            ],
+            directory: dir.clone(),
+            cols: 40,
+            rows: 5,
+        };
+        assert!(terminals.job(start).is_none());
+        let wait = Duration::from_secs(5);
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Attach
+        );
+        // The size is sent, so the agent draws its screen again.
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Resize { cols: 40, rows: 5 }
+        );
+        let deadline = std::time::Instant::now() + wait;
+        while !terminals.snapshot(buffer).unwrap().screen.text()[0].starts_with("agent says hi") {
+            assert!(std::time::Instant::now() < deadline, "nothing replayed");
+            thread::sleep(Duration::from_millis(20));
+        }
+        terminals.job(TerminalJob::Type {
+            buffer,
+            text: "go\r".to_owned(),
+        });
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Input {
+                data: board_host::encode(b"go\r")
+            }
+        );
+        terminals.job(TerminalJob::Resize {
+            buffer,
+            cols: 60,
+            rows: 9,
+        });
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Resize { cols: 60, rows: 9 }
+        );
+        // Stopping asks the host to end the agent; closing the buffer only leaves it.
+        terminals.job(TerminalJob::Kill { buffer });
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Signal {
+                signal: "TERM".to_owned()
+            }
+        );
+        terminals.closed(buffer);
+        assert_eq!(
+            heard.recv_timeout(wait).unwrap(),
+            board_host::Request::Detach
+        );
+        assert!(
+            heard.recv_timeout(Duration::from_millis(300)).is_err(),
+            "nothing more"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn screen(text: &[u8]) -> Screen {
         let mut emulator = Basic::new(80, 4);

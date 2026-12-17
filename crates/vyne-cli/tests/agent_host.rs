@@ -664,3 +664,60 @@ fn workers_run_side_by_side_pass_results_down_and_the_goals_branch_holds_them_al
     fs::write(project.join("stop-all"), "").unwrap();
     kill_hard(&mut server);
 }
+
+/// The last lines of a run show as its screen does (Peek, M55): what the agent erased and
+/// moved over is gone, with no escapes left. Typed to, left, the server killed and started
+/// again, the screen is still there to read.
+#[test]
+fn a_runs_screen_is_peeked_without_opening_it_across_a_restart() {
+    let mut place = Place::new("peek");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let script = r"printf 'draft line\r\033[2Kscreen top\n'; while read l; do printf '\033[1mgot\033[0m %s\n' $l; done";
+    let run = place.start(&mut engine, script);
+    let id = run["id"].as_i64().unwrap();
+    let dir = PathBuf::from(run["dir"].as_str().unwrap());
+    let peeked = |engine: &mut Client, want: &str| -> Value {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let tail = engine
+                .call("board.run_tail", json!({"run": id, "lines": 3}))
+                .unwrap();
+            if tail["text"].as_str().unwrap_or_default().contains(want) {
+                return tail;
+            }
+            assert!(Instant::now() < deadline, "never {want:?}: {tail}");
+            sleep(Duration::from_millis(100));
+        }
+    };
+    board_host::Client::connect(&dir)
+        .unwrap()
+        .input(b"one\n")
+        .unwrap();
+    let tail = peeked(&mut engine, "got one");
+    assert_eq!(tail["screen"], true, "{tail}");
+    let text = tail["text"].as_str().unwrap();
+    assert!(text.starts_with("screen top"), "{text:?}");
+    assert!(
+        !text.contains("draft") && !text.contains('\u{1b}'),
+        "{text:?}"
+    );
+
+    drop(engine);
+    kill_hard(&mut server);
+    let mut server = place.server();
+    let mut engine = place.engine();
+    board_host::Client::connect(&dir)
+        .unwrap()
+        .input(b"two\n")
+        .unwrap();
+    let tail = peeked(&mut engine, "got two");
+    assert_eq!(tail["screen"], true, "{tail}");
+    assert!(tail["text"].as_str().unwrap().contains("got one"), "{tail}");
+    board_host::Client::connect(&dir)
+        .unwrap()
+        .signal("TERM")
+        .unwrap();
+    wait_for_state(&mut engine, id, "exited");
+    kill_hard(&mut server);
+}

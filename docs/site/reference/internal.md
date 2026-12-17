@@ -242,6 +242,20 @@ Example:
 (%agent-cards)
 ```
 
+## `%agent-runs`
+
+```scheme
+(%agent-runs)
+```
+
+Return the board's agent runs, live ones first, as rows of the run's label, its directory and its state (starting, running, exited, lost or failed). Empty where no board is hosted. It asks the board's engine: call it in a task.
+
+Example:
+
+```scheme
+(%agent-runs)
+```
+
 ## `%annotated`
 
 ```scheme

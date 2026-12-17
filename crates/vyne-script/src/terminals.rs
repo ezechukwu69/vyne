@@ -137,6 +137,24 @@ pub(crate) fn agent_cards() -> Vec<Vec<String>> {
         .unwrap_or_default()
 }
 
+/// What lists the board's agent runs (M55), as rows of the run's label, its directory and
+/// its state, live ones first. The server that hosts the board's engine sets it.
+type RunLookup = Box<dyn Fn() -> Vec<[String; 3]> + Send + Sync>;
+static RUNS: std::sync::OnceLock<RunLookup> = std::sync::OnceLock::new();
+
+/// Sets what `agent_runs` asks. Only the first is kept.
+pub fn set_run_lookup(lookup: impl Fn() -> Vec<[String; 3]> + Send + Sync + 'static) {
+    let _ = RUNS.set(Box::new(lookup));
+}
+
+/// The board's agent runs, as rows of the label, the directory and the state; none where no
+/// board is hosted. It asks the engine, so a task calls it.
+pub(crate) fn agent_runs() -> Vec<Vec<String>> {
+    RUNS.get()
+        .map(|lookup| lookup().into_iter().map(Vec::from).collect())
+        .unwrap_or_default()
+}
+
 /// The agent terminals not known to have ended.
 pub fn running_agent_tabs() -> Vec<String> {
     tabs()
