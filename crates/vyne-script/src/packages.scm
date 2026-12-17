@@ -7,6 +7,8 @@
 ;; package stands and the names it requires.
 
 (define %package-buffer "*packages*")
+(define-major-mode "packages-mode" "Packages"
+  "Show this buffer as the list of packages." (list %package-buffer))
 
 ;; Rows fetched, and those still to be agreed to, while a package waits for what it
 ;; requires: #f, or a list of the two.
@@ -401,16 +403,53 @@
 (define (%package-updating? updates row)
   (not (null? (filter (lambda (words) (equal? (list-ref words 1) (%package-row-name row))) updates))))
 
-;; The two lists of packages under the updates: those that are on, and those that are not.
-(define (%package-fill! cx rows updates)
+;; The cells of a row that the columns show, as the places they have in it: the mark, then the
+;; name, version, API, source and state.
+(define %package-slots (list 2 6 7 8 9 10))
+
+(define (%package-cell-text cell) (if (pair? cell) (car cell) cell))
+
+(define (%package-pad-cell cell width)
+  (define text (%package-cell-text cell))
+  (define padded (string-append text (make-string (max 0 (- width (string-length text))) #\space)))
+  (if (pair? cell) (cons padded (cdr cell)) padded))
+
+;; How wide each column is over every row of every table, and two more, which are the room
+;; between columns: tables size their columns by their own rows, so the lists are padded to
+;; the same widths and their columns stand under each other.
+(define (%package-widths rows)
+  (map (lambda (slot)
+         (+ 2 (foldl (lambda (row widest)
+                       (max widest (string-length (%package-cell-text (list-ref row slot)))))
+                     0 rows)))
+       %package-slots))
+
+(define (%package-pad-row row widths)
+  (define (width-of slot)
+    (let find ([slots %package-slots] [widths widths])
+      (cond [(null? slots) #f]
+            [(= (car slots) slot) (car widths)]
+            [else (find (cdr slots) (cdr widths))])))
+  (map (lambda (slot)
+         (define width (width-of slot))
+         (if width (%package-pad-cell (list-ref row slot) width) (list-ref row slot)))
+       (range 0 (length row))))
+
+;; The three lists of packages: those with an update, those that are on and those that are not.
+(define (%package-fill! cx rows updates update-rows)
   (define (listed on?)
     (map (lambda (row) (%package-table-row row (%packages-loaded)))
          (filter (lambda (row)
                    (and (eq? on? (equal? (%package-row-state row) "on"))
                         (not (%package-updating? updates row))))
                  rows)))
-  (ui-model-set! cx %package-buffer "packages" (listed #t))
-  (ui-model-set! cx %package-buffer "packages-off" (listed #f)))
+  (define on (listed #t))
+  (define off (listed #f))
+  (define widths (%package-widths (append update-rows (append on off))))
+  (define (padded rows) (map (lambda (row) (%package-pad-row row widths)) rows))
+  (ui-model-set! cx %package-buffer "packages-updates" (padded update-rows))
+  (ui-model-set! cx %package-buffer "packages" (padded on))
+  (ui-model-set! cx %package-buffer "packages-off" (padded off)))
 
 (define-component "package-list"
   (lambda (state)
@@ -422,8 +461,8 @@
     (define on (filter (lambda (r) (equal? (%package-row-state r) "on")) quiet))
     (define off (filter (lambda (r) (not (equal? (%package-row-state r) "on"))) quiet))
     (define (open? name) (not (member name closed)))
-    (column
-     (list 'gap 0)
+    (framed
+     (list 'border 'none 'padding 1)
      (row (list 'gap 2)
           (text "Packages" 'face 'ui-heading)
           (text (string-append (number->string (length rows)) " installed · "
@@ -519,7 +558,7 @@
     (define rows (%package-status))
     (ui-open! cx "package-list" %package-buffer)
     (ui-set-state! cx %package-buffer (hash 'rows rows 'closed (list) 'updates (list)))
-    (%package-fill! cx rows (list))
+    (%package-fill! cx rows (list) (list))
     (display-buffer cx %package-buffer)
     ;; Whether newer commits are there is asked of the remotes beside the editor, never in it.
     (unless (%package-safe?)
@@ -560,13 +599,12 @@
       (with-handler
        (lambda (failure) #f)
        (begin
-         (ui-model-set! cx %package-buffer "packages-updates"
-                        (map (lambda (pair)
-                               (define words (cdr pair))
-                               (%package-update-row (car pair) (car words)
-                                                    (string-join (list-tail words 2) " ")))
-                             pairs))
-         (%package-fill! cx rows (map cdr pairs))
+         (%package-fill! cx rows (map cdr pairs)
+                         (map (lambda (pair)
+                                (define words (cdr pair))
+                                (%package-update-row (car pair) (car words)
+                                                     (string-join (list-tail words 2) " ")))
+                              pairs))
          (ui-update! cx %package-buffer
                      (lambda (state) (hash-insert state 'updates (map cdr pairs)))))))))
 
@@ -578,6 +616,3 @@
 
 (define (loaded-packages)
   (%packages-loaded))
-
-(define-key-row! %package-buffer
-  (list (list "TAB" "next control") (list "RET" "press") (list "M-x package-install" "install a package")))

@@ -428,6 +428,8 @@
 ;; The buffer Markdown is read formatted in, and the number of the one it was last
 ;; made from.
 (define %markdown-preview "*markdown preview*")
+(define-major-mode "markdown-preview-mode" "Preview"
+  "Read Markdown formatted." (list %markdown-preview))
 (display-rule! "markdown-preview" (list "name" %markdown-preview)
                (list "split-right" "split-below" "popup-bottom") #f #f)
 (define %previewed #f)

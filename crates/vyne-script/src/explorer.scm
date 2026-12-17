@@ -840,6 +840,8 @@
         (list "d" "delete…") (list "/" "filter") (list "." "root here") (list "q" "leave")))
 
 ;; A picture opened in a window: its zoom keys are the core's (the picture's surface takes them).
+(define-major-mode "image-mode" "Image"
+  "Show this buffer as a picture." (list "*.png" "*.jpg" "*.jpeg" "*.gif" "*.webp" "*.bmp"))
 (define-key-row!
   (lambda (cx)
     (define name (string-downcase (buffer-name cx)))

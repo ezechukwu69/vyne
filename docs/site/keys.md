@@ -1963,8 +1963,10 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 |---|---|---|
 | `process-monitor` |  | Show every process Vyne has started, and what each uses, with a short history of the totals. Figures are read only while the view is shown. |
 | `process-monitor-close` |  | Close the process monitor, which stops it reading figures. |
+| `process-monitor-details` |  | Say what the process of the row the cursor is on in the process monitor is, what started it and what it uses, and what stopping it would take away from the interface. |
 | `process-monitor-force` |  | Ask whether to force the process the process monitor asked to end, which did not end. |
 | `process-monitor-forced` |  | Force the process that did not end when asked, if the answer was yes. |
+| `process-monitor-read` |  | Read the figures of the process monitor now, without waiting for its next turn. |
 | `process-monitor-stop` |  | Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never. |
 | `process-monitor-stopped` |  | Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it. |
 | `rex-session-chosen` |  | Ask what to do with the Rex session chosen. |

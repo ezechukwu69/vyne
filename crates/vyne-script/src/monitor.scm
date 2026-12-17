@@ -5,6 +5,8 @@
 ;; of ui-every!. See docs/features/process-monitor.md.
 
 (define %monitor-surface "*processes*")
+(define-major-mode "process-monitor-mode" "Processes"
+  "Show this buffer as the process monitor." (list %monitor-surface))
 (define %monitor-seconds 2)
 ;; How many readings the history keeps.
 (define %monitor-history 60)
@@ -34,18 +36,34 @@
       history
       (append (map (lambda (n) (or before (car history))) (range 0 missing)) history)))
 
-(define (%monitor-chart label caption face history top before)
+;; low is the reading at the foot of the chart; a chart with an area is shaded down to it.
+(define (%monitor-chart label caption face history top low before area?)
   (define points (%monitor-points (%monitor-filled history before)))
   ;; An area and a line need two points; before any reading there are none.
   (define shown (if (null? history) (list 0 0 1 0) points))
   ;; Headroom above the highest reading, so a level line is not drawn at the very top.
-  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) (+ top (quotient top 4))) 'label label 'rows 6)
+  (define high (+ top (quotient (- top low) 4)))
+  (canvas (list 'bounds (list 0 low (- %monitor-history 1) high) 'label label 'rows 6)
           (canvas-axes 'ui-border 0 2)
-          (apply canvas-area face 0 shown)
+          (if area? (apply canvas-area face 0 shown) (apply canvas-line face shown))
           (apply canvas-line face shown)
           ;; What it is and its last reading, in its top corner, as btop has it. Text
           ;; stands above its point, so it goes a row (a sixth of the height) down.
-          (canvas-text 'ui-text 1 (quotient (* (+ top (quotient top 4)) 5) 6) caption)))
+          (canvas-text 'ui-text 1 (+ low (quotient (* (- high low) 5) 6)) caption)))
+
+;; Where a chart of readings that hardly move starts, so that its line is not drawn flat
+;; against a solid block: a little under the lowest, never under nothing.
+(define (%monitor-floor history top)
+  (define lowest (foldl (lambda (value low) (if (< value low) value low)) top history))
+  (max 0 (- lowest (max 1 (- top lowest) (quotient top 10)))))
+
+;; What the two ends of a chart are, as the design has them: how long ago the first reading
+;; was, and now.
+(define (%monitor-ends)
+  (define minutes (quotient (* %monitor-history %monitor-seconds) 60))
+  (row (text (string-append (number->string minutes) " min ago") 'face 'ui-muted)
+       (%ui-grow)
+       (text "now" 'face 'ui-muted)))
 
 (define (%monitor-last history)
   (if (null? history) 0 (list-ref history (- (length history) 1))))
@@ -61,43 +79,48 @@
                 (figure (string-append (number->string (quotient (list-ref totals 0) 10)) "%") " CPU") dot
                 (figure (string-append (number->string (quotient (list-ref totals 1) 1024)) " MiB") " memory")
                 (list (list (string-append " · read every " (number->string %monitor-seconds) " s")
-                            "ui-muted")))))
+                            "ui-muted")
+                      (list "  GPU n/a: per-process GPU needs root on macOS" "ui-muted")))))
 
 (define-component "process-monitor"
   (lambda (state)
     (define cpu (hash-ref state 'cpu))
     (define mem (hash-ref state 'mem))
+    ;; Its parts are the box's own, with a row between them: a column in the box would be as
+    ;; wide as what it holds, and the box is to take the width.
     (framed
      (list 'border 'none 'padding 1)
-     (column
-      (list 'gap 1)
-      (%monitor-head (hash-ref state 'totals))
-      (row (list 'gap 2)
-           (framed (list 'border 'rounded)
-                   (%monitor-chart "CPU use of what Vyne started, over the last readings"
-                                   (string-append "CPU " (number->string (%monitor-last cpu)) "%")
-                                   'ui-button cpu (%monitor-peak cpu 100) 0))
-           (framed (list 'border 'rounded)
-                   (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
-                                   (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
-                                   'keyword mem (%monitor-peak mem 64) #f)))
-      (row (list 'gap 3)
-           (ui-field "Filter" (hash-ref state 'filter) 'width 24)
-           (text "RET stops a process, asking first · S sorts" 'face 'ui-muted))
-      (framed (list 'border 'rounded 'padding 1)
-              (ui-table "procs"
-                        (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
-                        'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop"))
-      (if (equal? (hash-ref state 'note) "")
-          (spacer 0)
-          (text (hash-ref state 'note) 'face 'ui-error 'wrap #t))
-      (if (equal? (hash-ref state 'asked) "")
-          (spacer 0)
-          (ui-button "Force it to end: it did not end when asked" 'on-activate "process-monitor-force"))
-      (text (string-append "Stopping a language server or a script's process takes away what it gives, "
-                           "such as completion or diagnostics; you are told first. "
-                           (hash-ref state 'gpu))
-            'face 'ui-muted 'wrap #t))))
+     (%monitor-head (hash-ref state 'totals))
+     (spacer 1)
+     (row (list 'gap 2)
+          (framed (list 'border 'rounded 'grow #t)
+                  (%monitor-chart "CPU use of what Vyne started, over the last readings"
+                                  (string-append "CPU " (number->string (%monitor-last cpu)) "%")
+                                  'ui-button cpu (%monitor-peak cpu 100) 0 0 #t)
+                  (%monitor-ends))
+          (framed (list 'border 'rounded 'grow #t)
+                  (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
+                                  (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
+                                  'keyword mem (%monitor-peak mem 64)
+                                  (%monitor-floor mem (%monitor-peak mem 64)) #f #f)
+                  (%monitor-ends)))
+     (spacer 1)
+     (ui-field "Filter" (hash-ref state 'filter) 'width 24)
+     (spacer 1)
+     (framed (list 'border 'rounded 'padding 1)
+             (ui-table "procs"
+                       (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
+                       'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-details"))
+     (spacer 1)
+     (if (equal? (hash-ref state 'note) "")
+         (spacer 0)
+         (text (hash-ref state 'note) 'face 'ui-error 'wrap #t))
+     (if (equal? (hash-ref state 'asked) "")
+         (spacer 0)
+         (ui-button "Force it to end: it did not end when asked" 'on-activate "process-monitor-force"))
+     (text (string-append "Stopping a language server or a script's process takes away what it gives, "
+                          "such as completion or diagnostics; you are told first.")
+           'face 'ui-muted 'wrap #t)))
   (lambda (state event)
     (define name (ui-event-name event))
     (cond
@@ -166,14 +189,41 @@
 (define (%monitor-say cx failure)
   (message! cx (to-string failure)))
 
-;; RET on a row: says what stopping it will affect and asks, naming the process.
+;; The number of the process of the row the command is for: the row it was given, or the one the
+;; cursor is on, or "" if there is none.
+(define (%monitor-pid cx)
+  (define data (command-data cx))
+  (if (and (pair? data) (pair? (cdr data)))
+      (list-ref data 1)
+      (with-handler (lambda (failure) "") (ui-model-cursor cx %monitor-surface "procs"))))
+
+;; RET on a row: what the process is, and what stopping it would take away.
+(define-command "process-monitor-details" "processes"
+  "Say what the process of the row the cursor is on in the process monitor is, what started it and what it uses, and what stopping it would take away from the interface."
+  "M-x p r o c e s s - m o n i t o r - d e t a i l s RET"
+  (lambda (cx)
+    (define pid (%monitor-pid cx))
+    (define found
+      (with-handler (lambda (failure) (list))
+                    (filter (lambda (cells) (equal? (list-ref cells 0) pid)) (process-sample))))
+    (cond
+      [(equal? pid "") #f]
+      [(null? found) (message! cx "There is no process here")]
+      [else
+       (define cells (car found))
+       (define affects (with-handler (lambda (failure) "") (process-stop-warning (string->number pid))))
+       (message! cx (string-append (list-ref cells 1) ", process " pid ": " (list-ref cells 5)
+                                   ", started by " (list-ref cells 6) ", " (list-ref cells 2)
+                                   "% CPU, " (list-ref cells 3) " MiB"
+                                   (if (equal? affects "") "" (string-append ". Stopping it: " affects))))])))
+
+;; k on a row: says what stopping it will affect and asks, naming the process.
 (define-command "process-monitor-stop" "processes"
   "Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never."
   "M-x p r o c e s s - m o n i t o r - s t o p RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (when (and (pair? data) (pair? (cdr data)))
-      (define pid (list-ref data 1))
+    (define pid (%monitor-pid cx))
+    (unless (equal? pid "")
       (with-handler
        (lambda (failure) (%monitor-say cx failure))
        (let ([affects (process-stop-warning (string->number pid))])
@@ -182,6 +232,13 @@
                   (list (list "Yes, ask it to end"
                               (if (equal? affects "") "nothing the interface needs is lost" affects))
                         (list "No" "leave it running"))))))))
+
+(define-command "process-monitor-read" "processes"
+  "Read the figures of the process monitor now, without waiting for its next turn."
+  "M-x p r o c e s s - m o n i t o r - r e a d RET"
+  (lambda (cx)
+    (when (ui-state %monitor-surface)
+      (ui-update! cx %monitor-surface (lambda (state) (%monitor-refresh cx state))))))
 
 (define-command "process-monitor-stopped" "processes"
   "Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it."
@@ -224,5 +281,9 @@
          (ui-update! cx %monitor-surface
                      (lambda (state) (hash-insert (hash-insert state 'asked "") 'note ""))))))))
 
+(bind-key-in "process-monitor-mode" "k" "process-monitor-stop")
+(bind-key-in "process-monitor-mode" "K" "process-monitor-force")
+(bind-key-in "process-monitor-mode" "g" "process-monitor-read")
 (define-key-row! %monitor-surface
-  (list (list "RET" "stop…") (list "S" "sort") (list "TAB" "next control")))
+  (list (list "RET" "details") (list "k" "stop…") (list "K" "force (after asking)")
+        (list "s" "sort") (list "g" "read now")))
