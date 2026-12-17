@@ -301,106 +301,30 @@ ALTER TABLE agent_runs ADD COLUMN paused_ms INTEGER;
 ALTER TABLE deliverables ADD COLUMN held_ms INTEGER;
 ",
     // Cards have no stage (M58): every goal gets a master. The column and the index that held
-    // it go; `goals_for_orphans` then runs once, in this migration's transaction, and makes
-    // a goal of each card that was of none.
+    // it go, and so does every card of no goal, at the owner's word (2026-12-17): its events
+    // stay in the log, knowledge and import candidates keep their rows without the link, and
+    // the rows that only belong to the card go with it.
     "
+CREATE TEMP TABLE loose AS SELECT id FROM cards WHERE deliverable IS NULL;
+UPDATE messages SET from_run = NULL WHERE from_run IN
+    (SELECT id FROM agent_runs WHERE node IN (SELECT id FROM loose));
+UPDATE messages SET to_run = NULL WHERE to_run IN
+    (SELECT id FROM agent_runs WHERE node IN (SELECT id FROM loose));
+DELETE FROM agent_runs WHERE node IN (SELECT id FROM loose);
+DELETE FROM card_needs WHERE card IN (SELECT id FROM loose) OR needs IN (SELECT id FROM loose);
+DELETE FROM attachments WHERE card IN (SELECT id FROM loose);
+DELETE FROM assignments WHERE card IN (SELECT id FROM loose);
+DELETE FROM questions WHERE card IN (SELECT id FROM loose);
+DELETE FROM steps WHERE card IN (SELECT id FROM loose);
+UPDATE knowledge SET card = NULL WHERE card IN (SELECT id FROM loose);
+UPDATE import_candidates SET card = NULL WHERE card IN (SELECT id FROM loose);
+DELETE FROM cards WHERE id IN (SELECT id FROM loose);
+DROP TABLE loose;
 DROP INDEX cards_by_project;
 ALTER TABLE cards DROP COLUMN stage;
 CREATE INDEX cards_by_project ON cards(project, status);
 ",
 ];
-
-/// The migration after which [`goals_for_orphans`] runs.
-const GOALS_FOR_ORPHANS: usize = 14;
-
-/// Makes a goal of every card with no deliverable: the card becomes its plan node, and the
-/// goal waits for the user to start its master (the beat starts none, as it restarts only a
-/// master that was lost). A completed card makes a completed goal, for the history; any other
-/// is put back among the drafts, which no rule or agent sees, so that nothing is taken up
-/// before the user says. Nothing is deleted: the card keeps its title, detail, steps and files.
-fn goals_for_orphans(conn: &Connection) -> Result<()> {
-    type Orphan = (i64, String, String, String, String, i64, i64);
-    let orphans: Vec<Orphan> = conn
-        .prepare(
-            "SELECT id, project, status, title, detail, created_ms, updated_ms FROM cards \
-             WHERE deliverable IS NULL ORDER BY id",
-        )?
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut taken: std::collections::HashSet<(String, String)> = conn
-        .prepare(
-            "SELECT project, slug FROM deliverables \
-             UNION SELECT project, deliverable FROM cards WHERE deliverable IS NOT NULL",
-        )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (id, project, status, title, detail, created, updated) in orphans {
-        let base = match board_core::slug_of(&title) {
-            slug if slug.is_empty() => "goal".to_owned(),
-            slug => slug,
-        };
-        let mut slug = base.clone();
-        for n in 2.. {
-            if !taken.contains(&(project.clone(), slug.clone())) {
-                break;
-            }
-            let tail = format!("-{n}");
-            let kept: String = base.chars().take(64 - tail.len()).collect();
-            slug = format!("{}{tail}", kept.trim_end_matches('-'));
-        }
-        taken.insert((project.clone(), slug.clone()));
-        let done = status == "completed";
-        let goal = board_core::Deliverable {
-            slug: slug.clone(),
-            title: match title.trim() {
-                "" => "Untitled".to_owned(),
-                title => title.chars().take(200).collect(),
-            },
-            // The card keeps the whole detail; a goal's description is held to 16 KiB.
-            description: detail
-                .char_indices()
-                .take_while(|(at, c)| at + c.len_utf8() <= 16 * 1024)
-                .map(|(_, c)| c)
-                .collect(),
-            ..board_core::Deliverable::default()
-        };
-        let data = serde_json::to_string(&goal).map_err(|e| Error::Corrupt(e.to_string()))?;
-        conn.execute(
-            "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms, completed_ms) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                project,
-                slug,
-                data,
-                created,
-                updated,
-                done.then_some(updated)
-            ],
-        )?;
-        conn.execute(
-            "UPDATE cards SET deliverable = ?2, kind = 'plan' WHERE id = ?1",
-            params![id, slug],
-        )?;
-        if !done {
-            conn.execute(
-                "UPDATE cards SET status = 'draft', node_status = 'open', assignee = NULL, \
-                 claim_session = NULL, claim_until = NULL WHERE id = ?1",
-                [id],
-            )?;
-        }
-    }
-    Ok(())
-}
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,9 +412,6 @@ impl Store {
         for (number, sql) in MIGRATIONS.iter().enumerate().skip(found) {
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
-            if number == GOALS_FOR_ORPHANS {
-                goals_for_orphans(&tx)?;
-            }
             tx.pragma_update(
                 None,
                 "user_version",
@@ -1865,10 +1786,16 @@ mod tests {
              VALUES ('/p', 'build', 'queued', 'T', 'd', 0, 1, 1);",
         )
         .unwrap();
-        conn.pragma_update(None, "user_version", 4).unwrap();
-        let store = Store::migrated(conn).unwrap();
-        let card = store.read().card(CardId(1)).unwrap().unwrap();
-        assert_eq!(card.deliverable.as_deref(), Some("t"));
+        // Up to the migration before cards of no goal are dropped (M58).
+        for sql in &MIGRATIONS[4..14] {
+            conn.execute_batch(sql).unwrap();
+        }
+        let deliverable: Option<String> = conn
+            .query_row("SELECT deliverable FROM cards WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(deliverable, None);
         assert_eq!(MIGRATIONS.len(), 15);
     }
 
@@ -1893,89 +1820,78 @@ mod tests {
             )
             .unwrap();
         }
-        conn.pragma_update(None, "user_version", 12).unwrap();
-        let store = Store::migrated(conn).unwrap();
-        let nodes: Vec<&str> = store
-            .read()
-            .cards(None)
+        // Up to the migration before cards of no goal are dropped (M58).
+        for sql in &MIGRATIONS[12..14] {
+            conn.execute_batch(sql).unwrap();
+        }
+        let nodes: Vec<String> = conn
+            .prepare("SELECT node_status FROM cards ORDER BY id")
             .unwrap()
-            .iter()
-            .map(|card| card.node.as_str())
-            .collect();
-        assert_eq!(nodes, ["open", "open", "open", "open", "done", "open"]);
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            nodes,
+            ["open", "open", "running", "blocked", "done", "failed"]
+        );
     }
 
     #[test]
-    fn removing_stage_makes_a_goal_of_every_card_that_had_none_and_starts_no_master() {
+    fn removing_stage_drops_the_cards_of_no_goal_and_keeps_their_events() {
         let conn = Connection::open_in_memory().unwrap();
         for sql in &MIGRATIONS[..14] {
             conn.execute_batch(sql).unwrap();
         }
-        // The owner's store: two completed plans, a build draft and a failed plan.
-        for (stage, status, title) in [
-            ("plan", "completed", "Add a new locale"),
+        // The owner's store: two completed plans, a build draft and a failed plan, of no goal;
+        // and here a card of a goal, which needs one of them.
+        for (stage, status, title, goal) in [
+            ("plan", "completed", "Add a new locale", None),
             (
                 "plan",
                 "completed",
                 "Document how to create a new admin user...",
+                None,
             ),
-            ("build", "draft", "List the environment variables..."),
-            ("plan", "failed", "Overpayement of a loan..."),
-            // The same title again, in the same project, and a title no slug comes from.
-            ("build", "queued", "Add a new locale"),
-            ("build", "claimed", "???"),
+            ("build", "draft", "List the environment variables...", None),
+            ("plan", "failed", "Overpayement of a loan...", None),
+            ("build", "queued", "Schema", Some("auth")),
         ] {
             conn.execute(
                 "INSERT INTO cards (project, stage, status, title, detail, attempt, created_ms, \
-                 updated_ms, node_status) VALUES ('/p', ?1, ?2, ?3, 'the detail', 1, 5, 7, 'open')",
-                [stage, status, title],
+                 updated_ms, node_status, deliverable) \
+                 VALUES ('/p', ?1, ?2, ?3, 'the detail', 1, 5, 7, 'open', ?4)",
+                rusqlite::params![stage, status, title, goal],
             )
             .unwrap();
         }
-        conn.execute(
+        conn.execute_batch(
             "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) \
-             VALUES ('/p', 'add-a-new-locale', '{}', 1, 1)",
-            [],
+                 VALUES ('/p', 'auth', '{}', 1, 1);
+             INSERT INTO card_needs (card, needs) VALUES (5, 1);
+             INSERT INTO events (at_ms, kind, card, data) VALUES (5, 'card.created', 1, '{}');",
         )
         .unwrap();
         conn.pragma_update(None, "user_version", 14).unwrap();
         let mut store = Store::migrated(conn).unwrap();
         let read = store.read();
         let cards = read.cards(None).unwrap();
-        assert_eq!(cards.len(), 6, "no card is lost");
-        let goals: Vec<_> = cards
-            .iter()
-            .map(|c| c.deliverable.clone().unwrap())
-            .collect();
-        assert_eq!(
-            goals,
-            [
-                "add-a-new-locale-2",
-                "document-how-to-create-a-new-admin-user",
-                "list-the-environment-variables",
-                "overpayement-of-a-loan",
-                "add-a-new-locale-3",
-                "goal",
-            ]
-        );
-        for card in &cards {
-            assert_eq!(card.kind, NodeKind::Plan);
-            assert_eq!(card.detail, "the detail");
-            assert!(valid(card.deliverable.as_deref().unwrap()));
-            let done = read
-                .goal_completed(&card.project, card.deliverable.as_deref().unwrap())
-                .unwrap();
-            let finished = card.status == Status::Completed;
-            assert_eq!(done.is_some(), finished, "{}", card.title);
-            if !finished {
-                assert_eq!((card.status, card.node), (Status::Draft, NodeStatus::Open));
-                assert!(card.assignee.is_none() && card.claim.is_none());
-            }
-        }
-        // A goal for each of the six, and the one that was there already.
-        assert_eq!(read.deliverables(&project()).unwrap().len(), 7);
+        let titles: Vec<&str> = cards.iter().map(|card| card.title.as_str()).collect();
+        assert_eq!(titles, ["Schema"], "only the card of a goal is kept");
+        assert_eq!(cards[0].detail, "the detail");
+        let events: i64 = read
+            .0
+            .query_row("SELECT COUNT(*) FROM events WHERE card = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(events, 1, "a dropped card's events stay in the log");
+        let needs: i64 = read
+            .0
+            .query_row("SELECT COUNT(*) FROM card_needs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(needs, 0);
         assert!(read.runs().unwrap().is_empty(), "no master was started");
-        assert!(read.live_runs().unwrap().is_empty());
         // The column is gone, and a card made now has no stage to give.
         store
             .transaction(|tx| {
@@ -1983,10 +1899,6 @@ mod tests {
                     .map(drop)
             })
             .unwrap();
-    }
-
-    fn valid(slug: &str) -> bool {
-        board_core::valid_slug(slug)
     }
 
     #[test]
