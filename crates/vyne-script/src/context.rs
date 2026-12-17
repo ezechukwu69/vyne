@@ -16,7 +16,7 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
+    FillLayout, Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
     Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome,
     Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId,
     WordMotion, WorkspaceAction, as_stored, breaks_spanned, enclosing_pair, enclosing_tag, find_in,
@@ -590,6 +590,7 @@ impl Context {
     ) -> Result<Option<Vec<usize>>, String> {
         self.with(|run| {
             let filling = Filling {
+                layout: FillLayout::Width,
                 comment: &comment,
                 width: 0,
                 tab: 1,
@@ -608,12 +609,42 @@ impl Context {
         tab: usize,
         comment: String,
     ) -> Result<String, String> {
+        self.reflow(FillLayout::Width, first, last, width, tab, comment)
+    }
+
+    /// Lays lines out by sentences or as one line, and returns what they then hold.
+    pub(crate) fn fill_lines_as(
+        self,
+        first: usize,
+        last: usize,
+        layout: String,
+        tab: usize,
+        comment: String,
+    ) -> Result<String, String> {
+        let layout = match layout.as_str() {
+            "sentences" => FillLayout::Sentences,
+            "joined" => FillLayout::Joined,
+            _ => return Err(format!("{layout:?} is not sentences or joined")),
+        };
+        self.reflow(layout, first, last, 0, tab, comment)
+    }
+
+    fn reflow(
+        self,
+        layout: FillLayout,
+        first: usize,
+        last: usize,
+        width: usize,
+        tab: usize,
+        comment: String,
+    ) -> Result<String, String> {
         self.with(|run| {
             let text = &run.call.snapshot.text;
             if first > last || last >= text.line_count() {
                 return Err(format!("there are no lines {first} to {last}"));
             }
             let filling = Filling {
+                layout,
                 comment: &comment,
                 width,
                 tab,

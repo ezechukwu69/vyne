@@ -4697,7 +4697,7 @@
        (list "z ." "evil-first-to-middle") (list "z -" "evil-first-to-bottom")
        (list "z a" "toggle-fold") (list "z o" "evil-open-fold")
        (list "z c" "evil-close-fold") (list "z R" "unfold-all")
-       (list "z M" "fold-all")
+       (list "z M" "fold-all") (list "z A" "fold-cycle")
        ;; What Neovim maps by default, with the language server and the lists.
        (list "g x" "follow-link") (list "g O" "imenu")
        (list "g r a" "code-actions") (list "g r n" "rename-symbol")

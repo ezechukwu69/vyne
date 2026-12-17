@@ -110,6 +110,7 @@ fn marking_again_in_the_same_place_stops_selecting() {
 fn a_region_needs_a_mark() {
     for keys in ["C-w", "M-w"] {
         let mut s = with("abc");
+        s.eval("(set-setting! 'kill-region-dwim #f)").unwrap();
         s.run(keys);
         assert_eq!(s.heard(), ["The mark is not set, so there is no region"]);
         assert_eq!(s.text(), "abc");
@@ -392,4 +393,37 @@ fn a_script_cannot_ask_for_a_join_there_is_not() {
     s.run("C-t");
     let heard = s.heard();
     assert!(heard[0].contains("not sideways"), "{heard:?}");
+}
+
+#[test]
+fn killing_with_no_region_takes_the_word_before_each_cursor() {
+    let mut s = with("one two\nthree four");
+    s.run("M-f M-f C-w");
+    assert_eq!(s.text(), "one \nthree four");
+    s.run("C-y");
+    assert_eq!(s.text(), "one two\nthree four");
+    // With a region, it is the region that goes.
+    s.run("C-SPC M-b C-w");
+    assert_eq!(s.text(), "one \nthree four");
+}
+
+#[test]
+fn duplicate_lines_go_from_the_region_or_the_buffer_keeping_the_first() {
+    let mut s = with("b\na\nb\n\nc\na\n\nd\n");
+    s.run("M-x d e l e t e - d u p l i c a t e - l i n e s RET");
+    assert_eq!(s.text(), "b\na\n\nc\nd\n");
+    let mut s = with("x\nx\ny\ny\nz\nz\n");
+    s.run("C-n C-SPC C-n C-n C-n M-x d e l e t e - d u p l i c a t e - l i n e s RET");
+    assert_eq!(s.text(), "x\nx\ny\nz\nz\n");
+    s.run("C-/");
+    assert_eq!(s.text(), "x\nx\ny\ny\nz\nz\n");
+}
+
+#[test]
+fn a_paragraph_goes_a_sentence_to_a_line_and_back_to_one_line() {
+    let mut s = with("One two. Three\nfour! Five?\n\nSix.\n");
+    s.run("M-x f i l l - p a r a g r a p h - s e n t e n c e s RET");
+    assert_eq!(s.text(), "One two.\nThree four!\nFive?\n\nSix.\n");
+    s.run("M-x u n f i l l - p a r a g r a p h RET");
+    assert_eq!(s.text(), "One two. Three four! Five?\n\nSix.\n");
 }

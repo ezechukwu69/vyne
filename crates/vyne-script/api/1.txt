@@ -234,6 +234,7 @@ command debug-toggle-console
 command debug-toggle-follow
 command delete-backward-char
 command delete-char
+command delete-duplicate-lines
 command delete-other-windows
 command delete-rectangle
 command delete-window
@@ -564,6 +565,7 @@ command fennel-mode
 command fga-mode
 command fidl-mode
 command fill-paragraph
+command fill-paragraph-sentences
 command find-callees
 command find-callers
 command find-directory
@@ -577,6 +579,7 @@ command flatbuffers-mode
 command flutter-hot-reload
 command flutter-hot-restart
 command fold-all
+command fold-cycle
 command follow-document-link
 command follow-link
 command follow-text-link
@@ -978,6 +981,7 @@ command regex-mode
 command register-arrive
 command register-take-key
 command rego-mode
+command reindent-yanked
 command reload-all-views
 command reload-view
 command remote-connect
@@ -1190,6 +1194,7 @@ command undo-history-taken
 command undo-later
 command undo-outside-edits
 command undo-redo
+command unfill-paragraph
 command unfold-all
 command ungrammar-mode
 command unison-mode
@@ -1659,6 +1664,7 @@ command yank
 command yank-from-kill-ring
 command yank-pop
 command yank-rectangle
+command yank-reindented
 command yara-mode
 command yuck-mode
 command zig-mode
@@ -1987,6 +1993,7 @@ function (evil-local-leader-bind mode keys command)
 function (feed-keys! cx keys)
 function (file-mode! pattern mode)
 function (fill-lines! cx first last width tab comment)
+function (fill-lines-as! cx first last layout tab comment)
 function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
 function (folder-list host folder)
@@ -2940,6 +2947,7 @@ setting insert-final-newline boolean
 setting interface-font-family string
 setting interface-font-size integer
 setting keep-server-running boolean
+setting kill-region-dwim boolean
 setting language-servers boolean
 setting ligatures boolean
 setting line-height integer
@@ -3005,3 +3013,4 @@ setting window-width integer
 setting workspace-label string
 setting workspace-line boolean
 setting wrap boolean
+setting yank-reindent boolean

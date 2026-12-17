@@ -128,6 +128,9 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `capitalize-word` | `M-c` | Capitalize the text from every cursor to the end of the word after it, and move there. |
 | `upcase-region` | `C-x C-u` | Make the region upper case. |
 | `downcase-region` | `C-x C-l` | Make the region lower case. |
+| `fill-paragraph-sentences` |  | Put each sentence of the paragraph at each cursor, or of those of the region, on a line of its own, whatever the width, keeping comment marks, quotation marks and the indentation of lists. A sentence ends in a full stop, ! or ? before a word that does not begin in a small letter, but not after an initial or an abbreviation such as e.g. or Dr. |
+| `unfill-paragraph` |  | Join the lines of the paragraph at each cursor, or of those of the region, into one, keeping comment marks, quotation marks and the indentation of lists. |
+| `delete-duplicate-lines` |  | Remove from the lines of the region, or of the buffer if there is no region, each that an earlier one repeats, keeping the first of each, in order. |
 | `sort-lines` |  | Put the lines of the region in order, by their characters; after C-u, in the opposite order. |
 
 - `C-t` pressed again carries a character further on. At the end of a line it swaps the
@@ -158,9 +161,11 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `kill-line` | `C-k` | Remove the rest of the line, or the line break if only blanks are left before it. With an argument, remove that many lines, or back to the start of a line if it is not positive. |
 | `kill-word` | `M-d` | Remove from each cursor to the end of the word after it, or over as many words as the argument says. |
 | `backward-kill-word` | `M-DEL` | Remove from each cursor back to the start of the word before it, or over as many words as the argument says. |
-| `kill-region` | `C-w` | Remove the region, keeping it to be yanked. |
+| `kill-region` | `C-w` | Remove the region, keeping it to be yanked. With no region, remove the word before each cursor, unless the setting kill-region-dwim is false. |
 | `kill-ring-save` | `M-w` | Keep a copy of the region to be yanked. |
-| `yank` | `C-y` | Insert the latest kill at every cursor, replacing selections, and mark where it begins. |
+| `yank` | `C-y` | Insert the latest kill at every cursor, replacing selections, and mark where it begins. With the setting yank-reindent true, the lines are reindented to fit the code around them. |
+| `yank-reindented` |  | Insert the latest kill as yank does, and then give its lines the indentation that the syntax gives them there, so that it fits the code around it. The first line is left as it is if text comes before it on its line. |
+| `reindent-yanked` |  | Give the lines of what was just yanked, from the mark to the cursor, the indentation the syntax gives them. Yank-reindented runs it after the yank. |
 | `yank-from-kill-ring` |  | Choose among the kills, the latest first, and insert the one chosen at every cursor. |
 | `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does. |
 
@@ -259,6 +264,7 @@ are.
 |---|---|---|
 | `contract-selection` | `C-M-=` | Take back the last expand-selection. |
 | `expand-selection` | `C-=` | Grow every selection to the part of the syntax around it. In a buffer without syntax the language server is asked what is around the cursor, and the primary selection grows. |
+| `fold-cycle` | `C-c @ C-M-c`, `z A` | Go through three states, one after another: every outermost part of the syntax folded away, then those inside them, one level down, folded so that the outer ones show, then everything shown. From any other state, fold every outermost part. |
 | `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file. |
 | `grammar-installed` |  | Say that a grammar has been installed: what the task that installs one runs. |
 | `imenu` | `M-g i`, `SPC c s`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |

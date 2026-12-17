@@ -33,10 +33,23 @@ of it if the cursor is before the mark, and to the end otherwise. Deleting with 
 With an [argument](keys.md#arguments), `C-u 3 C-k` kills three lines, `C-u 0 C-k` back to
 the start of the line, and `M-3 M-d` three words.
 
+## Killing with no region
+
+`C-w` with nothing selected removes the word before the cursor, as `M-DEL` does, at every
+cursor (Emacs 31's `kill-region-dwim`). `(set-setting! 'kill-region-dwim #f)` brings back the
+message that the mark is not set. Evil's keys are not changed: `C-w` there is the window
+prefix, or deletes a word in Insert state as it did.
+
 ## Yanking
 
 `C-y` inserts the latest kill. Straight afterwards, `M-y` replaces it with the one before,
 and again to go further back.
+
+`M-x yank-reindented` inserts it and then gives its lines the indentation the syntax gives
+them where they landed, as Neovim's `:iput` does: code killed from deep inside one function
+fits another. A first line with text before it on its line is left as it is. With
+`(set-setting! 'yank-reindent #t)` every `C-y` does this; it needs a buffer whose grammar has
+indentation rules, and says so otherwise.
 
 ## Rectangles
 

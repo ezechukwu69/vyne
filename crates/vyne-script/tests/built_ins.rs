@@ -284,6 +284,10 @@ fn run_example(command: &Command) {
             "Filter",
             "Nothing to paste",
             "The kill ring is empty",
+            // Filling, removing repeats and reindenting, run in an empty buffer.
+            "No text to fill here",
+            "Removed ",
+            "Nothing was yanked to reindent",
             // The examples run where none may have been set.
             "No bookmarks",
             // The Jujutsu commands, run in a buffer that is not its status, or with nothing chosen.

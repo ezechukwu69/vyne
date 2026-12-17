@@ -1066,6 +1066,9 @@ helpers! {
     Context::fill_lines => "fill-lines!", "editing", "cx first last width tab comment",
         "Break each paragraph of the lines from first to last anew, so that none goes past so many columns, and return what the lines then hold. Comment marks, as paragraph-lines is told of them, quotation marks and the indentation of lists are kept. tab is how many columns a tab takes.",
         "(fill-lines! cx 0 0 80 8 \"//\")";
+    Context::fill_lines_as => "fill-lines-as!", "editing", "cx first last layout tab comment",
+        "Break each paragraph of the lines from first to last anew as fill-lines! does, but by layout: \"sentences\" for a line to each sentence, or \"joined\" for one line to the paragraph. Return what the lines then hold.",
+        "(fill-lines-as! cx 0 0 \"sentences\" 8 \"//\")";
     Context::join_undo => "join-undo!", "editing", "cx on",
         "With on true, have the changes of this command and of those after it in this buffer undone as one step, until a command calls this with #f, whose changes are the last of the step.",
         "(join-undo! cx #t)";
