@@ -154,10 +154,10 @@ fn server_in(repository: &Directory, file: &str) -> Server {
 fn call(s: &mut Server, code: &str) -> String {
     s.command(
         "probe-call",
-        "C-c t",
+        "C-c y",
         &format!("(message! cx (to-string (with-handler (lambda (e) (to-string e)) (begin {code} \"ok\"))))"),
     );
-    s.run("C-c t");
+    s.run("C-c y");
     s.heard().pop().unwrap_or_default()
 }
 
@@ -5989,8 +5989,8 @@ fn nothing_is_pushed_while_the_hooks_of_a_repository_elsewhere_cannot_be_listed(
     let (_remote, _me, mut s, marker) = pushing("vc-push-unreached", "checked", 0);
     // No connection was opened to it, and none is for this.
     let push = "(vc-run! cx \"/ssh:nowhere.invalid:/work/\" \"push\" (list) \"\" \"\" \"\")";
-    s.command("probe-push", "C-c t", push);
-    s.run("C-c t");
+    s.command("probe-push", "C-c y", push);
+    s.run("C-c y");
     let said = s.heard().join("\n");
     assert!(said.contains("Not pushed: cannot tell"), "{said}");
     assert!(question(&s).is_none() && !started(&s) && !marker.exists());
@@ -6079,4 +6079,31 @@ fn the_unintegrated_diff_shows_what_the_branch_has_that_main_lacks() {
     s.run("g");
     s.run("d i");
     assert!(s.heard().iter().any(|said| said.contains("itself")), "{:?}", s.heard());
+}
+
+#[test]
+fn the_same_file_is_opened_in_a_sibling_worktree_at_the_same_line() {
+    let r = repository("vc-match", &[("a.txt", b"one\ntwo\nthree\n")]);
+    identity(&r);
+    let place = Directory::with("vc-match-place", &[]);
+    let other = place.0.join("other").display().to_string();
+    git(&r, &["worktree", "add", "-q", &other, "-b", "other"]);
+    let mut s = Server::new();
+    visit(&mut s, &format!("{}/a.txt", r.0.display()), "one\ntwo\nthree\n");
+    s.run("C-n C-n C-x p m");
+    // Only the worktree is offered, not the one the file is in.
+    let offered = found(&mut s);
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert!(offered[0].contains("other") && offered[0].contains("worktree, other"), "{offered:?}");
+    s.asked.clear();
+    s.run("RET");
+    let path = format!("{other}/a.txt");
+    let request = read_asked(&s.asked).expect("the file is asked for");
+    s.send(loaded(request, &path, "one\ntwo\nthree\n", None));
+    s.settle();
+    let state = s.editor.session(A).unwrap();
+    let shown = s.editor.buffer(state.window().buffer).unwrap();
+    assert!(shown.path().is_some_and(|shown| shown.ends_with("other/a.txt")), "{:?}", shown.path());
+    // The line of the cursor was the third.
+    assert_eq!(s.selection(), [(8, 8)]);
 }

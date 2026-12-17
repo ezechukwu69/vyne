@@ -4492,9 +4492,9 @@ terminal.
       components
 - [ ] Window layouts: rotate, flip and transpose the windows of a frame, and swap two
       windows, keeping each window's buffer (from Emacs 31) (S)
-- [ ] Repeat maps: after a command in one, its next keys work alone, such as `o` after
+- [x] Repeat maps: after a command in one, its next keys work alone, such as `o` after
       `C-x o`, for moving between and resizing windows and undo; maps defined in Scheme
-      (from `repeat-mode`) (S–M)
+      (from `repeat-mode`) (S–M) (done 2026-12-17, see [Repeat maps](docs/site/repeat-maps.md); the hint is the echo area's, shown with the keys the map takes)
 - [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
 - [x] Editable reference lists: edit the language server's references in their list and
@@ -4513,13 +4513,15 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
       `electric-indent-actions`) (S)
 - [x] Delete duplicate lines in the region or buffer (Neovim `:uniq`) (XS)
 - [x] `C-w` with no region kills the word before the cursor (Emacs `kill-region-dwim`) (XS)
-- [ ] `other-window-backward` on `C-x O` (Emacs 31) (XS)
+- [x] `other-window-backward` on `C-x O` (Emacs 31) (XS) (done 2026-12-17, see [Windows](docs/site/windows.md); Evil has `C-w W`)
 - [ ] Split and merge tabs: move a window into a new tab, merge two tabs (Emacs 31
       `split-tab`, `merge-tabs`) (S)
-- [ ] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
-      are pressed (Emacs `view-lossage`) (XS)
-- [ ] The same file in a sibling worktree or project (Emacs 31
-      `project-find-matching-buffer`) (S)
+- [x] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
+      are pressed (Emacs `view-lossage`) (XS) (done 2026-12-17, see
+      [Recent keys](docs/site/recent-keys.md); `C-h l`)
+- [x] The same file in a sibling worktree or project (Emacs 31
+      `project-find-matching-buffer`) (S) (done 2026-12-17, see
+      [The same file elsewhere](docs/site/projects.md#the-same-file-elsewhere); `C-x p m`)
 - [x] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
       `virtual_lines`, Flymake `fancy`) (M) (done 2026-12-17, see
       [Diagnostics](docs/site/language-servers.md#diagnostics); wide characters and wrapped

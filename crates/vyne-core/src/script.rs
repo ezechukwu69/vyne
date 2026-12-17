@@ -169,6 +169,9 @@ pub struct BufferState {
     pub running: bool,
 }
 
+/// How many keys `KeyLog::lossage` keeps.
+pub const LOSSAGE: usize = 300;
+
 /// The keys a session has typed, for a script that is to type them again.
 #[derive(Clone, Debug, Default)]
 pub struct KeyLog {
@@ -176,8 +179,33 @@ pub struct KeyLog {
     pub count: u64,
     /// The latest of them, the last last.
     pub recent: VecDeque<Key>,
+    /// The keys of the latest commands they ran, as written, each with its command, the
+    /// last last: no more than `LOSSAGE` keys in all, and none typed into a secret.
+    pub lossage: VecDeque<(String, String)>,
+    /// How many have been noted in all, those dropped too.
+    pub noted: u64,
     /// Whether the key being taken is one a script fed.
     pub replaying: bool,
+}
+
+impl KeyLog {
+    /// A line of the buffer of recent keys.
+    pub fn line((keys, command): &(String, String)) -> String {
+        format!("{keys:<24} {command}")
+    }
+
+    /// Notes the keys that ran a command, and drops the oldest past `LOSSAGE` keys.
+    pub fn note(&mut self, keys: &[Key], command: &str) {
+        let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
+        self.lossage.push_back((keys.join(" "), command.to_owned()));
+        self.noted += 1;
+        let count = |kept: &VecDeque<(String, String)>| {
+            kept.iter().map(|(keys, _)| keys.split(' ').count()).sum::<usize>()
+        };
+        while self.lossage.len() > 1 && count(&self.lossage) > LOSSAGE {
+            self.lossage.pop_front();
+        }
+    }
 }
 
 /// What a command did that the next one may build on.

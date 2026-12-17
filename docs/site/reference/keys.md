@@ -44,6 +44,20 @@ Example:
 (define-kbd-macro! "comment-out" "C-a / / SPC C-n")
 ```
 
+## `define-repeat-map!`
+
+```scheme
+(define-repeat-map! name keys)
+```
+
+Declare a repeat map, which is the keymap named repeat: and its name: after a command bound in it has run, whether by its own keys or by the ones that enter the map, each of keys runs its command alone, until any other key is pressed, which then does what it always does. Each of keys is a list of a key as typed and a command, given as bind-key takes it.  A map of a name already declared gains the keys; take one back with unbind-key-in on "repeat:" and the name. Maps do not work in Evil's states, in prompts and searches, or while the setting repeat-mode is off.
+
+Example:
+
+```scheme
+(define-repeat-map! "scroll" (list (list "n" "next-line") (list "p" "previous-line")))
+```
+
 ## `evil-leader-bind`
 
 ```scheme
@@ -154,6 +168,20 @@ Example:
 
 ```scheme
 (read-key-sequence! cx "describe-key")
+```
+
+## `recent-keys`
+
+```scheme
+(recent-keys cx)
+```
+
+Return the last three hundred keys the user pressed, as the commands they ran: a line each, with the keys as bind-key reads them and the command's name, the latest last. Keys typed into a password prompt are left out, and so are keys fed by feed-keys!.
+
+Example:
+
+```scheme
+(recent-keys cx)
 ```
 
 ## `replaying-keys?`

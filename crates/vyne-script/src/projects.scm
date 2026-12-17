@@ -571,6 +571,57 @@
   (lambda (cx) (%in-project cx %project-vc)))
 (bind-key "C-x p v" "project-vc-dir")
 
+;; The same file in another worktree of the repository, or another known project
+;; (docs/site/projects.md). The roots with the file are offered: worktrees first.
+(define (%matching-roots cx root)
+  (define trees
+    (filter (lambda (tree) (equal? (list-ref tree 2) ""))
+            (with-handler (lambda (failure) (list)) (vc-git-worktree-paths root))))
+  (define named
+    (append
+     (map (lambda (tree)
+            (list (%without-slash (car tree))
+                  (if (equal? (cadr tree) "") "worktree, detached" (string-append "worktree, " (cadr tree)))))
+          trees)
+     (map (lambda (project) (list project (project-name project))) (known-projects))))
+  ;; A root that is in both lists is shown once, as a worktree.
+  (let loop ([rest named] [seen (list root)] [kept (list)])
+    (cond [(null? rest) (reverse kept)]
+          [(member (car (car rest)) seen) (loop (cdr rest) seen kept)]
+          [else (loop (cdr rest) (cons (car (car rest)) seen) (cons (car rest) kept))])))
+
+(define-command "project-find-matching-file" "projects"
+  "Open this buffer's file as it is in another worktree of its repository or another known project, chosen from those that have it: its path from the root, at the same line if the file has it."
+  "C-x p m C-g"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define data (command-data cx))
+    (define path (buffer-path cx))
+    (define root (current-project cx))
+    (cond
+      [chosen
+       (define target (%project-path chosen (car data)))
+       (cond
+         [(%file-there? target)
+          (open-file! cx target)
+          (show-at-line! cx (string->number (cadr data)))]
+         [else (message! cx (string-append target " is not there"))])]
+      [(not (and path root (starts-with? path (string-append root "/"))))
+       (message! cx "This buffer is not a file of a project")]
+      [else
+       (define relative (substring path (+ 1 (string-length root)) (string-length path)))
+       (define line
+         (+ 1 (line-at cx (cadr (list-ref (selections cx) (primary-selection cx))))))
+       (define roots
+         (filter (lambda (entry) (%file-there? (%project-path (car entry) relative)))
+                 (%matching-roots cx root)))
+       (if (null? roots)
+           (message! cx (string-append "No other worktree or project has " relative))
+           (prompt-with-data! cx (string-append "Open " relative " in: ")
+                              "project-find-matching-file" roots
+                              (list relative (number->string line))))])))
+(bind-key "C-x p m" "project-find-matching-file")
+
 (define (%known-candidates known)
   (map (lambda (root) (list root (project-name root) "directory")) known))
 

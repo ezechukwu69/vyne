@@ -263,6 +263,8 @@
 ;; brackets and where a grammar has no rules.
 (define-setting 'auto-pairs "()[]{}\"\"")
 (define-setting 'smart-indent #t)
+;; Whether the keys of a repeat map work alone after a command of the map.
+(define-setting 'repeat-mode #t)
 ;; Whether Vim's keys are used, as Evil provides them, and whether a key nothing is
 ;; bound to types its character.
 (define-setting 'evil #f)

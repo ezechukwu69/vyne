@@ -598,6 +598,8 @@ fn run_example(command: &Command) {
             | "remote-hosts-close" => {
                 Some("Open the remote hosts panel first (M-x remote-hosts-edit)")
             }
+            // The example's buffer is no file of a project.
+            "project-find-matching-file" => Some("This buffer is not a file of a project"),
             // The example is not in a terminal.
             "terminal-previous-prompt" | "terminal-next-prompt" => Some("example is not a terminal"),
             // The Board is off in the default build; its commands say so.

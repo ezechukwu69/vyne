@@ -96,7 +96,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
-| `undo-redo` | `C-M-_`, `C-r` | Redo the change you last undid in this buffer. |
+| `undo-redo` | `C-M-_`, `C-r`, `r` | Redo the change you last undid in this buffer. |
 | `undo-later` | `M-+`, `g +` | Go to the state of the text made after this one, as undo-earlier goes to the one made before. An argument goes on as many states. |
 | `undo-history-previous` | `k`, `p` | Move the cursor to the row before it in the undo history, the state made after. |
 | `undo-history-taken` |  | Take the text to the state chosen, once its buffer is shown again. |
@@ -475,6 +475,7 @@ list that `C-x r l` shows.
 | Command | Keys | What it does |
 |---|---|---|
 | `project-find-file` | `C-x p f`, `SPC SPC`, `SPC p f` | Open a file of the current project, chosen from all that its .gitignore files do not leave out. |
+| `project-find-matching-file` | `C-x p m` | Open this buffer's file as it is in another worktree of its repository or another known project, chosen from those that have it: its path from the root, at the same line if the file has it. |
 | `project-find-dir` | `C-x p d`, `SPC p d` | List a directory chosen from those of the current project. |
 | `project-switch-buffer` | `C-x p b`, `SPC p b` | Show a buffer chosen from those of the current project. |
 | `project-dired` | `C-x p D` | List the root of the current project. |
@@ -947,8 +948,8 @@ list that `C-x r l` shows.
 | Command | Keys | What it does |
 |---|---|---|
 | `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
-| `next-buffer` | `C-x <right>`, `SPC b n`, `] b` | Show the buffer opened after this one, or the first after the last. |
-| `previous-buffer` | `C-x <left>`, `SPC b p`, `[ b` | Show the buffer opened before this one, or the last before the first. |
+| `next-buffer` | `<right>`, `C-x <right>`, `SPC b n`, `] b` | Show the buffer opened after this one, or the first after the last. |
+| `previous-buffer` | `<left>`, `C-x <left>`, `SPC b p`, `[ b` | Show the buffer opened before this one, or the last before the first. |
 | `alternate-buffer` | `C-^` | Show the buffer this window showed before, with a file or not. Run again, it goes back. |
 | `kill-buffer` | `C-x k`, `SPC b d` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
 
@@ -964,8 +965,8 @@ list that `C-x r l` shows.
 | `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1`, `SPC w o` | Close every window but this one. |
 | `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
 | `dock-popup` | `C-w D`, `C-x w d` | Put the popup back where its window was popped up from. One that was always a popup becomes a panel. |
-| `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
-| `enlarge-window-horizontally` | `C-x }` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
+| `enlarge-window` | `C-x ^`, `^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
+| `enlarge-window-horizontally` | `C-x }`, `}` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
 | `maximize-window` |  | Give this window all the room it can have, in height and width. |
 | `maximize-window-horizontally` | `C-w \|` | Make this window as wide as it can be. |
@@ -974,7 +975,8 @@ list that `C-x r l` shows.
 | `minimize-window-horizontally` |  | Make this window as narrow as it can be. |
 | `minimize-window-vertically` |  | Make this window as short as it can be. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
-| `other-window` | `C-w C-w`, `C-w w`, `C-x o`, `SPC w w` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `other-window` | `C-w C-w`, `C-w w`, `C-x o`, `SPC w w`, `o` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `other-window-backward` | `C-x O`, `O` | Move the keyboard to the window before this one, or as many windows back as the argument says. |
 | `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom, or with no popup up, move this window there, beside the whole of the others. |
 | `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge, or with no popup up, move this window there, beside the whole of the others. |
 | `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge, or with no popup up, move this window there, beside the whole of the others. |
@@ -982,7 +984,8 @@ list that `C-x r l` shows.
 | `popup-window` | `C-w u`, `C-x w u` | Make this window a floating popup, or float the popup it is. A panel or window leaves its place until it is docked. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `set-window-width` |  | Give this window a width in columns of text: as the argument says, or ask for it. |
-| `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
+| `shrink-window` | `v` | Make this window a line shorter, or as many lines as the argument says; taller if it is negative. |
+| `shrink-window-horizontally` | `C-x {`, `{` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
 | `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2`, `SPC w s` | Split the window in two, one above the other. |
 | `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3`, `SPC w v` | Split the window in two, side by side. |
 | `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
@@ -1518,11 +1521,13 @@ it is wanted: see [syntax](syntax.md#helixs-languages).
 | `discard-server-changes` | `C-c C-k` | Drop the changes of a language server that were shown to you. |
 | `next-diff` | `M-n`, `n` | Go to the heading of the next changed part of a diff, going round at the end. M-n in the buffer *server changes* and in a .diff file. |
 | `previous-diff` | `M-p`, `p` | Go to the changed part of a diff before the cursor, going round at the start. M-p in the buffer *server changes* and in a .diff file. |
+| `recent-keys-mode` |  | Read the keys pressed lately and the commands they ran. |
 | `toggle-diff-section` | `TAB` | Fold away what is under the heading of a diff at or above the cursor, or show it again: one changed part, or on a file's heading the whole file. TAB in the buffer *server changes*, where a click on a heading does the same. |
 | `toggle-diff-compact` | `C-c C-f` | Make a diff compact, by folding away every changed part under its heading, or if anything is folded show all of it again. C-c C-f in the buffer *server changes*. |
 | `describe-call` | `C-c C-d` | Describe the function whose call is being typed at the cursor. |
 | `markdown-preview` | `C-c C-p` | Show the Markdown of this buffer formatted, in another window, and again each time the buffer is saved. |
 | `markdown-preview-mode` |  | Read Markdown formatted. |
+| `view-recent-keys` | `C-h l` | Show the last three hundred keys pressed and the commands they ran, as they are pressed. Keys typed into a password prompt are left out. |
 
 ## Text size
 

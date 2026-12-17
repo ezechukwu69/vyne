@@ -88,6 +88,8 @@ mod popups;
 mod processes;
 mod projects;
 mod questions;
+mod recent;
+mod repeat;
 mod revert;
 mod rewrite;
 mod signature;
@@ -1437,6 +1439,8 @@ pub struct Session {
     reading: Option<(String, bool)>,
     /// The command the next key runs if it is this one.
     offered: Option<(Key, String)>,
+    /// The repeat map whose keys the next key may be one of.
+    repeating: Option<String>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The last thing it was told because it attached, which what its client does
@@ -2022,6 +2026,8 @@ pub struct Editor {
     /// The keymaps by name, which apply only where their names say.
     /// Shared with the scripts that are told of them, and copied only to change.
     keymaps: Arc<BTreeMap<String, Keymap>>,
+    /// What the buffer of recent keys holds.
+    recent_shown: Option<recent::Shown>,
     hints: Hints,
     modes: Modes,
     rules: display::Rules,
@@ -2117,6 +2123,7 @@ impl Editor {
             registry: Registry::default(),
             keymap: Keymap::default(),
             keymaps: Arc::default(),
+            recent_shown: None,
             hints: Hints::default(),
             modes: Modes::default(),
             rules: display::Rules::default(),
@@ -2400,6 +2407,7 @@ impl Editor {
         self.settle_syntax(&mut effects);
         self.settle_git(&mut effects);
         self.settle_documents(&mut effects);
+        self.settle_recent_keys(&mut effects);
         self.hold_writes(&mut effects);
         self.follow_decorations(&effects);
         self.follow_breakpoints(&effects);
@@ -5016,6 +5024,7 @@ impl Editor {
                 menu: None,
                 reading: None,
                 offered: None,
+                repeating: None,
                 echo: None,
                 greeting: None,
                 prompt: None,
@@ -5977,6 +5986,8 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        // Every key ends a repeat map, unless it is one of its own.
+        let repeating = state.repeating.take();
         // C-g always gets out of a sequence, and puts a signature away, with what
         // completion is still looking for. Candidates on show have the key bound.
         if key == quit_key() {
@@ -6030,6 +6041,17 @@ impl Editor {
             && state.search.is_none()
             && self.surface_key(session, key, effects)
         {
+            return;
+        }
+        if let Some(map) = repeating
+            && let Some(command) = self.repeat_key(session, &map, key)
+        {
+            if let Some(state) = self.sessions.get_mut(&session) {
+                state.invoked = Some(key);
+            }
+            self.note_keys(session, &[key], &command);
+            self.run(session, &command, Asked::Nothing, effects);
+            self.repeat_enter(session, &command);
             return;
         }
         let Some(state) = self.sessions.get_mut(&session) else {
@@ -6104,7 +6126,9 @@ impl Editor {
                     self.tell_key(session, &reader, &keys, &command, effects);
                     return;
                 }
+                self.note_keys(session, &keys, &command);
                 self.run(session, &command, Asked::Nothing, effects);
+                self.repeat_enter(session, &command);
             }
             Lookup::Unbound => {
                 let keys = std::mem::take(&mut state.pending);
@@ -6113,6 +6137,10 @@ impl Editor {
                     let command = typed.map_or("", |_| SELF_INSERT);
                     self.tell_key(session, &reader, &keys, command, effects);
                     return;
+                }
+                let typed = key.typed().is_some() && keys.len() == 1 && typing;
+                if !state.keys.replaying && !state.prompt.as_ref().is_some_and(|p| p.is_secret()) {
+                    state.keys.note(&keys, if typed { SELF_INSERT } else { "undefined" });
                 }
                 match key.typed() {
                     Some(c) if keys.len() == 1 && typing => {

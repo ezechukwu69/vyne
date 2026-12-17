@@ -156,6 +156,7 @@ This changes every window of the server.
 | `margin-width` | `2` | Columns of [the margin](themes.md#the-margin) where signs are shown |
 | `title-bar` | `#t` | Whether [the window](gui.md#how-the-window-looks) has a title bar and its buttons |
 | `scrollbar` | `#f` | Whether a window [marks which lines it shows](gui.md#scrollbars-dividers-and-prompts) |
+| `repeat-mode` | `#t` | Whether [repeat maps](repeat-maps.md) work: the keys of a map alone after one of its commands |
 | `tab-line` | `#t` | Whether each window has a [line of tabs](tabs.md) |
 | `status-line` | `#t` | Whether each window has its [status line](status-line.md) |
 | `status-line-style` | `'nano` | How [the status line looks](status-line.md#the-classic-style-and-where-the-line-stands): `'nano` or `'classic` |

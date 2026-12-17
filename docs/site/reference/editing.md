@@ -44,6 +44,20 @@ Example:
 (fill-lines! cx 0 0 80 8 "//")
 ```
 
+## `fill-lines-as!`
+
+```scheme
+(fill-lines-as! cx first last layout tab comment)
+```
+
+Break each paragraph of the lines from first to last anew as fill-lines! does, but by layout: "sentences" for a line to each sentence, or "joined" for one line to the paragraph. Return what the lines then hold.
+
+Example:
+
+```scheme
+(fill-lines-as! cx 0 0 "sentences" 8 "//")
+```
+
 ## `join-undo!`
 
 ```scheme

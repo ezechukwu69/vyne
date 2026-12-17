@@ -374,7 +374,7 @@ pub fn said(s: &mut Server, wanted: &str) {
 }
 
 /// The request to read a file among what the editor asks, if it is there.
-fn read_asked(effects: &[Effect]) -> Option<RequestId> {
+pub fn read_asked(effects: &[Effect]) -> Option<RequestId> {
     effects.iter().find_map(|effect| match effect {
         Effect::ReadFile { request, .. } => Some(*request),
         _ => None,

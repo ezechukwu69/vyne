@@ -1057,6 +1057,9 @@ helpers! {
     Context::keys_since => "keys-since", "keys", "cx count",
         "Return the keys the user typed after the first so many, written as bind-key reads them, or #f if so many are no longer kept. A session keeps about its last two thousand.",
         "(keys-since cx (key-count cx))";
+    Context::recent_keys => "recent-keys", "keys", "cx",
+        "Return the last three hundred keys the user pressed, as the commands they ran: a line each, with the keys as bind-key reads them and the command's name, the latest last. Keys typed into a password prompt are left out, and so are keys fed by feed-keys!.",
+        "(recent-keys cx)";
     Context::replaying_keys => "replaying-keys?", "keys", "cx",
         "Return whether the key that led to this command was one fed by feed-keys!, not typed.",
         "(replaying-keys? cx)";

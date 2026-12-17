@@ -16,6 +16,7 @@ add it with `C-x p a`.
 | `C-x p s` | `project-shell`: start a terminal in the project's root (waits for the [terminal](#what-waits)) |
 | `C-x p g` | `project-search`: search the project's files as you type (see [project search](project-search.md)) |
 | `C-x p v` | `project-vc-dir`: the project's version control status (waits for [Git](#what-waits)) |
+| `C-x p m` | `project-find-matching-file`: the file you are in, as it is in another worktree or project |
 | `C-x p p` | `project-switch-project`: choose a known project, then what to do in it |
 | `C-x p a` | `project-add`: make a directory a project, and keep it among those known |
 | `M-x project-forget-project` | Take a project out of those known |
@@ -59,6 +60,16 @@ matched: words, prefix, substring, regexp or flex.
 - The best 200 matches are shown, with how many there are.
 - A project is listed afresh each time you ask, and not again while you type.
 - Only what is listed can be chosen. To make a new file, use `C-x C-f`.
+
+## The same file elsewhere
+
+`C-x p m` (`project-find-matching-file`) takes the path of the file you are in from the
+root of its project and lists the other places that have a file at that path: the other
+worktrees of the repository, with their branch, then the other [known
+projects](#known-projects). Choose one and the file opens there, with the cursor on the
+line it was on, or the last line if the file is shorter. A place without the file is not
+listed, and if there are none you are told so. The worktrees are those `git worktree
+list` gives, as the [Git worktree list](vc.md) shows them.
 
 ## Known projects
 
