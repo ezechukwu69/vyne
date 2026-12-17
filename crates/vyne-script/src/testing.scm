@@ -74,7 +74,9 @@
 
 ;;; Helpers of the runners.
 
-(define (%test-quote text) (string-append "'" text "'"))
+;; Text as one word for the shell: in single quotes, each ' as '\''.
+(define (%test-quote text)
+  (string-append "'" (string-replace text "'" "'\\''") "'"))
 
 (define (%test-parent path)
   (string-join (reverse (cdr (reverse (split-many path "/")))) "/"))
@@ -354,11 +356,11 @@
   'markers (list "go.mod")
   'extensions (list ".go")
   'project (lambda (root) "go test -v ./...")
-  'file (lambda (root file) (string-append "go test -v " (%test-go-dir root file)))
+  'file (lambda (root file) (string-append "go test -v " (%test-quote (%test-go-dir root file))))
   'point (lambda (root file cx)
            (define name (%test-find-above cx "^func\\s+(Test\\w*)\\s*\\("))
            (and name (string-append "go test -v -run " (%test-quote (string-append "^" name "$"))
-                                    " " (%test-go-dir root file))))
+                                    " " (%test-quote (%test-go-dir root file)))))
   'failed (lambda (root names)
             (define tops (filter (lambda (name) (not (string-contains? name "/"))) names))
             (and (pair? tops)

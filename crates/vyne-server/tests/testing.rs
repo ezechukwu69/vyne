@@ -25,6 +25,9 @@ const SCHEME: &str = r#"
   (lambda (cx)
     (message! cx (or (%test-cargo-point (project-directory cx) (buffer-path cx) cx) "none"))))
 (bind-key "C-c y p" "show-point")
+(define-command "show-quoted" "user" "Show a quoted name." "M-x s h o w - q u o t e d RET"
+  (lambda (cx) (message! cx (%test-quote "it's a b; touch x"))))
+(bind-key "C-c y u" "show-quoted")
 (define-command "show-parsed" "user" "Show what is parsed." "M-x s h o w - p a r s e d RET"
   (lambda (cx)
     (message! cx (to-string (%test-cargo-parse "test a::b ... ok\ntest c ... ignored\n")))))
@@ -170,4 +173,14 @@ fn the_test_at_the_cursor_is_found_from_the_syntax_and_its_modules() {
     a.run(&"C-n ".repeat(3));
     a.run("C-c y p");
     a.hear("none");
+}
+
+#[test]
+fn names_reach_the_shell_as_one_word_each() {
+    let d = Directory::new();
+    let file = d.file("notes", "");
+    let mut a = client(&d);
+    a.show(&file);
+    a.run("C-c y u");
+    a.hear(r"'it'\''s a b; touch x'");
 }
