@@ -322,6 +322,16 @@ impl Context<'_> {
                     None => vec![card.clone()],
                 };
                 let from = card.node;
+                // Accepting a master's node merges it first; a conflict blocks it (M54).
+                let (action, actor) = match action {
+                    NodeAction::Accept if card.node == NodeStatus::NeedsReview => {
+                        match self.accepting(tx, &card)? {
+                            NodeAction::Accept => (action, actor),
+                            other => (other, Actor::Engine),
+                        }
+                    }
+                    _ => (action, actor),
+                };
                 card.node_go(action, actor, ready(&card, &all), self.now)
                     .map_err(|error| Error::refused(error.to_string()))?;
                 if action == NodeAction::SendBack {

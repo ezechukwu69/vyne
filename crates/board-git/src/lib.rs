@@ -50,7 +50,8 @@ fn ok(dir: &Path, args: &[&str]) -> bool {
     run(dir, args).is_ok()
 }
 
-fn has_branch(repo: &Path, name: &str) -> bool {
+/// Whether the repository has the local branch `name`.
+pub fn has_branch(repo: &Path, name: &str) -> bool {
     ok(
         repo,
         &[
@@ -119,12 +120,8 @@ pub fn ensure_master(repo: &Path, goal: &str) -> Result<PathBuf> {
     if path.join(".git").exists() {
         return Ok(path);
     }
-    let branch = branch_of(goal);
-    let base = if has_branch(repo, &branch) {
-        branch
-    } else {
-        default_branch(repo)?
-    };
+    // At the goal's branch (M54), which holds every node merged so far.
+    let base = ensure_goal(repo, goal)?;
     let target = path.to_string_lossy().into_owned();
     run(repo, &["worktree", "add", "--detach", &target, &base])?;
     hide(repo)?;
@@ -213,6 +210,188 @@ pub fn changes(repo: &Path, name: &str) -> Result<Changes> {
     })
 }
 
+/// A goal's branch (M54): `task/<goal>`.
+pub fn goal_branch(goal: &str) -> String {
+    format!("task/{goal}")
+}
+
+/// A node's branch: `task/<goal>-node-<id>`. (Git cannot hold `task/<goal>/<id>` beside
+/// `task/<goal>`: one ref cannot also be a folder of refs.)
+pub fn node_branch(goal: &str, node: i64) -> String {
+    format!("task/{goal}-node-{node}")
+}
+
+/// A node's worktree: `<project>/.vyne/worktrees/<goal>.nodes/<id>`, beside the master's.
+pub fn node_dir(repo: &Path, goal: &str, node: i64) -> PathBuf {
+    repo.join(".vyne/worktrees")
+        .join(format!("{goal}.nodes"))
+        .join(node.to_string())
+}
+
+/// Makes the goal's branch from the default branch, if it is not there. Returns its name.
+pub fn ensure_goal(repo: &Path, goal: &str) -> Result<String> {
+    slug(goal)?;
+    let branch = goal_branch(goal);
+    if !has_branch(repo, &branch) {
+        let base = default_branch(repo)?;
+        run(repo, &["branch", &branch, &base])?;
+    }
+    Ok(branch)
+}
+
+/// Makes a node's worktree on its own branch, started from the goal's branch as it stands
+/// now (so it holds the work of every node merged before it). A worktree already there is
+/// kept, with whatever it holds. Returns its path.
+pub fn ensure_node(repo: &Path, goal: &str, node: i64) -> Result<PathBuf> {
+    let goal_branch = ensure_goal(repo, goal)?;
+    let path = node_dir(repo, goal, node);
+    if path.join(".git").exists() {
+        return Ok(path);
+    }
+    let branch = node_branch(goal, node);
+    let target = path.to_string_lossy().into_owned();
+    if has_branch(repo, &branch) {
+        run(repo, &["worktree", "add", &target, &branch])?;
+    } else {
+        run(
+            repo,
+            &["worktree", "add", "-b", &branch, &target, &goal_branch],
+        )?;
+    }
+    hide(repo)?;
+    Ok(path)
+}
+
+/// How a merge went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Merged {
+    /// The branch was merged, or held nothing new.
+    Clean,
+    /// It conflicts in these files; nothing was changed.
+    Conflict(Vec<String>),
+}
+
+/// The identity a merge commit is made with, when the repository has none of its own.
+fn identity(dir: &Path) -> Vec<String> {
+    if run(dir, &["config", "user.email"]).is_ok_and(|email| !email.trim().is_empty()) {
+        return Vec::new();
+    }
+    [
+        "-c",
+        "user.name=Vyne Board",
+        "-c",
+        "user.email=board@vyne.invalid",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+/// Merges `branch` into the branch checked out in `dir`: a fast-forward when it can be, else
+/// a merge commit. A conflict is aborted, leaving `dir` as it was.
+fn merge_into(dir: &Path, branch: &str, message: &str) -> Result<Merged> {
+    let mut args = identity(dir);
+    args.extend(["merge", "--no-edit", "-m", message, branch].map(str::to_owned));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(dir, &args) {
+        Ok(_) => Ok(Merged::Clean),
+        Err(Error::Git { stderr, .. }) => {
+            let conflicted: Vec<String> = run(dir, &["diff", "--name-only", "--diff-filter=U"])
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            let _ = run(dir, &["merge", "--abort"]);
+            if conflicted.is_empty() {
+                Err(Error::Git {
+                    args: format!("merge {branch}"),
+                    stderr,
+                })
+            } else {
+                Ok(Merged::Conflict(conflicted))
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Merges a node's branch into its goal's branch, in a worktree of the goal's branch made for
+/// the merge and removed after (the goal's branch is checked out nowhere else: the master's
+/// checkout is detached). Commits left in the node's worktree are what is merged.
+pub fn merge_node(repo: &Path, goal: &str, node: i64) -> Result<Merged> {
+    let goal_branch = ensure_goal(repo, goal)?;
+    // What the worker left uncommitted is part of its work (the master saw it in its files):
+    // committed on the node's branch, so it is merged and not lost with the worktree.
+    let dir = node_dir(repo, goal, node);
+    if dir.join(".git").exists() && !run(&dir, &["status", "--porcelain"])?.trim().is_empty() {
+        run(&dir, &["add", "-A"])?;
+        let mut args = identity(&dir);
+        let message = format!("Work left uncommitted by node {node}");
+        args.extend(["commit", "-q", "-m", &message].map(str::to_owned));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        run(&dir, &args)?;
+    }
+    let place = repo.join(".vyne/worktrees").join(format!("{goal}.merge"));
+    if place.exists() {
+        let _ = run(
+            repo,
+            &["worktree", "remove", "--force", &place.to_string_lossy()],
+        );
+    }
+    run(
+        repo,
+        &["worktree", "add", &place.to_string_lossy(), &goal_branch],
+    )?;
+    hide(repo)?;
+    let merged = merge_into(
+        &place,
+        &node_branch(goal, node),
+        &format!("Merge node {node} into {goal_branch}"),
+    );
+    let _ = run(
+        repo,
+        &["worktree", "remove", "--force", &place.to_string_lossy()],
+    );
+    merged
+}
+
+/// Brings the goal's branch into a node's worktree (`update_from_goal`), with the same rule
+/// for a conflict: aborted, and said.
+pub fn update_node(repo: &Path, goal: &str, node: i64) -> Result<Merged> {
+    let path = ensure_node(repo, goal, node)?;
+    merge_into(
+        &path,
+        &goal_branch(goal),
+        &format!("Merge {} into node {node}", goal_branch(goal)),
+    )
+}
+
+/// Removes a node's worktree, keeping its branch until the goal is done. Git refuses one
+/// holding changes not committed: nothing is thrown away.
+pub fn remove_node(repo: &Path, goal: &str, node: i64) -> Result<()> {
+    let path = node_dir(repo, goal, node);
+    if path.exists() {
+        run(repo, &["worktree", "remove", &path.to_string_lossy()])?;
+    }
+    Ok(())
+}
+
+/// The files a node's worktree changed since it left the goal's branch, committed or not.
+pub fn node_files(repo: &Path, goal: &str, node: i64) -> Result<Vec<String>> {
+    let path = node_dir(repo, goal, node);
+    let fork = run(&path, &["merge-base", &goal_branch(goal), "HEAD"])?
+        .trim()
+        .to_owned();
+    let mut files: Vec<String> = run(&path, &["diff", "--name-only", &fork])?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let fresh = run(&path, &["ls-files", "--others", "--exclude-standard"])?;
+    files.extend(fresh.lines().map(str::to_owned));
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 /// Reports commits made on a deliverable's branch since it last looked.
 #[derive(Debug, Default)]
 pub struct Watcher {
@@ -293,6 +472,65 @@ mod tests {
         commit(dir.path(), &["init", "-q", "-b", "main"]);
         save(dir.path(), "a.txt", "one\n", "first");
         dir
+    }
+
+    #[test]
+    fn nodes_work_apart_and_merge_into_the_goals_branch_or_conflict_without_harm() {
+        let repo = repo();
+        let one = ensure_node(repo.path(), "auth", 1).unwrap();
+        let two = ensure_node(repo.path(), "auth", 2).unwrap();
+        assert_eq!(one, repo.path().join(".vyne/worktrees/auth.nodes/1"));
+        save(&one, "login.rs", "fn login() {}\n", "login");
+        std::fs::write(two.join("notes.txt"), "draft\n").unwrap();
+        assert_eq!(node_files(repo.path(), "auth", 1).unwrap(), ["login.rs"]);
+        assert_eq!(node_files(repo.path(), "auth", 2).unwrap(), ["notes.txt"]);
+        assert_eq!(merge_node(repo.path(), "auth", 1).unwrap(), Merged::Clean);
+        let on_goal = run(repo.path(), &["show", "task/auth:login.rs"]).unwrap();
+        assert_eq!(on_goal, "fn login() {}\n");
+        // A node started later holds what was merged before it; another brings it in.
+        let three = ensure_node(repo.path(), "auth", 3).unwrap();
+        assert!(three.join("login.rs").is_file());
+        assert_eq!(update_node(repo.path(), "auth", 2).unwrap(), Merged::Clean);
+        assert!(two.join("login.rs").is_file());
+        // Two nodes that change one line the same way conflict: the goal branch is untouched.
+        save(&two, "a.txt", "two\n", "two");
+        save(&three, "a.txt", "three\n", "three");
+        assert_eq!(merge_node(repo.path(), "auth", 2).unwrap(), Merged::Clean);
+        let before = run(repo.path(), &["rev-parse", "task/auth"]).unwrap();
+        assert_eq!(
+            merge_node(repo.path(), "auth", 3).unwrap(),
+            Merged::Conflict(vec!["a.txt".to_owned()])
+        );
+        assert_eq!(
+            run(repo.path(), &["rev-parse", "task/auth"]).unwrap(),
+            before
+        );
+        assert_eq!(
+            update_node(repo.path(), "auth", 3).unwrap(),
+            Merged::Conflict(vec!["a.txt".to_owned()])
+        );
+        assert_eq!(
+            run(&three, &["status", "--porcelain"]).unwrap(),
+            "",
+            "aborted"
+        );
+        remove_node(repo.path(), "auth", 1).unwrap();
+        assert!(!one.exists());
+        // Work left uncommitted is merged too, and only then may the worktree go.
+        let four = ensure_node(repo.path(), "auth", 4).unwrap();
+        std::fs::write(four.join("left.txt"), "kept\n").unwrap();
+        assert!(
+            remove_node(repo.path(), "auth", 4).is_err(),
+            "a dirty worktree is kept"
+        );
+        assert_eq!(merge_node(repo.path(), "auth", 4).unwrap(), Merged::Clean);
+        assert_eq!(
+            run(repo.path(), &["show", "task/auth:left.txt"]).unwrap(),
+            "kept\n"
+        );
+        remove_node(repo.path(), "auth", 4).unwrap();
+        assert!(!four.exists());
+        assert_eq!(run(repo.path(), &["status", "--porcelain"]).unwrap(), "");
     }
 
     #[test]

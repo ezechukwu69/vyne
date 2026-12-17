@@ -155,7 +155,8 @@ set moves the other, until M57 retires the old one.
 model?}` runs outside the lock, as `board.run_start` does. It makes the goal's plan node (kind
 `plan`, stage Plan, titled "Plan") if there is none, refuses a goal whose master is live, makes
 the goal's checkout with `board_git::ensure_master(root, goal)` (detached, at
-`.vyne/worktrees/<goal>.master`, from the goal's branch if it is there, else the default branch),
+`.vyne/worktrees/<goal>.master`, at the goal's branch `task/<goal>`, made from the default
+branch if it is not there),
 and starts the run there with role `master` and `VYNE_BOARD_ROLE=master` added to its
 environment. A program named `claude` or `codex` is given the board's MCP server on its command
 line, `vyne mcp --socket <server> --project <p>`: the engine knows the `vyne` binary and, from
@@ -193,6 +194,39 @@ and the hook offer nobody the master's nodes; the orchestrator's host does not a
 either. The orchestrator's host does not plan a goal whose `board.goal` has a master. Shortcut: a
 master started after the host's tick still finds the orchestrator's plan, which waits for the
 user like any other.
+
+## Workers (M54)
+
+`board-sync/src/workers.rs`. A *mastered* node is a non-plan node of a goal that has a plan
+node. `board.tick` takes the engine's `beat` lock, reconciles, restarts lost masters, then:
+
+- **Dispatch.** For each approved goal (its plan node done) that is neither held nor complete,
+  every open, ready, unclaimed node with no live run gets a worker, up to *Agents at once*
+  (non-master live runs count). Its agent and model are the node's assignment (else
+  `claude-code`). The program is the setting `agent_program:<kind>` (an absolute path), else
+  `claude` or `codex`. A kind with neither is left for an external agent of that kind, which
+  `next_work` offers the node to. The run is started in `board_git::ensure_node(root, goal,
+  node)`, which is `.vyne/worktrees/<goal>.nodes/<id>` on `task/<goal>-node-<id>`, made from
+  `task/<goal>`. Its role is `worker`, with `VYNE_BOARD_ROLE=worker` and, for claude or codex,
+  the board's MCP server on its command line. A start that fails is a `dispatch.failed` event.
+- **Overlaps.** Each live worker's changed files (`board_git::node_files`, committed or not)
+  are compared between nodes that may run side by side. A new pair is an `overlap` event with
+  `when: "running"`, told once per engine. Approving a plan logs the planned overlaps
+  (`when: "plan"`).
+
+Accepting a mastered node (`accept_node`, or `board.node_action` accept) first runs
+`board_git::merge_node`, in a short-lived worktree `<goal>.merge` of `task/<goal>`. A clean
+merge removes the node's worktree and is a `node.merged` event. A conflict is aborted and
+becomes `MergeConflict`: the node is blocked, with a `conflict` event naming the files. The
+master's `retry_node {node, note, reason}` opens it again, with the note as its review. Its
+next worker runs in the kept worktree and brings the goal in with `update_from_goal`.
+
+Worker tools: `complete_card` takes `handoff`, and `get_context` gains `nodes`, each with
+`goal`, `goal_context`, `needs` (title, status, handoff), `review`, the master's `messages`
+and `branch`. `report_new_work {card_id, title, why, files?}` is a `new_work` event.
+`update_from_goal {card_id}` gives `{updated}` or `{updated: false, conflicts}`. A mastered
+node gets no Test/Fix follow-up cards, and a node with a live worker the board started can be
+claimed only by that worker's session.
 
 ## The engine (M37)
 

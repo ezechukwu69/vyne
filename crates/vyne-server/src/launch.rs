@@ -130,7 +130,11 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     stopped
 }
 
-/// How often the engine is asked which agents to start or wake.
+/// How often the engine beats (`board.tick`): workers started, overlaps compared (M54).
+#[cfg(feature = "board")]
+const BEAT_EVERY: Duration = Duration::from_secs(10);
+
+/// How often the engine is asked which agents to start or wake: every other beat.
 #[cfg(feature = "board")]
 const WAKE_EVERY: Duration = Duration::from_secs(20);
 
@@ -143,14 +147,18 @@ fn wake_idle_agents(engine: PathBuf, server: PathBuf, connector: crate::server::
     let _ = std::thread::Builder::new()
         .name("vyne-board-wake".to_owned())
         .spawn(move || {
-            loop {
-                std::thread::sleep(WAKE_EVERY);
-                let tabs = vyne_script::running_agent_tabs();
+            for beat in 1u64.. {
+                std::thread::sleep(BEAT_EVERY);
                 let Ok(mut client) = board_ipc::Client::connect(&engine) else {
                     continue;
                 };
-                // The engine's beat: lost masters restarted, messages typed in (M53).
+                // The engine's beat: lost masters restarted, messages typed in (M53), workers
+                // started and overlaps compared (M54).
                 let _ = client.call("board.tick", serde_json::json!({}));
+                if beat % (WAKE_EVERY.as_secs() / BEAT_EVERY.as_secs()) != 0 {
+                    continue;
+                }
+                let tabs = vyne_script::running_agent_tabs();
                 let Ok(answer) = client.call("board.wake", serde_json::json!({ "tabs": tabs }))
                 else {
                     continue;

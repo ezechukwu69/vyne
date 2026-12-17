@@ -106,6 +106,13 @@ pub enum SwarmCommand {
         note: String,
         reason: String,
     },
+    #[serde(rename = "retry_node")]
+    RetryNode {
+        session_id: SessionId,
+        node: CardId,
+        note: String,
+        reason: String,
+    },
     #[serde(rename = "answer_worker")]
     AnswerWorker {
         session_id: SessionId,
@@ -166,7 +173,8 @@ pub enum SwarmCommand {
 }
 
 impl SwarmCommand {
-    pub(crate) const TOOLS: [&'static str; 16] = [
+    pub(crate) const TOOLS: [&'static str; 17] = [
+        "retry_node",
         "swarm_state",
         "wait_events",
         "worker_output",
@@ -371,6 +379,16 @@ impl Context<'_> {
         let goal = card.deliverable.clone().unwrap_or_default();
         let all = nodes(tx, &card.project, &goal)?;
         let ready = crate::goals::ready(card, &all);
+        // Accepting merges the node into the goal's branch first; a conflict blocks it (M54).
+        let (action, actor) = match action {
+            NodeAction::Accept if card.node == NodeStatus::NeedsReview => {
+                match self.accepting(tx, card)? {
+                    NodeAction::Accept => (action, actor),
+                    other => (other, Actor::Engine),
+                }
+            }
+            _ => (action, actor),
+        };
         card.node_go(action, actor, ready, self.now)
             .map_err(|error| Error::refused(error.to_string()))?;
         tx.save_card(card)?;
@@ -422,10 +440,15 @@ impl Context<'_> {
             .into_iter()
             .filter(|run| ids.contains(&run.node))
         {
-            let status = all
-                .iter()
-                .find(|card| card.id == run.node)
-                .map(|card| card.node);
+            let card = all.iter().find(|card| card.id == run.node);
+            let status = card.map(|card| card.node);
+            // The files a live worker's worktree changed so far (M54).
+            let touched = match card {
+                Some(card) if run.state.is_live() && run.role != MASTER => {
+                    self.changed_files(tx, card)?
+                }
+                _ => Vec::new(),
+            };
             runs.push(json!({
                 "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
                 "model": run.model, "state": run.state.as_str(),
@@ -433,6 +456,7 @@ impl Context<'_> {
                 "report": run.report, "paused": run.paused_ms.is_some(),
                 "worktree": run.worktree, "exit_code": run.exit_code,
                 "started_ms": run.started_ms, "ended_ms": run.ended_ms,
+                "files": touched,
             }));
         }
         let mut questions = Vec::new();
@@ -813,9 +837,8 @@ impl Context<'_> {
                         card.node.as_str()
                     )));
                 }
-                // shortcut: the files it was planned to change; M54 reads what its worktree
-                // changed once nodes have worktrees.
-                let touched = crate::master::planned_files(&card);
+                // What its worktree changed; a node worked outside one, what it was planned to.
+                let touched = self.changed_files(tx, &card)?;
                 let applies = Accepts::read(tx)?.by_master(&touched);
                 if applies {
                     self.move_node(
@@ -863,6 +886,33 @@ impl Context<'_> {
                     &master,
                     Some(node),
                     "send_back",
+                    &reason,
+                    json!({"note": note}),
+                )?;
+                Ok((json!({"node": card_json(&card)}), none))
+            }
+            SwarmCommand::RetryNode {
+                session_id,
+                node,
+                note,
+                reason,
+            } => {
+                let master = self.acting(tx, session_id, &reason)?;
+                text("the note", &note, TEXT)?;
+                let mut card = self.node_of(tx, &master, node)?;
+                self.move_node(
+                    tx,
+                    &mut card,
+                    NodeAction::Retry,
+                    Actor::Master { held: false },
+                )?;
+                card.review = Some(note.clone());
+                tx.save_card(&card)?;
+                self.decided(
+                    tx,
+                    &master,
+                    Some(node),
+                    "retry_node",
                     &reason,
                     json!({"note": note}),
                 )?;

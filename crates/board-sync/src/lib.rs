@@ -36,8 +36,10 @@ use serde_json::{Value, json};
 mod goals;
 mod master;
 mod swarm;
+mod workers;
 pub use master::{MASTER, MasterStart};
 pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
+pub use workers::AGENT_PROGRAM;
 mod orchestrator;
 mod polish;
 mod rules;
@@ -228,12 +230,31 @@ pub enum Command {
         card_id: CardId,
         #[serde(default)]
         summary: String,
+        /// What the nodes after a goal's node must know (M54).
+        #[serde(default)]
+        handoff: Option<String>,
     },
     #[serde(rename = "fail_card")]
     FailCard {
         session_id: SessionId,
         card_id: CardId,
         reason: String,
+    },
+    /// Work a goal's worker found outside its node (M54), for the master.
+    #[serde(rename = "report_new_work")]
+    ReportNewWork {
+        session_id: SessionId,
+        card_id: CardId,
+        title: String,
+        why: String,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    /// Brings the goal's branch into a worker's node worktree (M54).
+    #[serde(rename = "update_from_goal")]
+    UpdateFromGoal {
+        session_id: SessionId,
+        card_id: CardId,
     },
     /// Sent by the relay while its agent's connection lives; not an MCP tool.
     #[serde(rename = "board.heartbeat")]
@@ -530,6 +551,10 @@ pub struct Engine {
     vyne: Option<PathBuf>,
     /// The socket of the server this engine is in, which a master's `vyne mcp` is told.
     server_socket: Option<PathBuf>,
+    /// The overlaps of live worktrees already told (M54), so each is an event once.
+    overlaps: Mutex<std::collections::BTreeSet<String>>,
+    /// Held through a beat (`board.tick`), so two never dispatch at once.
+    beat: Mutex<()>,
 }
 
 impl Engine {
@@ -565,6 +590,8 @@ impl Engine {
             runs: None,
             vyne: None,
             server_socket: None,
+            overlaps: Mutex::new(std::collections::BTreeSet::new()),
+            beat: Mutex::new(()),
         }
     }
 
@@ -1045,6 +1072,11 @@ impl Context<'_> {
                 }
             }
         }
+        // A node of a goal with a master: its goal, context, needs' handoffs and messages.
+        let mut nodes = Vec::new();
+        for card in &held {
+            nodes.extend(self.node_context(tx, card)?);
+        }
         let held = held
             .iter()
             .map(|card| card_with_attachments(&read, card))
@@ -1054,6 +1086,7 @@ impl Context<'_> {
             "knowledge": knowledge,
             "holding": held,
             "answers": answers,
+            "nodes": nodes,
         }))
     }
 
@@ -1582,6 +1615,12 @@ impl Context<'_> {
                         offered.push(card_with_attachments(&tx.read(), card)?);
                     }
                 }
+                // A goal's ready node whose master chose this kind of agent (M54).
+                if let Some(project) = &session.project {
+                    for card in self.external_offers(tx, project, &session.agent)? {
+                        offered.push(card_with_attachments(&tx.read(), &card)?);
+                    }
+                }
                 let context = self.context(tx, &session)?;
                 Ok(
                     json!({ "cards": offered, "holding": context["holding"], "answers": context["answers"] }),
@@ -1603,6 +1642,19 @@ impl Context<'_> {
                         list.join(", ")
                     )));
                 }
+                // A goal's node a worker the board started is on is that worker's (M54).
+                if tx.read().has_live_run(card.id)?
+                    && !tx
+                        .read()
+                        .runs()?
+                        .iter()
+                        .any(|run| run.node == card.id && run.session == Some(session.id.0))
+                {
+                    return Err(Error::refused(format!(
+                        "card #{} has an agent the board started on it",
+                        card.id.0
+                    )));
+                }
                 let busy = busy_sessions(&tx.read())?;
                 let most = max_agents(&tx.read())?;
                 if !busy.contains(&session.id) && busy.len() as u64 >= most {
@@ -1619,7 +1671,7 @@ impl Context<'_> {
                     card.assign(&session.agent, self.now)?;
                     self.save(tx, &card, "card.assigned", Some(session.id))?;
                 }
-                let worktree = self.worktree(&card)?;
+                let worktree = self.worktree(tx, &card)?;
                 let named = self.named(worktree.as_deref(), &named)?;
                 card.claim(
                     session.id,
@@ -1771,7 +1823,7 @@ impl Context<'_> {
                 let session = self.session(tx, session_id)?;
                 let card = self.card_of(tx, &session, card_id)?;
                 self.holds(&card, &session)?;
-                let touched = self.named(self.worktree(&card)?.as_deref(), &touched)?;
+                let touched = self.named(self.worktree(tx, &card)?.as_deref(), &touched)?;
                 let detail = match touched.is_empty() {
                     true => detail,
                     false => format!("{detail}\nfiles: {}", touched.join(", "))
@@ -1848,10 +1900,15 @@ impl Context<'_> {
                 session_id,
                 card_id,
                 summary,
+                handoff,
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
                 card.complete(session.id, self.now)?;
+                if let Some(handoff) = handoff.filter(|handoff| !handoff.trim().is_empty()) {
+                    text("handoff", &handoff, TEXT)?;
+                    card.handoff = Some(handoff);
+                }
                 if !summary.is_empty() {
                     text("summary", &summary, TEXT)?;
                     tx.add_step(
@@ -1894,6 +1951,28 @@ impl Context<'_> {
                 let next = self.follow(tx, &card, &reason)?;
                 self.wake(tx, Some(&card.project))?;
                 Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
+            }
+            Command::ReportNewWork {
+                session_id,
+                card_id,
+                title,
+                why,
+                files: named,
+            } => {
+                text("title", &title, TITLE)?;
+                text("why", &why, TEXT)?;
+                files(&named)?;
+                let session = self.session(tx, session_id)?;
+                let card = self.card_of(tx, &session, card_id)?;
+                self.report_new_work(tx, &card, &title, &why, &named)
+            }
+            Command::UpdateFromGoal {
+                session_id,
+                card_id,
+            } => {
+                let session = self.session(tx, session_id)?;
+                let card = self.card_of(tx, &session, card_id)?;
+                self.update_from_goal(tx, &card)
             }
             Command::AddCard {
                 project,
@@ -2146,7 +2225,19 @@ impl Context<'_> {
                         .collect();
                     files(&named)?;
                 }
+                // The program an agent kind runs as (M54): an absolute path. Not an agent's
+                // tool: only Vyne and the user's own `vyne` calls reach settings.
+                let program = key.starts_with(workers::AGENT_PROGRAM);
+                if program {
+                    orchestrator::name("agent", &key[workers::AGENT_PROGRAM.len()..])?;
+                    if !Path::new(&value).is_absolute() || value.chars().any(char::is_control) {
+                        return Err(Error::refused(format!(
+                            "{key} is the absolute path of the program to run"
+                        )));
+                    }
+                }
                 if !port
+                    && !program
                     && !agents
                     && !model
                     && !text
@@ -2254,7 +2345,11 @@ impl Context<'_> {
 
     /// The worktree a card works in, made if it is not there yet. Cards of no deliverable
     /// have none, and neither do those of a project Vyne has no root for.
-    fn worktree(&self, card: &Card) -> Result<Option<PathBuf>> {
+    fn worktree(&self, tx: &Tx<'_>, card: &Card) -> Result<Option<PathBuf>> {
+        // A node of a goal with a master works in its own worktree (M54).
+        if let Some(worktree) = self.node_worktree(tx, card)? {
+            return Ok(Some(worktree));
+        }
         let (Some(slug), Some(root)) = (&card.deliverable, self.root(&card.project)) else {
             return Ok(None);
         };
@@ -2296,6 +2391,10 @@ impl Context<'_> {
         let Some(stage) = follow_up(card.stage, card.status) else {
             return Ok(None);
         };
+        // A goal with a master has its graph: its checks are nodes the master planned (M54).
+        if workers::mastered(tx, card)?.is_some() {
+            return Ok(None);
+        }
         let plain = card
             .title
             .trim_start_matches("Test: ")
