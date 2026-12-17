@@ -101,10 +101,11 @@ With none of these there are no marks, and the keys leave the view where it is.
 
 ## When the program ends
 
-When the shell or program of a terminal ends, a line is drawn under its last row, not written
-into its scrollback: `Process exited 0`, `Process exited 2`, or `Process ended by signal 9`.
-It is green for a success and red for anything else. The status line shows the same as a chip
-(`exited 0` in the success face, `exited 2` in the error one) in place of the mode.
+When the shell or program of a terminal ends, a line is drawn at the bottom of its window, not
+written into its scrollback: `Process exited 0 — q closes, r runs it again`, `Process exited 2 …`,
+or `Process ended by signal 9 …`. It is green for a success and red for anything else. The status
+line shows the same as a chip in place of the mode (`exited 0` in the success face, `exited 2` in
+the error one).
 
 ## Mouse and paste
 

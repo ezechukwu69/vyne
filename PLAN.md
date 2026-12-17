@@ -4222,13 +4222,13 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 - [ ] Fold markers in the gutter, the count of hidden lines, and folding by indentation
       where there is no grammar (Emacs 31 hideshow) (M)
 - [ ] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
-- [ ] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)
+- [x] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)
       (S)
-- [ ] Revert the diff hunk at the cursor, or keep only it (Emacs 31
+- [x] Revert the diff hunk at the cursor, or keep only it (Emacs 31
       `diff-revert-and-kill-hunk`, `diff-delete-other-hunks`) (S)
-- [ ] What this branch has that its upstream or main lacks (Emacs 31
+- [x] What this branch has that its upstream or main lacks (Emacs 31
       `vc-diff-unintegrated`) (S)
-- [ ] "Process exited" with the exit code in a terminal's buffer and status line when its
+- [x] "Process exited" with the exit code in a terminal's buffer and status line when its
       program ends (Neovim 0.12) (XS)
 
 **Done when:** each item above is built, or the owner has dropped it.
