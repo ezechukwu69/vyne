@@ -1469,6 +1469,30 @@ pub(crate) fn resolve(root: &Path, rev: &str) -> Result<String, String> {
         .map_err(|_| format!("{rev} is not a commit"))
 }
 
+/// What the branch is compared with for what is its own, and where it left that: the
+/// upstream, else `origin/HEAD`, else `main` or `master` (or their `origin/` ones). The
+/// name and the merge base's hash. It is an error to be on that branch itself, with nothing
+/// to be compared with.
+fn integration_base(root: &Path) -> Result<Vec<String>, String> {
+    let asked = |arguments: &[&str]| repository::query(root, arguments).map(text_of).ok();
+    let named = asked(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+        .filter(|name| !name.is_empty())
+        .or_else(|| asked(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]))
+        .or_else(|| {
+            ["main", "master", "origin/main", "origin/master"]
+                .into_iter()
+                .find(|name| resolve(root, name).is_ok())
+                .map(str::to_owned)
+        })
+        .ok_or("This branch has no upstream, and there is no main or master to compare with")?;
+    let (target, head) = (resolve(root, &named)?, resolve(root, "HEAD")?);
+    if asked(&["rev-parse", "--abbrev-ref", "HEAD"]).is_some_and(|branch| named.ends_with(&format!("/{branch}")) || named == branch) && target == head {
+        return Err(format!("This is {named} itself: there is nothing else to compare it with"));
+    }
+    let base = text_of(repository::query(root, &["merge-base", &target, &head])?);
+    Ok(vec![named, base])
+}
+
 /// The tree with nothing in it, which a first commit is a change from.
 fn empty_tree(root: &Path) -> Result<String, String> {
     repository::query(root, &["hash-object", "-t", "tree", "--stdin"]).map(text_of)
@@ -2047,6 +2071,31 @@ pub(crate) fn register(engine: &mut Engine) {
             git_diff_rows(full(&root)?, &kind, &spec, &paths, &options)
         },
     );
+    // The new text of a file with one hunk of the change from the old reverted, or with
+    // only that hunk of it left, and how many hunks there are: ("reverted" or "kept", the
+    // text, the count). The hunks are those a diff buffer shows, counted from 0.
+    engine.register_fn(
+        "vc-diff-hunk-text",
+        |old: String, new: String, hunk: i64, mode: String| {
+            let hunk = usize::try_from(hunk).map_err(|_| "no such hunk".to_owned())?;
+            let revert = match mode.as_str() {
+                "revert" => true,
+                "keep" => false,
+                other => return Err(format!("{other} is not a way to take a hunk")),
+            };
+            let (text, count) = diff::with_hunks(&old, &new, diff::CONTEXT, &|at| (at == hunk) != revert);
+            if hunk >= count {
+                return Err("no such hunk".to_owned());
+            }
+            Ok(vec![text, count.to_string()])
+        },
+    );
+    // What this branch is compared with for the changes that are its own: the upstream,
+    // else the default branch, then the commit they have in common with it: the name
+    // and the hash.
+    engine.register_fn("vc-git-integration-base", |root: String| {
+        integration_base(full(&root)?)
+    });
     engine.register_fn("vc-git-staged-diff", |root: String| {
         staged_diff(full(&root)?)
     });

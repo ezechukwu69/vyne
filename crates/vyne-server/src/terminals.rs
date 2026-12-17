@@ -58,6 +58,8 @@ struct Shared {
     scrolls: Vec<isize>,
     /// What copy mode is yet to be made to do, in order.
     copy_steps: Vec<CopyStep>,
+    /// Jumps to a shell prompt the emulator is yet to make: forward or back.
+    prompt_jumps: Vec<bool>,
     /// Where copy mode is, while it is on.
     copy: Option<View>,
 }
@@ -208,6 +210,12 @@ impl Terminals {
                 if let Some((button, press)) = mouse_move(modes.mouse, action) {
                     terminal.send(mouse_report(&modes, button, col, row, press));
                 }
+                None
+            }
+            TerminalJob::Prompt { buffer, forward } => {
+                locked(&self.running.get(&buffer)?.shared)
+                    .prompt_jumps
+                    .push(forward);
                 None
             }
             TerminalJob::Copy { buffer, step } => {
@@ -421,6 +429,7 @@ fn start(
         resize: None,
         scrolls: Vec::new(),
         copy_steps: Vec::new(),
+        prompt_jumps: Vec::new(),
         copy: None,
     }));
     let told = Arc::new(AtomicBool::new(false));
@@ -503,14 +512,22 @@ fn read_from(
                 tv_nsec: 16_000_000,
             }),
         );
-        let (pending, scrolls, steps) = {
+        let (pending, scrolls, steps, jumps) = {
             let mut shared = locked(shared);
             (
                 shared.resize.take(),
                 std::mem::take(&mut shared.scrolls),
                 std::mem::take(&mut shared.copy_steps),
+                std::mem::take(&mut shared.prompt_jumps),
             )
         };
+        if !jumps.is_empty() && mode.is_none() {
+            for forward in jumps {
+                jump_to_prompt(&mut *emulator, forward);
+            }
+            publish(shared, &*emulator, mode.as_ref());
+            notify_once(told, notify, buffer);
+        }
         if let Some((cols, rows)) = pending {
             emulator.resize(cols, rows);
             publish(shared, &*emulator, mode.as_ref());
@@ -577,7 +594,8 @@ fn copy_step(
                 col: screen.cursor_col,
             },
         );
-        *mode = Some(CopyMode::new(emulator.text_rows(), rows, at));
+        let prompts = emulator.prompts();
+        *mode = Some(CopyMode::new(emulator.text_rows(), rows, at).with_prompts(prompts));
     }
     let copy = mode.as_mut()?;
     let (mut text, mut leave) = (None, false);
@@ -605,6 +623,25 @@ fn copy_step(
 }
 
 /// Puts the view this many rows back from the live screen.
+/// Scrolls the view to the prompt before the one at its top, or after it: the live screen
+/// when there is none after.
+fn jump_to_prompt(emulator: &mut dyn Emulator, forward: bool) {
+    let prompts = emulator.prompts();
+    let screen = emulator.screen();
+    let history = screen.scrollback_len();
+    let top = history.saturating_sub(screen.offset());
+    let found = if forward {
+        prompts.iter().copied().find(|at| *at > top)
+    } else {
+        prompts.iter().rev().copied().find(|at| *at < top)
+    };
+    match (found, forward) {
+        (Some(at), _) => set_view(emulator, history.saturating_sub(at)),
+        (None, true) => set_view(emulator, 0),
+        (None, false) => {}
+    }
+}
+
 fn set_view(emulator: &mut dyn Emulator, back: usize) {
     emulator.scroll(isize::MIN);
     if back > 0 {
@@ -654,7 +691,7 @@ fn packed(colour: vyne_core::terminal::Colour) -> u32 {
 pub(crate) fn wire(
     screen: &Screen,
     history: usize,
-    ended: Option<String>,
+    ended: Option<(String, bool)>,
     copy: Option<View>,
 ) -> vyne_protocol::TermScreen {
     use vyne_core::terminal::{Cell, CursorShape, MouseMode};
@@ -735,7 +772,8 @@ pub(crate) fn wire(
             MouseMode::Motion => 3,
         },
         history: history as u32,
-        ended,
+        failed: ended.as_ref().is_some_and(|(_, ok)| !ok),
+        ended: ended.map(|(line, _)| line),
     }
 }
 
@@ -764,7 +802,7 @@ impl Terminals {
         each(&mut view.root, &mut |window| {
             let buffer = BufferId(window.buffer);
             if let Some(snapshot) = self.snapshot(buffer) {
-                let ended = editor.terminal_ended(buffer);
+                let ended = editor.terminal_exit(buffer).map(|(line, _, ok)| (line.clone(), *ok));
                 window.terminal = Some(Box::new(wire(
                     &snapshot.screen,
                     snapshot.history,

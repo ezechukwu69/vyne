@@ -72,6 +72,41 @@ Moving past the top or the bottom of the view scrolls it into the scrollback, an
 window says how far back it is (`⏸ copy ⇧ 12`). Copy mode reads the text as it was on
 entering it; what the program prints meanwhile is seen after leaving.
 
+## Jumping between prompts
+
+A shell can mark where each prompt begins by printing `ESC ] 133 ; A` followed by `BEL` (or
+`ESC \`), the semantic prompt mark of OSC 133. The terminal records the row each one is on,
+and the marks follow their rows into the scrollback (the last 5000 are kept; none are
+recorded on the alternate screen, where a full-screen program runs).
+
+| Keys | Do |
+|---|---|
+| `C-] p`, `terminal-previous-prompt` | Scroll the view so the previous prompt is at its top |
+| `C-] n`, `terminal-next-prompt` | The same for the next prompt; past the last, back to the live screen |
+| `[[` and `]]` in copy mode | Move the copy cursor to the previous and the next prompt's row |
+
+The keys `C-c C-p` and `C-c C-n` are not used: in a live terminal every key but `C-]`
+goes to the program, which may read them.
+
+Which shells print the marks:
+
+- **fish** 4.0 and later print them by themselves.
+- **bash**: put the mark at the start of the prompt, in `~/.bashrc`:
+  `PS1='\[\e]133;A\a\]'"$PS1"`.
+- **zsh**: in `~/.zshrc`, `precmd() { print -Pn '\e]133;A\a' }`.
+- The shell integration scripts of kitty, WezTerm and Ghostty print them too, where the shell
+  loads one.
+
+With none of these there are no marks, and the keys leave the view where it is.
+
+## When the program ends
+
+When the shell or program of a terminal ends, a line is drawn at the bottom of its window, not
+written into its scrollback: `Process exited 0 — q closes, r runs it again`, `Process exited 2 …`,
+or `Process ended by signal 9 …`. It is green for a success and red for anything else. The status
+line shows the same as a chip in place of the mode (`exited 0` in the success face, `exited 2` in
+the error one).
+
 ## Mouse and paste
 
 Clicks focus a window, choose a prompt candidate, switch tabs (the `×` closes) and workspaces, and

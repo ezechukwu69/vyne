@@ -1,0 +1,20 @@
+ *scratch* ×   main.rs ×   ❯ *terminal* ×
+────────────────────────────────────────────────────────────────────────────────
+ RO  TERM *terminal* (Terminal)                                exited 3   80×16
+exit
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Process exited 3 — q closes, r runs it again
+  C-]  editor key …  C-] [  copy: hjk…  C-] C-y  paste     C-] k  end proce…

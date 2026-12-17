@@ -232,3 +232,17 @@ Example:
   (start-terminal! cx "*terminal*" (list "/bin/sh") "/" "")
   (display-buffer cx "*terminal*"))
 ```
+
+## `terminal-jump-prompt!`
+
+```scheme
+(terminal-jump-prompt! cx buffer forward)
+```
+
+After the command ends, scroll the terminal in the buffer of this name to the shell prompt before the one at the top of its view, or after it with forward true (to the live screen past the last). Prompts are the places the shell told the terminal of with OSC 133 \`A\`. A message says if the buffer is not a terminal.
+
+Example:
+
+```scheme
+(terminal-jump-prompt! cx "*terminal*" #f)
+```

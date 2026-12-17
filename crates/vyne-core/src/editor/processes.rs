@@ -95,6 +95,11 @@ pub enum TerminalJob {
         buffer: BufferId,
         rows: isize,
     },
+    /// Scroll the view to the previous or the next shell prompt.
+    Prompt {
+        buffer: BufferId,
+        forward: bool,
+    },
     /// A move in copy mode.
     Copy {
         buffer: BufferId,
@@ -146,6 +151,8 @@ pub(super) struct CopyKeys {
     count: usize,
     /// A `g` was typed, for `gg`.
     g: bool,
+    /// A `[` or a `]` was typed, for `[[` and `]]`.
+    bracket: Option<char>,
     selecting: Option<crate::terminal::copy::Kind>,
     /// The search being typed: forward or not, and its text.
     prompt: Option<(bool, String)>,
@@ -177,6 +184,24 @@ impl ProcessEnd {
             Self::Exited(code) => (format!("Exited with code {code}"), "error"),
             Self::Signalled(signal) => (format!("Ended by signal {signal}"), "error"),
             Self::Failed(why) => (format!("Failed: {why}"), "error"),
+        }
+    }
+
+    /// The line a terminal shows under its last screen and the chip in its status line,
+    /// and whether the program succeeded.
+    fn exit_of(&self) -> (String, String, bool) {
+        match self {
+            Self::Exited(code) => (
+                format!("Process exited {code}"),
+                format!("exited {code}"),
+                *code == 0,
+            ),
+            Self::Signalled(signal) => (
+                format!("Process ended by signal {signal}"),
+                format!("signal {signal}"),
+                false,
+            ),
+            Self::Failed(why) => (format!("Process failed: {why}"), "failed".to_owned(), false),
         }
     }
 
@@ -215,6 +240,9 @@ pub(super) struct Running {
     pub(super) ports: std::collections::VecDeque<u16>,
     /// What a terminal runs, kept so that `r` can run it again once it has ended.
     rerun: Option<Program>,
+    /// How an ended terminal's program ended: the line drawn under its screen, the word
+    /// of the status line's chip, and whether it was a success.
+    exit: Option<(String, String, bool)>,
 }
 
 /// A program a script asks to have run.
@@ -267,6 +295,7 @@ impl Editor {
             copy_keys: CopyKeys::default(),
             ports: std::collections::VecDeque::new(),
             rerun,
+            exit: None,
         };
         self.processes.insert(buffer, running);
         if program.terminal {
@@ -313,6 +342,21 @@ impl Editor {
             Some(name) => ProcessJob::Signal { buffer, name },
             None => ProcessJob::Kill { buffer },
         }));
+        Ok(())
+    }
+
+    /// Scrolls the terminal in the buffer of a name to the previous or the next shell
+    /// prompt.
+    pub(super) fn terminal_prompt(
+        &mut self,
+        name: &str,
+        forward: bool,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), String> {
+        let found = self.buffers.iter().find(|(_, open)| open.name == name);
+        let buffer = found.map(|(&id, _)| id).filter(|id| self.is_terminal(*id));
+        let buffer = buffer.ok_or_else(|| format!("{name} is not a terminal"))?;
+        effects.push(Effect::Terminal(TerminalJob::Prompt { buffer, forward }));
         Ok(())
     }
 
@@ -405,6 +449,7 @@ impl Editor {
             return;
         };
         running.ended = true;
+        running.exit = running.terminal.map(|_| end.exit_of());
         // A terminal stays, ended, so that its last screen says how it ended.
         if running.then.is_empty() {
             if running.terminal.is_none() {
@@ -520,17 +565,11 @@ impl Editor {
         Some((running.terminal?, running.ended))
     }
 
-    /// The line a terminal that has ended leaves under its last screen, if it has.
+    /// How a terminal's program ended, once it has: the line left under its last screen,
+    /// the word of the chip in its status line, and whether it succeeded.
     #[must_use]
-    pub fn terminal_ended(&self, buffer: BufferId) -> Option<String> {
-        let running = self.processes.get(&buffer)?;
-        running.terminal.is_some().then_some(())?;
-        let open = self.buffers.get(&buffer)?;
-        let text = open.buffer.text();
-        let last = text.line_range(text.line_count().saturating_sub(2));
-        running
-            .ended
-            .then(|| text.slice(last).unwrap_or_default().trim().to_owned())
+    pub fn terminal_exit(&self, buffer: BufferId) -> Option<&(String, String, bool)> {
+        self.processes.get(&buffer)?.exit.as_ref()
     }
 
     /// A key typed where a terminal is shown. Goes to the program at once, without
@@ -614,6 +653,10 @@ impl Editor {
                     effects.push(Effect::Message { session, text });
                 }
                 "k" => effects.push(Effect::Terminal(TerminalJob::Kill { buffer })),
+                "p" | "n" => effects.push(Effect::Terminal(TerminalJob::Prompt {
+                    buffer,
+                    forward: name == "n",
+                })),
                 // Scheme's, so that it waits for the clipboard as yank does.
                 "C-y" => self.run(session, "terminal-yank", Asked::Nothing, effects),
                 "1" | "2" | "3" => self.answer_port(session, buffer, &name, effects),
@@ -685,11 +728,20 @@ impl Editor {
             }
             let count = std::mem::take(&mut keys.count);
             let g = std::mem::take(&mut keys.g);
+            let bracket = keys.bracket.take();
             let go = |motion| Some(CopyStep::Go(motion, count));
             let step = match name {
                 "g" if g => go(Motion::Top),
                 "g" => {
                     keys.g = true;
+                    keys.count = count;
+                    None
+                }
+                "[" | "]" if bracket.is_some_and(|one| one.to_string() == name) => {
+                    go(if name == "[" { Motion::PrevPrompt } else { Motion::NextPrompt })
+                }
+                "[" | "]" => {
+                    keys.bracket = name.chars().next();
                     keys.count = count;
                     None
                 }

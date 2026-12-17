@@ -104,7 +104,11 @@ impl TerminalArea {
         });
         let ended = screen.ended.as_ref().map(|why| {
             let line = format!("{why} — q closes, r runs it again");
-            let runs = [text_run(line.len(), &font, muted)];
+            let tone = Look {
+                foreground: palette.foreground(if screen.failed { "error" } else { "success" }),
+                ..plain
+            };
+            let runs = [text_run(line.len(), &font, tone)];
             shape(window, line.into(), &runs)
         });
         let focused = shown.focused;

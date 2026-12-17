@@ -521,6 +521,16 @@
     (when (and kill (process-running? cx (buffer-name cx)))
       (send-to-process! cx (buffer-name cx) (car kill) #f))))
 
+(define-command "terminal-previous-prompt" "processes"
+  "Scroll this terminal's view to the previous shell prompt, as marked by the shell with OSC 133 (see the terminal's page for which shells do). C-] p; in copy mode `[[` moves the copy cursor there."
+  "M-x t e r m i n a l - p r e v i o u s - p r o m p t RET"
+  (lambda (cx) (terminal-jump-prompt! cx (buffer-name cx) #f)))
+
+(define-command "terminal-next-prompt" "processes"
+  "Scroll this terminal's view to the next shell prompt, or to the live screen past the last; C-] n; in copy mode `]]`."
+  "M-x t e r m i n a l - n e x t - p r o m p t RET"
+  (lambda (cx) (terminal-jump-prompt! cx (buffer-name cx) #t)))
+
 ;; C-] C-y in a terminal runs it (the core's terminal keys).
 (command-reads-clipboard! "terminal-yank")
 

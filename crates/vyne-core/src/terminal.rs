@@ -225,7 +225,14 @@ pub struct Screen {
     offset: usize,
     /// The targets of OSC 8 links, which cells name by place, from 1.
     links: Vec<String>,
+    /// How many rows have gone into the scrollback, those it let go of too.
+    scrolled: usize,
+    /// Where shell prompts began (OSC 133 `A`), as `scrolled` and a row make a number.
+    prompts: Vec<usize>,
 }
+
+/// The most prompts kept.
+const MOST_PROMPTS: usize = 5000;
 
 impl Screen {
     #[must_use]
@@ -248,7 +255,31 @@ impl Screen {
             history_rows: None,
             offset: 0,
             links: Vec::new(),
+            scrolled: 0,
+            prompts: Vec::new(),
         }
+    }
+
+    /// Notes that a shell prompt begins on the cursor's row.
+    pub fn mark_prompt(&mut self) {
+        if self.modes.alternate {
+            return;
+        }
+        let at = self.scrolled + self.cursor_row;
+        if self.prompts.last() != Some(&at) {
+            if self.prompts.len() >= MOST_PROMPTS {
+                self.prompts.remove(0);
+            }
+            self.prompts.push(at);
+        }
+    }
+
+    /// The rows prompts began on, counting the oldest row of the scrollback as 0, as
+    /// [`Emulator::text_rows`] does.
+    #[must_use]
+    pub fn prompt_rows(&self) -> Vec<usize> {
+        let first = self.scrolled - self.scrollback.len();
+        self.prompts.iter().filter_map(|at| at.checked_sub(first)).collect()
     }
 
     /// The target of the OSC 8 link a cell names.
@@ -351,6 +382,7 @@ impl Screen {
             title: self.title.clone(),
             saved_main: None,
             links: self.links.clone(),
+            prompts: self.prompts.clone(),
             ..*self
         }
     }
@@ -418,6 +450,7 @@ impl Screen {
     }
 
     fn push_scrollback(&mut self, row: Vec<Cell>) {
+        self.scrolled += 1;
         if self.scrollback_limit == 0 {
             return;
         }
@@ -488,6 +521,10 @@ pub trait Emulator {
     /// Scrolls the view back (positive) or forward (negative) by rows, `isize::MAX`
     /// and `isize::MIN` going to either end.
     fn scroll(&mut self, rows: isize);
+    /// The rows shell prompts began on (OSC 133 `A`), the oldest row there is being 0.
+    fn prompts(&mut self) -> Vec<usize> {
+        self.screen().prompt_rows()
+    }
 
     /// Every row, the scrollback first, read by scrolling the view through it. The view
     /// is left where it was.
@@ -834,6 +871,9 @@ impl Basic {
                 self.screen.title = clean_title(rest);
             }
             // `8;params;target`, and an empty target ends the link.
+            if kind == "133" && rest.starts_with('A') {
+                self.screen.mark_prompt();
+            }
             if kind == "8" {
                 let target = rest.split_once(';').map_or("", |(_, target)| target);
                 self.pen.link = match target {
@@ -1192,6 +1232,18 @@ mod tests {
         let mut reply = Vec::new();
         emulator.feed(bytes, &mut reply);
         (emulator, reply)
+    }
+
+    #[test]
+    fn an_osc_133_a_marks_the_row_a_prompt_began_on_and_the_marks_follow_the_scrollback() {
+        let mut emulator = Basic::new(10, 3);
+        let mut reply = Vec::new();
+        emulator.feed(b"\x1b]133;A\x07$ a\r\nout\r\n\x1b]133;A;k=i\x1b\\$ b\r\nx\r\ny", &mut reply);
+        // Two rows have gone into the scrollback; the prompts were on rows 0 and 2.
+        assert_eq!(emulator.screen().prompt_rows(), [0, 2]);
+        // A mark in the alternate screen is not a prompt.
+        emulator.feed(b"\x1b[?1049h\x1b]133;A\x07", &mut reply);
+        assert_eq!(emulator.screen().prompt_rows(), [0, 2]);
     }
 
     #[test]

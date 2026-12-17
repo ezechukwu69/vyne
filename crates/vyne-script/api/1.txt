@@ -1128,9 +1128,11 @@ command templ-mode
 command tera-mode
 command terminal
 command terminal-mode
+command terminal-next-prompt
 command terminal-open-link
 command terminal-port-embedded
 command terminal-port-external
+command terminal-previous-prompt
 command terminal-yank
 command test-at-point
 command test-file
@@ -1308,12 +1310,16 @@ command vc-de-widen
 command vc-diff-commit
 command vc-diff-done
 command vc-diff-expanded
+command vc-diff-hunk-put
+command vc-diff-keep-hunk
 command vc-diff-menu
 command vc-diff-mode
 command vc-diff-next-file
 command vc-diff-previous-file
 command vc-diff-range
 command vc-diff-refresh
+command vc-diff-revert-hunk
+command vc-diff-unintegrated
 command vc-diff-visit
 command vc-diffedit-start
 command vc-discard
@@ -2275,6 +2281,7 @@ function (syntax-object-names cx)
 function (syntax-query! grammar kind query)
 function (take-file-changes)
 function (tell-servers-of-files! cx changes)
+function (terminal-jump-prompt! cx buffer forward)
 function (text content . options)
 function (text-matches cx text start end words limit)
 function (text-size cx text)
@@ -2343,6 +2350,7 @@ function (vc-askpass-answer ticket secret)
 function (vc-askpass-next)
 function (vc-blame-age now then)
 function (vc-blame-pull-of subject)
+function (vc-diff-hunk-text old new hunk mode)
 function (vc-diffedit-apply done chosen)
 function (vc-diffedit-asked)
 function (vc-diffedit-cancel done)
@@ -2369,6 +2377,7 @@ function (vc-git-file-version-lines root rev path whole)
 function (vc-git-file-versions root path)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
+function (vc-git-integration-base root)
 function (vc-git-log root kind target options skip count lanes)
 function (vc-git-log-total root kind target options)
 function (vc-git-numstat root)

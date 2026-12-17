@@ -621,12 +621,16 @@ list that `C-x r l` shows.
 | `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-expanded` |  | Draw the file a task has read in the place of its heading in the diff buffer that asked. |
+| `vc-diff-hunk-put` |  | Put the text of a reverted hunk in the file's buffer, as one change that undo takes back. |
+| `vc-diff-keep-hunk` | `K` | Show only the hunk at the cursor, leaving out the others of its file. Nothing in the file changes; g shows every hunk again. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
 | `vc-diff-mode` |  | Read what is staged, beside a commit message. |
 | `vc-diff-next-file` | `M-n`, `N` | Go to the next file's heading, going round at the end. |
 | `vc-diff-previous-file` | `M-p`, `P` | Go to the previous file's heading, going round at the start. |
 | `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
+| `vc-diff-revert-hunk` | `u` | Put the old lines of the hunk at the cursor back in the file, after asking. The file is changed in its buffer, which is not saved, so undoing it there brings the hunk back. |
+| `vc-diff-unintegrated` |  | Show what this branch has that its upstream lacks, or main when it has no upstream: the changes since they parted as a diff, and the commits that are its own as a log. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-diffedit-start` |  | Open the diff editor on the trees that `vyne diffedit` asked for. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is moved to the system's Trash (or, where there is none to use, deleted after asking twice). A staged section is discarded whole too: its new files leave with it. |
@@ -2056,7 +2060,9 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | `rex-sessions` |  | List the sessions of an installed Rex and ask what to do with the one chosen: show it in the Rex app, or copy the screen of its focused pane into a buffer. |
 | `rex-sessions-listed` |  | Ask which of the Rex sessions rex-sessions listed to use. |
 | `terminal` |  | Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode (move a cursor as in Vim: h j k l, w b e, 0 ^ $, gg G, H M L, C-u C-d C-b C-f and a count; v and V select, y copies, / ? n N search, q leaves), C-] 1 to 3 answer a question about a port, C-] k ends the program, C-] C-y pastes the latest kill, and any other key after it is an editor key. |
+| `terminal-previous-prompt` |  | Scroll this terminal's view to the previous shell prompt, as marked by the shell with OSC 133 (see the terminal's page for which shells do). C-] p; in copy mode `[[` moves the copy cursor there. |
 | `terminal-yank` |  | Give the program in this terminal the latest kill as a paste, taking first what the system's clipboard holds, as yank does. |
+| `terminal-next-prompt` |  | Scroll this terminal's view to the next shell prompt, or to the live screen past the last; C-] n; in copy mode `]]`. |
 | `terminal-open-link` |  | Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system. |
 | `terminal-port-embedded` |  | Open the port a program in a terminal listens on in Vyne's browser. |
 | `terminal-port-external` |  | Open the port a program in a terminal listens on in the browser of the system. |

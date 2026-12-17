@@ -268,6 +268,25 @@ impl Emulator for Ghostty {
         let _ = self.sync();
     }
 
+    /// The library parses OSC 133 itself and marks the rows that begin a prompt.
+    fn prompts(&mut self) -> Vec<usize> {
+        use libghostty_vt::screen::RowSemanticPrompt;
+        let total = self.terminal.total_rows().unwrap_or(0);
+        (0..total)
+            .filter(|&y| {
+                let at = Point::Screen(PointCoordinate {
+                    x: 0,
+                    y: y as u32,
+                });
+                self.terminal
+                    .grid_ref(at)
+                    .and_then(|found| found.row())
+                    .and_then(|row| row.semantic_prompt())
+                    .is_ok_and(|state| state == RowSemanticPrompt::Prompt)
+            })
+            .collect()
+    }
+
     fn resize(&mut self, cols: usize, rows: usize) {
         let (cols, rows) = (cols.clamp(1, 1000) as u16, rows.clamp(1, 1000) as u16);
         if self.terminal.resize(cols, rows, 0, 0).is_ok() {
