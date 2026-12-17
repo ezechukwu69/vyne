@@ -58,19 +58,43 @@ pub enum Action {
 /// `ssh`. The engine calls it outside its lock.
 pub trait Remotes: Send + Sync {
     /// Readies `project` (a folder here) on `host`, in `root` there (the *Agents run on*
-    /// folder, empty for the home folder), writes `run` to the run directory named `id` there
-    /// (its `cwd` the project's folder there, its arguments given the board's tools) and
-    /// starts the host on it. Returns that directory.
+    /// folder, empty for the home folder). For a goal's `node` (its goal and id) it sends the
+    /// goal's branch there and makes the node's worktree on its own branch, as one is made
+    /// here (M58). It writes `run` to the run directory named `id` there (its `cwd` that
+    /// worktree, else the project's folder, its arguments given the board's tools) and starts
+    /// the host on it.
     fn start(
         &self,
         host: &str,
         project: &str,
         root: &str,
         id: i64,
+        node: Option<(&str, i64)>,
         run: board_host::Run,
-    ) -> std::result::Result<String, String>;
+    ) -> std::result::Result<RemoteStarted, String>;
     /// What the run directory `dir` on `host` shows.
     fn observe(&self, host: &str, dir: &str) -> std::result::Result<RemoteSeen, String>;
+    /// Brings a node's work back: commits what its worktree `worktree` on `host` left
+    /// uncommitted, and fetches its branch into the project at `here` (M58).
+    fn bring(
+        &self,
+        host: &str,
+        worktree: &str,
+        here: &Path,
+        goal: &str,
+        node: i64,
+    ) -> std::result::Result<(), String>;
+    /// Removes a merged node's worktree and branch on `host`. Best effort.
+    fn forget(&self, host: &str, worktree: &str);
+}
+
+/// Where a run on another machine was started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteStarted {
+    /// Its run directory there.
+    pub dir: String,
+    /// Where its agent works there.
+    pub worktree: String,
 }
 
 /// A run directory on another machine, as `Remotes::observe` found it.
@@ -381,13 +405,18 @@ impl Engine {
                 let root = self.lock().read().setting(crate::AGENT_ROOT);
                 root.map_err(std::io::Error::other)
                     .and_then(|root| {
+                        let root = root.unwrap_or_default();
+                        let node = start.goal.as_deref().map(|goal| (goal, start.node));
                         remotes
-                            .start(host, &start.cwd, &root.unwrap_or_default(), id, run)
+                            .start(host, &start.cwd, &root, id, node, run)
                             .map_err(std::io::Error::other)
                     })
                     .and_then(|there| {
                         self.lock()
-                            .transaction(|tx| tx.set_run_dir(id, &there))
+                            .transaction(|tx| {
+                                tx.set_run_dir(id, &there.dir)?;
+                                tx.set_run_worktree(id, &there.worktree)
+                            })
                             .map_err(std::io::Error::other)
                     })
             }
@@ -511,6 +540,9 @@ pub struct RunStart {
     /// which `Remotes::start` readies there.
     #[serde(default)]
     pub host: Option<String>,
+    /// The goal of the node, for a run on another machine: its worktree there is the node's.
+    #[serde(default)]
+    pub goal: Option<String>,
 }
 
 #[cfg(test)]
@@ -582,6 +614,26 @@ mod tests {
     struct Elsewhere {
         started: std::sync::Mutex<Vec<(String, String, i64, String)>>,
         seen: std::sync::Mutex<Option<RemoteSeen>>,
+        forgotten: std::sync::Mutex<Vec<String>>,
+    }
+
+    /// Runs git in `dir` as a test's user.
+    fn git(dir: &Path, args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
     }
 
     impl Remotes for Elsewhere {
@@ -591,11 +643,52 @@ mod tests {
             project: &str,
             _root: &str,
             id: i64,
+            node: Option<(&str, i64)>,
             run: board_host::Run,
-        ) -> std::result::Result<String, String> {
+        ) -> std::result::Result<RemoteStarted, String> {
             let asked = (host.to_owned(), project.to_owned(), id, run.program);
             self.started.lock().unwrap().push(asked);
-            Ok(format!("/home/u/runs/{id}"))
+            let (goal, node) = node.ok_or("no node")?;
+            Ok(RemoteStarted {
+                dir: format!("/home/u/runs/{id}"),
+                worktree: format!("/home/u/p/.vyne/worktrees/{goal}.nodes/{node}"),
+            })
+        }
+
+        /// Stands for the work done there: the node's branch, made here with a file.
+        fn bring(
+            &self,
+            _host: &str,
+            _worktree: &str,
+            here: &Path,
+            goal: &str,
+            node: i64,
+        ) -> std::result::Result<(), String> {
+            let goal_branch = board_git::ensure_goal(here, goal).map_err(|e| e.to_string())?;
+            let work = here.with_extension("there");
+            let work_path = work.to_string_lossy().into_owned();
+            let branch = board_git::node_branch(goal, node);
+            git(
+                here,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    &branch,
+                    &work_path,
+                    &goal_branch,
+                ],
+            );
+            fs::write(work.join("there.txt"), "done there\n").unwrap();
+            git(&work, &["add", "there.txt"]);
+            git(&work, &["commit", "-q", "-m", "work there"]);
+            git(here, &["worktree", "remove", "--force", &work_path]);
+            Ok(())
+        }
+
+        fn forget(&self, _host: &str, worktree: &str) {
+            self.forgotten.lock().unwrap().push(worktree.to_owned());
         }
 
         fn observe(&self, _host: &str, _dir: &str) -> std::result::Result<RemoteSeen, String> {
@@ -608,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_on_another_machine_starts_there_is_watched_on_the_beat_and_is_not_accepted_here() {
+    fn a_run_on_another_machine_starts_there_is_watched_on_the_beat_and_its_work_merged_here() {
         let elsewhere = Arc::new(Elsewhere::default());
         let mut engine = Engine::new(
             Store::in_memory().unwrap(),
@@ -618,7 +711,13 @@ mod tests {
         )
         .with_remotes(elsewhere.clone());
         let here = std::env::temp_dir().join(format!("vremote-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&here);
         fs::create_dir_all(&here).unwrap();
+        let here = here.canonicalize().unwrap();
+        git(&here, &["init", "-q", "-b", "main"]);
+        fs::write(here.join("a.txt"), "one\n").unwrap();
+        git(&here, &["add", "a.txt"]);
+        git(&here, &["commit", "-q", "-m", "first"]);
         engine.runs = Some(here.join("runs"));
         engine.vyne = Some(PathBuf::from("/usr/bin/false"));
         let p = json!(here.to_string_lossy());
@@ -652,6 +751,7 @@ mod tests {
                 agent: None,
                 model: None,
                 host: Some("ssh:devbox".to_owned()),
+                goal: Some("auth".to_owned()),
             })
             .unwrap();
         let id = started["run"].as_i64().unwrap();
@@ -668,6 +768,8 @@ mod tests {
         let row = |engine: &Engine| engine.lock().read().run(id).unwrap().unwrap();
         assert_eq!(row(&engine).host.as_deref(), Some("ssh:devbox"));
         assert_eq!(row(&engine).dir, format!("/home/u/runs/{id}"));
+        let there = format!("/home/u/p/.vyne/worktrees/auth.nodes/{node}");
+        assert_eq!(row(&engine).worktree, there);
         // Nothing here for it: a reconcile between beats leaves it, far past the grace.
         assert!(!here.join("runs").join(id.to_string()).exists());
         engine.reconcile().unwrap();
@@ -686,19 +788,24 @@ mod tests {
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Running);
 
-        // Its work is there, not in a branch here: accepting it is refused.
+        // Its work is brought here, its branch merged into the goal's, its worktree there let go.
         let context = engine.context();
-        let refused = engine
+        let accepted = engine
             .lock()
             .transaction(|tx| {
                 let card = tx.read().card(CardId(node))?.unwrap();
                 context.accepting(tx, &card)
             })
-            .unwrap_err();
-        assert!(
-            refused.to_string().contains("worked on ssh:devbox"),
-            "{refused}"
-        );
+            .unwrap();
+        assert_eq!(accepted, NodeAction::Accept);
+        let merged = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&here)
+            .args(["show", "task/auth:there.txt"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&merged.stdout), "done there\n");
+        assert_eq!(*elsewhere.forgotten.lock().unwrap(), [there]);
 
         *elsewhere.seen.lock().unwrap() = Some(RemoteSeen {
             exit: Some(Exit {
@@ -713,10 +820,11 @@ mod tests {
         engine.reconcile().unwrap();
         assert_eq!(row(&engine).state, RunState::Exited);
         let _ = fs::remove_dir_all(&here);
+        let _ = fs::remove_dir_all(here.with_extension("there"));
     }
 
     #[test]
-    fn on_another_machine_one_worker_at_a_time_works_in_a_projects_folder() {
+    fn on_another_machine_each_ready_node_starts_in_a_worktree_of_its_own() {
         let elsewhere = Arc::new(Elsewhere::default());
         let mut engine = Engine::new(
             Store::in_memory().unwrap(),
@@ -731,7 +839,10 @@ mod tests {
         engine.vyne = Some(PathBuf::from("/usr/bin/false"));
         let p = json!(here.to_string_lossy());
         let call = |tool: &str, args: Value| engine.call(tool, args).unwrap();
-        call("board.set_setting", json!({"key": "agent_host", "value": "ssh:devbox"}));
+        call(
+            "board.set_setting",
+            json!({"key": "agent_host", "value": "ssh:devbox"}),
+        );
         call(
             "board.set_setting",
             json!({"key": "agent_program:claude-code", "value": "/usr/bin/false"}),
@@ -760,10 +871,19 @@ mod tests {
             })
             .unwrap();
 
-        // Two ready nodes, one folder there: one is started, and the next beat starts none.
-        assert_eq!(engine.dispatch().unwrap().len(), 1);
+        // Two ready nodes: both start, each in its own worktree there; the next beat starts none.
+        assert_eq!(engine.dispatch().unwrap().len(), 2);
         assert_eq!(engine.dispatch().unwrap().len(), 0);
-        assert_eq!(elsewhere.started.lock().unwrap().len(), 1);
+        let worktrees: Vec<String> = engine
+            .lock()
+            .read()
+            .runs()
+            .unwrap()
+            .into_iter()
+            .map(|run| run.worktree)
+            .collect();
+        assert_eq!(worktrees.len(), 2);
+        assert_ne!(worktrees[0], worktrees[1]);
         let _ = fs::remove_dir_all(&here);
     }
 

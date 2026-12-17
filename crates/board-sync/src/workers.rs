@@ -162,25 +162,36 @@ impl Context<'_> {
         let Some(goal) = mastered(tx, card)? else {
             return Ok(NodeAction::Accept);
         };
-        // Work done on another machine is there, not in the node's branch here.
-        if let Some(host) = tx
+        let Some(root) = self.root_of(&card.project) else {
+            return Ok(NodeAction::Accept);
+        };
+        // Work done on another machine is brought here first: its branch fetched, after what
+        // its worktree there left uncommitted is committed, so it is merged as work done here.
+        // shortcut: `ssh` and `git fetch` run under the store's lock, as the merge here does;
+        // accepting is the user's one key, not a beat.
+        let remote = tx
             .read()
             .runs()?
             .into_iter()
             .rev()
             .find(|run| run.node == card.id)
-            .and_then(|run| run.host)
-        {
-            return Err(Error::refused(format!(
-                "node #{} was worked on {host}: its work is in the project's folder there, and \
-                 must be brought into {} before the node is accepted",
-                card.id.0,
-                board_git::goal_branch(&goal)
-            )));
+            .and_then(|run| run.host.map(|host| (host, run.worktree)));
+        if let Some((host, worktree)) = &remote {
+            let remotes = self.remotes.ok_or_else(|| {
+                Error::refused(format!(
+                    "node #{} was worked on {host}, which this engine cannot reach",
+                    card.id.0
+                ))
+            })?;
+            remotes
+                .bring(host, worktree, &root, &goal, card.id.0)
+                .map_err(|why| {
+                    Error::refused(format!(
+                        "node #{}'s work could not be brought from {host}: {why}",
+                        card.id.0
+                    ))
+                })?;
         }
-        let Some(root) = self.root_of(&card.project) else {
-            return Ok(NodeAction::Accept);
-        };
         // A node worked outside its worktree (an external agent's) has nothing to merge.
         let branch = board_git::node_branch(&goal, card.id.0);
         if !board_git::node_dir(&root, &goal, card.id.0).exists()
@@ -191,6 +202,9 @@ impl Context<'_> {
         match board_git::merge_node(&root, &goal, card.id.0) {
             Ok(board_git::Merged::Clean) => {
                 let _ = board_git::remove_node(&root, &goal, card.id.0);
+                if let (Some((host, worktree)), Some(remotes)) = (&remote, self.remotes) {
+                    remotes.forget(host, worktree);
+                }
                 tx.log(
                     self.now,
                     "node.merged",
@@ -383,14 +397,6 @@ impl Engine {
                 .filter(|run| run.role != MASTER)
                 .count() as u64;
             let mut room = max_agents(&read)?.saturating_sub(busy);
-            // On another machine every worker of a project works in its one folder there, so
-            // one at a time per host and project.
-            let mut elsewhere: Vec<(String, ProjectId)> = Vec::new();
-            for run in read.live_runs()? {
-                if let (Some(host), Some(card)) = (run.host, read.card(run.node)?) {
-                    elsewhere.push((host, card.project));
-                }
-            }
             let mut starts = Vec::new();
             let plans: Vec<Card> = read
                 .cards(None)?
@@ -426,10 +432,6 @@ impl Engine {
                         continue;
                     }
                     let host = context.host_of(tx, card)?;
-                    let place = (host.clone(), card.project.clone());
-                    if !host.is_empty() && elsewhere.contains(&place) {
-                        continue;
-                    }
                     let (agent, model) = chosen(tx, card)?;
                     // An agent the board cannot start is left to take it with next_work.
                     let Some(program) = program(tx, &agent)? else {
@@ -444,9 +446,6 @@ impl Engine {
                         program,
                         host,
                     });
-                    if !place.0.is_empty() {
-                        elsewhere.push(place);
-                    }
                     room -= 1;
                 }
             }
@@ -488,6 +487,7 @@ impl Engine {
                 agent: Some(start.agent.clone()),
                 model: start.model.clone(),
                 host: None,
+                goal: None,
             }) {
                 Ok(said) => started.extend(said["run"].as_i64()),
                 Err(error) => self.note_failed(id, &start.goal, &error.to_string())?,
@@ -496,10 +496,8 @@ impl Engine {
         Ok(started)
     }
 
-    /// A worker on another machine (M57): in the project's folder there, readied by
-    /// `Remotes::start`, which also gives it the board's tools.
-    /// shortcut: no worktree of its own there, so its work stays in that folder and accepting
-    /// it is refused until remote work can be brought back into the goal's branch.
+    /// A worker on another machine (M57): in the node's own worktree there, which
+    /// `Remotes::start` makes from the goal's branch sent there (M58), with the board's tools.
     fn start_remote_worker(&self, start: &Start) -> Result<Option<i64>> {
         let id = start.node.id;
         let mut args = Vec::new();
@@ -519,6 +517,7 @@ impl Engine {
             agent: Some(start.agent.clone()),
             model: start.model.clone(),
             host: Some(start.host.clone()),
+            goal: Some(start.goal.clone()),
         }) {
             Ok(said) => Ok(said["run"].as_i64()),
             Err(error) => {

@@ -3663,8 +3663,14 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [ ] Remove `Stage` (L): every goal gets a master; the routing rules' stage match and the old
       Build-to-Test flow go, with a migration for stored data (the owner is asked before any
       data is dropped)
-- [ ] Remote nodes like local ones (M): a worktree and branch per node on the remote machine,
-      fetched here, so a remote node is accepted and merged as a local one is
+- [x] Remote nodes like local ones (M): a worktree and branch per node on the remote machine,
+      fetched here, so a remote node is accepted and merged as a local one is *Done 2026-12-17:
+      the goal's branch is pushed to the project's copy there (`board_git::push_goal`), the
+      node's worktree made there on `task/<goal>-node-<id>`, its path kept as the run's
+      worktree; accepting commits what it left there, fetches its branch
+      (`board_git::fetch_node`), merges it as a local node, then removes the worktree there.
+      Remote workers run side by side again. Tested with local copies and a local shell, never
+      a real host; the fetch runs under the store's lock, as the merge does*
 - [ ] Remote checks (M): bounded and concurrent, off the beat's other work; a run whose host
       never answers times out, is marked lost and frees its slot; peek and open a remote agent
 - [ ] Settings commands (S): the master agent and who accepts nodes

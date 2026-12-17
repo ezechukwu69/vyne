@@ -26,6 +26,11 @@ fn run(dir: &Path, args: &[&str]) -> Result<String> {
     let git = |args: &[&str]| {
         let mut git = Command::new("git");
         git.arg("-C").arg(dir).arg("--no-pager").args(args);
+        // Another machine is reached with an `ssh` that never asks and gives up on a dead host.
+        git.env(
+            "GIT_SSH_COMMAND",
+            "ssh -o BatchMode=yes -o ConnectTimeout=15",
+        );
         git
     };
     let settings = || {
@@ -354,6 +359,24 @@ pub fn merge_node(repo: &Path, goal: &str, node: i64) -> Result<Merged> {
     merged
 }
 
+/// Sends the goal's branch, as it stands here, to the copy of the project at `url` (another
+/// machine's, `host:/path`), where a node's worktree starts from it (M58). The copy there is
+/// only ever given the branch: it is replaced.
+pub fn push_goal(repo: &Path, url: &str, goal: &str) -> Result<()> {
+    let branch = ensure_goal(repo, goal)?;
+    let refspec = format!("+refs/heads/{branch}:refs/heads/{branch}");
+    run(repo, &["push", "-q", url, &refspec]).map(drop)
+}
+
+/// Fetches a node's branch from the copy of the project at `url`, over the one here, so that
+/// the node is merged as a node worked here is (M58).
+pub fn fetch_node(repo: &Path, url: &str, goal: &str, node: i64) -> Result<()> {
+    slug(goal)?;
+    let branch = node_branch(goal, node);
+    let refspec = format!("+refs/heads/{branch}:refs/heads/{branch}");
+    run(repo, &["fetch", "-q", url, &refspec]).map(drop)
+}
+
 /// Brings the goal's branch into a node's worktree (`update_from_goal`), with the same rule
 /// for a conflict: aborted, and said.
 pub fn update_node(repo: &Path, goal: &str, node: i64) -> Result<Merged> {
@@ -472,6 +495,38 @@ mod tests {
         commit(dir.path(), &["init", "-q", "-b", "main"]);
         save(dir.path(), "a.txt", "one\n", "first");
         dir
+    }
+
+    #[test]
+    fn a_node_worked_in_another_copy_is_fetched_and_merged_as_one_worked_here() {
+        let here = repo();
+        let there = Dir(here.path().with_extension("there"));
+        commit(
+            here.path(),
+            &[
+                "clone",
+                "-q",
+                &here.0.to_string_lossy(),
+                &there.0.to_string_lossy(),
+            ],
+        );
+        let url = there.0.to_string_lossy().into_owned();
+        save(here.path(), "b.txt", "goal\n", "on main, after the copy");
+        push_goal(here.path(), &url, "auth").unwrap();
+        // There, the node's branch starts from the goal's branch as it was sent.
+        commit(
+            there.path(),
+            &["checkout", "-q", "-b", &node_branch("auth", 4), "task/auth"],
+        );
+        assert_eq!(
+            std::fs::read_to_string(there.0.join("b.txt")).unwrap(),
+            "goal\n"
+        );
+        save(there.path(), "c.txt", "node\n", "the node's work");
+        fetch_node(here.path(), &url, "auth", 4).unwrap();
+        assert_eq!(merge_node(here.path(), "auth", 4).unwrap(), Merged::Clean);
+        let files = run(here.path(), &["ls-tree", "--name-only", "task/auth"]).unwrap();
+        assert!(files.contains("c.txt"), "{files}");
     }
 
     #[test]

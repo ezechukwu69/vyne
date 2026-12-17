@@ -265,8 +265,12 @@ this build and tunnels the engine's socket for the agent's tools (`with_tools`, 
 then told that directory. Each beat (`board.tick`, 10 s) `watch_remote` asks every live remote
 run's directory, one `ssh` each, for `exit.json` and whether `host.pid` still runs; the
 reconciles the screens ask for read what the last beat saw and never `ssh`. A host that does
-not answer leaves its runs as they are. Accepting a node worked on another machine is refused
-(`accepting`): its work is in the project's folder there, not in a node branch here. As workers of a project share that folder, `dispatch` starts one at a time per host and project. `M-x board-agents-run-on` sets `agent_host` and `agent_root`; the old `board-dock-*` commands, kept for version 1, now show the goals.
+not answer leaves its runs as they are. Since M58 each remote node has a worktree there
+(`.vyne/worktrees/<goal>.nodes/<id>` in the project's folder, on `task/<goal>-node-<id>`, made
+from the goal's branch that `board_git::push_goal` sends), kept as the run's `worktree`.
+`accepting` asks `Remotes::bring` to commit what it left and fetch its branch
+(`board_git::fetch_node`), merges it as a local node, and `Remotes::forget` removes the
+worktree there. `M-x board-agents-run-on` sets `agent_host` and `agent_root`; the old `board-dock-*` commands, kept for version 1, now show the goals.
 
 Shortcuts, each a follow-up: the master always runs here; a remote worker has no worktree of its
 own, and its work is brought back by hand; a remote run cannot be peeked, tailed or opened from

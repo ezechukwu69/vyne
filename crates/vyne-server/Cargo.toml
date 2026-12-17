@@ -21,6 +21,7 @@ vyne-script = { path = "../vyne-script" }
 # The board's engine, hosted in this process: docs/board/wiring.md.
 board-core = { path = "../board-core", optional = true }
 board-exec = { path = "../board-exec", optional = true }
+board-git = { path = "../board-git", optional = true }
 board-host = { path = "../board-host", optional = true }
 board-ipc = { path = "../board-ipc", optional = true }
 board-sync = { path = "../board-sync", optional = true }
@@ -41,6 +42,7 @@ board = [
     "vyne-script/board",
     "dep:board-core",
     "dep:board-exec",
+    "dep:board-git",
     "dep:board-host",
     "dep:board-ipc",
     "dep:board-sync",

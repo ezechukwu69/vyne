@@ -266,6 +266,7 @@ impl Engine {
             agent: start.agent.clone(),
             model: start.model.clone(),
             host: None,
+            goal: None,
         })?;
         Ok(json!({
             "run": started["run"],
@@ -349,6 +350,7 @@ impl Engine {
             agent: Some(old.agent.clone()),
             model: old.model.clone(),
             host: None,
+            goal: None,
         })?;
         let id = started["run"]
             .as_i64()

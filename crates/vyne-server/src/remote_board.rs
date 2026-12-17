@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use board_core::{Auth, Remote};
 use board_exec::{Builds, Executor, Session, quote};
-use board_sync::RemoteSeen;
+use board_sync::{RemoteSeen, RemoteStarted};
 
 static ENGINE: OnceLock<PathBuf> = OnceLock::new();
 static SESSIONS: Mutex<BTreeMap<String, Session>> = Mutex::new(BTreeMap::new());
@@ -79,10 +79,27 @@ impl board_sync::Remotes for Agents {
         project: &str,
         root: &str,
         id: i64,
+        node: Option<(&str, i64)>,
         mut run: board_host::Run,
-    ) -> Result<String, String> {
+    ) -> Result<RemoteStarted, String> {
         let folder =
             vyne_script::ready_remote_project(host, Path::new(project), root, &self.server)?;
+        let (name, remote) = remote_of(host);
+        let executor = Executor::ssh(remote);
+        // A goal's node works in a worktree of its own there, from the goal's branch as it
+        // stands here (M58).
+        let worktree = match node {
+            Some((goal, node)) => {
+                let url = format!("{name}:{folder}");
+                board_git::push_goal(Path::new(project), &url, goal)
+                    .map_err(|error| error.to_string())?;
+                let made = executor
+                    .run(&worktree_script(&folder, goal, node), b"")
+                    .map_err(|error| error.to_string())?;
+                String::from_utf8_lossy(&made).trim().to_owned()
+            }
+            None => folder,
+        };
         // The agent's own name there: a path to it here means nothing on the host.
         let program = Path::new(&run.program)
             .file_name()
@@ -90,7 +107,6 @@ impl board_sync::Remotes for Agents {
             .unwrap_or(&run.program)
             .to_owned();
         run.args = with_tools(host, &program, project, run.args)?;
-        let (name, remote) = remote_of(host);
         let vyne = SESSIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -98,8 +114,7 @@ impl board_sync::Remotes for Agents {
             .map(|session| session.installed.path.clone())
             .ok_or("the build there is gone")?;
         run.program = program;
-        run.cwd = PathBuf::from(folder);
-        let executor = Executor::ssh(remote);
+        run.cwd = PathBuf::from(&worktree);
         let dir = format!(
             "{}/{RUNS}/{id}",
             executor.home().map_err(|e| e.to_string())?
@@ -108,7 +123,30 @@ impl board_sync::Remotes for Agents {
         executor
             .run(&start_script(&vyne, &dir), &json)
             .map_err(|error| error.to_string())?;
-        Ok(dir)
+        Ok(RemoteStarted { dir, worktree })
+    }
+
+    fn bring(
+        &self,
+        host: &str,
+        worktree: &str,
+        here: &Path,
+        goal: &str,
+        node: i64,
+    ) -> Result<(), String> {
+        let (name, remote) = remote_of(host);
+        Executor::ssh(remote)
+            .run(&leftovers_script(worktree, node), b"")
+            .map_err(|error| error.to_string())?;
+        board_git::fetch_node(here, &format!("{name}:{worktree}"), goal, node)
+            .map_err(|error| error.to_string())
+    }
+
+    fn forget(&self, host: &str, worktree: &str) {
+        let (_, remote) = remote_of(host);
+        if let Some(script) = forget_script(worktree) {
+            let _ = Executor::ssh(remote).run(&script, b"");
+        }
     }
 
     fn observe(&self, host: &str, dir: &str) -> Result<RemoteSeen, String> {
@@ -131,6 +169,57 @@ fn start_script(vyne: &str, dir: &str) -> String {
         vyne = quote(vyne),
         host = board_host::SUBCOMMAND,
     )
+}
+
+/// Where a node's worktree is in a project's folder, as `board_git::node_dir` has it here.
+fn node_place(goal: &str, node: i64) -> String {
+    format!(".vyne/worktrees/{goal}.nodes/{node}")
+}
+
+/// Makes a node's worktree in the project's `folder` there, on the node's branch (made from
+/// the goal's branch when it is not there), keeps the worktrees out of `git status`, and
+/// prints the worktree's path. One already there is kept, with whatever it holds.
+fn worktree_script(folder: &str, goal: &str, node: i64) -> String {
+    let place = quote(&node_place(goal, node));
+    let branch = quote(&board_git::node_branch(goal, node));
+    let from = quote(&board_git::goal_branch(goal));
+    format!(
+        "cd {folder} && if [ -e {place}/.git ]; then :; \
+         elif git rev-parse -q --verify refs/heads/{branch} >/dev/null; then \
+         git worktree add -q {place} {branch}; \
+         else git worktree add -q -b {branch} {place} {from}; fi && \
+         x=$(git rev-parse --git-path info/exclude) && \
+         {{ grep -qx '.vyne/worktrees/' \"$x\" 2>/dev/null || echo '.vyne/worktrees/' >> \"$x\"; }} && \
+         cd {place} && pwd",
+        folder = quote(folder),
+    )
+}
+
+/// Commits what a node's worktree there left uncommitted, as the merge here does for a
+/// worktree here.
+fn leftovers_script(worktree: &str, node: i64) -> String {
+    format!(
+        "cd {w} && if [ -n \"$(git status --porcelain)\" ]; then git add -A && \
+         if git config user.email >/dev/null; then git commit -q -m {m}; \
+         else git -c user.name='Vyne Board' -c user.email=board@vyne.invalid commit -q -m {m}; \
+         fi; fi",
+        w = quote(worktree),
+        m = quote(&format!("Work left uncommitted by node {node}")),
+    )
+}
+
+/// Removes a merged node's worktree there, and its branch, from the project's folder that
+/// holds it; `None` for a path that is not a node's worktree.
+fn forget_script(worktree: &str) -> Option<String> {
+    let (folder, place) = worktree.rsplit_once("/.vyne/worktrees/")?;
+    let (goal, node) = place.split_once(".nodes/")?;
+    let branch = board_git::node_branch(goal, node.parse().ok()?);
+    Some(format!(
+        "cd {} && git worktree remove --force {} && git branch -q -D {}",
+        quote(folder),
+        quote(worktree),
+        quote(&branch)
+    ))
 }
 
 /// Prints the run's `exit.json` (one line, or none), a line `--`, then `started` once its host
@@ -197,6 +286,64 @@ fn add_server(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs git in `dir` as a test's user.
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+        String::from_utf8_lossy(&done.stdout).into_owned()
+    }
+
+    #[test]
+    fn a_nodes_worktree_there_is_made_kept_its_leftovers_committed_and_removed() {
+        let folder = std::env::temp_dir().join(format!("vtree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let folder = folder.canonicalize().unwrap();
+        git(&folder, &["init", "-q", "-b", "main"]);
+        std::fs::write(folder.join("a.txt"), "one\n").unwrap();
+        git(&folder, &["add", "a.txt"]);
+        git(&folder, &["commit", "-q", "-m", "first"]);
+        git(&folder, &["branch", "task/auth"]);
+        let path = folder.to_string_lossy().into_owned();
+        let make = || {
+            let made = Executor::Local
+                .run(&worktree_script(&path, "auth", 3), b"")
+                .unwrap();
+            String::from_utf8_lossy(&made).trim().to_owned()
+        };
+        let worktree = make();
+        assert_eq!(worktree, format!("{path}/.vyne/worktrees/auth.nodes/3"));
+        assert_eq!(git(&folder, &["status", "--porcelain"]), "");
+        std::fs::write(Path::new(&worktree).join("b.txt"), "left\n").unwrap();
+        // Made again, it is kept with what it holds.
+        assert_eq!(make(), worktree);
+        Executor::Local
+            .run(&leftovers_script(&worktree, 3), b"")
+            .unwrap();
+        let shown = git(&folder, &["show", "task/auth-node-3:b.txt"]);
+        assert_eq!(shown, "left\n");
+        Executor::Local
+            .run(&forget_script(&worktree).unwrap(), b"")
+            .unwrap();
+        assert!(!Path::new(&worktree).exists());
+        assert_eq!(git(&folder, &["branch", "--list", "task/auth-node-3"]), "");
+        assert_eq!(forget_script("/elsewhere/p"), None);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     #[test]
     fn a_run_directory_is_read_for_its_exit_and_its_hosts_life() {
