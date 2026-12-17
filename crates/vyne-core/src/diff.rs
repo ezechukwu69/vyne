@@ -259,6 +259,42 @@ pub fn between(
     render(name, &Text::from(old), &edits, context, language)
 }
 
+/// The new text with only the hunks `keep` says yes to made, the others left as they are
+/// in the old text, and how many hunks there are. Hunks are counted as [`render`] heads
+/// them, from 0. With `keep` saying no to one hunk, it is reverted in the new text; with
+/// yes to one only, it is the only change left.
+pub fn with_hunks(
+    old: &str,
+    new: &str,
+    context: usize,
+    keep: &dyn Fn(usize) -> bool,
+) -> (String, usize) {
+    let text = Text::from(old);
+    let edits = line_edits(old, new);
+    let replaced = replaced(&text, &edits);
+    // The hunk each stretch is in, which is how the stretches are grouped to be shown.
+    let mut hunk_of = Vec::with_capacity(replaced.len());
+    let mut hunks = 0;
+    for (at, one) in replaced.iter().enumerate() {
+        if at > 0 {
+            let before = &replaced[at - 1];
+            let apart = one.first > (before.first + before.old.len()).saturating_add(context.saturating_mul(2));
+            hunks += usize::from(apart);
+        }
+        hunk_of.push(hunks);
+    }
+    let count = if replaced.is_empty() { 0 } else { hunks + 1 };
+    let kept: Vec<&Edit> = edits
+        .iter()
+        .filter(|edit| {
+            let line = text.line_of(edit.start);
+            let at = replaced.partition_point(|one| one.first <= line).saturating_sub(1);
+            hunk_of.get(at).is_none_or(|hunk| keep(*hunk))
+        })
+        .collect();
+    (applied(&text, 0..text.len(), kept), count)
+}
+
 /// The lines of one hunk of a unified diff, each as its own line of text, led by a gutter
 /// (`+`, `−` or a space), with the faces of a diff: the line's colour, its syntax and the
 /// words that differ between each replaced line and the one in its place. Faces are counted from the line's

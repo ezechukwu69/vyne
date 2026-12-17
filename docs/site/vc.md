@@ -57,7 +57,8 @@ lies in a hunk; in a commit message, the length of the summary line out of 72.
 
 `d` opens the Diff menu: `d` the change at point (the file's, unstaged or staged as its section says),
 `u` unstaged, `s` staged, `w` the worktree against HEAD, `c` a commit (pick one of the recent ones or type
-any revision) and `r` a range written `A..B` (`A...B` starts from the merge base). `f` shows the last 20
+any revision) and `r` a range written `A..B` (`A...B` starts from the merge base). `i` shows what this
+branch has that its upstream lacks ([below](#what-this-branch-alone-has)). `f` shows the last 20
 commits that changed the file at point, each as its own diff, going back across renames (`git log --follow`).
 The switch `- w` leaves out changes of spacing alone (`git diff -w`); `g` keeps it. `d d` on a hunk of the status
 buffer opens its file's diff with the cursor on that hunk.
@@ -78,7 +79,29 @@ They are not read until you press `RET` on one: its diff is read and drawn in it
 | `TAB` | Fold or unfold the hunk or file at point |
 | `RET` | Open the file at the line of its new text; on a left-out heading, read that file here |
 | `g` | Read the changes again |
+| `u` | Put the old lines of the hunk at the cursor back in the file, after asking |
+| `K` | Show only the hunk at the cursor |
 | `q` | Close the window |
+
+### One hunk of a diff
+
+`u` (`vc-diff-revert-hunk`, Emacs's `diff-revert-and-kill-hunk`) asks `Revert this hunk of <file>?`;
+`yes` opens the file and puts the hunk's old lines back, in one change, and the hunk leaves the diff. The file
+is changed in its buffer and not saved, so one undo there brings the hunk back, and saving is yours to do. It
+works in the diffs of the files as they are (`d u`, `d w`, `d d` on an unstaged change); in a staged diff or a
+commit it says so, and `k` in the status buffer discards those. It is refused, changing nothing, where the file
+has unsaved changes or is no longer as the diff read it (`g` reads it again), and for a deleted file.
+
+`K` (`vc-diff-keep-hunk`, Emacs's `diff-delete-other-hunks`) leaves only the hunk at the cursor in its file's
+part of the diff. Nothing in any file changes; `g` shows every hunk again.
+
+### What this branch alone has
+
+`d i` (`vc-diff-unintegrated`) compares the branch with its upstream, or with `origin/HEAD`, else `main` or
+`master` when it has no upstream. It shows the changes since the two parted (a diff from the merge base, as
+`A...B`, so what the other branch did meanwhile is left out) in `*vc-diff: not in <name>*`, and the commits that
+are only the branch's in a log of the same name. On the branch it is compared with, it says so and shows
+nothing. Run it from a status, diff or log buffer, or from a file of the repository.
 
 ## The log
 

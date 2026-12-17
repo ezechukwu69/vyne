@@ -971,6 +971,152 @@
        (open-file! cx (vc-join (hash-ref view "root") (list-ref files at)))
        (show-at-line! cx line)])))
 
+;; One hunk of a diff buffer. The hunk the cursor is in, as (file hunk) counted from 0: the
+;; file among the diff's files, and the hunk among that file's hunks, as the buffer heads them.
+(define (vc-diff-hunk-place cx)
+  (define head (%syntax-head cx))
+  (define heads (vc-diff-heads cx))
+  (define parts (%diff-parts cx))
+  (define at (- (length (filter (lambda (found) (<= found head)) heads)) 1))
+  (cond
+    [(< at 0) #f]
+    [else
+     (define start (list-ref heads at))
+     (define end (and (< (+ at 1) (length heads)) (list-ref heads (+ at 1))))
+     (define inside (filter (lambda (part) (and (> part start) (or (not end) (< part end)))) parts))
+     (define hunk (- (length (filter (lambda (part) (<= part head)) inside)) 1))
+     (and (>= hunk 0) (list at hunk))]))
+
+;; The file's chunk of rows with a new text, drawn in the diff buffer of the name.
+(define (vc-diff-set-chunk-text! cx name at text)
+  (define view (hash-ref vc-diff-views name))
+  (define chunk (vc-diff-file-chunk view at))
+  (define fresh (append (take chunk 5) (list text)))
+  (define all
+    (apply append (map (lambda (one) (if (equal? one chunk) fresh one))
+                       (vc-log-chunks (hash-ref view "rows") 6))))
+  (vc-diff-put! name "rows" all)
+  (set-diff-files-at! cx name all at 0))
+
+;; What the diff buffer's hunk at the cursor is made of, or #f after saying why not:
+;; (name file hunk chunk path).
+(define (vc-diff-hunk-start cx revert?)
+  (define view (vc-diff-view cx))
+  (define place (and view (vc-diff-hunk-place cx)))
+  (define chunk (and place (< (car place) (length (hash-ref view "files"))) (vc-diff-file-chunk view (car place))))
+  (cond
+    [(not view) (message! cx "Not a diff of a repository") #f]
+    [(and revert? (not (member (hash-ref view "kind") (list "unstaged" "worktree"))))
+     (message! cx "Only changes to the files as they are can be put back here: k in the status buffer discards the rest")
+     #f]
+    [(not place) (message! cx "Not in a hunk") #f]
+    [(not (equal? (list-ref chunk 3) "text")) (message! cx "That file is not shown as text here: RET reads it") #f]
+    [(and revert? (equal? (car chunk) "D")) (message! cx "That file was deleted: k in the status buffer discards it") #f]
+    [else (list (buffer-name cx) (car place) (cadr place) chunk (list-ref chunk 2))]))
+
+(define vc-hunk-pending (list))
+
+(define-command "vc-diff-revert-hunk" "vc"
+  "Put the old lines of the hunk at the cursor back in the file, after asking. The file is changed in its buffer, which is not saved, so undoing it there brings the hunk back."
+  "u"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(and answer (equal? answer "yes") (pair? data)) (vc-diff-revert-run! cx data)]
+      [answer (message! cx "Nothing reverted")]
+      [else
+       (define found (vc-diff-hunk-start cx #t))
+       (when found
+         (define question (string-append "Revert this hunk of " (list-ref found 4) "? "))
+         (prompt-with-data!
+          cx question "vc-diff-revert-hunk"
+          (list (list "no" "keep it" "" "" question) (list "yes" "put the old lines back" "" "" question))
+          (list (car found) (number->string (cadr found)) (number->string (caddr found))))
+         (set-history-order! cx #f))])))
+
+(define (vc-diff-file-buffer cx path)
+  (let loop ([names (buffer-names cx)])
+    (cond
+      [(null? names) #f]
+      [else
+       (define id (buffer-id cx (car names)))
+       (if (and id (equal? (buffer-file cx id) path)) id (loop (cdr names)))])))
+
+(define (vc-diff-revert-run! cx data)
+  (define name (car data))
+  (define at (string->number (cadr data)))
+  (define hunk (string->number (caddr data)))
+  (define view (hash-try-get vc-diff-views name))
+  (define chunk (and view (< at (length (hash-ref view "files"))) (vc-diff-file-chunk view at)))
+  (define path (and chunk (vc-join (hash-ref view "root") (list-ref chunk 2))))
+  (define open (and path (vc-diff-file-buffer cx path)))
+  (define result
+    (and chunk (with-handler (lambda (failure) (to-string failure))
+                             (vc-diff-hunk-text (list-ref chunk 4) (list-ref chunk 5) hunk "revert"))))
+  (cond
+    [(not chunk) (message! cx "The diff changed: g reads it again")]
+    [(string? result) (message! cx result)]
+    [(and open (buffer-modified? cx open))
+     (message! cx (string-append (list-ref chunk 2) " has changes that are not saved: save or undo them first"))]
+    [else
+     (set! vc-hunk-pending (list name at (list-ref chunk 5) (car result)))
+     (open-file! cx path)
+     (run-command! cx "vc-diff-hunk-put")]))
+
+(define-command "vc-diff-hunk-put" "vc"
+  "Put the text of a reverted hunk in the file's buffer, as one change that undo takes back."
+  "M-x v c - d i f f - h u n k - p u t RET"
+  (lambda (cx)
+    (define pending vc-hunk-pending)
+    (set! vc-hunk-pending (list))
+    (define size (buffer-size cx))
+    (cond
+      [(null? pending) #f]
+      [(not (equal? (buffer-substring cx 0 size) (caddr pending)))
+       (message! cx "The file is not as the diff read it: nothing reverted; g in the diff reads it again")]
+      [else
+       (replace! cx 0 size (cadddr pending))
+       (when (hash-try-get vc-diff-views (car pending))
+         (vc-diff-set-chunk-text! cx (car pending) (cadr pending) (cadddr pending)))
+       (message! cx "Hunk reverted in the file, not saved: undo brings it back")])))
+
+(define-command "vc-diff-keep-hunk" "vc"
+  "Show only the hunk at the cursor, leaving out the others of its file. Nothing in the file changes; g shows every hunk again."
+  "K"
+  (lambda (cx)
+    (define found (vc-diff-hunk-start cx #f))
+    (when found
+      (define chunk (cadddr found))
+      (define result
+        (with-handler (lambda (failure) (to-string failure))
+                      (vc-diff-hunk-text (list-ref chunk 4) (list-ref chunk 5) (caddr found) "keep")))
+      (if (string? result)
+          (message! cx result)
+          (begin (vc-diff-set-chunk-text! cx (car found) (cadr found) (car result))
+                 (message! cx "Only this hunk is shown: g shows them all"))))))
+
+;; What this branch has that its upstream (else the default branch) lacks: the diff from
+;; where they parted, and the commits that are its own.
+(define-command "vc-diff-unintegrated" "vc"
+  "Show what this branch has that its upstream lacks, or main when it has no upstream: the changes since they parted as a diff, and the commits that are its own as a log."
+  "M-x v c - d i f f - u n i n t e g r a t e d RET"
+  (lambda (cx)
+    (define found (and (not (vc-jj-view (buffer-name cx))) (vc-unintegrated-root cx)))
+    (define base
+      (and found (with-handler (lambda (failure) (message! cx (to-string failure)) #f)
+                               (vc-git-integration-base found))))
+    (when base
+      (define label (string-append "not in " (car base)))
+      (vc-log-begin! cx found "range" (string-append (car base) "..HEAD") (list) label #f #t)
+      (vc-diff-start! cx found "range" (string-append (car base) "...HEAD") (list) label))))
+
+(define (vc-unintegrated-root cx)
+  (define from-vc (vc-root-of cx))
+  (define from-file (and (not from-vc) (with-handler (lambda (failure) #f) (vc-root (default-directory cx)))))
+  (or from-vc (and from-file (car from-file))
+      (begin (message! cx "Not in a repository") #f)))
+
 ;; What the d menu asks for, once a prompt has been answered: the status buffer's root.
 (define vc-diff-pending (hash))
 
@@ -1071,7 +1217,9 @@
                           (set! vc-diff-pending (hash "root" root "options" arguments))
                           (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
          (menu-action "f" "history of this file"
-                      (lambda (cx arguments) (vc-fh-open-here! cx))))))
+                      (lambda (cx arguments) (vc-fh-open-here! cx)))
+         (menu-action "i" "what this branch has that its upstream lacks"
+                      (lambda (cx arguments) (run-command! cx "vc-diff-unintegrated"))))))
 
 (bind-key-in "vc-status-mode" "d" "vc-diff-menu")
 (for-each
@@ -1085,6 +1233,8 @@
        (list "TAB" "toggle-diff-section")
        (list "RET" "vc-diff-visit")
        (list "g" "vc-diff-refresh")
+       (list "u" "vc-diff-revert-hunk")
+       (list "K" "vc-diff-keep-hunk")
        (list "q" "quit-window")))
 
 ;;; Log (G6)

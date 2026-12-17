@@ -5995,3 +5995,88 @@ fn nothing_is_pushed_while_the_hooks_of_a_repository_elsewhere_cannot_be_listed(
     assert!(said.contains("Not pushed: cannot tell"), "{said}");
     assert!(question(&s).is_none() && !started(&s) && !marker.exists());
 }
+
+// M50: reverting and keeping one hunk of a diff, and the diff of what a branch has alone.
+
+#[test]
+fn u_in_a_diff_reverts_the_hunk_at_the_cursor_in_the_file_and_undo_brings_it_back() {
+    let r = repository("vc-diff-hunk-revert", &[("f.txt", &twenty(&[], "\n", true))]);
+    let edited = twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true);
+    std::fs::write(r.0.join("f.txt"), &edited).unwrap();
+    // The file is open with what it holds.
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    visit(&mut s, &format!("{}/f.txt", r.0.display()), &String::from_utf8(edited.clone()).unwrap());
+    s.settle();
+    s.run("C-x g");
+    s.run("d u");
+    shown(&mut s, "*vc-diff: unstaged*");
+    // The second hunk: n to the first heading, n to the next.
+    s.run("n n");
+    s.run("u");
+    s.heard();
+    s.run("y e s RET");
+    let reverted = twenty(&[(2, "TWO")], "\n", true);
+    assert_eq!(s.text().as_bytes(), reverted, "{}", s.text());
+    // Not saved: the file on disk is as it was.
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), edited);
+    s.run("C-/");
+    assert_eq!(s.text().as_bytes(), edited);
+}
+
+#[test]
+fn u_asks_first_and_no_leaves_the_file_alone() {
+    let r = repository("vc-diff-hunk-no", &[("f.txt", &twenty(&[], "\n", true))]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO")], "\n", true)).unwrap();
+    let mut s = server_in(&r, "f.txt");
+    s.run("C-x g");
+    s.run("d u");
+    shown(&mut s, "*vc-diff: unstaged*");
+    s.run("n u RET");
+    assert!(s.heard().contains(&"Nothing reverted".to_owned()));
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), twenty(&[(2, "TWO")], "\n", true));
+}
+
+#[test]
+fn k_capital_keeps_only_the_hunk_at_the_cursor_in_the_diff() {
+    let r = repository("vc-diff-hunk-keep", &[("f.txt", &twenty(&[], "\n", true))]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    let mut s = server_in(&r, "f.txt");
+    s.run("C-x g");
+    s.run("d u");
+    let (text, _) = shown(&mut s, "*vc-diff: unstaged*");
+    assert!(text.contains("TWO") && text.contains("EIGHTEEN"), "{text}");
+    s.run("n n K");
+    let (text, _) = diff_buffer(&s, "*vc-diff: unstaged*").unwrap();
+    assert!(text.contains("EIGHTEEN") && !text.contains("TWO"), "{text}");
+    // The file is as it was; g reads every hunk again.
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true));
+    s.run("g");
+    let (text, _) = shown(&mut s, "*vc-diff: unstaged*");
+    assert!(text.contains("TWO") && text.contains("EIGHTEEN"), "{text}");
+}
+
+#[test]
+fn the_unintegrated_diff_shows_what_the_branch_has_that_main_lacks() {
+    let r = repository("vc-unintegrated", &[("f.txt", b"one\n"), ("g.txt", b"base\n")]);
+    git(&r, &["switch", "-q", "-c", "feature"]);
+    std::fs::write(r.0.join("f.txt"), "one\nbranch only\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "feature work"]);
+    // main moves on: its own change is not the branch's.
+    git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.0.join("g.txt"), "base\nmain only\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "main work"]);
+    git(&r, &["switch", "-q", "feature"]);
+    let mut s = server_in(&r, "f.txt");
+    s.run("C-x g");
+    s.run("d i");
+    let (text, _) = shown(&mut s, "*vc-diff: not in main*");
+    assert!(text.contains("branch only") && !text.contains("main only"), "{text}");
+    until(&mut s, |s| diff_buffer(s, "*vc-log: not in main*").is_some() || s.editor.buffers().any(|(_, b)| b.buffer().text().to_string().contains("feature work")));
+    // On main itself there is nothing to compare with.
+    git(&r, &["switch", "-q", "main"]);
+    s.run("C-x g");
+    s.run("g");
+    s.run("d i");
+    assert!(s.heard().iter().any(|said| said.contains("itself")), "{:?}", s.heard());
+}

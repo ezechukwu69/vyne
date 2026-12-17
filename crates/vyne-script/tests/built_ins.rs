@@ -582,6 +582,8 @@ fn run_example(command: &Command) {
             | "remote-hosts-close" => {
                 Some("Open the remote hosts panel first (M-x remote-hosts-edit)")
             }
+            // The example is not in a terminal.
+            "terminal-previous-prompt" | "terminal-next-prompt" => Some("example is not a terminal"),
             // The Board is off in the default build; its commands say so.
             name if name.starts_with("board-") || name.starts_with("start-board-") => {
                 Some("The Board is off in this build")
