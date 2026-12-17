@@ -25,9 +25,14 @@
             "(%http-environments \"/tmp/http-client.env.json\")")
 (%document! "%http-send"
             "internal"
-            "method url headers body seconds"
-            "Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. The bytes are kept for %http-save."
-            "(%http-send \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" 30)")
+            "method url headers body seconds directory"
+            "Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. A body line < ./file is the file's bytes, read from the directory; a multipart form's lines end in CRLF, and a urlencoded form's are joined and encoded. The bytes are kept for %http-save."
+            "(%http-send \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" 30 \"/tmp\")")
+(%document! "%http-create-environment"
+            "internal"
+            "file"
+            "Write a sample http-client.env.json, with $shared, dev and prod, at a path unless a file is there: return created, exists, or why it could not be written."
+            "(%http-create-environment \"/tmp/http-client.env.json\")")
 (%document! "%http-mask"
             "internal"
             "text secrets"
@@ -107,6 +112,10 @@
               [else (loop (- at 1))]))
       ""))
 
+(define (%http-directory cx)
+  (define file (%http-environment-file cx))
+  (if (equal? file "") "" (substring file 0 (- (string-length file) (string-length "http-client.env.json")))))
+
 (define (%http-environment cx)
   (or (hash-try-get %http-environments-chosen (or (buffer-path cx) "")) ""))
 
@@ -121,7 +130,7 @@
   (define head (car request))
   (hash 'name (car head) 'method (cadr head) 'url (caddr head) 'body (cadddr head)
         'written (list-ref head 4) 'headers (cadr request) 'secrets (caddr request)
-        'file (or (buffer-path cx) "") 'line (+ line 1)))
+        'file (or (buffer-path cx) "") 'line (+ line 1) 'directory (%http-directory cx)))
 
 (define (%http-start! cx context)
   (set! %http-count (+ %http-count 1))
@@ -134,7 +143,8 @@
                  (with-handler
                   (lambda (failure) (list id "error" (to-string failure)))
                   (cons id (%http-send (hash-ref context 'method) (hash-ref context 'url)
-                                       (hash-ref context 'headers) (hash-ref context 'body) seconds))))))
+                                       (hash-ref context 'headers) (hash-ref context 'body) seconds
+                                       (hash-ref context 'directory)))))))
 
 (define (%http-send-at! cx)
   (define line (%http-line cx))
@@ -515,8 +525,21 @@
   (lambda (cx)
     (define names (%http-environments (%http-environment-file cx)))
     (if (null? names)
-        (message! cx "No http-client.env.json or .env.NAME file beside this file")
+        (message! cx "No http-client.env.json or .env.NAME file beside this file: C-c C-n makes one")
         (prompt! cx "Environment: " "%http-environment-set" names))))
+
+(define-command "http-environment-file" "http"
+  "Open the http-client.env.json beside this .http file, first writing one with $shared, dev and prod if there is none. Keep secrets in .env files beside it instead, which most projects leave out of Git."
+  "M-x h t t p - e n v i r o n m e n t - f i l e RET"
+  (lambda (cx)
+    (define path (%http-environment-file cx))
+    (if (equal? path "")
+        (message! cx "Save this buffer as a file first")
+        (let ([done (%http-create-environment path)])
+          (when (member done (list "created" "exists")) (open-file! cx path))
+          (message! cx (cond [(equal? done "created") "Wrote http-client.env.json: C-c C-e chooses an environment"]
+                             [(equal? done "exists") "http-client.env.json"]
+                             [else done]))))))
 
 (define-command "%http-environment-set" "http" "Use the environment that was chosen for this .http file."
   "M-x % h t t p - e n v i r o n m e n t - s e t RET"
@@ -553,6 +576,7 @@
  (list (list "C-c C-c" "http-send")
        (list "C-c C-a" "http-send-all")
        (list "C-c C-e" "http-environment")
+       (list "C-c C-n" "http-environment-file")
        (list "C-c C-k" "http-copy-as-curl")
        (list "C-c C-r" "http-response-panel")
        (list "M-n" "http-next-request")

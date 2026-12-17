@@ -78,8 +78,77 @@ Both may be there. The environments to choose from are those of both, and the mo
 particular value wins: `$shared`, then `.env`, then the environment in the JSON, then
 `.env.NAME`.
 
+`M-x http-environment-file` (`C-c C-n`) opens the `http-client.env.json` beside the file,
+writing this one first if there is none:
+
+```json
+{
+  "$shared": {
+    "apiVersion": "v1"
+  },
+  "dev": {
+    "host": "http://127.0.0.1:8080"
+  },
+  "prod": {
+    "host": "https://api.example.com"
+  }
+}
+```
+
+The JSON file is usually kept in Git, so it holds no secrets: put tokens in `.env.dev` and
+the like.
+
 `M-x http-environment` (`C-c C-e`) chooses one for the file; it is kept until Vyne stops.
 The private variant of JetBrains (`http-client.private.env.json`) is not read.
+
+## Bodies
+
+A body is sent as it is written, but for three cases.
+
+- A line `< ./file` is the bytes of that file, from beside the `.http` file (or from an
+  absolute path). A body that is only that line sends the file:
+
+  ```http
+  POST {{host}}/import
+  Content-Type: application/json
+
+  < ./users.json
+  ```
+
+- With `Content-Type: application/x-www-form-urlencoded`, the lines are joined, so each
+  field can have its own line beginning with `&`, and each key and value is encoded: a space
+  is sent as `+`, a `/` as `%2F`. A `%` is kept, so a value written encoded is sent as it is.
+
+  ```http
+  POST {{host}}/login
+  Content-Type: application/x-www-form-urlencoded
+
+  user=ada
+  &password={{password}}
+  ```
+
+- With `Content-Type: multipart/form-data`, the parts are written between the lines of the
+  boundary, and each line is sent ending in CRLF, as the format wants. A part's content can
+  be a file:
+
+  ```http
+  POST {{host}}/upload
+  Content-Type: multipart/form-data; boundary=Part
+
+  --Part
+  Content-Disposition: form-data; name="title"
+
+  Holidays
+  --Part
+  Content-Disposition: form-data; name="photo"; filename="beach.jpg"
+  Content-Type: image/jpeg
+
+  < ./beach.jpg
+  --Part--
+  ```
+
+`C-c C-k` copies a form as it is written, so a `< ./file` line in it is not what `curl`
+sends: change it to `curl`'s `-F` by hand.
 
 ## Sending
 
@@ -88,6 +157,7 @@ The private variant of JetBrains (`http-client.private.env.json`) is not read.
 | `C-c C-c` | `http-send` | Send the request the cursor is in |
 | `C-c C-a` | `http-send-all` | Send all of the file's requests, one after another |
 | `C-c C-e` | `http-environment` | Choose the environment |
+| `C-c C-n` | `http-environment-file` | Open `http-client.env.json`, writing a sample first if there is none |
 | `C-c C-k` | `http-copy-as-curl` | Copy the request as a `curl` command |
 | `C-c C-r` | `http-response-panel` | Go to the response panel |
 | `M-n`, `M-p` | `http-next-request`, `http-previous-request` | Move between requests |
@@ -153,7 +223,7 @@ motions work there and `q` still leaves.
 
 ## Not there
 
-Response chaining (`{{users.response.body.$.id}}`), `< ./file` bodies, `# @prompt`,
+Response chaining (`{{users.response.body.$.id}}`), `# @prompt`,
 `http-client.private.env.json`, cookies and `OPTIONS`/`TRACE` requests are not done.
 
 ## Colours

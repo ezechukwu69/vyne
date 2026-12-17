@@ -2137,6 +2137,20 @@ Example:
 (%hooked-but "file-opened-hook" "greet")
 ```
 
+## `%http-create-environment`
+
+```scheme
+(%http-create-environment file)
+```
+
+Write a sample http-client.env.json, with $shared, dev and prod, at a path unless a file is there: return created, exists, or why it could not be written.
+
+Example:
+
+```scheme
+(%http-create-environment "/tmp/http-client.env.json")
+```
+
 ## `%http-curl`
 
 ```scheme
@@ -2266,15 +2280,15 @@ Example:
 ## `%http-send`
 
 ```scheme
-(%http-send method url headers body seconds)
+(%http-send method url headers body seconds directory)
 ```
 
-Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. The bytes are kept for %http-save.
+Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. A body line \< ./file is the file's bytes, read from the directory; a multipart form's lines end in CRLF, and a urlencoded form's are joined and encoded. The bytes are kept for %http-save.
 
 Example:
 
 ```scheme
-(%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30)
+(%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30 "/tmp")
 ```
 
 ## `%in-completion`

@@ -288,6 +288,8 @@ fn run_example(command: &Command) {
             "No text to fill here",
             "Removed ",
             "Nothing was yanked to reindent",
+            // http-environment-file, run in a buffer whose folder cannot be written.
+            "/http-client.env.json was not written",
             // The examples run where none may have been set.
             "No bookmarks",
             // The Jujutsu commands, run in a buffer that is not its status, or with nothing chosen.
@@ -561,7 +563,9 @@ fn run_example(command: &Command) {
             // The example runs in no file of requests.
             "http-send" | "http-copy-as-curl" => Some("No request here"),
             "http-send-all" => Some("No request in this buffer"),
-            "http-environment" => Some("No http-client.env.json or .env.NAME file beside this file"),
+            "http-environment" => Some(
+                "No http-client.env.json or .env.NAME file beside this file: C-c C-n makes one",
+            ),
             "http-response-copy-line" => Some("No response to copy from"),
             "http-history-open" => Some("No request here"),
             "http-next-request" => Some("No later request"),

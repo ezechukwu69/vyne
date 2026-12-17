@@ -32,6 +32,21 @@ const MASKED_FROM: usize = 4;
 const HISTORY_LINES: usize = 500;
 const MASK: &str = "••••";
 
+/// What `http-environment-file` writes when there is no `http-client.env.json`: values that
+/// may be kept in Git. Secrets go in `.env` files, which most projects leave out of it.
+const ENVIRONMENT_SAMPLE: &str = r#"{
+  "$shared": {
+    "apiVersion": "v1"
+  },
+  "dev": {
+    "host": "http://127.0.0.1:8080"
+  },
+  "prod": {
+    "host": "https://api.example.com"
+  }
+}
+"#;
+
 /// The bytes of the last response, for `w`.
 static LAST: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
@@ -545,6 +560,7 @@ fn send(
     headers: Vec<String>,
     body: String,
     timeout: i64,
+    base: String,
 ) -> Result<Vec<String>, String> {
     if !crate::tasks::on_task() {
         return Err("%http-send waits for the network: call it in a task".to_owned());
@@ -560,8 +576,12 @@ fn send(
         timeout: Duration::from_secs(timeout.clamp(1, 120) as u64),
         ..Options::default()
     };
+    let bytes = match body_bytes(&pairs, &body, Path::new(&base)) {
+        Ok(bytes) => bytes,
+        Err(reason) => return Ok(vec!["error".to_owned(), reason]),
+    };
     let began = Instant::now();
-    let reply = match http::request(&method, &url, &pairs, body.as_bytes(), options) {
+    let reply = match http::request(&method, &url, &pairs, &bytes, options) {
         Ok(reply) => reply,
         // Said in words, whatever the library calls it.
         Err(reason) if reason.contains("timeout") || reason.contains("time limit") => {
@@ -578,7 +598,7 @@ fn send(
     let size = reply.body.len();
     let (kind, shown) = match std::str::from_utf8(&reply.body) {
         Ok(text) if serde_json::from_str::<Value>(text).is_ok() => ("json", pretty(text)),
-        Ok(text) => ("text", text.to_owned()),
+        Ok(text) => ("text", text.replace("\r\n", "\n")),
         Err(_) => ("binary", String::new()),
     };
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = reply.body;
@@ -593,6 +613,88 @@ fn send(
     for (name, value) in reply.headers {
         out.push(name);
         out.push(value);
+    }
+    Ok(out)
+}
+
+/// Writes the sample environment file at a path unless one is there: "created", "exists",
+/// or why it could not be written.
+fn create_environment(path: String) -> Result<String, String> {
+    let target = Path::new(&path);
+    if target.exists() {
+        return Ok("exists".to_owned());
+    }
+    std::fs::write(target, ENVIRONMENT_SAMPLE).map_or_else(
+        |error| Ok(format!("{path} was not written: {error}")),
+        |()| Ok("created".to_owned()),
+    )
+}
+
+/// The value of a header, by its name in any case.
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+/// A form's key or value as `application/x-www-form-urlencoded` writes it. A `%` is kept,
+/// so that what is written encoded already is sent as it is.
+fn form_encoded(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'*' | b'%' => {
+                out.push(byte as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// The bytes a body is sent as. A line `< ./file` is the file's bytes, read from beside the
+/// .http file; a multipart form's lines end in CRLF, as the format wants; a urlencoded
+/// form's lines are one, each key and value encoded.
+fn body_bytes(headers: &[(String, String)], body: &str, base: &Path) -> Result<Vec<u8>, String> {
+    let kind = header(headers, "content-type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if kind.starts_with("application/x-www-form-urlencoded") {
+        let joined: String = body.lines().map(str::trim).collect();
+        let pairs: Vec<String> = joined
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| match pair.split_once('=') {
+                Some((key, value)) => format!("{}={}", form_encoded(key), form_encoded(value)),
+                None => form_encoded(pair),
+            })
+            .collect();
+        return Ok(pairs.join("&").into_bytes());
+    }
+    let multipart = kind.starts_with("multipart/");
+    if !multipart && !body.lines().any(|line| line.starts_with("< ")) {
+        return Ok(body.as_bytes().to_vec());
+    }
+    let end: &[u8] = if multipart { b"\r\n" } else { b"\n" };
+    let mut out = Vec::new();
+    for (n, line) in body.lines().enumerate() {
+        if n > 0 {
+            out.extend_from_slice(end);
+        }
+        match line.strip_prefix("< ") {
+            Some(file) => {
+                let path = base.join(file.trim());
+                let bytes = std::fs::read(&path)
+                    .map_err(|_| format!("{} cannot be read to send", path.display()))?;
+                out.extend_from_slice(&bytes);
+            }
+            None => out.extend_from_slice(line.as_bytes()),
+        }
+    }
+    if multipart {
+        out.extend_from_slice(end);
     }
     Ok(out)
 }
@@ -696,6 +798,7 @@ pub(crate) fn register(engine: &mut Engine) {
         environment_names(&path)
     });
     engine.register_fn("%http-send", send);
+    engine.register_fn("%http-create-environment", create_environment);
     engine.register_fn("%http-mask", |text: String, secrets: Vec<String>| {
         mask(&text, &secrets)
     });
@@ -877,6 +980,50 @@ mod tests {
         let missing = "GET https://example.com/{{$env.VYNE_NO_SUCH_VARIABLE}}\n";
         let error = resolve(missing, 0, "", "").unwrap_err();
         assert!(error.contains("VYNE_NO_SUCH_VARIABLE"), "{error}");
+    }
+
+    #[test]
+    fn forms_and_files_are_sent_as_their_formats_want() {
+        let form = [(
+            "Content-Type".to_owned(),
+            "application/x-www-form-urlencoded".to_owned(),
+        )];
+        assert_eq!(
+            body_bytes(
+                &form,
+                "name=Ada Lovelace\n&note=a+b/c\n&done=50%25",
+                Path::new("/")
+            )
+            .unwrap(),
+            b"name=Ada+Lovelace&note=a%2Bb%2Fc&done=50%25".to_vec()
+        );
+        let directory = std::env::temp_dir().join(format!("vyne-http-body-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("data.bin"), [0u8, 159, 146, 150]).unwrap();
+        let multipart = [(
+            "content-type".to_owned(),
+            "multipart/form-data; boundary=B".to_owned(),
+        )];
+        let body = "--B\nContent-Disposition: form-data; name=\"a\"\n\none\n--B\nContent-Disposition: form-data; name=\"f\"; filename=\"data.bin\"\n\n< ./data.bin\n--B--";
+        let mut wanted = b"--B\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\none\r\n--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"data.bin\"\r\n\r\n".to_vec();
+        wanted.extend_from_slice(&[0, 159, 146, 150]);
+        wanted.extend_from_slice(b"\r\n--B--\r\n");
+        assert_eq!(body_bytes(&multipart, body, &directory).unwrap(), wanted);
+        // A body that is only a file is its bytes; one that names a missing file says so.
+        assert_eq!(
+            body_bytes(&[], "< data.bin", &directory).unwrap(),
+            vec![0, 159, 146, 150]
+        );
+        assert!(
+            body_bytes(&[], "< gone.json", &directory)
+                .unwrap_err()
+                .contains("gone.json")
+        );
+        assert_eq!(
+            body_bytes(&[], "{\"a\": 1}", &directory).unwrap(),
+            b"{\"a\": 1}".to_vec()
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

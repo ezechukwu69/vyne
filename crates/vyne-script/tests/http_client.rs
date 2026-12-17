@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use common::{A, Directory, Server, until};
 
-/// "/json" answers a compact JSON text, "/head" what it was sent, "/slow" never answers.
+/// "/json" answers a compact JSON text, "/head" what it was sent, "/echo" the body it was
+/// sent, "/slow" never answers.
 fn serve() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -33,7 +34,20 @@ fn answer(mut stream: TcpStream) {
             Ok(n) => said.extend_from_slice(&chunk[..n]),
         }
     }
-    let head = String::from_utf8_lossy(&said).to_ascii_lowercase();
+    let split = said.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let head = String::from_utf8_lossy(&said[..split]).to_ascii_lowercase();
+    let length: usize = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length: "))
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0);
+    let mut sent = said[split..].to_vec();
+    while sent.len() < length {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => sent.extend_from_slice(&chunk[..n]),
+        }
+    }
     let path = head.split(' ').nth(1).unwrap_or("").to_owned();
     let (kind, body) = match path.as_str() {
         "/json" => (
@@ -41,6 +55,7 @@ fn answer(mut stream: TcpStream) {
             "{\"id\":7,\"tags\":[\"a\",\"b\"]}".to_owned(),
         ),
         "/head" => ("text/plain", head),
+        "/echo" => ("text/plain", String::from_utf8_lossy(&sent).into_owned()),
         "/slow" => {
             thread::sleep(Duration::from_secs(8));
             return;
@@ -292,4 +307,39 @@ fn with_evil_on_the_panel_keys_are_its_own_and_j_and_k_move() {
     s.run("y");
     let heard = s.heard().join(" ");
     assert!(heard.contains("Copied Body"), "{heard}");
+}
+
+#[test]
+fn forms_are_sent_encoded_and_files_named_in_a_body_go_as_their_bytes() {
+    let url = serve();
+    let text = format!(
+        "POST {url}/echo\nContent-Type: application/x-www-form-urlencoded\n\nname=Ada Lovelace\n&role=a/b\n\n###\nPOST {url}/echo\nContent-Type: multipart/form-data; boundary=B\n\n--B\nContent-Disposition: form-data; name=\"f\"; filename=\"note.txt\"\n\n< ./note.txt\n--B--\n"
+    );
+    let (directory, mut s) = opened("http-forms", &text);
+    fs::write(directory.0.join("note.txt"), "from a file").unwrap();
+    s.run("C-c C-c");
+    shown(&mut s);
+    let rows = panel_rows(&s);
+    assert!(rows.iter().any(|row| row == "  name=Ada+Lovelace&role=a%2Fb"), "{rows:?}");
+    s.run("M-n");
+    s.run("C-c C-c");
+    until(&mut s, |s| panel_rows(s).iter().any(|row| row.contains("from a file")));
+    let rows = panel_rows(&s);
+    // Its lines end in CRLF, which the panel shows as lines.
+    assert!(rows.iter().any(|row| row == "  --B"), "{rows:?}");
+}
+
+#[test]
+fn c_c_c_n_writes_a_sample_environment_file_once_and_opens_it() {
+    let (directory, mut s) = opened("http-env-file", "GET https://example.com/\n");
+    s.run("C-c C-n");
+    let path = directory.0.join("http-client.env.json");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("\"$shared\"") && written.contains("\"dev\""), "{written}");
+    assert!(common::read_asked(&s.asked).is_some(), "the file is opened");
+    s.asked.clear();
+    // A file that is there is opened as it is, never replaced.
+    fs::write(&path, "{\"mine\": {}}").unwrap();
+    s.run("C-c C-n");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"mine\": {}}");
 }
