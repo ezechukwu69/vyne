@@ -4657,7 +4657,9 @@ terminal.
 - [x] Local history: a snapshot of a file at each save, browsed, diffed and restored (done
       2026-12-17, see [Local history](docs/site/local-history.md); `C-x v H`; files over
       ssh are not kept)
-- [ ] Session restore: the windows, buffers and workspaces of the last session
+- [x] Session restore: the windows, buffers and workspaces of the last session (done
+      2026-12-17, see [Sessions](docs/site/sessions.md); `C-x t R`, `C-x t S`, `C-x t F` and the
+      setting `session-restore`; named sessions and dired buffers are not kept)
 - [ ] Breadcrumbs and sticky scroll from Tree-sitter
 - [ ] Focus mode
 - [ ] Regexp builder with live matches
