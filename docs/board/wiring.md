@@ -6,11 +6,18 @@ feature (`cargo build -p vyne-cli --features board`) brings back the engine
 Scheme's `board-available?` is false, so `start.scm` leaves out the Board tile, the project
 rows' board control and every `board-*` command and key (`C-c v`, `C-c b ...`, `b 1-9`), and the
 Board commands of the CLI say the Board is off. To turn it back on, put `"board"` in
-`default` in `crates/vyne-cli/Cargo.toml`; the installers add the launcher entries with
-`VYNE_BOARD=1`, and the `skip` keys of the Board scenarios in `scripts/gui-check/scenarios.toml`
+`default` in `crates/vyne-cli/Cargo.toml`, and the `skip` keys of the Board scenarios in `scripts/gui-check/scenarios.toml`
 come out. The Board's crates are still built and tested in CI on their own.
 
 **Removed 2026-12-17.** The old Board window, its docked panels and the `board-ui` crate are gone: the board comes back as buffers in the editor's own window (M56). `vyne board`, `C-c v`, `board-open!`, the start screen's Board controls and `vyne://board` links now say so.
+
+**Also removed 2026-12-17**, at the owner's word: `board-tray` (the menu-bar icon), the launcher
+entries (`vyne launchers`, `Vyne Board.app`, `vyne-board.desktop`), `board-import` with the
+engine's import commands and the orchestrator's grouping, `board.move_card`, and the Rules
+screen's commands (`board.rules`, `add_rule`, `edit_rule`, `set_rule_status`, `move_rule`,
+`delete_rule`, `rule_preview`, `rule_coverage`, `rules_export`, `rules_import`, `rule_draft`).
+The deliverable commands stay, since they make M52's goals, and stored rules still route. The
+sections below that describe these are kept as history.
 
 The skeleton of [the spec](CLAUDE.md), and where it differs from it. The mapping onto
 Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piece-runs).
@@ -22,13 +29,11 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry`, `VyneAcpAgent`, the orchestrator's settings, outputs and JSON Schemas | `serde`, `thiserror` |
 | `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
-| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40); agent runs and their reconciler (M51) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec`, `board-host` |
+| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); agent runs and their reconciler (M51) | `board-core`, `board-store`, `board-ipc`, `board-host` |
 | `board-host` | `vyne agent-host`: one agent on a PTY of its own, outside every Vyne process; its socket protocol and client (M51) | `rustix`, `serde_json`, `base64`, `thiserror` |
-| `board-import` | The scanners of the initial sync, `ImportCandidate`, grouping, re-scan diffing, write-back (M40) | `board-core`, `board-exec`, `sha2` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
-| `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-orchestrator` | The orchestrator: backends (`VyneAcp`, `DirectApi` with the OS keychain, M48), prompts, the capability catalogue and outcome stats (M42) | `board-core`, `keyring`, the system's `curl` |
 | `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45; run by `board-sync`'s `CommitWatch`, M48) | `board-core`, the system's `git` |
 
@@ -59,10 +64,10 @@ version the engine does not speak is refused. One line of JSON per message.
    (starting a server if none runs), declares `open_windows`, opens the Board window, and
    keeps answering `OpenWindow` requests. It leaves with its last window.
 
-## Launcher entries and links (M36)
+## Links (M36)
 
-`vyne launchers` (and a first run) registers `Vyne Board.app` on macOS and the `.desktop`
-files on Linux: [docs/packaging.md](../packaging.md#launcher-entries-m36).
+The launcher entries (`vyne launchers`, `Vyne Board.app`, `vyne-board.desktop`) were removed on
+2026-12-17. The `vyne://` scheme is the main app's (`packaging/Info.plist`, `vyne-url.desktop`).
 `vyne_protocol::parse_board_link` reads `vyne://board[/<project>[/<card>]]`; `vyne
 vyne://board/p/c` is `vyne board --project p`, and the card rides in `WindowKind::Board` to
 the window, which opens it (M39). On macOS the window process takes the link as an event (`on_open_urls`) and
@@ -170,14 +175,9 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   still served). It adds `session_id`, `cwd` and `project` to calls, so agents see
   neither. With no engine it starts `vyne engine --background --socket S` detached and
   waits up to 60 s. Needs the `board` feature.
-- **`vyne engine --background`.** Runs the server (kept up) and, on macOS, the tray:
-  sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
-  If a server already runs it exits with code 3: that server is the engine, and has no
-  tray, since only this subcommand makes one.
-  On macOS the engine runs the program inside Vyne.app, so the system takes it for Vyne
-  running: opening Vyne from the Dock or the Finder then asks the engine to reopen, and
-  it opens an editor window (the tray's `open_editor`). Windows it opens are started from
-  the program inside the app, not the `~/.local/bin` link, so they carry the app's name.
+- **`vyne engine --background`.** Runs the server (kept up) with no window. If a server
+  already runs it exits with code 3: that server is the engine. `vyne stop` stops it. Its
+  menu-bar icon (`board-tray`) was removed on 2026-12-17; M56's mode-line chip counts agents.
 - **Not built.** Acting on `keep_background` and `start_at_login` is an open M37 item (the
   Settings screen keeps them). Orchestrator tools (M42) come later.
 
@@ -498,7 +498,7 @@ host script`), so there is no SSH library. For a remote it does, in order:
 `Relay`), except it never starts an engine and its socket defaults to
 `$HOME/.vyne/run/engine.sock`. `board-ipc`, `board-mcp` and `board-exec` are linked
 always, and `vyne-cli` built with `--no-default-features` (the build a remote gets) has
-no GPUI, SQLite or tray; the `board` feature is only the engine, the tray and the window.
+no GPUI or SQLite; the `board` feature is only the engine.
 `vyne mcp` still needs `board`.
 
 `Executor::fetch` and `put` read and write files on the target (artifact sync, one file
@@ -523,6 +523,8 @@ agent and says why it has no tools; the engine's own start starts nothing. A bui
 host's OS and CPU must be this one's or in `<data directory>/builds/<triple>/vyne`.
 
 ## Initial sync (M40)
+
+*Removed 2026-12-17 with `board-import`: kept as history.*
 
 `board-import` finds work in a project; `board-sync` keeps and reviews what it found.
 Nothing here is shown yet: the Import review screen belongs to `board-ui` (M39).
@@ -694,10 +696,9 @@ agent with no live session leaves the card `waiting_for_agent`; `wake` runs at s
 next_work, complete, fail and release, so it is given when the agent appears or capacity
 frees. A rule requiring approval puts the card in Needs You with its proposed agent as the
 assignment (no question): the user's `board.assign`, or `y` in the panel, approves it. Rules
-are only ever activated, rejected or disabled by the user's commands. Commands:
-`board.rules`, `add_rule`, `edit_rule`, `set_rule_status`, `move_rule`, `delete_rule`,
-`rule_preview`, `rule_coverage`, `rules_export`, `rules_import`, `rule_draft`; none is
-offered to agents. `board.changes` now also returns `events: [{kind, data}]`.
+are only ever activated, rejected or disabled by the user's commands. Those commands
+(`board.rules`, `add_rule` and the rest) were removed on 2026-12-17: the rules already stored
+still route, and an orchestrator's suggestion waits for a rebuilt Rules screen. `board.changes` now also returns `events: [{kind, data}]`.
 
 **Deliverables.** `board.deliverables`, `set_deliverable`, `remove_deliverable` (table
 `deliverables`, migration 6). The deliverable's `agent`/`model` act as the card override.
@@ -716,6 +717,8 @@ The same module acts on the settings M37 left unread: `start_at_login` writes
 `keep_background` is read once at server start.
 
 ## Rules, Deliverables and settings screens (M43)
+
+*The screens went with `board-ui`, and the Rules commands on 2026-12-17: kept as history.*
 
 `board-ui/src/views.rs` reads the engine's answers; `state/rules.rs` and `state/work.rs` hold
 the keys; `screens_work.rs` draws. Rules: tabs `[ ]`, `n` new (form: `j k`, RET, `s` saves),

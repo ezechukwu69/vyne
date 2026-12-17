@@ -1,5 +1,5 @@
 //! The orchestrator (M42): it plans deliverables, assigns the cards that no rule covers, suggests
-//! rules and groups the candidates of an import. It asks a backend for structured output
+//! rules. It asks a backend for structured output
 //! only, and sends what comes back to the engine, which checks it (`board-sync`'s
 //! `orchestrator` module) before anything changes. It never edits code, and what it says is
 //! untrusted: this crate does not look inside an answer beyond finding the JSON.
@@ -20,8 +20,6 @@
 //!   no token usage, so the `VyneAcp` backend's cost is 0 and the budget that bites is the
 //!   number of calls a day; `DirectApi` reports the tokens the API returned, priced by the
 //!   settings, and the log keeps the sizes of prompt and answer.
-//! - **Fallback.** Grouping import candidates degrades: whatever goes wrong, the
-//!   scanner's own heuristic grouping (by heading or module) stays as it was.
 
 mod catalogue;
 mod direct;
@@ -34,7 +32,7 @@ use std::time::Duration;
 
 use board_core::{
     AcpError, AcpModel, AcpRequest, BackendKind, Cancel, McpServer, ORCHESTRATOR_AGENT,
-    OrchestratorSettings, VyneAcpAgent, group_schema, plan_schema, rule_schema,
+    OrchestratorSettings, VyneAcpAgent, plan_schema, rule_schema,
 };
 use serde_json::{Value, json};
 
@@ -168,17 +166,6 @@ impl Backend for VyneAcpBackend {
 fn snippet(text: &str) -> String {
     let short: String = text.chars().take(120).collect();
     short.replace('\n', " ")
-}
-
-/// What grouping import candidates came to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Grouping {
-    Orchestrated {
-        changed: u64,
-        merged: u64,
-    },
-    /// The orchestrator could not be used: the heuristic grouping stands, and this says why.
-    Fallback(String),
 }
 
 /// What assigning a card came to.
@@ -471,52 +458,6 @@ impl<S: Sink> Orchestrator<S> {
                 kept.extend(made["rule_id"].as_i64());
             }
             Ok(kept)
-        })
-    }
-
-    /// Groups and classifies the project's pending import candidates. It never fails the
-    /// import: when the orchestrator cannot be used or its answer is refused, the
-    /// heuristic grouping stays and [`Grouping::Fallback`] says why.
-    pub fn group_import(&self, project: &str, cancel: &Cancel) -> Result<Grouping> {
-        let found = self
-            .sink
-            .call(
-                "board.import_candidates",
-                json!({ "project": project, "state": "pending" }),
-            )
-            .map_err(engine)?;
-        let candidates = found["candidates"].as_array().cloned().unwrap_or_default();
-        if candidates.is_empty() {
-            return Ok(Grouping::Orchestrated {
-                changed: 0,
-                merged: 0,
-            });
-        }
-        let tried = self
-            .ask(
-                project,
-                "group",
-                prompts::group(&candidates),
-                group_schema(),
-                cancel,
-            )
-            .and_then(|answer| {
-                let Value::Object(mut args) = answer.json else {
-                    return Err(Error::Refused(
-                        "group: the orchestrator's answer is not a JSON object".to_owned(),
-                    ));
-                };
-                args.insert("project".to_owned(), json!(project));
-                self.sink
-                    .call("board.import_group", Value::Object(args))
-                    .map_err(Error::Refused)
-            });
-        Ok(match tried {
-            Ok(done) => Grouping::Orchestrated {
-                changed: done["changed"].as_u64().unwrap_or(0),
-                merged: done["merged"].as_u64().unwrap_or(0),
-            },
-            Err(why) => Grouping::Fallback(why.to_string()),
         })
     }
 }

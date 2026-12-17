@@ -34,6 +34,14 @@ impl Rig {
         rig
     }
 
+    /// The project's stored rules: the commands that listed them went with the old Board.
+    fn rules(&self, status: Option<&str>) -> Vec<board_store::RuleRow> {
+        let store = self.engine.lock();
+        let read = store.read();
+        read.rules(&board_core::ProjectId("/p".to_owned()), status)
+            .unwrap()
+    }
+
     fn call(&self, tool: &str, args: Value) -> std::result::Result<Value, String> {
         self.engine.call(tool, args)
     }
@@ -188,12 +196,7 @@ fn output_that_breaks_the_schema_or_a_guardrail_is_refused_and_changes_nothing()
     }
     assert_eq!(rig.status(card), "queued");
     assert!(rig.plans().is_empty());
-    assert!(
-        rig.ok("board.rules", json!({ "project": "/p" }))["rules"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(rig.rules(None).is_empty());
 }
 
 #[test]
@@ -339,22 +342,12 @@ fn a_rule_is_only_ever_a_suggestion_and_only_so_many_wait() {
     let rig = Rig::new();
     let made = rig.tool("propose_rule", rule()).unwrap();
     assert_eq!(made["status"], "suggested");
-    let all = rig.ok("board.rules", json!({ "project": "/p" }));
-    assert_eq!(all["rules"][0]["status"], "suggested");
-    assert_eq!(all["rules"][0]["author"], "orchestrator");
-    assert_eq!(
-        all["rules"][0]["rule"]["evidence"],
-        "6 of 6 parser cards went well"
-    );
-    assert!(
-        rig.ok(
-            "board.rules",
-            json!({ "project": "/p", "status": "active" })
-        )["rules"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    let all = rig.rules(None);
+    assert_eq!(all[0].status, "suggested");
+    assert_eq!(all[0].author, "orchestrator");
+    let stored: Value = serde_json::from_str(&all[0].data).unwrap();
+    assert_eq!(stored["evidence"], "6 of 6 parser cards went well");
+    assert!(rig.rules(Some("active")).is_empty());
     for _ in 1..20 {
         rig.tool("propose_rule", rule()).unwrap();
     }
@@ -466,170 +459,6 @@ fn calls_are_logged_with_their_cost_and_the_budget_counts_the_last_day() {
     assert!(why.contains("purpose is empty"), "{why}");
 }
 
-mod grouping {
-    use super::*;
-
-    struct Scanned {
-        rig: Rig,
-        _dir: tempfile::TempDir,
-        fingerprints: Vec<(String, String)>,
-    }
-
-    fn scanned() -> Scanned {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("ROADMAP.md"),
-            "# Roadmap\n## Next\n- [ ] Add the export command\n- [ ] Support remote workspaces\n- [x] Ship the parser\n",
-        )
-        .unwrap();
-        let rig = Rig::new();
-        let project = dir.path().to_string_lossy().into_owned();
-        rig.ok("board.import_scan", json!({ "project": project }));
-        rig.engine.wait_for_imports();
-        let found = rig.ok(
-            "board.import_candidates",
-            json!({ "project": project, "state": "pending" }),
-        );
-        let fingerprints = found["candidates"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| {
-                (
-                    c["candidate"]["title"].as_str().unwrap().to_owned(),
-                    c["fingerprint"].as_str().unwrap().to_owned(),
-                )
-            })
-            .collect();
-        let mut scanned = Scanned {
-            rig,
-            _dir: dir,
-            fingerprints,
-        };
-        scanned.fingerprints.push(("project".to_owned(), project));
-        scanned
-    }
-
-    impl Scanned {
-        fn fp(&self, title: &str) -> String {
-            self.fingerprints
-                .iter()
-                .find(|(t, _)| t.starts_with(title))
-                .unwrap_or_else(|| panic!("{title} in {:?}", self.fingerprints))
-                .1
-                .clone()
-        }
-
-        fn project(&self) -> String {
-            self.fp("project")
-        }
-
-        fn group(&self, output: Value) -> std::result::Result<Value, String> {
-            let mut args = output;
-            args["project"] = json!(self.project());
-            self.rig.call("board.import_group", args)
-        }
-
-        fn candidate(&self, title: &str) -> Value {
-            let all = self.rig.ok(
-                "board.import_candidates",
-                json!({ "project": self.project() }),
-            );
-            all["candidates"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|c| c["fingerprint"] == json!(self.fp(title)))
-                .unwrap()
-                .clone()
-        }
-    }
-
-    #[test]
-    fn a_grouping_names_groups_sets_classes_and_never_raises_a_confidence() {
-        let s = scanned();
-        let export = s.fp("Add the export");
-        let remote = s.fp("Support remote");
-        let parser = s.fp("Ship the parser");
-        let before = s.candidate("Add the export")["candidate"]["confidence"]
-            .as_u64()
-            .unwrap();
-        s.group(json!({ "groups": [
-            { "name": "Export", "items": [
-                { "fingerprint": export, "class": "in_progress", "confidence": 100, "tags": ["cli", "cli"] },
-                { "fingerprint": remote, "class": "done", "confidence": 5 },
-            ] },
-            { "name": "Parser", "items": [{ "fingerprint": parser, "class": "todo" }] },
-        ] }))
-        .unwrap();
-        let export = s.candidate("Add the export")["candidate"].clone();
-        assert_eq!(export["group"], "Export");
-        assert_eq!(export["class"], "in_progress");
-        assert_eq!(
-            export["confidence"].as_u64().unwrap(),
-            before,
-            "never raised"
-        );
-        assert_eq!(export["tags"], json!(["cli"]));
-        let remote = s.candidate("Support remote")["candidate"].clone();
-        assert_eq!(remote["class"], "done");
-        assert_eq!(remote["target"]["type"], "knowledge");
-        assert_eq!(remote["confidence"], 5, "lowered");
-        let parser = s.candidate("Ship the parser")["candidate"].clone();
-        assert_eq!(parser["class"], "todo");
-        assert_eq!(parser["target"]["type"], "card");
-        // It proposed; nothing was accepted.
-        assert!(
-            s.rig.ok("board.cards", json!({ "project": s.project() }))["cards"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn duplicates_are_merged_and_a_bad_name_changes_nothing() {
-        let s = scanned();
-        let export = s.fp("Add the export");
-        let remote = s.fp("Support remote");
-        for (output, wrong) in [
-            (
-                json!({ "groups": [{ "name": "g", "items": [{ "fingerprint": "nope" }] }] }),
-                "not a pending import candidate",
-            ),
-            (
-                json!({ "groups": [], "duplicates": [{ "keep": export, "drop": [export] }] }),
-                "never into itself",
-            ),
-            (
-                json!({ "groups": [], "duplicates": [{ "keep": export, "drop": [remote] }, { "keep": export, "drop": [remote] }] }),
-                "dropped once",
-            ),
-            (
-                json!({ "groups": [{ "name": "g", "items": [{ "fingerprint": export, "tags": ["a b".repeat(30)] }] }] }),
-                "longer than 50",
-            ),
-            (
-                json!({ "groups": [], "extra": 1 }),
-                "unexpected field extra",
-            ),
-        ] {
-            let why = s.group(output).unwrap_err();
-            assert!(why.contains(wrong), "{why}");
-        }
-        assert_eq!(s.candidate("Support remote")["state"], "pending");
-
-        s.group(json!({
-            "groups": [{ "name": "Work", "items": [
-                { "fingerprint": export }, { "fingerprint": remote },
-            ] }],
-            "duplicates": [{ "keep": export, "drop": [remote] }],
-        }))
-        .unwrap();
-        assert_eq!(s.candidate("Support remote")["state"], "merged");
-        assert_eq!(s.candidate("Add the export")["candidate"]["group"], "Work");
-    }
-}
 
 #[test]
 fn a_plans_items_need_what_the_plan_says_comes_first_or_else_the_one_before() {

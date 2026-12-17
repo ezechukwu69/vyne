@@ -1,12 +1,11 @@
 //! The orchestrator's side of the engine (M42). The orchestrator is a client like any other:
 //! it plans, assigns and suggests rules by calling `submit_plan`, `assign` and
-//! `propose_rule` (tools only a session of the `orchestrator` agent may call), and sends the
-//! grouping of import candidates as `board.import_group`. Its output is untrusted, so every
+//! `propose_rule` (tools only a session of the `orchestrator` agent may call). Its output is
+//! untrusted, so every
 //! one is checked here, in this order: who is calling, the JSON Schema of `board-core`, then
 //! the guardrails (what exists, what the user decided, what the user must still approve).
 //! Nothing it says changes anything on its own: a plan waits for approval, a rule is only
-//! ever `Suggested`, a card below the confidence threshold goes to Needs You, and an
-//! import candidate still has to be accepted in the review.
+//! ever `Suggested`, and a card below the confidence threshold goes to Needs You.
 //!
 //! Every call to a backend is logged with its cost (`board.orchestrator_log`), and the day's
 //! budget is read with `board.orchestrator_budget`.
@@ -14,15 +13,24 @@
 use std::collections::{HashMap, HashSet};
 
 use board_core::{
-    AssignOutput, AssignSource, Assignment, CardId, GroupOutput, ORCHESTRATOR_AGENT,
+    AssignOutput, AssignSource, Assignment, CardId, ORCHESTRATOR_AGENT,
     OrchestratorSettings, PlanOutput, ProjectId, RuleOutput, Session, SessionId, Stage, schema_for,
 };
-use board_import::{Class, ImportCandidate, State, Target};
-use board_store::{CallRow, ImportRow, Tx};
+use board_store::{CallRow, Tx};
 use serde_json::{Map, Value, json};
 
 use crate::schema::validate;
 use crate::{Command, Context, Error, Result, TEXT, TITLE, files, text};
+
+/// `text`, trimmed, cut to `most` characters with an ellipsis where it was cut.
+fn truncate(text: &str, most: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(most.saturating_sub(1)).collect();
+    format!("{}…", cut.trim_end())
+}
 
 /// A plan the user has not yet decided on, at most, per project: a runaway orchestrator
 /// cannot bury the user in them.
@@ -175,7 +183,7 @@ impl Context<'_> {
                     tx.add_question(
                         card.id,
                         session.id,
-                        &board_import::truncate(&question, TEXT),
+                        &truncate(&question, TEXT),
                         self.now,
                     )?;
                 }
@@ -281,7 +289,7 @@ impl Context<'_> {
                     if !item.files.is_empty() {
                         detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
                     }
-                    let detail = board_import::truncate(detail.trim(), TEXT);
+                    let detail = truncate(detail.trim(), TEXT);
                     let mut card =
                         tx.new_card(&row.project, Stage::Build, &item.title, &detail, self.now)?;
                     tx.log(
@@ -419,130 +427,8 @@ impl Context<'_> {
                 let calls = tx.read().calls(0, limit)?;
                 Ok(json!({ "calls": calls.iter().map(call_view).collect::<Vec<_>>() }))
             }
-            Command::ImportGroup { project, output } => {
-                let project = self.project(&project)?;
-                let grouping: GroupOutput = typed("board.import_group", output)?;
-                self.apply_grouping(tx, &project, grouping)
-            }
             _ => Err(Error::refused("not an orchestrator command")),
         }
-    }
-
-    /// Applies the orchestrator's clustering of the pending candidates. All or nothing:
-    /// a name that is not a pending candidate refuses the lot. It can merge duplicates (as
-    /// the user's merge does), name a group, set the class (a done item becomes knowledge,
-    /// an open one a card) and add tags. It can lower a confidence but never raise one, so
-    /// that it cannot push an item past the auto-accept threshold.
-    fn apply_grouping(
-        &self,
-        tx: &Tx<'_>,
-        project: &ProjectId,
-        grouping: GroupOutput,
-    ) -> Result<Value> {
-        let rows: HashMap<String, ImportRow> = tx
-            .read()
-            .import_rows(project)?
-            .into_iter()
-            .filter(|row| State::parse(&row.state) == Some(State::Pending))
-            .map(|row| (row.fingerprint.clone(), row))
-            .collect();
-        let named = grouping
-            .groups
-            .iter()
-            .flat_map(|g| g.items.iter().map(|i| &i.fingerprint))
-            .chain(
-                grouping
-                    .duplicates
-                    .iter()
-                    .flat_map(|d| std::iter::once(&d.keep).chain(&d.drop)),
-            );
-        for fingerprint in named {
-            if !rows.contains_key(fingerprint) {
-                return Err(Error::refused(format!(
-                    "{fingerprint} is not a pending import candidate: nothing was changed"
-                )));
-            }
-        }
-        let mut dropped = HashSet::new();
-        for duplicates in &grouping.duplicates {
-            if duplicates.drop.contains(&duplicates.keep)
-                || duplicates.drop.iter().any(|d| !dropped.insert(d.clone()))
-            {
-                return Err(Error::refused(
-                    "a duplicate is dropped once, and never into itself: nothing was changed",
-                ));
-            }
-        }
-        for item in grouping.groups.iter().flat_map(|g| &g.items) {
-            tags("a tag", &item.tags)?;
-        }
-        let mut merged = 0;
-        for duplicates in &grouping.duplicates {
-            let mut fingerprints = vec![duplicates.keep.clone()];
-            fingerprints.extend(duplicates.drop.clone());
-            self.import_command(
-                tx,
-                Command::ImportMerge {
-                    project: project.0.clone(),
-                    fingerprints,
-                    title: None,
-                },
-            )?;
-            merged += duplicates.drop.len();
-        }
-        let mut changed = 0;
-        for cluster in &grouping.groups {
-            text("a group's name", &cluster.name, TITLE)?;
-            for item in &cluster.items {
-                if dropped.contains(&item.fingerprint) {
-                    continue;
-                }
-                let Some(row) = tx.read().import_row(project, &item.fingerprint)? else {
-                    continue;
-                };
-                let mut candidate: ImportCandidate =
-                    serde_json::from_str(&row.data).map_err(|e| damaged(&e))?;
-                candidate.group = cluster.name.clone();
-                if let Some(class) = &item.class {
-                    let class = match class.as_str() {
-                        "todo" => Class::Todo,
-                        "in_progress" => Class::InProgress,
-                        _ => Class::Done,
-                    };
-                    candidate.class = class;
-                    candidate.target = match (class, candidate.target) {
-                        (Class::Done, Target::Card { .. }) => Target::Knowledge {
-                            kind: board_core::KnowledgeKind::ImplementedFeature,
-                        },
-                        (Class::Todo | Class::InProgress, Target::Knowledge { .. }) => {
-                            Target::Card {
-                                stage: Stage::Build,
-                            }
-                        }
-                        (_, target) => target,
-                    };
-                }
-                if let Some(confidence) = item.confidence {
-                    candidate.confidence = candidate.confidence.min(confidence);
-                }
-                for tag in &item.tags {
-                    if !candidate.tags.contains(tag) && candidate.tags.len() < 20 {
-                        candidate.tags.push(tag.clone());
-                    }
-                }
-                let data = serde_json::to_string(&candidate).map_err(|e| damaged(&e))?;
-                tx.put_import(project, &ImportRow { data, ..row })?;
-                changed += 1;
-            }
-        }
-        tx.log(
-            self.now,
-            "import.grouped",
-            None,
-            None,
-            &json!({ "changed": changed, "merged": merged }),
-        )?;
-        Ok(json!({ "changed": changed, "merged": merged }))
     }
 
     /// Why a card has its agent, for the card's detail.

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use board_orchestrator::{Assigned, Grouping, Orchestrator, PlanRequest, VyneAcpBackend};
+use board_orchestrator::{Assigned, Orchestrator, PlanRequest, VyneAcpBackend};
 use board_store::Store;
 use board_sync::{Engine, Timing};
 use serde_json::{Value, json};
@@ -114,7 +114,7 @@ fn plan_and_assign_work_the_same_over_acp_v1_and_v2() {
 }
 
 #[test]
-fn an_agent_that_is_not_there_leaves_the_scanners_grouping() {
+fn an_agent_that_is_not_there_changes_nothing() {
     let missing = Arc::new(VyneAcp::new(vec![Config {
         name: "none".into(),
         command: "no-such-acp-program".into(),
@@ -122,22 +122,7 @@ fn an_agent_that_is_not_there_leaves_the_scanners_grouping() {
         env: vec![],
         v2: true,
     }]));
-    let dir = std::env::temp_dir().join(format!("orchestrator-acp-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("ROADMAP.md"),
-        "# Roadmap\n- [ ] Add the export command\n",
-    )
-    .unwrap();
-    let project = dir.to_string_lossy().into_owned();
-    let (engine, orchestrator) = rig(missing);
-    engine
-        .call("board.import_scan", json!({ "project": project }))
-        .unwrap();
-    engine.wait_for_imports();
-    let done = orchestrator
-        .group_import(&project, &Cancel::default())
-        .unwrap();
-    assert!(matches!(done, Grouping::Fallback(_)), "{done:?}");
-    std::fs::remove_dir_all(dir).unwrap();
+    let (_engine, orchestrator) = rig(missing);
+    let tried = orchestrator.suggest_rules("/p", &Cancel::default());
+    assert!(tried.is_err(), "{tried:?}");
 }

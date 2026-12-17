@@ -12,8 +12,6 @@
 //! them. A lease that lapses is found when the next command runs, so nothing here needs
 //! a timer.
 //!
-//! Initial sync (M40) is in `import`: scanning, and the review of what it found.
-//!
 //! The orchestrator's tools (`submit_plan`, `assign`, `propose_rule`) and the checking of
 //! its output are in `orchestrator` (M42), with `schema` for the JSON Schemas.
 //!
@@ -36,7 +34,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod goals;
-mod import;
 mod orchestrator;
 mod polish;
 mod rules;
@@ -264,16 +261,6 @@ pub enum Command {
         #[serde(default)]
         host: Option<String>,
     },
-    /// The user moves a card: to `stage`, among the drafts or out of them, and just before
-    /// card `before` of that stage (or after them all). Keys and dragging both send it.
-    #[serde(rename = "board.move_card")]
-    MoveCard {
-        card_id: CardId,
-        stage: Stage,
-        #[serde(default)]
-        draft: bool,
-        before: Option<CardId>,
-    },
     /// The user attaches one thing to a card or a draft: a file or picture by its absolute
     /// path (a copy is kept in the project), a piece of text, or a link.
     #[serde(rename = "board.attach")]
@@ -349,17 +336,6 @@ pub enum Command {
     SetRemote { remote: Remote },
     #[serde(rename = "board.remove_remote")]
     RemoveRemote { name: String },
-    /// Scans the project in the background (initial sync). With `remote`, the scan runs
-    /// on that host, at `root` there.
-    #[serde(rename = "board.import_scan")]
-    ImportScan {
-        project: String,
-        remote: Option<String>,
-        root: Option<String>,
-        depth: Option<usize>,
-    },
-    #[serde(rename = "board.import_status")]
-    ImportStatus { project: String },
     /// Starts an agent on a node under a host that outlives Vyne (M51).
     #[serde(rename = "board.run_start")]
     RunStart(RunStart),
@@ -369,63 +345,6 @@ pub enum Command {
     /// The last lines a run's agent printed.
     #[serde(rename = "board.run_tail")]
     RunTail { run: i64, lines: Option<usize> },
-    /// The candidates, all or of one state (`pending`, `accepted`, `rejected`, ...), and
-    /// the pending ones grouped by heading or module.
-    #[serde(rename = "board.import_candidates")]
-    ImportCandidates {
-        project: String,
-        state: Option<String>,
-    },
-    #[serde(rename = "board.import_accept")]
-    ImportAccept {
-        project: String,
-        fingerprints: Vec<String>,
-    },
-    /// Accepts every pending candidate whose confidence is at least `threshold` percent.
-    #[serde(rename = "board.import_accept_above")]
-    ImportAcceptAbove { project: String, threshold: u8 },
-    #[serde(rename = "board.import_reject")]
-    ImportReject {
-        project: String,
-        fingerprints: Vec<String>,
-    },
-    #[serde(rename = "board.import_edit")]
-    ImportEdit {
-        project: String,
-        fingerprint: String,
-        title: Option<String>,
-        detail: Option<String>,
-        target: Option<board_import::Target>,
-    },
-    /// Folds the others into the first.
-    #[serde(rename = "board.import_merge")]
-    ImportMerge {
-        project: String,
-        fingerprints: Vec<String>,
-        title: Option<String>,
-    },
-    #[serde(rename = "board.import_split")]
-    ImportSplit {
-        project: String,
-        fingerprint: String,
-        titles: Vec<String>,
-    },
-    /// A project's import settings, or the default ones every project starts from.
-    #[serde(rename = "board.import_settings")]
-    ImportSettings {
-        #[serde(default)]
-        project: Option<String>,
-    },
-    #[serde(rename = "board.set_import_settings")]
-    SetImportSettings {
-        settings: board_import::Settings,
-        #[serde(default)]
-        project: Option<String>,
-    },
-    /// Opt-in (the `write_back` import setting): ticks the roadmap items of completed
-    /// imported cards, as a commit on a new branch in a new worktree.
-    #[serde(rename = "board.import_write_back")]
-    ImportWriteBack { project: String },
     /// The orchestrator's tools (M42): only a session of the `orchestrator` agent may call
     /// them, and the arguments are the orchestrator's output, checked against a schema.
     #[serde(rename = "submit_plan")]
@@ -446,13 +365,6 @@ pub enum Command {
         #[serde(flatten)]
         output: serde_json::Map<String, Value>,
     },
-    /// The orchestrator's grouping and classification of the pending import candidates.
-    #[serde(rename = "board.import_group")]
-    ImportGroup {
-        project: String,
-        #[serde(flatten)]
-        output: serde_json::Map<String, Value>,
-    },
     #[serde(rename = "board.plans")]
     Plans { project: String },
     /// Makes Build cards of the plan's items: all of them, or those at these positions.
@@ -463,58 +375,6 @@ pub enum Command {
     },
     #[serde(rename = "board.reject_plan")]
     RejectPlan { plan_id: i64 },
-    /// A project's routing rules and the global ones (`project` `*` is only those), by
-    /// status, in the user's order.
-    #[serde(rename = "board.rules")]
-    Rules {
-        project: String,
-        status: Option<String>,
-    },
-    /// Adds an active rule of the user's. `project` is `*` for a global rule.
-    #[serde(rename = "board.add_rule")]
-    AddRule {
-        project: String,
-        rule: board_core::Rule,
-    },
-    #[serde(rename = "board.edit_rule")]
-    EditRule {
-        rule_id: i64,
-        rule: board_core::Rule,
-    },
-    /// Accepts (`active`), rejects (`rejected`), disables or restores a rule: the user's call.
-    #[serde(rename = "board.set_rule_status")]
-    SetRuleStatus { rule_id: i64, status: String },
-    /// Moves a rule one place up (`by` below 0) or down, among those of its status.
-    #[serde(rename = "board.move_rule")]
-    MoveRule { rule_id: i64, by: i64 },
-    #[serde(rename = "board.delete_rule")]
-    DeleteRule { rule_id: i64 },
-    /// Which rule would win for a card like this, or what the orchestrator would be asked.
-    #[serde(rename = "board.rule_preview")]
-    RulePreview {
-        project: String,
-        stage: Stage,
-        #[serde(default)]
-        tags: Vec<String>,
-        #[serde(default)]
-        files: Vec<String>,
-        kind: Option<String>,
-        #[serde(default)]
-        attempt: u32,
-    },
-    /// How many open cards the active rules cover, and which cards and rules are left over.
-    #[serde(rename = "board.rule_coverage")]
-    RuleCoverage { project: String },
-    #[serde(rename = "board.rules_export")]
-    RulesExport { project: String },
-    #[serde(rename = "board.rules_import")]
-    RulesImport {
-        project: String,
-        rules: Vec<board_core::Rule>,
-    },
-    /// A rule made of a card: its stage, kind, tags and the agent it has.
-    #[serde(rename = "board.rule_draft")]
-    RuleDraft { card_id: CardId },
     #[serde(rename = "board.deliverables")]
     Deliverables { project: String },
     #[serde(rename = "board.set_deliverable")]
@@ -571,7 +431,6 @@ impl Command {
             Command::Heartbeat { .. }
                 | Command::EndSession { .. }
                 | Command::AddCard { .. }
-                | Command::MoveCard { .. }
                 | Command::Attach { .. }
                 | Command::Detach { .. }
                 | Command::Assign { .. }
@@ -593,36 +452,12 @@ impl Command {
                 | Command::Remotes {}
                 | Command::SetRemote { .. }
                 | Command::RemoveRemote { .. }
-                | Command::ImportScan { .. }
-                | Command::ImportStatus { .. }
                 | Command::RunStart(_)
                 | Command::Runs {}
                 | Command::RunTail { .. }
-                | Command::ImportCandidates { .. }
-                | Command::ImportAccept { .. }
-                | Command::ImportAcceptAbove { .. }
-                | Command::ImportReject { .. }
-                | Command::ImportEdit { .. }
-                | Command::ImportMerge { .. }
-                | Command::ImportSplit { .. }
-                | Command::ImportSettings { .. }
-                | Command::SetImportSettings { .. }
-                | Command::ImportWriteBack { .. }
-                | Command::ImportGroup { .. }
                 | Command::Plans { .. }
                 | Command::ApprovePlan { .. }
                 | Command::RejectPlan { .. }
-                | Command::Rules { .. }
-                | Command::AddRule { .. }
-                | Command::EditRule { .. }
-                | Command::SetRuleStatus { .. }
-                | Command::MoveRule { .. }
-                | Command::DeleteRule { .. }
-                | Command::RulePreview { .. }
-                | Command::RuleCoverage { .. }
-                | Command::RulesExport { .. }
-                | Command::RulesImport { .. }
-                | Command::RuleDraft { .. }
                 | Command::Deliverables { .. }
                 | Command::SetDeliverable { .. }
                 | Command::RemoveDeliverable { .. }
@@ -671,7 +506,6 @@ pub struct Engine {
     registry: Option<Arc<dyn ProjectRegistry>>,
     clock: Clock,
     timing: Timing,
-    jobs: Arc<import::Jobs>,
     /// The program that stands for `ssh` (tests); `ssh` itself when absent.
     ssh: Option<PathBuf>,
     /// Where each agent run has its directory (M51): beside the store.
@@ -700,7 +534,6 @@ impl Engine {
             registry,
             clock,
             timing,
-            jobs: Arc::default(),
             ssh: None,
             runs: None,
             vyne: None,
@@ -761,22 +594,12 @@ impl Engine {
 
     /// Runs one command alone, in one transaction.
     pub fn run(&self, command: Command) -> Result<Value> {
-        // These do not run inside a transaction: a scan takes its time and a write-back
-        // runs `git`, and neither may hold the one lock.
+        // These do not run inside a transaction: an agent's host is started, and runs are
+        // reconciled, without holding the one lock.
         match &command {
-            Command::ImportScan {
-                project,
-                remote,
-                root,
-                depth,
-            } => {
-                return self.start_scan(project, remote.clone(), root.clone(), *depth);
-            }
-            Command::ImportStatus { project } => return self.import_status(project),
             Command::RunStart(start) => return self.start_run(start),
             Command::Runs {} => return self.list_runs(),
             Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
-            Command::ImportWriteBack { project } => return self.write_back(project),
             _ => {}
         }
         let now = (self.clock)();
@@ -1538,19 +1361,9 @@ impl Context<'_> {
 
     fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
-            command @ (Command::ImportCandidates { .. }
-            | Command::ImportAccept { .. }
-            | Command::ImportAcceptAbove { .. }
-            | Command::ImportReject { .. }
-            | Command::ImportEdit { .. }
-            | Command::ImportMerge { .. }
-            | Command::ImportSplit { .. }
-            | Command::ImportSettings { .. }
-            | Command::SetImportSettings { .. }) => self.import_command(tx, command),
             command @ (Command::SubmitPlan { .. }
             | Command::OrchestratorAssign { .. }
             | Command::ProposeRule { .. }
-            | Command::ImportGroup { .. }
             | Command::Plans { .. }
             | Command::ApprovePlan { .. }
             | Command::RejectPlan { .. }
@@ -1562,26 +1375,12 @@ impl Context<'_> {
             command @ (Command::RecordCommit { .. }
             | Command::KnowledgeExport { .. }
             | Command::OrchestratorBlocked { .. }) => self.polish_command(tx, command),
-            command @ (Command::Rules { .. }
-            | Command::AddRule { .. }
-            | Command::EditRule { .. }
-            | Command::SetRuleStatus { .. }
-            | Command::MoveRule { .. }
-            | Command::DeleteRule { .. }
-            | Command::RulePreview { .. }
-            | Command::RuleCoverage { .. }
-            | Command::RulesExport { .. }
-            | Command::RulesImport { .. }
-            | Command::RuleDraft { .. }
-            | Command::Deliverables { .. }
+            command @ (Command::Deliverables { .. }
             | Command::SetDeliverable { .. }
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
-            Command::ImportScan { .. }
-            | Command::ImportStatus { .. }
-            | Command::RunStart(_)
+            Command::RunStart(_)
             | Command::Runs {}
-            | Command::RunTail { .. }
-            | Command::ImportWriteBack { .. } => {
+            | Command::RunTail { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
             }
             Command::SyncStart {
@@ -2106,34 +1905,6 @@ impl Context<'_> {
                 }
                 Ok(json!({ "card": card_json(&card) }))
             }
-            Command::MoveCard {
-                card_id,
-                stage,
-                draft,
-                before,
-            } => {
-                let mut card = self.card(tx, card_id)?;
-                if let Some(before) = before
-                    && self.card(tx, before)?.project != card.project
-                {
-                    return Err(Error::refused(
-                        "a card moves only among the cards of its own project",
-                    ));
-                }
-                let was_draft = card.status == Status::Draft;
-                if draft && !was_draft {
-                    card.shelve(self.now)?;
-                }
-                card.restage(stage, self.now)?;
-                if was_draft && !draft {
-                    card.promote(self.now)?;
-                    self.settle(tx, &mut card)?;
-                }
-                self.save(tx, &card, "card.moved", None)?;
-                tx.place_card(&card, before)?;
-                self.route(tx, &mut card)?;
-                Ok(json!({ "card": card_json(&card) }))
-            }
             Command::Attach {
                 card_id,
                 title,
@@ -2633,9 +2404,6 @@ fn save_remotes(tx: &Tx<'_>, all: &[Remote]) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod import_tests;
 
 #[cfg(test)]
 mod orchestrator_tests;

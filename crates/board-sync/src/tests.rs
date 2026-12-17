@@ -1059,12 +1059,10 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     assert!(started["project"].is_null() || started.get("project").is_none());
     let session = started["session_id"].as_i64().unwrap();
     *later.0.lock().unwrap() = true;
-    let card = rig.ok(
+    rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Add a locale", "draft": true}),
-    )["card"]["id"]
-        .as_i64()
-        .unwrap();
+        json!({"project": "/w", "stage": "build", "title": "Not yet", "draft": true}),
+    );
     let hook = |event: &str| {
         rig.ok(
             "board.hook",
@@ -1073,17 +1071,19 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     };
     // A draft waits for nobody.
     assert_eq!(hook("UserPromptSubmit"), json!({}));
-    rig.ok(
-        "board.move_card",
-        json!({"card_id": card, "stage": "build", "draft": false}),
-    );
+    let card = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
     // No rule took it and the orchestrator is off: Claude Code is told it waits.
     let told = hook("UserPromptSubmit");
     let context = told["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
     assert!(
-        context.contains("#1 Add a locale") && context.contains("next_work"),
+        context.contains("#2 Add a locale") && context.contains("next_work"),
         "{context}"
     );
     assert_eq!(hook("PostToolUse"), json!({}));

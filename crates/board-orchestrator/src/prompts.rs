@@ -109,31 +109,3 @@ pub fn rules(catalogue: &Catalogue, cards: &[Value]) -> String {
         data("The latest cards", &Value::Array(recent)),
     )
 }
-
-pub fn group(candidates: &[Value]) -> String {
-    let shown: Vec<Value> = candidates
-        .iter()
-        .take(300)
-        .map(|c| {
-            let item = &c["candidate"];
-            json!({
-                "fingerprint": c["fingerprint"],
-                "title": cut(item["title"].as_str().unwrap_or(""), 160),
-                "detail": cut(item["detail"].as_str().unwrap_or(""), 400),
-                "class": item["class"],
-                "heuristic_group": item["group"],
-                "confidence": item["confidence"],
-                "found_in": item["provenance"],
-            })
-        })
-        .collect();
-    format!(
-        "{RULES}\n\nvyne-board orchestrator task: group\n\
-         These are work items found in a codebase. Cluster them into deliverables (give each \
-         group a name), put the items of each, classify each item as todo, in_progress or done, \
-         suggest tags, and list duplicates (the same work found in two places, such as a TODO \
-         and a roadmap line): keep one fingerprint and drop the others. Use the fingerprints \
-         given and no others. You may lower an item's confidence but never raise it.\n\n{}",
-        data("The candidates", &Value::Array(shown)),
-    )
-}

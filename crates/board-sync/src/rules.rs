@@ -11,14 +11,15 @@
 //! - when nothing decides, the card stays queued, which is what the orchestrator's host
 //!   looks for.
 //!
-//! Only the user changes a rule's status: these are `board.` commands, which no agent is
-//! offered, and an orchestrator's rule is stored `suggested`.
+//! The commands that listed, added, edited and ordered rules went with the old Board's
+//! Rules screen (2026-12-17); the rules already stored still route. An orchestrator's rule
+//! is stored `suggested`, which only a rebuilt Rules screen can accept.
 
 use board_core::{
     Allow, AssignSource, Assignment, Card, CardId, Deliverable, Entry, Fleet, Live, ProjectId,
-    Resolution, Rule, RuleStatus, Scope, Stage, Status, Subject, first_match, resolve,
+    Resolution, Rule, Scope, Status, Subject, resolve,
 };
-use board_store::{RuleRow, Tx};
+use board_store::Tx;
 use serde_json::{Value, json};
 
 use crate::{Command, Context, Error, Result};
@@ -63,14 +64,6 @@ fn listed(detail: &str, label: &str) -> Vec<String> {
 }
 
 impl Context<'_> {
-    fn rule_project(&self, project: &str) -> Result<ProjectId> {
-        if project == GLOBAL {
-            Ok(global())
-        } else {
-            self.project(project)
-        }
-    }
-
     /// The names a project goes by, for a rule that names projects.
     fn names(&self, project: &ProjectId) -> Vec<String> {
         let mut names = vec![project.0.clone()];
@@ -259,16 +252,6 @@ impl Context<'_> {
         Ok(())
     }
 
-    /// Routes the queued cards nobody has taken yet, after the rules changed.
-    pub(crate) fn route_queued(&self, tx: &Tx<'_>, project: Option<&ProjectId>) -> Result<()> {
-        for mut card in tx.read().cards(project)? {
-            if card.status == Status::Queued && card.assignee.is_none() {
-                self.route(tx, &mut card)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Lets the cards that wait for an agent have one, now that a session may have come.
     pub(crate) fn wake(&self, tx: &Tx<'_>, project: Option<&ProjectId>) -> Result<()> {
         for mut card in tx.read().cards(project)? {
@@ -308,239 +291,9 @@ impl Context<'_> {
         Ok(())
     }
 
-    fn rule_row(&self, tx: &Tx<'_>, id: i64) -> Result<RuleRow> {
-        tx.read()
-            .rule(id)?
-            .ok_or_else(|| Error::refused(format!("there is no rule {id}")))
-    }
-
-    fn checked(&self, rule: &Rule) -> Result<String> {
-        rule.check().map_err(|e| Error::refused(e.to_string()))?;
-        serde_json::to_string(rule).map_err(|e| damaged(&e))
-    }
-
-    /// The commands of the Rules screen and the Deliverables screen.
+    /// The commands of goals as deliverables: listing, setting and removing them.
     pub(crate) fn rules_command(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
-            Command::Rules { project, status } => {
-                let project = self.rule_project(&project)?;
-                let mut rules = Vec::new();
-                let mut owners = vec![project.clone()];
-                if project.0 != GLOBAL {
-                    owners.push(global());
-                }
-                for owner in owners {
-                    for row in tx.read().rules(&owner, status.as_deref())? {
-                        rules.push(row_view(&row));
-                    }
-                }
-                Ok(json!({ "rules": rules }))
-            }
-            Command::AddRule { project, rule } => {
-                let project = self.rule_project(&project)?;
-                let data = self.checked(&rule)?;
-                let id = tx.add_rule(&project, "user", "active", &data, self.now)?;
-                tx.log(
-                    self.now,
-                    "rule.added",
-                    None,
-                    None,
-                    &json!({ "rule": id, "name": rule.name }),
-                )?;
-                self.rules_changed(tx, &project)?;
-                Ok(json!({ "rule_id": id }))
-            }
-            Command::EditRule { rule_id, rule } => {
-                let row = self.rule_row(tx, rule_id)?;
-                let data = self.checked(&rule)?;
-                tx.update_rule(rule_id, &row.status, Some(&data))?;
-                tx.log(
-                    self.now,
-                    "rule.edited",
-                    None,
-                    None,
-                    &json!({ "rule": rule_id }),
-                )?;
-                self.rules_changed(tx, &row.project)?;
-                Ok(json!({}))
-            }
-            Command::SetRuleStatus { rule_id, status } => {
-                let row = self.rule_row(tx, rule_id)?;
-                let status = RuleStatus::parse(&status)
-                    .ok_or_else(|| Error::refused(format!("{status:?} is not a rule status")))?;
-                tx.update_rule(rule_id, status.as_str(), None)?;
-                tx.log(
-                    self.now,
-                    "rule.status",
-                    None,
-                    None,
-                    &json!({ "rule": rule_id, "status": status.as_str() }),
-                )?;
-                self.rules_changed(tx, &row.project)?;
-                Ok(json!({ "status": status.as_str() }))
-            }
-            Command::MoveRule { rule_id, by } => {
-                let row = self.rule_row(tx, rule_id)?;
-                let same: Vec<RuleRow> = tx.read().rules(&row.project, Some(&row.status))?;
-                let at = same.iter().position(|r| r.id == rule_id).unwrap_or(0);
-                let to = (at as i64 + by.signum()).clamp(0, same.len() as i64 - 1) as usize;
-                if to != at {
-                    tx.swap_rules(rule_id, same[to].id)?;
-                    tx.log(
-                        self.now,
-                        "rule.moved",
-                        None,
-                        None,
-                        &json!({ "rule": rule_id }),
-                    )?;
-                    self.rules_changed(tx, &row.project)?;
-                }
-                Ok(json!({ "place": to }))
-            }
-            Command::DeleteRule { rule_id } => {
-                let row = self.rule_row(tx, rule_id)?;
-                tx.delete_rule(rule_id)?;
-                tx.log(
-                    self.now,
-                    "rule.deleted",
-                    None,
-                    None,
-                    &json!({ "rule": rule_id }),
-                )?;
-                self.rules_changed(tx, &row.project)?;
-                Ok(json!({}))
-            }
-            Command::RulePreview {
-                project,
-                stage,
-                tags,
-                files,
-                kind,
-                attempt,
-            } => {
-                let project = self.project(&project)?;
-                let entries = self.entries(tx, &project)?;
-                let fleet = self.fleet(tx, &project)?;
-                let subject = Subject {
-                    project_names: self.names(&project),
-                    stage,
-                    tags,
-                    files,
-                    kind,
-                    attempt,
-                };
-                let resolved = resolve(&subject, None, &entries, &fleet);
-                let names: Vec<Value> = resolved
-                    .matched
-                    .iter()
-                    .filter_map(|id| entries.iter().find(|e| e.id == *id))
-                    .map(|e| json!({ "id": e.id, "name": e.rule.name }))
-                    .collect();
-                Ok(json!({ "resolution": resolved.resolution, "matched": names }))
-            }
-            Command::RuleCoverage { project } => {
-                let project = self.project(&project)?;
-                let entries = self.entries(tx, &project)?;
-                let mut stages = serde_json::Map::new();
-                let mut uncovered = Vec::new();
-                let mut hits = vec![0_u32; entries.len()];
-                let open: Vec<Card> = tx
-                    .read()
-                    .cards(Some(&project))?
-                    .into_iter()
-                    .filter(|c| !matches!(c.status, Status::Completed | Status::Failed))
-                    .collect();
-                for stage in [Stage::Plan, Stage::Build, Stage::Test] {
-                    let mut total = 0;
-                    let mut covered = 0;
-                    for card in open.iter().filter(|c| c.stage == stage) {
-                        total += 1;
-                        match first_match(&self.subject(card), &entries) {
-                            Some(found) => {
-                                covered += 1;
-                                if let Some(at) = entries.iter().position(|e| e.id == found.id) {
-                                    hits[at] += 1;
-                                }
-                            }
-                            None if uncovered.len() < 50 => uncovered.push(json!({
-                                "id": card.id, "title": card.title, "stage": stage,
-                            })),
-                            None => {}
-                        }
-                    }
-                    stages.insert(
-                        stage.as_str().to_owned(),
-                        json!({ "cards": total, "covered": covered }),
-                    );
-                }
-                let rules: Vec<Value> = entries
-                    .iter()
-                    .zip(hits)
-                    .map(|(e, n)| json!({ "id": e.id, "name": e.rule.name, "wins": n }))
-                    .collect();
-                Ok(json!({ "stages": stages, "uncovered": uncovered, "rules": rules }))
-            }
-            Command::RulesExport { project } => {
-                let project = self.rule_project(&project)?;
-                let mut out = Vec::new();
-                for status in ["active", "disabled"] {
-                    for row in tx.read().rules(&project, Some(status))? {
-                        out.push(
-                            serde_json::from_str::<Value>(&row.data).map_err(|e| damaged(&e))?,
-                        );
-                    }
-                }
-                Ok(json!({ "rules": out }))
-            }
-            Command::RulesImport { project, rules } => {
-                let project = self.rule_project(&project)?;
-                if rules.len() > 100 {
-                    return Err(Error::refused("import at most 100 rules at once"));
-                }
-                let mut data = Vec::new();
-                for (at, rule) in rules.iter().enumerate() {
-                    data.push(
-                        self.checked(rule)
-                            .map_err(|e| Error::refused(format!("rule {}: {e}", at + 1)))?,
-                    );
-                }
-                let mut ids = Vec::new();
-                for text in &data {
-                    ids.push(tx.add_rule(&project, "user", "active", text, self.now)?);
-                }
-                tx.log(
-                    self.now,
-                    "rule.imported",
-                    None,
-                    None,
-                    &json!({ "count": ids.len() }),
-                )?;
-                self.rules_changed(tx, &project)?;
-                Ok(json!({ "rule_ids": ids }))
-            }
-            Command::RuleDraft { card_id } => {
-                let card = self.card(tx, card_id)?;
-                let known = self.assignment(tx, card.id)?;
-                let agent = known
-                    .as_ref()
-                    .map(|a| a.agent.clone())
-                    .or(card.assignee.clone())
-                    .ok_or_else(|| Error::refused("the card has no agent yet to make a rule of"))?;
-                let subject = self.subject(&card);
-                let rule = Rule {
-                    name: format!("{} cards go to {agent}", card.stage.as_str()),
-                    stage: Some(card.stage),
-                    tags: subject.tags,
-                    kind: subject.kind,
-                    allow: vec![Allow {
-                        agent,
-                        model: known.and_then(|a| a.model),
-                    }],
-                    evidence: format!("made from card {}: {}", card.id.0, card.title),
-                    ..Rule::default()
-                };
-                Ok(json!({ "rule": rule }))
-            }
             Command::Deliverables { project } => {
                 let project = self.project(&project)?;
                 let cards = tx.read().cards(Some(&project))?;
@@ -610,31 +363,7 @@ impl Context<'_> {
                 )?;
                 Ok(json!({}))
             }
-            _ => Err(Error::refused("not a rules command")),
+            _ => Err(Error::refused("not a deliverables command")),
         }
     }
-
-    /// After the rules changed: queued cards are routed by them, and waiting ones may go.
-    fn rules_changed(&self, tx: &Tx<'_>, owner: &ProjectId) -> Result<()> {
-        let project = (owner.0 != GLOBAL).then_some(owner);
-        self.route_queued(tx, project)?;
-        self.wake(tx, project)
-    }
-}
-
-fn row_view(row: &RuleRow) -> Value {
-    let rule = match serde_json::from_str::<Rule>(&row.data) {
-        Ok(rule) => json!(rule),
-        Err(_) => serde_json::from_str(&row.data).unwrap_or(Value::Null),
-    };
-    json!({
-        "id": row.id,
-        "scope": if row.project.0 == GLOBAL { "global" } else { "project" },
-        "project": row.project.0,
-        "author": row.author,
-        "status": row.status,
-        "rule": rule,
-        "at_ms": row.at_ms,
-        "position": row.position,
-    })
 }

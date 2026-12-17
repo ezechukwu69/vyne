@@ -18,8 +18,9 @@ scripts/install.sh --help       # the commands and options
 | `--bin PATH` | Install a `vyne` already built instead of building one (also `VYNE_BIN`) |
 
 `update` refuses while the checkout has changes of its own, and only fast-forwards.
-`uninstall` removes `Vyne.app` (and the Vyne Board link Vyne made in `/Applications`) on
-macOS, the three `.desktop` entries and the icon on Linux, and `bin/vyne` on both; it keeps
+`uninstall` removes `Vyne.app` (and the Vyne Board link older versions made in `/Applications`)
+on macOS, the `.desktop` entries (with the `vyne-board.desktop` older versions wrote) and the
+icon on Linux, and `bin/vyne` on both; it keeps
 Vyne's settings (`~/.config/vyne`), state (`~/.local/state/vyne`) and your notes. After
 installing, `vyne --help` lists Vyne's own commands.
 
@@ -28,8 +29,8 @@ On macOS `install` builds `dist/Vyne.app` (below), copies it to `/Applications`,
 binary inside it, so `vyne tui`, `vyne mcp` and the rest run from a shell. On Linux it runs
 `scripts/install-linux.sh ~/.local` (below). `VYNE_APPS` and `VYNE_PREFIX` move the two
 places; `VYNE_BIN` uses a binary already built. It says so when the prefix's `bin` is not
-on `PATH`. The Vyne Board entry and the `vyne://` scheme are registered by the installed
-copy the first time it runs.
+on `PATH`. The `vyne://` scheme is declared by `Vyne.app`'s `Info.plist` on macOS and by
+`vyne-url.desktop` on Linux.
 
 ## macOS: `Vyne.app`
 
@@ -44,29 +45,18 @@ open dist/Vyne.app              # or copy it to /Applications
 is Vyne's mark, as the start screen has it; `packaging/vyne.svg` is its source, and
 `rsvg-convert -w 1024 -h 1024 packaging/vyne.svg -o packaging/vyne.png` draws it anew.
 
-`Contents/Library/Vyne Board.app` is a stub: a two-line shell script
-(`packaging/board-stub.sh`) that runs `../../../../MacOS/vyne board`, with its own
-`Info.plist` and a copy of the icon. It is signed first, then the whole bundle.
-`Vyne.app`'s `Info.plist` declares the `vyne://` scheme.
+`Vyne.app`'s `Info.plist` declares the `vyne://` scheme. (The `Vyne Board.app` stub it once
+carried was removed on 2026-12-17, with the launcher entries.)
 
 Signed ad hoc only, with no Developer ID and no notarisation: on another Mac, right-click
 and Open once. Opened from the Dock, `vyne` runs with no subcommand and so opens the window.
 
-## Launcher entries (M36)
+## Links (M36)
 
-`vyne launchers` registers them for the `vyne` that runs, and the first run of an
-installed Vyne (a `vyne` inside an `X.app` on macOS) does it once, leaving a marker,
-`launchers`, in the state directory so that an entry you remove stays removed.
-
-- macOS: a symlink `/Applications/Vyne Board.app` to the stub, then `lsregister -f` on
-  the bundle. `VYNE_APPLICATIONS_DIR` replaces `/Applications` (the tests use it). A link
-  of ours that points elsewhere is replaced; a real file or folder is left alone and
-  reported. If `/Applications` is not writable, it says so and does nothing else.
-- Linux: `vyne.desktop`, `vyne-board.desktop` and `vyne-url.desktop` (`Exec=vyne %u`,
-  `MimeType=x-scheme-handler/vyne`, hidden) in `~/.local/share/applications`, `Exec`
-  being the running binary. `scripts/install-linux.sh` writes the same three and, for the
-  default `~/.local` prefix, runs `xdg-mime default`.
-- Nothing is written outside the user's own directories.
+The *Vyne Board* launcher entries and `vyne launchers`, which registered them on the first
+run, were removed on 2026-12-17 at the owner's word. `scripts/install-linux.sh` writes
+`vyne.desktop` and `vyne-url.desktop` (`Exec=vyne %u`, `MimeType=x-scheme-handler/vyne`,
+hidden) and, for the default `~/.local` prefix, runs `xdg-mime default`.
 
 `vyne vyne://board[/PROJECT[/CARD]]` is how a link arrives where it is an argument (Linux);
 it means `vyne board --project PROJECT`, the card opening in the window (M39). On macOS the link

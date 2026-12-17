@@ -132,6 +132,8 @@ Should the relay start the engine when none is running, or fail?
 
 ## 5. Import review (M40)
 
+*Removed 2026-12-17 with `board-import`: kept as history.*
+
 ```
 IMPORT REVIEW · vyne · 41 found · 12 new · 3 changed · 1 gone
 Accept everything above  [ 0.80 ]  ████████░░   a accept   r reject   e edit   m merge   s split
@@ -168,6 +170,8 @@ Accept everything above  [ 0.80 ]  ████████░░   a accept   r
 - "Open Board" is the first row. `b` on a recent project opens that project's board.
 
 ## 7. Tray and menu bar
+
+*Removed 2026-12-17 with `board-tray`: kept as history.*
 
 ```
 ◆ 3 sessions · 2 need you

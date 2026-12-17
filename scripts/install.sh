@@ -110,10 +110,11 @@ uninstall_vyne() {
 	if [ "$system" = Darwin ]; then
 		apps
 		if [ -d "$apps/Vyne.app" ]; then rm -rf "$apps/Vyne.app"; removed="$removed $apps/Vyne.app"; fi
-		# The Board launcher Vyne linked on its first run, only if it is our link.
+		# The Board launcher older versions linked on their first run, only if it is our link.
 		board="${VYNE_APPLICATIONS_DIR:-/Applications}/Vyne Board.app"
 		if [ -L "$board" ]; then rm -f "$board"; removed="$removed $board"; fi
 	else
+		# vyne-board: written by older versions.
 		for entry in vyne vyne-board vyne-url; do
 			file="$prefix/share/applications/$entry.desktop"
 			if [ -f "$file" ]; then rm -f "$file"; removed="$removed $file"; fi

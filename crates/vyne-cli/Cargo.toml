@@ -19,13 +19,12 @@ vyne-tui = { path = "../vyne-tui" }
 # them, are built with `--no-default-features`, which links none of it.
 vyne-gui = { path = "../vyne-gui", optional = true }
 # `vyne relay --remote` runs in the headless build on a remote host, so these are
-# always linked (a few KiB of `serde_json`); the engine and the tray are not.
+# always linked (a few KiB of `serde_json`); the engine is not.
 board-exec = { path = "../board-exec" }
 board-ipc = { path = "../board-ipc" }
 board-mcp = { path = "../board-mcp" }
 # `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
 board-integrations = { path = "../board-integrations", optional = true }
-board-tray = { path = "../board-tray", optional = true }
 # `vyne agent-host`, which runs each agent of the board outside every other Vyne process (M51).
 board-host = { path = "../board-host", optional = true }
 # Where the HTTP endpoint keeps its token and the grants are: the state directory.
@@ -42,7 +41,6 @@ gui = ["dep:vyne-gui"]
 board = [
     "vyne-server/board",
     "dep:board-integrations",
-    "dep:board-tray",
     "dep:board-host",
 ]
 # Draws the window to a PNG file: see `vyne --capture`.

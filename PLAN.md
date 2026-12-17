@@ -3434,8 +3434,9 @@ terminal.
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
       like; with `C-u`, in another window) and can be split, switched to with `C-x b` and killed
-      like any buffer. `vyne board`, `vyne://board` links and the launcher entry open the buffer in
-      the running editor's main window, starting it first if it is not running
+      like any buffer. `vyne board` and `vyne://board` links open the buffer in the running
+      editor's main window, starting it first if it is not running. There is no launcher entry of
+      its own: the owner had it removed on 2026-12-17
 - [ ] The keyboard always works (S), asked for by the owner on 2026-12-02 and again on
       2026-12-17. Every element can be reached and used from the keyboard at any time, with
       visible focus that is never lost, no modal dialogs, `C-g` always cancelling, and live
@@ -3445,7 +3446,13 @@ terminal.
       pointer events: make a goal, approve its plan, move through the graph, message the master
       and a worker, accept, send back, pause and stop
 - [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
-      of the goal you are in (S)
+      of the goal you are in (S). With the tray gone (2026-12-17), this chip is where running
+      agents are counted
+- [ ] Notifications (S), asked for by the owner on 2026-12-17: a desktop notification when the
+      master or a worker needs you, for a question, a blocked node and a finished goal. Its
+      action opens the goal's buffer through a `vyne://board/...` link. They replace the Needs
+      You notifications that went with `board-ui`, follow a setting that turns them off, and
+      never take focus
 
 **Done when:** the screens are built as designed, as buffers in the editor's own window and with
 no window of their own, they pass the keyboard-only test in the window and the terminal, and the
@@ -3463,9 +3470,20 @@ owner has seen them.
       start screen's Board controls and `vyne://board` links say the window was removed;
       `board-dock!` and the `board-dock-*` commands keep their names (version 1 of the Scheme
       interface promises them) and say the same, and their `C-c b` keys are unbound for M56.
+      Also removed the same day, at the owner's word: `board-tray` (the menu-bar icon; running
+      agents are counted by M56's mode-line chip), the launcher entries (`vyne launchers`, the
+      *Vyne Board* app on macOS and `vyne-board.desktop` on Linux; the `vyne://` scheme stays with
+      the main app), `board-import` (imports do not become draft goals; import is dropped), and
+      the old screens' engine commands: `board.move_card`, the `board.import_*` review commands
+      with the orchestrator's grouping, and the Rules screen's `board.rules`, `board.add_rule`
+      and the rest. Kept: the deliverable commands (`board.deliverables`,
+      `board.set_deliverable`, `board.remove_deliverable`), which create, list and remove M52's
+      goals; the routing of stored rules and `propose_rule`, whose suggestions wait for a rebuilt
+      Rules screen; the store's import and rules tables (a schema change is a new migration).
       Left: `WindowKind::Board` (M56 points it at the buffers), `Stage` and card positions (the
-      engine and store still use them), and the decisions asked of the owner on the tray, the
-      launcher entries, `board-import` and the old screens' engine commands*
+      engine and store still use them: `Stage` is every card's lane and `place_card` keeps the
+      order of a stage), and draft cards, which can be added but, with `board.move_card` gone,
+      no longer promoted*
 - [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
       surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
       [the design](docs/design/board.md) and a site page for the Board

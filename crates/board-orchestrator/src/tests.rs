@@ -346,123 +346,14 @@ fn rules_are_suggested_never_activated() {
     let kept = orchestrator
         .suggest_rules("/p", &Cancel::default())
         .unwrap();
+    // The engine stores them as suggestions (board-sync's own tests read them back).
     assert_eq!(kept.len(), 2);
-    let all = rig.ok("board.rules", json!({ "project": "/p" }));
-    assert!(
-        all["rules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|r| r["status"] == "suggested")
-    );
+    let _ = rig;
     let (_, orchestrator) = Rig::new(vec![Ok(json!({ "name": "not an array" }))], true);
     assert!(matches!(
         orchestrator.suggest_rules("/p", &Cancel::default()),
         Err(Error::Refused(_))
     ));
-}
-
-mod grouping {
-    use super::*;
-
-    fn scanned() -> (Rig, Orchestrator<impl Sink>, tempfile::TempDir, String) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("ROADMAP.md"),
-            "# Roadmap\n## Next\n- [ ] Add the export command\n- [x] Ship the parser\n",
-        )
-        .unwrap();
-        let (rig, orchestrator) = Rig::new(vec![], true);
-        let project = dir.path().to_string_lossy().into_owned();
-        rig.ok("board.import_scan", json!({ "project": project }));
-        rig.engine.wait_for_imports();
-        (rig, orchestrator, dir, project)
-    }
-
-    fn pending(rig: &Rig, project: &str) -> Vec<Value> {
-        rig.ok(
-            "board.import_candidates",
-            json!({ "project": project, "state": "pending" }),
-        )["candidates"]
-            .as_array()
-            .unwrap()
-            .clone()
-    }
-
-    fn find<'a>(found: &'a [Value], title: &str) -> &'a Value {
-        found
-            .iter()
-            .find(|c| c["candidate"]["title"].as_str().unwrap().contains(title))
-            .unwrap()
-    }
-
-    #[test]
-    fn the_orchestrator_groups_and_classifies_what_the_scan_found() {
-        let (rig, orchestrator, _dir, project) = scanned();
-        let found = pending(&rig, &project);
-        let before = find(&found, "export")["candidate"].clone();
-        rig.answer(json!({ "groups": [{ "name": "Export work", "items": [
-            { "fingerprint": find(&found, "export")["fingerprint"], "class": "in_progress", "tags": ["cli"] },
-            { "fingerprint": find(&found, "parser")["fingerprint"], "class": "done" },
-        ] }] }));
-        let done = orchestrator
-            .group_import(&project, &Cancel::default())
-            .unwrap();
-        assert_eq!(
-            done,
-            Grouping::Orchestrated {
-                changed: 2,
-                merged: 0
-            }
-        );
-        let after = pending(&rig, &project);
-        let export = &find(&after, "export")["candidate"];
-        assert_eq!(export["group"], "Export work");
-        assert_eq!(export["class"], "in_progress");
-        assert_eq!(export["tags"], json!(["cli"]));
-        assert_ne!(
-            before["group"], export["group"],
-            "the heuristic group was replaced"
-        );
-        let prompt = rig.asked.lock().unwrap()[0].prompt.clone();
-        assert!(prompt.contains("orchestrator task: group"));
-        assert!(prompt.contains("Add the export command"));
-    }
-
-    #[test]
-    fn whatever_goes_wrong_the_heuristic_grouping_stands() {
-        let (rig, orchestrator, _dir, project) = scanned();
-        let before = pending(&rig, &project);
-        // A fingerprint it made up, an answer that is not an object, and no answer at all.
-        rig.answer(json!({ "groups": [{ "name": "g", "items": [{ "fingerprint": "made-up" }] }] }));
-        rig.answer(json!([1, 2]));
-        rig.queue
-            .lock()
-            .unwrap()
-            .push(Err(Error::NoJson("sorry".into())));
-        for _ in 0..3 {
-            let done = orchestrator
-                .group_import(&project, &Cancel::default())
-                .unwrap();
-            assert!(matches!(done, Grouping::Fallback(_)), "{done:?}");
-        }
-        assert_eq!(pending(&rig, &project), before);
-    }
-
-    #[test]
-    fn with_no_backend_the_scanners_grouping_stands_too() {
-        let (rig, _, _dir, project) = scanned();
-        let (_, away) = Rig::new(vec![], false);
-        // Another engine, so there are no candidates there: nothing is asked or changed.
-        assert_eq!(
-            away.group_import(&project, &Cancel::default()).unwrap(),
-            Grouping::Orchestrated {
-                changed: 0,
-                merged: 0
-            }
-        );
-        assert!(!pending(&rig, &project).is_empty());
-    }
 }
 
 mod acp {
@@ -595,18 +486,19 @@ fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
         "nothing more to do"
     );
 
-    // A card a rule covers is not the orchestrator's; one that no rule covers is.
+    // A card the user gave an agent is not the orchestrator's; one nobody gave one is.
     rig.ok(
         "sync_start",
         json!({ "agent": "codex", "cwd": "/p", "project": "/p" }),
     );
-    rig.ok(
-        "board.add_rule",
-        json!({ "project": "/p", "rule": { "name": "plans", "stage": "plan", "allow": [{ "agent": "codex" }] } }),
-    );
-    rig.ok(
+    let covered = rig.ok(
         "board.add_card",
         json!({ "project": "/p", "stage": "plan", "title": "covered" }),
+    )["card"]["id"]
+        .clone();
+    rig.ok(
+        "board.assign",
+        json!({ "card_id": covered, "agent": "codex" }),
     );
     let loose = rig.card();
     rig.answer(assignment(loose, 90));
