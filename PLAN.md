@@ -4175,7 +4175,9 @@ terminal.
       go, vitest/jest and dart, more with `define-test-runner!` (done 2026-12-17, see
       [Running tests](docs/site/testing.md); only cargo's output parser is tested against
       real output)
-- [ ] Local history: a snapshot of a file at each save, browsed, diffed and restored
+- [x] Local history: a snapshot of a file at each save, browsed, diffed and restored (done
+      2026-12-17, see [Local history](docs/site/local-history.md); `C-x v H`; files over
+      ssh are not kept)
 - [ ] Session restore: the windows, buffers and workspaces of the last session
 - [ ] Breadcrumbs and sticky scroll from Tree-sitter
 - [ ] Focus mode
