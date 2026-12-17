@@ -876,15 +876,29 @@ pub struct TermScreen {
     /// How many rows back the view is scrolled; the cursor is not shown then.
     #[serde(default)]
     pub offset: u32,
-    /// In copy mode, the row of the copy cursor and of the mark, if one is set.
+    /// In copy mode, where the copy cursor and the selection are.
     #[serde(default)]
-    pub copy: Option<(u16, Option<u16>)>,
+    pub copy: Option<TermCopy>,
     /// The web addresses in the text on view, to draw underlined.
     #[serde(default)]
     pub links: Vec<TermLink>,
     /// The Kitty keyboard protocol's flags the program has in force.
     #[serde(default)]
     pub keyboard: u8,
+}
+
+/// Copy mode, counted in cells from the top left of the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermCopy {
+    /// The copy cursor as (column, row), which `TermScreen::cursor` is too while this is set.
+    pub cursor: (u16, u16),
+    /// The other end of the selection, as (column, row); the row is above or below the
+    /// view where the selection reaches out of it.
+    #[serde(default)]
+    pub mark: Option<(u16, i32)>,
+    /// Whether the selection is of whole rows.
+    #[serde(default)]
+    pub lines: bool,
 }
 
 /// A web address in the text of a terminal, where it stands in cells.

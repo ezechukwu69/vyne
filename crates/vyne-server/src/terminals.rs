@@ -25,6 +25,7 @@ use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
+use vyne_core::terminal::copy::{CopyMode, Pos, View};
 use vyne_core::terminal::{
     Emulator, KeyEvent, Modes, MouseMode, MouseMove, PortWatcher, Screen, encode_key_event,
     encode_paste,
@@ -55,6 +56,10 @@ struct Shared {
     resize: Option<(usize, usize)>,
     /// Scrolls of the view the emulator is yet to make, in order.
     scrolls: Vec<isize>,
+    /// What copy mode is yet to be made to do, in order.
+    copy_steps: Vec<CopyStep>,
+    /// Where copy mode is, while it is on.
+    copy: Option<View>,
 }
 
 /// The emulator a terminal uses: Ghostty's where built with it, else the built-in one.
@@ -74,17 +79,8 @@ pub(crate) struct Terminal {
     input: SyncSender<Vec<u8>>,
     group: Pid,
     over: Arc<AtomicBool>,
-    /// Copy mode, while it is on.
-    copy: Option<Copy>,
     /// The keys the program was sent that have not come up.
     held: Vec<vyne_core::KeyCode>,
-}
-
-/// Where copy mode is: rows of the view, counted from its top.
-#[derive(Clone, Copy)]
-struct Copy {
-    cursor: isize,
-    mark: Option<isize>,
 }
 
 /// A screen as the editor sees it at one moment.
@@ -92,8 +88,8 @@ struct Copy {
 pub(crate) struct Snapshot {
     pub screen: Screen,
     pub history: usize,
-    /// The row of the copy cursor and of the mark, in copy mode.
-    pub copy: Option<(usize, Option<usize>)>,
+    /// Where the copy cursor and the mark are, in copy mode.
+    pub copy: Option<View>,
 }
 
 pub(crate) struct Terminals {
@@ -215,10 +211,11 @@ impl Terminals {
                 None
             }
             TerminalJob::Copy { buffer, step } => {
-                let terminal = self.running.get_mut(&buffer)?;
-                terminal
-                    .copy_step(step)
-                    .map(|text| Event::TerminalCopied { buffer, text })
+                // The emulator's thread does it, as only it can read the scrollback.
+                locked(&self.running.get(&buffer)?.shared)
+                    .copy_steps
+                    .push(step);
+                None
             }
             TerminalJob::Paste { buffer, text } => {
                 let terminal = self.running.get(&buffer)?;
@@ -278,15 +275,10 @@ impl Terminals {
         let terminal = self.running.get(&buffer)?;
         terminal.told.store(false, Ordering::Release);
         let shared = locked(&terminal.shared);
-        let copy = terminal.copy.map(|copy| {
-            let rows = shared.screen.rows.saturating_sub(1) as isize;
-            let at = |row: isize| row.clamp(0, rows) as usize;
-            (at(copy.cursor), copy.mark.map(at))
-        });
         Some(Snapshot {
             screen: shared.screen.clone(),
             history: shared.history,
-            copy,
+            copy: shared.copy,
         })
     }
 
@@ -306,72 +298,6 @@ impl Drop for Terminals {
 }
 
 impl Terminal {
-    /// A move, mark or copy in copy mode. Returns what was copied.
-    fn copy_step(&mut self, step: CopyStep) -> Option<String> {
-        let mut shared = locked(&self.shared);
-        let rows = shared.screen.rows as isize;
-        let mut copy = self.copy.unwrap_or(Copy {
-            cursor: rows - 1,
-            mark: None,
-        });
-        let mut scroll = 0;
-        match step {
-            CopyStep::Move(by) => {
-                copy.cursor += by;
-                if copy.cursor < 0 {
-                    scroll = -copy.cursor;
-                    copy.cursor = 0;
-                } else if copy.cursor >= rows {
-                    scroll = rows - 1 - copy.cursor;
-                    copy.cursor = rows - 1;
-                }
-            }
-            CopyStep::Top => {
-                shared.scrolls.push(isize::MAX);
-                copy = Copy {
-                    cursor: 0,
-                    mark: None,
-                };
-            }
-            CopyStep::Bottom => {
-                shared.scrolls.push(isize::MIN);
-                copy = Copy {
-                    cursor: rows - 1,
-                    mark: None,
-                };
-            }
-            CopyStep::Mark => copy.mark = copy.mark.is_none().then_some(copy.cursor),
-            CopyStep::Yank => {
-                let (from, to) = match copy.mark {
-                    Some(mark) => (mark.min(copy.cursor), mark.max(copy.cursor)),
-                    None => (copy.cursor, copy.cursor),
-                };
-                let (from, to) = (
-                    from.clamp(0, rows - 1) as usize,
-                    to.clamp(0, rows - 1) as usize,
-                );
-                let lines: Vec<String> = (from..=to)
-                    .map(|row| Screen::text_of(shared.screen.row(row)))
-                    .collect();
-                self.copy = None;
-                shared.scrolls.push(isize::MIN);
-                return Some(lines.join("\n"));
-            }
-            CopyStep::Leave => {
-                self.copy = None;
-                shared.scrolls.push(isize::MIN);
-                return None;
-            }
-        }
-        if scroll != 0 {
-            shared.scrolls.push(scroll);
-            // What is marked moves with the text.
-            copy.mark = copy.mark.map(|mark| mark + scroll);
-        }
-        self.copy = Some(copy);
-        None
-    }
-
     /// Sends the program what was typed, unless it is not reading.
     fn send(&self, bytes: Vec<u8>) {
         match self.input.try_send(bytes) {
@@ -494,6 +420,8 @@ fn start(
         history: 0,
         resize: None,
         scrolls: Vec::new(),
+        copy_steps: Vec::new(),
+        copy: None,
     }));
     let told = Arc::new(AtomicBool::new(false));
     let over = Arc::new(AtomicBool::new(false));
@@ -543,7 +471,6 @@ fn start(
         input,
         group,
         over,
-        copy: None,
         held: Vec::new(),
     })
 }
@@ -562,6 +489,7 @@ fn read_from(
 ) {
     let mut emulator = emulator(cols.into(), rows.into());
     let mut ports = PortWatcher::default();
+    let mut mode: Option<CopyMode> = None;
     let mut part = vec![0; READ];
     loop {
         // Not blocked for good, so that a size asked for is made while it is quiet.
@@ -575,21 +503,36 @@ fn read_from(
                 tv_nsec: 16_000_000,
             }),
         );
-        let (pending, scrolls) = {
+        let (pending, scrolls, steps) = {
             let mut shared = locked(shared);
-            (shared.resize.take(), std::mem::take(&mut shared.scrolls))
+            (
+                shared.resize.take(),
+                std::mem::take(&mut shared.scrolls),
+                std::mem::take(&mut shared.copy_steps),
+            )
         };
         if let Some((cols, rows)) = pending {
             emulator.resize(cols, rows);
-            publish(shared, &*emulator);
+            publish(shared, &*emulator, mode.as_ref());
             notify_once(told, notify, buffer);
         }
         if !scrolls.is_empty() {
             for rows in scrolls {
                 emulator.scroll(rows);
             }
-            publish(shared, &*emulator);
+            publish(shared, &*emulator, mode.as_ref());
             notify_once(told, notify, buffer);
+        }
+        if !steps.is_empty() {
+            let copied: Vec<String> = steps
+                .into_iter()
+                .filter_map(|step| copy_step(&mut mode, step, &mut *emulator))
+                .collect();
+            publish(shared, &*emulator, mode.as_ref());
+            notify_once(told, notify, buffer);
+            for text in copied {
+                notify(Event::TerminalCopied { buffer, text });
+            }
         }
         if matches!(ready, Ok(0)) {
             continue;
@@ -600,8 +543,12 @@ fn read_from(
         };
         let mut reply = Vec::new();
         emulator.feed(&part[..length], &mut reply);
+        // New output does not move the view copy mode is at.
+        if let Some(mode) = &mode {
+            set_view(&mut *emulator, mode.offset());
+        }
         let found = ports.see(&String::from_utf8_lossy(&part[..length]));
-        publish(shared, &*emulator);
+        publish(shared, &*emulator, mode.as_ref());
         if !reply.is_empty() {
             let _ = replies.try_send(reply);
         }
@@ -615,9 +562,60 @@ fn read_from(
     }
 }
 
-fn publish(shared: &Mutex<Shared>, emulator: &dyn Emulator) {
+/// Does a step of copy mode, which a start of it begins. Returns what was copied.
+fn copy_step(
+    mode: &mut Option<CopyMode>,
+    step: CopyStep,
+    emulator: &mut dyn Emulator,
+) -> Option<String> {
+    if let CopyStep::Start = step {
+        let screen = emulator.screen();
+        let (rows, at) = (
+            screen.rows,
+            Pos {
+                row: screen.cursor_row,
+                col: screen.cursor_col,
+            },
+        );
+        *mode = Some(CopyMode::new(emulator.text_rows(), rows, at));
+    }
+    let copy = mode.as_mut()?;
+    let (mut text, mut leave) = (None, false);
+    match step {
+        CopyStep::Start => {}
+        CopyStep::Go(motion, count) => copy.go(motion, count),
+        CopyStep::Select(kind) => copy.select(kind),
+        CopyStep::Cancel => copy.cancel(),
+        CopyStep::Search { text, forward } => {
+            copy.search(&text, forward);
+        }
+        CopyStep::Again(reverse) => {
+            copy.again(reverse);
+        }
+        CopyStep::Yank => (text, leave) = (Some(copy.selection()), true),
+        CopyStep::Leave => leave = true,
+    }
+    if leave {
+        *mode = None;
+        set_view(emulator, 0);
+    } else {
+        set_view(emulator, copy.offset());
+    }
+    text
+}
+
+/// Puts the view this many rows back from the live screen.
+fn set_view(emulator: &mut dyn Emulator, back: usize) {
+    emulator.scroll(isize::MIN);
+    if back > 0 {
+        emulator.scroll(back as isize);
+    }
+}
+
+fn publish(shared: &Mutex<Shared>, emulator: &dyn Emulator, mode: Option<&CopyMode>) {
     let screen = emulator.screen();
     let mut shared = locked(shared);
+    shared.copy = mode.map(CopyMode::view);
     shared.history = screen.scrollback_len();
     shared.screen = screen.without_history();
 }
@@ -657,7 +655,7 @@ pub(crate) fn wire(
     screen: &Screen,
     history: usize,
     ended: Option<String>,
-    copy: Option<(usize, Option<usize>)>,
+    copy: Option<View>,
 ) -> vyne_protocol::TermScreen {
     use vyne_core::terminal::{Cell, CursorShape, MouseMode};
     let mut runs: Vec<vyne_protocol::TermRun> = Vec::new();
@@ -701,10 +699,18 @@ pub(crate) fn wire(
         rows: screen.rows as u16,
         revision: screen.revision,
         runs,
-        cursor: (screen.cursor_visible && screen.offset() == 0)
-            .then_some((screen.cursor_col as u16, screen.cursor_row as u16)),
+        cursor: match copy {
+            // The copy cursor is what is shown, a block, where the program's is not.
+            Some(copy) => Some((copy.col as u16, copy.row as u16)),
+            None => (screen.cursor_visible && screen.offset() == 0)
+                .then_some((screen.cursor_col as u16, screen.cursor_row as u16)),
+        },
         offset: screen.offset() as u32,
-        copy: copy.map(|(cursor, mark)| (cursor as u16, mark.map(|mark| mark as u16))),
+        copy: copy.map(|copy| vyne_protocol::TermCopy {
+            cursor: (copy.col as u16, copy.row as u16),
+            mark: copy.mark.map(|(row, col)| (col as u16, row as i32)),
+            lines: copy.kind == vyne_core::terminal::copy::Kind::Lines,
+        }),
         keyboard: screen.modes.keyboard.current(),
         links: links(screen)
             .into_iter()
@@ -716,6 +722,7 @@ pub(crate) fn wire(
             })
             .collect(),
         shape: match screen.cursor_shape {
+            _ if copy.is_some() => 0,
             CursorShape::Block => 0,
             CursorShape::Bar => 1,
             CursorShape::Underline => 2,

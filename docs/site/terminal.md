@@ -46,6 +46,32 @@ tmux only if set up to pass it on), these pairs send the same bytes and Vyne see
 - **Not available.** Function keys, Insert, Shift+Tab and keypad keys have no name in Vyne's
   keys, in the window either.
 
+## Copy mode in a terminal window
+
+In a terminal window (`terminal`), `C-] [` starts copy mode. A block cursor, drawn in the
+theme's cursor face, starts where the program's cursor is, and the program gets no keys until
+you leave. It works by keyboard alone, in the window and in `vyne tui`.
+
+| Keys | Do |
+|---|---|
+| `h` `j` `k` `l`, arrows, `C-p` `C-n` | Move by a cell or a row |
+| `w` `b` `e`, `W` `B` `E` | By word, and by WORD (only blanks end one) |
+| `0` `^` `$` | To the start, the first non-blank and the end of the row |
+| `gg` `G` | To the oldest row of the scrollback and to the last row |
+| `H` `M` `L` | To the top, the middle and the bottom of the view |
+| `C-u` `C-d`, `C-b` `C-f` | By half a page and by a page; the view goes with the cursor |
+| a number before a key | Do it that many times: `5j` |
+| `v` `V`, `SPC` | Select characters or rows from here to the cursor (`SPC` is `v`); the same key again takes it off |
+| `y`, `RET`, `M-w` | Copy the selection (or the row the cursor is on) to the clipboard and leave |
+| `/` `?`, then text and `RET` | Search forward or back through the scrollback and the screen; it is not case sensitive unless the text has a capital |
+| `n` `N` | The next match in the same direction, or the other |
+| `ESC` | Takes the selection off; with none, leaves |
+| `q`, `C-g`, `C-]` | Leave |
+
+Moving past the top or the bottom of the view scrolls it into the scrollback, and the
+window says how far back it is (`⏸ copy ⇧ 12`). Copy mode reads the text as it was on
+entering it; what the program prints meanwhile is seen after leaving.
+
 ## Mouse and paste
 
 Clicks focus a window, choose a prompt candidate, switch tabs (the `×` closes) and workspaces, and

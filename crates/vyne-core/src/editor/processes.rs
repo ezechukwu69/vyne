@@ -117,20 +117,42 @@ pub enum TerminalJob {
 }
 
 /// What a key does in a terminal's copy mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyStep {
-    /// The copy cursor moves this many rows down (up if negative), scrolling the view
-    /// where it leaves it.
-    Move(isize),
-    Top,
-    Bottom,
-    /// Marks the row the copy cursor is on, or takes the mark off.
-    Mark,
-    /// Copies the marked rows up to the copy cursor, or the row it is on.
+    /// Copy mode begins, with the cursor where the program's is.
+    Start,
+    /// The copy cursor moves this many times (once for 0), taking the view with it into
+    /// the scrollback where it leaves it.
+    Go(crate::terminal::copy::Motion, usize),
+    /// Starts a selection of this kind at the cursor, changes the kind of the one there
+    /// is, or ends it if it is of this kind.
+    Select(crate::terminal::copy::Kind),
+    /// Takes the selection off.
+    Cancel,
+    /// Moves to the next place the text is, forward or back.
+    Search { text: String, forward: bool },
+    /// Moves to the next place of the last search, or the other way if true.
+    Again(bool),
+    /// Copies the selection, or the row the copy cursor is on.
     Yank,
     /// Leaves copy mode, and the view returns to the live screen.
     Leave,
 }
+
+/// What has been typed of a command in copy mode that is not yet a step.
+#[derive(Debug, Default)]
+pub(super) struct CopyKeys {
+    /// The count typed, 0 for none.
+    count: usize,
+    /// A `g` was typed, for `gg`.
+    g: bool,
+    selecting: Option<crate::terminal::copy::Kind>,
+    /// The search being typed: forward or not, and its text.
+    prompt: Option<(bool, String)>,
+}
+
+/// What copy mode says on entering it.
+const COPY_HELP: &str = "Copy mode: hjkl w b e 0 ^ $ gg G H M L C-u C-d move, v V select, y copies, / ? n N search, q leaves";
 
 /// The size a terminal has until its window says what fits.
 pub const TERMINAL_SIZE: (u16, u16) = (80, 24);
@@ -187,6 +209,7 @@ pub(super) struct Running {
     pub(super) terminal: Option<(u16, u16)>,
     /// Whether its keys move the view and copy, in place of going to the program.
     pub(super) copying: bool,
+    copy_keys: CopyKeys,
     /// The ports it was found listening on that the user has not answered for, the
     /// oldest first.
     pub(super) ports: std::collections::VecDeque<u16>,
@@ -241,6 +264,7 @@ impl Editor {
             told: None,
             terminal: program.terminal.then_some(TERMINAL_SIZE),
             copying: false,
+            copy_keys: CopyKeys::default(),
             ports: std::collections::VecDeque::new(),
             rerun,
         };
@@ -579,13 +603,14 @@ impl Editor {
                     effects.push(Effect::Terminal(TerminalJob::Key { buffer, key, press }))
                 }
                 "[" => {
-                    self.processes.get_mut(&buffer).expect("it runs").copying = true;
+                    let running = self.processes.get_mut(&buffer).expect("it runs");
+                    running.copying = true;
+                    running.copy_keys = CopyKeys::default();
                     effects.push(Effect::Terminal(TerminalJob::Copy {
                         buffer,
-                        step: CopyStep::Move(0),
+                        step: CopyStep::Start,
                     }));
-                    let text =
-                        "Copy mode: up and down move, SPC marks, w copies, q leaves".to_owned();
+                    let text = COPY_HELP.to_owned();
                     effects.push(Effect::Message { session, text });
                 }
                 "k" => effects.push(Effect::Terminal(TerminalJob::Kill { buffer })),
@@ -617,25 +642,108 @@ impl Editor {
         name: &str,
         effects: &mut Vec<Effect>,
     ) -> bool {
-        let page = self
-            .sessions
-            .get(&session)
-            .map_or(10, |state| state.window.rows.max(2) as isize - 1);
-        let step = match name {
-            "<up>" | "k" | "C-p" => CopyStep::Move(-1),
-            "<down>" | "j" | "C-n" => CopyStep::Move(1),
-            "<prior>" | "M-v" | "C-b" => CopyStep::Move(-page),
-            "<next>" | "C-v" | "C-f" => CopyStep::Move(page),
-            "g" | "<home>" | "M-<" => CopyStep::Top,
-            "G" | "<end>" | "M->" => CopyStep::Bottom,
-            "SPC" | "C-SPC" | "v" => CopyStep::Mark,
-            "w" | "y" | "M-w" | "RET" => CopyStep::Yank,
-            "q" | "C-g" | TERMINAL_ESCAPE | "ESC" => CopyStep::Leave,
-            _ => return true,
+        use crate::terminal::copy::{Kind, Motion};
+        let running = self.processes.get_mut(&buffer).expect("it runs");
+        let keys = &mut running.copy_keys;
+        let mut say = |text: String| effects.push(Effect::Message { session, text });
+        let step = if let Some((forward, text)) = keys.prompt.as_mut() {
+            let forward = *forward;
+            let (mut step, mut done) = (None, false);
+            match name {
+                "RET" => {
+                    done = true;
+                    if !text.is_empty() {
+                        step = Some(CopyStep::Search {
+                            text: std::mem::take(text),
+                            forward,
+                        });
+                    }
+                }
+                "ESC" | "C-g" | TERMINAL_ESCAPE => done = true,
+                "DEL" | "<backspace>" => {
+                    text.pop();
+                }
+                "SPC" => text.push(' '),
+                one if one.chars().count() == 1 => text.push_str(one),
+                _ => {}
+            }
+            if done {
+                say(String::new());
+            } else {
+                say(format!("{}{text}", if forward { '/' } else { '?' }));
+            }
+            if done {
+                keys.prompt = None;
+            }
+            step
+        } else {
+            if let [digit @ '0'..='9'] = name.chars().collect::<Vec<_>>().as_slice()
+                && (*digit != '0' || keys.count > 0)
+            {
+                keys.count = (keys.count * 10 + *digit as usize - '0' as usize).min(9999);
+                return true;
+            }
+            let count = std::mem::take(&mut keys.count);
+            let g = std::mem::take(&mut keys.g);
+            let go = |motion| Some(CopyStep::Go(motion, count));
+            let step = match name {
+                "g" if g => go(Motion::Top),
+                "g" => {
+                    keys.g = true;
+                    keys.count = count;
+                    None
+                }
+                "h" | "<left>" => go(Motion::Left),
+                "l" | "<right>" => go(Motion::Right),
+                "k" | "<up>" | "C-p" => go(Motion::Up),
+                "j" | "<down>" | "C-n" => go(Motion::Down),
+                "w" => go(Motion::Word(false)),
+                "W" => go(Motion::Word(true)),
+                "b" => go(Motion::Back(false)),
+                "B" => go(Motion::Back(true)),
+                "e" => go(Motion::End(false)),
+                "E" => go(Motion::End(true)),
+                "0" | "<home>" => go(Motion::LineStart),
+                "^" => go(Motion::FirstNonBlank),
+                "$" | "<end>" => go(Motion::LineEnd),
+                "M-<" => go(Motion::Top),
+                "G" | "M->" => go(Motion::Bottom),
+                "H" => go(Motion::ViewTop),
+                "M" => go(Motion::ViewMiddle),
+                "L" => go(Motion::ViewBottom),
+                "C-u" => go(Motion::HalfUp),
+                "C-d" => go(Motion::HalfDown),
+                "C-b" | "<prior>" | "M-v" => go(Motion::PageUp),
+                "C-f" | "<next>" | "C-v" => go(Motion::PageDown),
+                "v" | "SPC" | "C-SPC" => Some(CopyStep::Select(Kind::Chars)),
+                "V" => Some(CopyStep::Select(Kind::Lines)),
+                "y" | "M-w" | "RET" => Some(CopyStep::Yank),
+                "/" | "?" => {
+                    keys.prompt = Some((name == "/", String::new()));
+                    say(name.to_owned());
+                    None
+                }
+                "n" => Some(CopyStep::Again(false)),
+                "N" => Some(CopyStep::Again(true)),
+                "ESC" if keys.selecting.is_some() => Some(CopyStep::Cancel),
+                "q" | "C-g" | TERMINAL_ESCAPE | "ESC" => Some(CopyStep::Leave),
+                _ => None,
+            };
+            match &step {
+                Some(CopyStep::Select(kind)) => {
+                    keys.selecting = (keys.selecting != Some(*kind)).then_some(*kind);
+                }
+                Some(CopyStep::Cancel | CopyStep::Yank | CopyStep::Leave) => keys.selecting = None,
+                _ => {}
+            }
+            step
         };
-        effects.push(Effect::Terminal(TerminalJob::Copy { buffer, step }));
-        if matches!(step, CopyStep::Leave) {
-            self.processes.get_mut(&buffer).expect("it runs").copying = false;
+        if let Some(step) = step {
+            let leave = matches!(step, CopyStep::Leave);
+            effects.push(Effect::Terminal(TerminalJob::Copy { buffer, step }));
+            if leave {
+                running.copying = false;
+            }
         }
         true
     }
@@ -673,7 +781,14 @@ impl Editor {
         {
             true => effects.push(Effect::Terminal(TerminalJob::Copy {
                 buffer,
-                step: CopyStep::Move(-rows),
+                step: CopyStep::Go(
+                    if rows > 0 {
+                        crate::terminal::copy::Motion::Up
+                    } else {
+                        crate::terminal::copy::Motion::Down
+                    },
+                    rows.unsigned_abs(),
+                ),
             })),
             false => step(rows),
         }

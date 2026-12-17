@@ -411,6 +411,22 @@ fixture = "terminal"
 keys = "alt-x type(terminal) enter wait:1500 type(echo hello from the shell) enter wait:1500"
 
 [[scenario]]
+name = "terminal-copy"
+design = "Terminal.dc.html"
+about = "A terminal window in copy mode: the block cursor on the output row, and the words hello from selected with v and e"
+fixture = "terminal"
+keys = "alt-x type(terminal) enter wait:1500 type(echo hello from the shell) enter wait:1500 ctrl-] [ wait:400 k 0 v e e wait:800"
+
+[[scenario]]
+name = "tui-terminal-copy"
+kind = "tui"
+design = "TuiAgentTerminal.dc.html"
+about = "TUI: a terminal window in copy mode, the words hello from selected with v and e"
+fixture = "terminal"
+size = "20x80"
+keys = "M-x type(terminal) RET wait:1500 type(echo hello from the shell) RET wait:1500 C-] [ wait:400 k 0 v e e wait:800"
+
+[[scenario]]
 name = "image-view"
 design = "Explorer.dc.html"
 about = "A picture opened in a window (the design shows the explorer beside the image view)"

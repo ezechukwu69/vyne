@@ -133,7 +133,7 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
     a.press("C-]");
     a.press("[");
     a.until(|c| c.terminal().is_some_and(|t| t.copy.is_some()));
-    a.press("k SPC k w");
+    a.press("k SPC k y");
     a.hear("Copied");
     a.until(|c| c.terminal().is_some_and(|t| t.copy.is_none()));
     let copied = a.clipboard.iter().find_map(|message| match message {
@@ -167,6 +167,139 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
         c.rows()
             .iter()
             .any(|row| row.trim_start_matches('$').trim() == "pasted-42")
+    });
+}
+
+/// The copy cursor as (column, row), once it is on view.
+fn copy_at(a: &TestClient) -> Option<(u16, u16)> {
+    a.terminal()?.copy.map(|copy| copy.cursor)
+}
+
+/// The copy cursor as (column, row), the row counted from the oldest of the scrollback:
+/// the view moves where the cursor leaves it.
+fn copy_abs(a: &TestClient) -> Option<(u16, usize)> {
+    let screen = a.terminal()?;
+    let (col, row) = screen.copy?.cursor;
+    Some((
+        col,
+        usize::from(row) + (screen.history - screen.offset) as usize,
+    ))
+}
+
+/// What the last copy put on the clipboard.
+fn copied(a: &mut TestClient) -> String {
+    a.hear("Copied");
+    let text = a.clipboard.iter().rev().find_map(|message| match message {
+        vyne_protocol::ServerMessage::SetClipboard { text } => Some(text.clone()),
+        _ => None,
+    });
+    a.clipboard.clear();
+    text.expect("something was copied")
+}
+
+fn copy_mode_moves_selects_searches_and_scrolls_into_the_scrollback() {
+    let (_server, mut a) = client();
+    // Each is waited for, so that what is typed does not mix with what is printed.
+    for (command, printed) in [
+        ("seq 1 60", "60"),
+        ("echo alpha beta gamma", "alpha beta gamma"),
+        ("echo second line", "second line"),
+        ("echo third", "third"),
+    ] {
+        type_in(&mut a, &format!("{command}\n"));
+        a.until(|c| c.rows().iter().any(|row| row == printed));
+        a.until(|c| {
+            c.rows()
+                .last()
+                .is_some_and(|row| row.trim_end().ends_with('$'))
+        });
+    }
+    let rows = a.terminal().unwrap().rows;
+
+    // Copy mode starts at the program's cursor, and shows its own, a block, in place of it.
+    a.press("C-] [");
+    a.until(|c| copy_at(c).is_some());
+    assert_eq!(a.terminal().unwrap().cursor, copy_at(&a));
+    assert_eq!(a.terminal().unwrap().shape, 0);
+    let (_, home) = copy_at(&a).unwrap();
+    let start = (a.terminal().unwrap().history - a.terminal().unwrap().offset) as usize;
+
+    // A count: five rows up is the row alpha was printed on (each command is a row of
+    // its own). 0 and w are Vim's.
+    a.press("5 k 0 w");
+    a.until(|c| copy_at(c) == Some((6, home - 5)));
+    assert_eq!(a.rows()[usize::from(home) - 5], "alpha beta gamma");
+    // v and e select a word, y copies it.
+    a.press("v e y");
+    assert_eq!(copied(&mut a), "beta");
+    a.until(|c| c.terminal().is_some_and(|t| t.copy.is_none()));
+
+    // V selects whole rows, and the selection is shown from the mark to the cursor.
+    a.press("C-] [ 5 k V 2 j");
+    a.until(|c| copy_at(c).is_some_and(|(_, row)| row == home - 3));
+    let copy = a.terminal().unwrap().copy.unwrap();
+    assert!(copy.lines && copy.mark.is_some_and(|(_, row)| row == i32::from(home) - 5));
+    a.press("y");
+    let text = copied(&mut a);
+    assert!(text.starts_with("alpha beta gamma\n") && text.ends_with("second line"));
+    assert_eq!(text.lines().count(), 3);
+
+    // H, M and L go to the top, the middle and the bottom of the view; $ to a row's end.
+    a.press("C-] [ H");
+    a.until(|c| copy_at(c).is_some_and(|(_, row)| row == 0));
+    a.press("L");
+    a.until(|c| copy_at(c).is_some_and(|(_, row)| row == rows - 1));
+    a.press("M");
+    a.until(|c| copy_at(c).is_some_and(|(_, row)| row == rows / 2));
+
+    // / searches on from the cursor, around the end of the text: the command that was
+    // typed comes before what it printed. n goes on, N back, ? searches back.
+    let home = usize::from(home) + start;
+    a.press("G / s e c o n d RET");
+    a.until(|c| copy_abs(c).is_some_and(|(col, row)| col > 0 && row == home - 4));
+    a.press("n");
+    a.until(|c| copy_abs(c) == Some((0, home - 3)));
+    a.press("? a l p h a RET");
+    a.until(|c| copy_abs(c) == Some((0, home - 5)));
+    a.press("n");
+    a.until(|c| copy_abs(c).is_some_and(|(col, row)| col > 0 && row == home - 6));
+    a.press("N");
+    a.until(|c| copy_abs(c) == Some((0, home - 5)));
+    a.press("v $ y");
+    assert_eq!(copied(&mut a), "alpha beta gamma");
+
+    // Moving up past the top goes into the scrollback; gg reaches its start and G leaves it.
+    a.press("C-] [ g g");
+    a.until(|c| {
+        c.terminal()
+            .is_some_and(|t| t.offset > 50 && t.offset == t.history && copy_at(c) == Some((0, 0)))
+    });
+    a.press("G");
+    a.until(|c| c.terminal().is_some_and(|t| t.offset == 0));
+    a.press("C-b");
+    a.until(|c| {
+        c.terminal()
+            .is_some_and(|t| t.offset > 0 && t.copy.is_some())
+    });
+    // The text of the scrollback is what is copied.
+    a.press("g g 5 j V y");
+    assert_eq!(copied(&mut a).lines().count(), 1);
+
+    // ESC takes the selection off first, and leaves the second time.
+    a.press("C-] [ v");
+    a.until(|c| {
+        c.terminal()
+            .is_some_and(|t| t.copy.is_some_and(|copy| copy.mark.is_some()))
+    });
+    a.press("ESC");
+    a.until(|c| {
+        c.terminal()
+            .is_some_and(|t| t.copy.is_some_and(|copy| copy.mark.is_none()))
+    });
+    a.press("ESC");
+    a.until(|c| {
+        c.terminal()
+            .is_some_and(|t| t.copy.is_none() && t.offset == 0)
     });
 }
 
@@ -319,6 +452,8 @@ fn main() {
     }
     a_shell_runs_takes_keys_scrolls_back_and_copies();
     println!("a_shell_runs_takes_keys_scrolls_back_and_copies ... ok");
+    copy_mode_moves_selects_searches_and_scrolls_into_the_scrollback();
+    println!("copy_mode_moves_selects_searches_and_scrolls_into_the_scrollback ... ok");
     a_title_a_link_a_port_and_the_end_of_the_program();
     println!("a_title_a_link_a_port_and_the_end_of_the_program ... ok");
     a_program_that_disambiguates_gets_keys_it_can_tell_apart();

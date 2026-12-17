@@ -140,16 +140,27 @@ pub fn state(screen: &TermScreen) -> Option<String> {
     }
 }
 
-/// Whether a row is in what copy mode has under the cursor and the mark.
+/// The cells of a row that copy mode has selected, from the first to past the last.
 #[must_use]
-pub fn selected(screen: &TermScreen, row: u16) -> bool {
-    screen.copy.is_some_and(|(cursor, mark)| {
-        let (a, b) = (
-            cursor.min(mark.unwrap_or(cursor)),
-            cursor.max(mark.unwrap_or(cursor)),
-        );
-        (a..=b).contains(&row)
-    })
+pub fn selected(screen: &TermScreen, row: u16) -> Option<(u16, u16)> {
+    let copy = screen.copy?;
+    let (col, at) = copy.mark?;
+    let (cursor, here) = (copy.cursor, i32::from(row));
+    // The start is the end that comes first in the text.
+    let (a, b) = if (i32::from(cursor.1), cursor.0) < (at, col) {
+        ((i32::from(cursor.1), cursor.0), (at, col))
+    } else {
+        ((at, col), (i32::from(cursor.1), cursor.0))
+    };
+    if !(a.0..=b.0).contains(&here) {
+        return None;
+    }
+    if copy.lines {
+        return Some((0, screen.cols));
+    }
+    let from = if here == a.0 { a.1 } else { 0 };
+    let to = if here == b.0 { b.1 + 1 } else { screen.cols };
+    Some((from, to.min(screen.cols)))
 }
 
 /// The runs, cut where a web address begins and ends. One cell is taken to be one
@@ -216,7 +227,11 @@ mod tests {
             history: 5,
             ended: None,
             offset: 3,
-            copy: Some((1, None)),
+            copy: Some(vyne_protocol::TermCopy {
+                cursor: (5, 3),
+                mark: Some((2, 1)),
+                lines: false,
+            }),
             keyboard: 0,
             links: vec![vyne_protocol::TermLink {
                 row: 0,
@@ -238,7 +253,12 @@ mod tests {
             ]
         );
         assert_eq!(state(&screen).as_deref(), Some("⏸ copy ⇧ 3"));
-        assert!(selected(&screen, 1) && !selected(&screen, 0));
+        // From the mark to the cursor, which is further down: the first row from its
+        // column on, the last up to the cursor's column, and nothing outside them.
+        assert_eq!(selected(&screen, 1), Some((2, 20)));
+        assert_eq!(selected(&screen, 2), Some((0, 20)));
+        assert_eq!(selected(&screen, 3), Some((0, 6)));
+        assert_eq!((selected(&screen, 0), selected(&screen, 4)), (None, None));
     }
 
     #[test]

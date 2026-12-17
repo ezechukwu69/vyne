@@ -162,4 +162,4 @@
 (add-hook! "buffer-switched-hook" "key-row" %key-row-set!)
 
 (define-key-row! (lambda (cx) (member (buffer-name cx) %terminal-names))
-  (list (list "C-]" "editor key next") (list "C-] [" "copy mode") (list "C-] C-y" "paste") (list "C-] k" "end process")))
+  (list (list "C-]" "editor key next") (list "C-] [" "copy: hjkl v y /") (list "C-] C-y" "paste") (list "C-] k" "end process")))

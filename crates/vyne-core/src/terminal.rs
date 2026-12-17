@@ -9,6 +9,8 @@
 
 use std::collections::VecDeque;
 
+pub mod copy;
+
 /// A colour as a program asked for it. The palette indices 0 to 15 are the faces of the
 /// theme, which is how a theme restyles a running terminal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -486,6 +488,36 @@ pub trait Emulator {
     /// Scrolls the view back (positive) or forward (negative) by rows, `isize::MAX`
     /// and `isize::MIN` going to either end.
     fn scroll(&mut self, rows: isize);
+
+    /// Every row, the scrollback first, read by scrolling the view through it. The view
+    /// is left where it was.
+    fn text_rows(&mut self) -> Vec<Vec<char>> {
+        let (saved, rows) = (self.screen().offset(), self.screen().rows);
+        self.scroll(isize::MAX);
+        let history = self.screen().scrollback_len();
+        let mut out: Vec<Vec<char>> = Vec::with_capacity(history + rows);
+        let mut last = usize::MAX;
+        loop {
+            let offset = self.screen().offset();
+            if offset == last {
+                break;
+            }
+            last = offset;
+            let top = history.saturating_sub(offset);
+            for row in 0..rows {
+                if top + row == out.len() {
+                    out.push(copy::chars_of(self.screen().row(row)));
+                }
+            }
+            if offset == 0 {
+                break;
+            }
+            self.scroll(-(offset.min(rows) as isize));
+        }
+        self.scroll(isize::MIN);
+        self.scroll(saved as isize);
+        out
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

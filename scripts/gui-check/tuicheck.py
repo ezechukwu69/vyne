@@ -38,6 +38,8 @@ class Screen:
         self.grid = [[(" ", None, None)] * cols for _ in range(rows)]
         self.r = self.c = 0
         self.fg = self.bg = None
+        self.rev = False  # SGR 7: the cell is drawn with its colours swapped
+        self.show = True  # whether the program shows the cursor, which html() marks
         self.buf = ""
         self.saved = (0, 0)
 
@@ -81,14 +83,17 @@ class Screen:
             return
         if self.c + width > self.cols:
             self.c, self.r = 0, min(self.r + 1, self.rows - 1)
-        self.grid[self.r][self.c] = (ch, self.fg, self.bg)
+        fg, bg = (self.bg or "rgb(15,17,21)", self.fg or "rgb(228,231,238)") if self.rev else (self.fg, self.bg)
+        self.grid[self.r][self.c] = (ch, fg, bg)
         if width == 2 and self.c + 1 < self.cols:
-            self.grid[self.r][self.c + 1] = ("", self.fg, self.bg)
+            self.grid[self.r][self.c + 1] = ("", fg, bg)
         self.c += width
 
     def csi(self, args, final):
         nums = [int(x) if x.isdigit() else 0 for x in re.split(r"[;:]", args.lstrip("?<>=! "))] if args else []
         n = nums[0] if nums and nums[0] else 1
+        if args == "?25" and final in "hl":
+            self.show = final == "h"
         if args.startswith(("?", "<", ">", "=")) and final != "m":
             return
         if final in "Hf":
@@ -136,6 +141,11 @@ class Screen:
             n = nums[i]
             if n == 0:
                 self.fg = self.bg = None
+                self.rev = False
+            elif n == 7:
+                self.rev = True
+            elif n == 27:
+                self.rev = False
             elif 30 <= n <= 37:
                 self.fg = PALETTE16[n - 30]
             elif 90 <= n <= 97:
@@ -168,11 +178,13 @@ class Screen:
 
     def html(self):
         out = []
-        for row in self.grid:
+        for y, row in enumerate(self.grid):
             cells, run = [], None
-            for ch, fg, bg in row:
+            for x, (ch, fg, bg) in enumerate(row):
                 if ch == "":
                     continue
+                if self.show and (y, x) == (self.r, self.c):
+                    fg, bg = bg or "rgb(15,17,21)", fg or "rgb(228,231,238)"
                 key = (fg, bg)
                 if run and run[0] == key:
                     run[1].append(ch)
