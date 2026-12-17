@@ -426,14 +426,20 @@ impl Engine {
         Ok(started)
     }
 
-    /// A goal's first master, of the agent the board starts by default (Claude Code).
+    /// A goal's first master, of the agent the `master_agent` setting names (Claude Code
+    /// unless it says another).
     fn start_first_master(&self, project: &str, goal: &str) -> Result<Value> {
-        let agent = "claude-code";
-        let program = self.lock().transaction(|tx| {
-            crate::workers::program(tx, agent)?.ok_or_else(|| {
+        let (agent, program) = self.lock().transaction(|tx| {
+            let agent = tx
+                .read()
+                .setting(crate::MASTER_AGENT)?
+                .unwrap_or_else(|| "claude-code".to_owned());
+            let program = crate::workers::program(tx, &agent)?.ok_or_else(|| {
                 Error::refused(format!("the board cannot start {agent} as a master"))
-            })
+            })?;
+            Ok::<_, Error>((agent, program))
         })?;
+        let agent = agent.as_str();
         self.start_master(&MasterStart {
             project: project.to_owned(),
             goal: goal.to_owned(),

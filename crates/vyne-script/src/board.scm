@@ -279,10 +279,14 @@
   "R"
   (lambda (cx)
     (define goal (%board-goal-at cx))
-    (if goal
-        (%board-act! cx "board.replace_master" (hash "project" (%s goal "project") "goal" (%s goal "goal"))
-                     (string-append "Started the master of " (%s goal "title")))
-        (message! cx "No goal here"))))
+    (cond
+      [(not goal) (message! cx "No goal here")]
+      ;; Only a waiting goal: a running master is replaced from its goal, with R there.
+      [(not (equal? (%s goal "status") "waiting"))
+       (message! cx (string-append (%s goal "title") " has its master: R in the goal replaces it"))]
+      [else
+       (%board-act! cx "board.replace_master" (hash "project" (%s goal "project") "goal" (%s goal "goal"))
+                    (string-append "Started the master of " (%s goal "title")))])))
 
 (define %board-dropping #f)
 (%board-command "board-goals-drop" "board"

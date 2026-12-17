@@ -42,6 +42,7 @@ you, and whether its master runs. The list reads again every 5 seconds.
 | `RET` | Open the goal |
 | `n` | A new goal |
 | `A` | Approve the plan the goal's master proposed |
+| `R` | Start the master of a goal that is waiting for one |
 | `D` | Drop the goal, after asking. Its branches are kept |
 | `a` | The agents |
 | `g` | Read the Board again |
