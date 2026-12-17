@@ -1,8 +1,6 @@
 //! The window: all that touches GPUI.
 
 // Linux has no web view yet: its pages show their address (M34).
-#[cfg(feature = "board")]
-mod board_look;
 #[cfg_attr(not(target_os = "macos"), path = "app/no_browser.rs")]
 mod browser;
 mod panels;
@@ -18,8 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "board")]
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -88,24 +84,11 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
     open_links(&application, &socket);
-    if capture.is_none() {
-        watch_board(&socket);
-    }
     application.run(move |cx: &mut App| {
         open(cx, connection, incoming, capture, socket);
     });
     Ok(())
 }
-
-/// Has this process tell the user when a card of the board needs them, with a link that
-/// opens the card. A Board window starts the same watch; one watcher serves the process.
-#[cfg(feature = "board")]
-fn watch_board(socket: &Path) {
-    board_ui::notify::watch(board_ipc::socket_beside(socket));
-}
-
-#[cfg(not(feature = "board"))]
-fn watch_board(_: &Path) {}
 
 /// Has a `vyne://board/...` link, which macOS hands to the running app as an event and not
 /// as an argument, asked for of the window process, which may be this one, with the card it
@@ -242,213 +225,17 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
                 open(cx, connection, incoming, None, socket);
             })
         }
-        WindowKind::Board { project, card } => open_board(cx, project, card, &socket),
-        WindowKind::BoardDock { panel } => dock_board(cx, &panel, &socket),
+        WindowKind::Board { .. } => Err(BOARD_GONE.to_owned()),
     };
     if let Err(why) = opened {
         eprintln!("vyne: cannot open a window: {why}");
     }
 }
 
-/// What the Board's windows and panels ask of this process: to show the terminal an
-/// agent runs in (through the server, which owns the terminals) and which ACP agents Vyne
-/// can start.
-#[cfg(feature = "board")]
-fn board_options(
-    project: Option<String>,
-    card: Option<String>,
-    socket: &Path,
-) -> board_ui::Options {
-    let server = socket.to_owned();
-    let jump = move |session: &board_core::Session| {
-        let tab = session.tab.clone().ok_or_else(|| {
-            "this session did not say which terminal it runs in (was it started by Vyne?)"
-                .to_owned()
-        })?;
-        vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
-    };
-    let server = socket.to_owned();
-    let start = move |agent: &str,
-                      model: Option<&str>,
-                      directory: &Path,
-                      prompt: &str,
-                      remote: Option<(&str, &str)>| {
-        // shortcut: only agents whose command takes a first prompt as its argument, checked
-        // for these two; add others once their command lines are checked.
-        let (title, program) = match agent {
-            "claude-code" => ("Claude Code", "claude"),
-            "codex" => ("Codex", "codex"),
-            other => return Err(format!("Vyne cannot start {other} on a card yet")),
-        };
-        if !directory.is_dir() {
-            let shown = directory.display();
-            return Err(format!("{shown} is not a folder on this computer"));
-        }
-        let args = vyne_server::agent_args(model, prompt);
-        let Some((host, root)) = remote else {
-            return vyne_server::request_agent_terminal(
-                &server, title, program, args, directory, "", "",
-            );
-        };
-        // On the Board's job thread: connecting and cloning do not hold up the window.
-        let there = vyne_script::ready_remote_project(host, directory, root, &server)?;
-        // The server holds the tunnel, so it outlives this window.
-        let board = directory.display().to_string();
-        let there = Path::new(&there);
-        vyne_server::request_agent_terminal(&server, title, program, args, there, host, &board)
-    };
-    let acp = || {
-        vyne_script::acp_listing()
-            .into_iter()
-            .map(|l| board_ui::AcpAgent {
-                name: l.name,
-                command: l.command,
-                found: l.found,
-                asked_v2: l.asked_v2,
-                version: l.version,
-            })
-            .collect()
-    };
-    // Rows of the host as the Agents run on setting takes it, a name and what it is.
-    let machines = || {
-        vyne_script::remote_hosts()
-            .into_iter()
-            .filter_map(|mut row| {
-                let what = row.pop()?;
-                let name = row.pop()?;
-                Some(board_ui::Machine {
-                    host: row.pop()?,
-                    name,
-                    what,
-                })
-            })
-            .collect()
-    };
-    board_ui::Options {
-        host: Some(board_ui::Host {
-            jump: Arc::new(jump),
-            start: Arc::new(start),
-            acp: Arc::new(acp),
-            machines: Arc::new(machines),
-        }),
-        project: project.map(board_core::ProjectId),
-        card: card
-            .and_then(|card| card.parse().ok())
-            .map(board_core::CardId),
-        engine: board_ipc::socket_beside(socket),
-    }
-}
-
-#[cfg(feature = "board")]
-fn open_board(
-    cx: &mut App,
-    project: Option<String>,
-    card: Option<String>,
-    socket: &Path,
-) -> Result<(), String> {
-    let opening = board_ui::open(cx, board_options(project, card, socket));
-    cx.spawn(async move |cx| {
-        if let Err(why) = opening.await {
-            cx.update(|cx| unopened(cx, &why));
-        }
-    })
-    .detach();
-    Ok(())
-}
-
-/// Docks or takes away a panel of the Board in an editor window: the active one, else the
-/// first there is.
-#[cfg(feature = "board")]
-fn dock_board(cx: &mut App, panel: &str, socket: &Path) -> Result<(), String> {
-    let editors = || {
-        cx.windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Editor>())
-    };
-    let active = cx.active_window().and_then(|w| w.downcast::<Editor>());
-    let Some(window) = active.or_else(|| editors().next()) else {
-        return Err("no editor window is open to dock the panel in".to_owned());
-    };
-    let (panel, socket) = (panel.to_owned(), socket.to_owned());
-    window
-        .update(cx, |editor, window, cx| {
-            editor.toggle_dock(&panel, &socket, window, cx)
-        })
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(feature = "board"))]
-fn dock_board(_: &mut App, _: &str, _: &Path) -> Result<(), String> {
-    Err("the Board is off in this build (`--features board`)".to_owned())
-}
-
-#[cfg(not(feature = "board"))]
-fn open_board(_: &mut App, _: Option<String>, _: Option<String>, _: &Path) -> Result<(), String> {
-    Err("the Board is off in this build (`--features board`)".to_owned())
-}
-
-/// Runs a window process whose first window is a Board window: it is connected to the
-/// server like any, so that it is asked for the windows that later `vyne` commands want,
-/// and it leaves when the last window closes.
-pub fn run_board(
-    socket: &Path,
-    project: Option<String>,
-    card: Option<String>,
-) -> Result<(), String> {
-    let (connection, mut incoming) = connect(socket, None, None)?;
-    let socket = socket.to_owned();
-    let application = gpui_platform::application().with_assets(Assets);
-    open_links(&application, &socket);
-    application.run(move |cx: &mut App| {
-        if let Err(why) = open_board(cx, project, card, &socket) {
-            eprintln!("vyne: cannot open a window: {why}");
-            std::process::exit(1);
-        }
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-        cx.spawn(async move |cx| {
-            // Held, so that the server keeps seeing a window process.
-            let _connection = connection;
-            // The Board draws as the editor does, and follows the style when it changes.
-            #[cfg(feature = "board")]
-            let fonts: HashSet<String> = cx.update(|cx| {
-                let names = cx.text_system().all_font_names();
-                names.iter().map(|name| name.to_lowercase()).collect()
-            });
-            while let Some(incoming) = incoming.next().await {
-                #[cfg(feature = "board")]
-                if let Incoming::Message(message) = &incoming
-                    && let ServerMessage::Style(style) = &**message
-                {
-                    cx.update(|cx| board_look::follow(cx, style, None, &fonts));
-                }
-                if let Incoming::Message(message) = incoming
-                    && let ServerMessage::OpenWindow {
-                        path,
-                        session,
-                        kind,
-                    } = *message
-                {
-                    let (socket, asked) = (
-                        socket.clone(),
-                        Asked {
-                            file: path,
-                            session,
-                            kind,
-                        },
-                    );
-                    cx.update(|cx| open_asked(cx, asked, socket));
-                }
-            }
-        })
-        .detach();
-    });
-    Ok(())
-}
+/// The old Board window is gone (2026-12-17); the board comes back as buffers in the editor's
+/// own window (M56), which `vyne board` and `vyne://board` links will then open.
+const BOARD_GONE: &str =
+    "the Board window has been removed: the board comes back as buffers in the editor (M56)";
 
 struct Editor {
     /// The number of the window's session.
@@ -492,14 +279,7 @@ struct Editor {
     scrolled_at: Option<Instant>,
     /// The server's socket, for the windows it asks this process to open.
     socket: PathBuf,
-    /// A panel of the Board docked below the text (M39), and what hears it.
-    #[cfg(feature = "board")]
-    dock: Option<(board_ui::Dock, gpui::Subscription)>,
 }
-
-/// How tall a docked Board panel is, in pixels.
-#[cfg(feature = "board")]
-const DOCK: f32 = 300.;
 
 /// For each key, the microseconds until the server's next view had come and until the
 /// text was painted with it, a line each. The GPU and the screen come after.
@@ -637,47 +417,7 @@ impl Editor {
             pages: browser::Pages::new(tell),
             slides: HashMap::new(),
             scrolled_at: None,
-            #[cfg(feature = "board")]
-            dock: None,
         }
-    }
-
-    /// `board-dock!`: shows this panel of the Board below the text and gives it the keyboard,
-    /// or takes it away if it is the one shown. Esc in it gives the keyboard back.
-    #[cfg(feature = "board")]
-    fn toggle_dock(
-        &mut self,
-        panel: &str,
-        socket: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(kind) = board_ui::DockKind::parse(panel) else {
-            return;
-        };
-        match &self.dock {
-            Some((dock, _)) if dock.kind(cx) == kind => {
-                self.dock = None;
-                window.focus(&self.focus, cx);
-            }
-            Some((dock, _)) => {
-                dock.show(kind, cx);
-                dock.focus(window, cx);
-            }
-            None => {
-                let dock = board_ui::Dock::new(cx, board_options(None, None, socket), kind);
-                let heard = dock.on_event(window, cx, |editor, event, window, cx| {
-                    if event == board_ui::DockEvent::Close {
-                        editor.dock = None;
-                    }
-                    window.focus(&editor.focus, cx);
-                    cx.notify();
-                });
-                dock.focus(window, cx);
-                self.dock = Some((dock, heard));
-            }
-        }
-        cx.notify();
     }
 
     /// Tells the server what a web page did, to the window that shows its surface.
@@ -758,9 +498,6 @@ impl Editor {
             self.frontend
                 .handle(Event::Server(incoming), Instant::now());
         }
-        // The Board's windows and panels in this process draw with this style too.
-        #[cfg(feature = "board")]
-        board_look::follow(cx, &self.frontend.model().style, self.dark, &self.fonts);
         self.reach_clipboard(cx);
         self.open_asked(cx);
         if let Some(why) = self.frontend.closed() {
@@ -1209,17 +946,6 @@ impl Render for Editor {
         let viewport = window.viewport_size();
         let view = self.frontend.model().view.as_ref();
         let workspaces = view.is_some_and(|view| !view.workspaces.is_empty());
-        #[cfg(feature = "board")]
-        let docked = self.dock.as_ref().map(|(dock, _)| dock.view());
-        #[cfg(feature = "board")]
-        let viewport = if docked.is_some() {
-            gpui::Size {
-                height: (viewport.height - px(DOCK)).max(px(100.)),
-                ..viewport
-            }
-        } else {
-            viewport
-        };
         let keys = view.map_or(0, |view| view.key_row.len());
         let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces, keys);
         self.frontend.handle(Event::Resize(rows), Instant::now());
@@ -1266,16 +992,6 @@ impl Render for Editor {
             .on_scroll(cx.listener(|editor, event, window, cx| {
                 editor.scroll(None, event, window, cx);
             }));
-        #[cfg(feature = "board")]
-        if let Some(docked) = docked {
-            return gpui::div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(editor.flex_none().h(viewport.height))
-                .child(gpui::div().flex_none().h(px(DOCK)).w_full().child(docked))
-                .into_any_element();
-        }
         editor.into_any_element()
     }
 }

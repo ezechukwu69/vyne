@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::node::{self, Actor, NodeAction, NodeError, NodeKind, NodeStatus};
 use crate::{CardId, ProjectId, SessionId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -213,6 +214,25 @@ pub struct Card {
     /// or none follows its deliverable, then that setting. `local` means this machine.
     #[serde(default)]
     pub host: Option<String>,
+    /// Its status as a node of a goal's graph (M52), kept in step with `status`.
+    #[serde(default = "open")]
+    pub node: NodeStatus,
+    #[serde(default = "work")]
+    pub kind: NodeKind,
+    /// The note it was last sent back with.
+    #[serde(default)]
+    pub review: Option<String>,
+    /// What it passes down its edges once done.
+    #[serde(default)]
+    pub handoff: Option<String>,
+}
+
+fn open() -> NodeStatus {
+    NodeStatus::Open
+}
+
+fn work() -> NodeKind {
+    NodeKind::Work
 }
 
 impl Card {
@@ -240,6 +260,10 @@ impl Card {
             updated_ms: now,
             needs: Vec::new(),
             host: None,
+            node: NodeStatus::Open,
+            kind: NodeKind::Work,
+            review: None,
+            handoff: None,
         }
     }
 
@@ -249,6 +273,35 @@ impl Card {
             action,
         })?;
         self.status = status;
+        // The node status follows: completing leaves the work for review, as nodes do.
+        self.node = match action {
+            Action::Complete => NodeStatus::NeedsReview,
+            _ => NodeStatus::of_card(status),
+        };
+        self.updated_ms = now;
+        Ok(())
+    }
+
+    /// Moves the card as a node of a goal (M52), by `actor`; `ready` is whether every node it
+    /// needs is done. The old status follows. A node whose agent is gone loses its claim, and
+    /// one to be worked on again counts an attempt.
+    pub fn node_go(
+        &mut self,
+        action: NodeAction,
+        actor: Actor,
+        ready: bool,
+        now: u64,
+    ) -> Result<(), NodeError> {
+        let to = node::next(self.node, action, actor, ready, self.attempt)?;
+        if action.raises_attempt() {
+            self.attempt += 1;
+        }
+        // Only a running node, or one whose agent asked something, still has its agent.
+        if to != NodeStatus::Running && action != NodeAction::Ask {
+            self.claim = None;
+        }
+        self.node = to;
+        self.status = node::card_status_for(to, self.assignee.is_some());
         self.updated_ms = now;
         Ok(())
     }
@@ -566,6 +619,52 @@ mod tests {
 
     const ME: SessionId = SessionId(7);
     const LEASE: u64 = 1000;
+
+    #[test]
+    fn the_agents_tools_move_the_node_status_too() {
+        use crate::node::NodeStatus as N;
+        let mut card = assigned();
+        assert_eq!(card.node, N::Open);
+        type Step = fn(&mut Card) -> Result<(), CardError>;
+        let steps: Vec<(&str, Step, N)> = vec![
+            (
+                "claim",
+                |c| c.claim(ME, "claude", vec![], 2, LEASE),
+                N::Running,
+            ),
+            ("ask", |c| c.ask(ME, 3), N::Blocked),
+            ("answer", |c| c.answer(4), N::Running),
+            ("complete", |c| c.complete(ME, 5), N::NeedsReview),
+        ];
+        for (name, step, want) in steps {
+            step(&mut card).unwrap();
+            assert_eq!(card.node, want, "after {name}");
+        }
+        let mut failed = assigned();
+        failed.claim(ME, "claude", vec![], 2, LEASE).unwrap();
+        failed.fail(ME, 3).unwrap();
+        assert_eq!(failed.node, N::Failed);
+        failed.retry(4).unwrap();
+        assert_eq!(failed.node, N::Open);
+    }
+
+    #[test]
+    fn a_node_action_moves_the_old_status_and_lost_runs_count() {
+        use crate::node::{Actor, NodeAction, NodeStatus as N};
+        let mut card = assigned();
+        for attempt in 0..crate::node::LOST_LIMIT {
+            card.claim(ME, "claude", vec![], 2, LEASE).unwrap();
+            assert_eq!(card.attempt, attempt);
+            card.node_go(NodeAction::Lost, Actor::Engine, true, 3)
+                .unwrap();
+            assert_eq!(card.claim, None);
+            if attempt + 1 < crate::node::LOST_LIMIT {
+                assert_eq!((card.node, card.status), (N::Open, Status::Assigned));
+            }
+        }
+        assert_eq!((card.node, card.status), (N::Blocked, Status::NeedsYou));
+        assert_eq!(card.attempt, crate::node::LOST_LIMIT);
+    }
 
     #[test]
     fn only_the_assigned_kind_of_agent_may_claim() {

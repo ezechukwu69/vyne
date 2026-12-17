@@ -11,6 +11,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use board_core::CardId;
+use board_core::node::{self, Actor, NodeAction};
 use board_host::{Client, Exit, Proc};
 use board_store::{NewRun, RunRow, RunState};
 use serde_json::{Value, json};
@@ -70,17 +71,19 @@ pub fn decide(seen: &Observed) -> Action {
 }
 
 /// Looks at a run's directory and its host.
-fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>) {
+fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>, Option<u64>) {
     let dir = Path::new(&run.dir);
     let host: Option<Proc> = board_host::read_json(&dir.join(board_host::HOST_PID));
     let agent: Option<Proc> = board_host::read_json(&dir.join(board_host::AGENT_PID));
     let mut exit: Option<Exit> = board_host::read_json(&dir.join(board_host::EXIT));
-    let mut answers = false;
+    let (mut answers, mut output_ms) = (false, None);
     if exit.is_none()
-        && let Ok((running, said)) = Client::connect(dir).and_then(|mut host| host.status())
+        && let Ok((running, said, printed)) =
+            Client::connect(dir).and_then(|mut host| host.status())
     {
         answers = running;
         exit = said;
+        output_ms = printed;
     }
     // The pid the row holds is the one to trust if the file is gone.
     let agent = agent.or_else(|| {
@@ -97,7 +100,7 @@ fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>) {
         host_started: host.is_some(),
         age_ms: now.saturating_sub(run.started_ms),
     };
-    (seen, host, agent)
+    (seen, host, agent, output_ms)
 }
 
 impl Engine {
@@ -112,17 +115,23 @@ impl Engine {
         let now = (self.clock)();
         let mut decided = Vec::new();
         for run in live {
-            let (seen, host, agent) = observe(&run, now);
+            let (seen, host, agent, output_ms) = observe(&run, now);
             let action = decide(&seen);
             if action == Action::Orphan
                 && let Some(agent) = &agent
             {
                 agent.kill_group();
             }
-            decided.push((run, action, host, agent));
+            decided.push((run, action, host, agent, output_ms));
         }
         self.lock().transaction(|tx| {
-            for (run, action, host, agent) in &decided {
+            for (run, action, host, agent, output_ms) in &decided {
+                // The poll that finds the run also says when its agent last printed.
+                if let Some(at) = *output_ms
+                    && run.output_ms.is_none_or(|before| at > before)
+                {
+                    tx.set_run_output(run.id, at)?;
+                }
                 if host.is_some() || agent.is_some() {
                     tx.set_run_pids(
                         run.id,
@@ -148,13 +157,37 @@ impl Engine {
                 if !tx.set_run_state(run.id, state, now, exit)? {
                     continue;
                 }
-                let why = fs::read_to_string(Path::new(&run.dir).join(board_host::FAILED)).ok();
+                let mut why = fs::read_to_string(Path::new(&run.dir).join(board_host::FAILED)).ok();
+                // The node follows its run: lost, it is ready again (blocked past the limit);
+                // ended, as the exit rules say.
+                let moved = match action {
+                    Action::RecordExit(exit) => tx
+                        .read()
+                        .card(run.node)?
+                        .and_then(|card| node::on_exit(card.node, exit.code)),
+                    Action::Orphan | Action::Lost | Action::Failed => Some(NodeAction::Lost),
+                    _ => None,
+                };
+                let mut node_status = None;
+                if let Some(moved) = moved
+                    && let Some(mut card) = tx.read().card(run.node)?
+                    && card.node_go(moved, Actor::Engine, true, now).is_ok()
+                {
+                    if moved == NodeAction::EndedSilently {
+                        why = Some(format!(
+                            "ended without reporting. Its last lines:\n{}",
+                            last_lines(Path::new(&run.dir), 20)
+                        ));
+                    }
+                    tx.save_card(&card)?;
+                    node_status = Some(card.node.as_str());
+                }
                 tx.log(
                     now,
                     kind,
                     None,
                     Some(run.node),
-                    &json!({ "run": run.id, "exit": exit, "why": why }),
+                    &json!({ "run": run.id, "exit": exit, "why": why, "node": node_status }),
                 )?;
             }
             Ok::<_, Error>(())
@@ -203,8 +236,24 @@ impl Engine {
         let now = (self.clock)();
         let node = CardId(start.node);
         let (id, dir) = self.lock().transaction(|tx| {
-            if tx.read().card(node)?.is_none() {
+            let Some(mut card) = tx.read().card(node)? else {
                 return Err(Error::refused(format!("there is no node {}", start.node)));
+            };
+            // Its node starts with it, unless it already runs (a run started again).
+            if card.node != node::NodeStatus::Running {
+                let all = match &card.deliverable {
+                    Some(goal) => tx
+                        .read()
+                        .cards(Some(&card.project))?
+                        .into_iter()
+                        .filter(|other| other.deliverable.as_deref() == Some(goal))
+                        .collect(),
+                    None => vec![card.clone()],
+                };
+                let ready = crate::goals::ready(&card, &all);
+                card.node_go(NodeAction::Start, Actor::Engine, ready, now)
+                    .map_err(|error| Error::refused(error.to_string()))?;
+                tx.save_card(&card)?;
             }
             let id = tx.new_run(&NewRun {
                 node,
@@ -241,6 +290,13 @@ impl Engine {
                 if !tx.set_run_state(id, RunState::Failed, now, None)? {
                     return Ok(());
                 }
+                if let Some(mut card) = tx.read().card(node)?
+                    && card
+                        .node_go(NodeAction::Lost, Actor::Engine, true, now)
+                        .is_ok()
+                {
+                    tx.save_card(&card)?;
+                }
                 tx.log(
                     now,
                     "run.failed",
@@ -257,21 +313,34 @@ impl Engine {
     /// Every run, after reconciling, and the run directories with no row.
     pub(crate) fn list_runs(&self) -> Result<Value> {
         let strays = self.reconcile()?;
-        let runs: Vec<Value> = self
-            .lock()
-            .read()
-            .runs()?
-            .into_iter()
-            .map(|run| {
-                json!({
-                    "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
-                    "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
-                    "agent_pid": run.agent_pid, "exit_code": run.exit_code,
-                    "exit_signal": run.exit_signal, "started_ms": run.started_ms,
-                    "ended_ms": run.ended_ms,
-                })
-            })
-            .collect();
+        let now = (self.clock)();
+        let store = self.lock();
+        let read = store.read();
+        let mut runs = Vec::new();
+        for run in read.runs()? {
+            let node = read.card(run.node)?.map(|card| card.node);
+            // shortcut: no run is paused until M53 gives the user a way to pause one.
+            let seen = node::Seen {
+                exited: !run.state.is_live(),
+                paused: false,
+                asked: node == Some(node::NodeStatus::Blocked),
+                reported_ms: run.report_ms,
+                hook: run
+                    .hook
+                    .as_deref()
+                    .and_then(node::Hook::parse)
+                    .zip(run.hook_ms),
+                output_ms: run.output_ms,
+            };
+            runs.push(json!({
+                "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
+                "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
+                "agent_pid": run.agent_pid, "exit_code": run.exit_code,
+                "exit_signal": run.exit_signal, "started_ms": run.started_ms,
+                "ended_ms": run.ended_ms, "session": run.session, "report": run.report,
+                "live": node::live_state(&seen, now).as_str(),
+            }));
+        }
         Ok(json!({ "runs": runs, "strays": strays }))
     }
 
@@ -286,14 +355,17 @@ impl Engine {
         let dir = Path::new(&run.dir);
         let text = Client::connect(dir)
             .and_then(|mut host| host.tail(lines))
-            .unwrap_or_else(|_| {
-                let log = fs::read(dir.join(board_host::LOG)).unwrap_or_default();
-                let log = String::from_utf8_lossy(&log);
-                let all: Vec<&str> = log.lines().collect();
-                all[all.len().saturating_sub(lines)..].join("\n")
-            });
+            .unwrap_or_else(|_| last_lines(dir, lines));
         Ok(json!({ "run": id, "text": text }))
     }
+}
+
+/// The last lines of a run's log.
+fn last_lines(dir: &Path, lines: usize) -> String {
+    let log = fs::read(dir.join(board_host::LOG)).unwrap_or_default();
+    let log = String::from_utf8_lossy(&log);
+    let all: Vec<&str> = log.lines().collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
 }
 
 /// The arguments of `board.run_start`.
@@ -312,7 +384,146 @@ pub struct RunStart {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use board_core::node::NodeStatus;
+    use board_store::Store;
+
     use super::*;
+    use crate::Timing;
+
+    /// A node with a running run whose directory holds `exit`, or nothing.
+    fn node_with_run(engine: &Engine, name: &str, exit: Option<i32>) -> (CardId, i64) {
+        let made = engine
+            .call(
+                "board.add_card",
+                json!({"project": "/p", "stage": "build", "title": name}),
+            )
+            .unwrap();
+        let node = CardId(made["card"]["id"].as_i64().unwrap());
+        let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(board_host::LOG), "one\ntwo\n").unwrap();
+        if let Some(code) = exit {
+            let exit = Exit {
+                code: Some(code),
+                signal: None,
+                at_ms: 1,
+            };
+            board_host::write_json(&dir.join(board_host::EXIT), &exit).unwrap();
+        }
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(node)?.unwrap();
+                card.node_go(NodeAction::Start, Actor::Engine, true, 1)
+                    .unwrap();
+                tx.save_card(&card)?;
+                start_row(tx, node, &dir)
+            })
+            .unwrap();
+        (node, run)
+    }
+
+    fn start_row(tx: &board_store::Tx<'_>, node: CardId, dir: &Path) -> Result<i64> {
+        let id = tx.new_run(&NewRun {
+            node,
+            role: "worker".to_owned(),
+            agent: "fake".to_owned(),
+            model: None,
+            dir: dir.to_string_lossy().into_owned(),
+            worktree: "/p".to_owned(),
+            started_ms: 1,
+        })?;
+        tx.set_run_state(id, RunState::Running, 1, None)?;
+        Ok(id)
+    }
+
+    fn node_of(engine: &Engine, node: CardId) -> (NodeStatus, u32) {
+        let card = engine.lock().read().card(node).unwrap().unwrap();
+        (card.node, card.attempt)
+    }
+
+    #[test]
+    fn the_node_follows_its_run_when_it_is_lost_or_ends() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| START_GRACE_MS * 10),
+            Timing::default(),
+        );
+        let (lost, _) = node_with_run(&engine, "lost", None);
+        let (silent, _) = node_with_run(&engine, "silent", Some(0));
+        let (broken, _) = node_with_run(&engine, "broken", Some(3));
+        let (reported, _) = node_with_run(&engine, "reported", Some(0));
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(reported)?.unwrap();
+                card.node_go(NodeAction::Complete, Actor::Agent, true, 2)
+                    .unwrap();
+                tx.save_card(&card)
+            })
+            .unwrap();
+
+        engine.reconcile().unwrap();
+        assert_eq!(
+            node_of(&engine, lost),
+            (NodeStatus::Open, 1),
+            "lost: ready again"
+        );
+        assert_eq!(node_of(&engine, silent).0, NodeStatus::Blocked);
+        assert_eq!(node_of(&engine, broken).0, NodeStatus::Failed);
+        assert_eq!(node_of(&engine, reported).0, NodeStatus::NeedsReview);
+        let events = engine.lock().read().events(0, 100).unwrap();
+        let why = events
+            .iter()
+            .find(|(_, _, kind, data)| kind == "run.exited" && data["node"] == "blocked")
+            .map(|(_, _, _, data)| data["why"].as_str().unwrap().to_owned())
+            .unwrap();
+        assert!(
+            why.starts_with("ended without reporting") && why.contains("two"),
+            "{why}"
+        );
+
+        // Reconciling again changes nothing.
+        engine.reconcile().unwrap();
+        assert_eq!(node_of(&engine, lost), (NodeStatus::Open, 1));
+        for name in ["lost", "silent", "broken", "reported"] {
+            let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_node_whose_runs_keep_getting_lost_is_blocked_after_the_limit() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| START_GRACE_MS * 10),
+            Timing::default(),
+        );
+        let (node, _) = node_with_run(&engine, "again", None);
+        let dir = std::env::temp_dir().join(format!("vrun-{}-again", std::process::id()));
+        for attempt in 1..node::LOST_LIMIT {
+            engine.reconcile().unwrap();
+            assert_eq!(node_of(&engine, node), (NodeStatus::Open, attempt));
+            engine
+                .lock()
+                .transaction(|tx| {
+                    let mut card = tx.read().card(node)?.unwrap();
+                    card.node_go(NodeAction::Start, Actor::Engine, true, 3)
+                        .unwrap();
+                    tx.save_card(&card)?;
+                    start_row(tx, node, &dir)
+                })
+                .unwrap();
+        }
+        engine.reconcile().unwrap();
+        assert_eq!(node_of(&engine, node).0, NodeStatus::Blocked);
+        let _ = fs::remove_dir_all(dir);
+    }
 
     fn seen(state: RunState) -> Observed {
         Observed {

@@ -199,38 +199,6 @@ pub struct RuleOutput {
     pub evidence: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Grouped {
-    pub fingerprint: String,
-    /// `todo`, `in_progress` or `done`.
-    #[serde(default)]
-    pub class: Option<String>,
-    #[serde(default)]
-    pub confidence: Option<u8>,
-    #[serde(default)]
-    pub tags: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Cluster {
-    pub name: String,
-    pub items: Vec<Grouped>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Duplicates {
-    pub keep: String,
-    pub drop: Vec<String>,
-}
-
-/// What the orchestrator says of a project's import candidates.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GroupOutput {
-    pub groups: Vec<Cluster>,
-    #[serde(default)]
-    pub duplicates: Vec<Duplicates>,
-}
-
 fn text(most: usize) -> Value {
     json!({ "type": "string", "maxLength": most })
 }
@@ -322,60 +290,12 @@ pub fn rule_schema() -> Value {
     })
 }
 
-pub fn group_schema() -> Value {
-    json!({
-        "type": "object",
-        "required": ["groups"],
-        "additionalProperties": false,
-        "properties": {
-            "groups": {
-                "type": "array", "maxItems": 500,
-                "items": {
-                    "type": "object",
-                    "required": ["name", "items"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-                        "items": {
-                            "type": "array", "maxItems": 2000,
-                            "items": {
-                                "type": "object",
-                                "required": ["fingerprint"],
-                                "additionalProperties": false,
-                                "properties": {
-                                    "fingerprint": text(100),
-                                    "class": { "enum": ["todo", "in_progress", "done"] },
-                                    "confidence": percent(),
-                                    "tags": list(text(50), 20),
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-            "duplicates": {
-                "type": "array", "maxItems": 500,
-                "items": {
-                    "type": "object",
-                    "required": ["keep", "drop"],
-                    "additionalProperties": false,
-                    "properties": {
-                        "keep": text(100),
-                        "drop": { "type": "array", "minItems": 1, "maxItems": 50, "items": text(100) },
-                    },
-                },
-            },
-        },
-    })
-}
-
 /// The schema of an orchestrator output's arguments.
 pub fn schema_for(tool: &str) -> Option<Value> {
     Some(match tool {
         "submit_plan" => plan_schema(),
         "assign" => assign_schema(),
         "propose_rule" => rule_schema(),
-        "board.import_group" => group_schema(),
         _ => return None,
     })
 }

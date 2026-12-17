@@ -155,6 +155,13 @@ pub fn tools() -> Vec<Value> {
             &["kind", "title", "body"],
         ),
         tool(
+            "report_status",
+            "Say in a line what you are doing now, so the board shows it. Only for an agent \
+             the board started.",
+            json!({ "status": text("What you are doing now.") }),
+            &["status"],
+        ),
+        tool(
             "report_step",
             "Report a step of the card you hold, so the board shows progress.",
             json!({
@@ -580,6 +587,7 @@ mod tests {
                 "get_context",
                 "search_knowledge",
                 "record_knowledge",
+                "report_status",
                 "report_step",
                 "attach_screenshot",
                 "ask_user",

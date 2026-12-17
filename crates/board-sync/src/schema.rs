@@ -124,7 +124,7 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board_core::{assign_schema, group_schema, plan_schema, rule_schema};
+    use board_core::{assign_schema, plan_schema, rule_schema};
     use serde_json::json;
 
     fn plan() -> Value {
@@ -139,9 +139,6 @@ mod tests {
         json!({ "name": "n", "allow": [{ "agent": "a" }], "evidence": "e" })
     }
 
-    fn group() -> Value {
-        json!({ "groups": [{ "name": "g", "items": [{ "fingerprint": "f", "class": "done" }] }] })
-    }
 
     #[test]
     fn answers_are_accepted_or_refused_with_the_path_of_what_is_wrong() {
@@ -239,13 +236,6 @@ mod tests {
                 rule_schema(),
                 json!({"name": "n", "status": "active", "allow": [{"agent": "a"}], "evidence": "e"}),
                 Some("unexpected field status"),
-            ),
-            ("a grouping", group_schema(), group(), None),
-            (
-                "a grouping of an unknown class",
-                group_schema(),
-                json!({"groups": [{"name": "g", "items": [{"fingerprint": "f", "class": "maybe"}]}]}),
-                Some("not one of"),
             ),
         ];
         for (what, schema, value, wrong) in cases {

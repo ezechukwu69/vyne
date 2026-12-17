@@ -8,7 +8,7 @@
 (board-dock! cx panel)
 ```
 
-Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is "board", "needs-you", "knowledge", "deliverables" or "settings". With no window process connected there is a message saying so.
+The Board's docked panels have been removed with the old Board: panel is "board", "needs-you", "knowledge", "deliverables" or "settings", and the call fails saying the board comes back as buffers in the editor.
 
 Example:
 
@@ -22,7 +22,7 @@ Example:
 (board-open! cx project)
 ```
 
-Ask for a Vyne Board window, on the project whose id is given or, with "", on none in particular, when the command returns. A window process opens it, the same as \`vyne board\` does, so it is the graphical window; with none connected there is a message saying so.
+Ask for the Vyne Board, on the project whose id is given or, with "", on none in particular, when the command returns. The Board window has been removed and the board comes back as buffers in the editor, so for now there is a message saying so.
 
 Example:
 

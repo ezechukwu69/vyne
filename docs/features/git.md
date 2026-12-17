@@ -98,7 +98,6 @@ Who starts Git, and what of the repository's can run:
 | `packages.rs` | fetch and read in the store's own bare repositories | nothing |
 | `vyne-grammar-loader` | clone, fetch, checkout into its own new directory | nothing: the repository's settings do not come with a clone |
 | `board-git` | worktree add, diff, log | filters on `worktree add` only |
-| `board-import` | rev-parse, log, ls-files, worktree; write-back commits | filters on write-back and `worktree add` |
 | `vyne-acp` carry | read-tree, add, commit-tree, bundle | filters on `add` |
 
 `gh`, `glab` and `tea` are asked only for a token. Jujutsu runs no Git filter or hook.

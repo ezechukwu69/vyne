@@ -722,30 +722,6 @@ fixture = "nofile"
 keys = "wait:2000 down ctrl-n wait:400"
 
 [[scenario]]
-name = "board-run-on"
-skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
-about = "The docked Board's Run on menu for a draft with a long title: the title and the hosts with long names end in an ellipsis inside the menu"
-fixture = "board-hosts"
-size = "900x700"
-keys = "wait:2500 ctrl-c b b wait:1500 ctrl-x p p wait:500 type(vyne) enter wait:800 n type(List the environment variables needed for the project to run and where each is read) enter wait:1200 enter wait:800 o wait:1500"
-
-[[scenario]]
-name = "board-settings-scrolled"
-skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
-about = "The docked Board's Settings with the keyboard moved far down: the page scrolls so the chosen row stays in view"
-fixture = "board-hosts"
-size = "900x700"
-keys = "wait:2500 ctrl-c b s wait:1500 j j j j j j j j j j j j j j j j j j wait:800"
-
-[[scenario]]
-name = "board-deliverable-form"
-skip = "the Board is off in the default build (docs/board/wiring.md); the scenario needs `--features board`"
-about = "The docked Board's new deliverable: short labels, each empty field saying what it holds, and the agent chosen from a menu"
-fixture = "board-hosts"
-size = "1000x760"
-keys = "wait:2500 ctrl-c b d wait:1500 ctrl-x p p wait:500 type(vyne) enter wait:800 n wait:500 j j j j enter wait:600 down down down down down down down down down down down wait:400"
-
-[[scenario]]
 name = "tabs"
 about = "A window's tab line: one tab with unsaved changes, and the explorer's preview tab in italics"
 fixture = "project"

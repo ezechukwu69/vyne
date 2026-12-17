@@ -2918,7 +2918,8 @@ impl Context {
         self.act(Action::OpenBoard(project))
     }
 
-    /// Docks (or takes away) one of the Board's panels in the window process's editor window.
+    /// The Board's docked panels were removed with the old Board (2026-12-17): the name stays,
+    /// as version 1 of the interface keeps it, and says so.
     pub(crate) fn dock_board(self, panel: String) -> Result<(), String> {
         if ![
             "board",
@@ -2933,7 +2934,9 @@ impl Context {
                 "{panel} is not a Board panel: board, needs-you, knowledge, deliverables or settings"
             ));
         }
-        self.act(Action::OpenBoard(Some(format!("dock:{panel}"))))
+        Err(format!(
+            "the Board's {panel} panel has been removed: the board comes back as buffers in the editor (M56)"
+        ))
     }
 
     pub(crate) fn disconnect(self) -> Result<(), String> {

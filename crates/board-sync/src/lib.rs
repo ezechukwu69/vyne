@@ -12,8 +12,6 @@
 //! them. A lease that lapses is found when the next command runs, so nothing here needs
 //! a timer.
 //!
-//! Initial sync (M40) is in `import`: scanning, and the review of what it found.
-//!
 //! The orchestrator's tools (`submit_plan`, `assign`, `propose_rule`) and the checking of
 //! its output are in `orchestrator` (M42), with `schema` for the JSON Schemas.
 //!
@@ -35,7 +33,7 @@ use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-mod import;
+mod goals;
 mod orchestrator;
 mod polish;
 mod rules;
@@ -150,6 +148,9 @@ pub enum Command {
         /// The Vyne terminal tab, from `vyne mcp` in a Vyne terminal.
         #[serde(default)]
         tab: Option<String>,
+        /// The agent run it is (M52): `VYNE_BOARD_RUN`, which `vyne mcp` alone passes on.
+        #[serde(default)]
+        run: Option<i64>,
     },
     #[serde(rename = "next_work")]
     NextWork { session_id: SessionId },
@@ -184,6 +185,12 @@ pub enum Command {
         files: Vec<String>,
         /// An entry this one replaces: it leaves search and injection.
         supersedes: Option<KnowledgeId>,
+    },
+    /// What the agent says it is doing now (M52): the board shows it with its live state.
+    #[serde(rename = "report_status")]
+    ReportStatus {
+        session_id: SessionId,
+        status: String,
     },
     #[serde(rename = "report_step")]
     ReportStep {
@@ -253,16 +260,6 @@ pub enum Command {
         /// The machine its agent runs on, as the Agents run on setting takes one.
         #[serde(default)]
         host: Option<String>,
-    },
-    /// The user moves a card: to `stage`, among the drafts or out of them, and just before
-    /// card `before` of that stage (or after them all). Keys and dragging both send it.
-    #[serde(rename = "board.move_card")]
-    MoveCard {
-        card_id: CardId,
-        stage: Stage,
-        #[serde(default)]
-        draft: bool,
-        before: Option<CardId>,
     },
     /// The user attaches one thing to a card or a draft: a file or picture by its absolute
     /// path (a copy is kept in the project), a piece of text, or a link.
@@ -339,17 +336,6 @@ pub enum Command {
     SetRemote { remote: Remote },
     #[serde(rename = "board.remove_remote")]
     RemoveRemote { name: String },
-    /// Scans the project in the background (initial sync). With `remote`, the scan runs
-    /// on that host, at `root` there.
-    #[serde(rename = "board.import_scan")]
-    ImportScan {
-        project: String,
-        remote: Option<String>,
-        root: Option<String>,
-        depth: Option<usize>,
-    },
-    #[serde(rename = "board.import_status")]
-    ImportStatus { project: String },
     /// Starts an agent on a node under a host that outlives Vyne (M51).
     #[serde(rename = "board.run_start")]
     RunStart(RunStart),
@@ -359,63 +345,6 @@ pub enum Command {
     /// The last lines a run's agent printed.
     #[serde(rename = "board.run_tail")]
     RunTail { run: i64, lines: Option<usize> },
-    /// The candidates, all or of one state (`pending`, `accepted`, `rejected`, ...), and
-    /// the pending ones grouped by heading or module.
-    #[serde(rename = "board.import_candidates")]
-    ImportCandidates {
-        project: String,
-        state: Option<String>,
-    },
-    #[serde(rename = "board.import_accept")]
-    ImportAccept {
-        project: String,
-        fingerprints: Vec<String>,
-    },
-    /// Accepts every pending candidate whose confidence is at least `threshold` percent.
-    #[serde(rename = "board.import_accept_above")]
-    ImportAcceptAbove { project: String, threshold: u8 },
-    #[serde(rename = "board.import_reject")]
-    ImportReject {
-        project: String,
-        fingerprints: Vec<String>,
-    },
-    #[serde(rename = "board.import_edit")]
-    ImportEdit {
-        project: String,
-        fingerprint: String,
-        title: Option<String>,
-        detail: Option<String>,
-        target: Option<board_import::Target>,
-    },
-    /// Folds the others into the first.
-    #[serde(rename = "board.import_merge")]
-    ImportMerge {
-        project: String,
-        fingerprints: Vec<String>,
-        title: Option<String>,
-    },
-    #[serde(rename = "board.import_split")]
-    ImportSplit {
-        project: String,
-        fingerprint: String,
-        titles: Vec<String>,
-    },
-    /// A project's import settings, or the default ones every project starts from.
-    #[serde(rename = "board.import_settings")]
-    ImportSettings {
-        #[serde(default)]
-        project: Option<String>,
-    },
-    #[serde(rename = "board.set_import_settings")]
-    SetImportSettings {
-        settings: board_import::Settings,
-        #[serde(default)]
-        project: Option<String>,
-    },
-    /// Opt-in (the `write_back` import setting): ticks the roadmap items of completed
-    /// imported cards, as a commit on a new branch in a new worktree.
-    #[serde(rename = "board.import_write_back")]
-    ImportWriteBack { project: String },
     /// The orchestrator's tools (M42): only a session of the `orchestrator` agent may call
     /// them, and the arguments are the orchestrator's output, checked against a schema.
     #[serde(rename = "submit_plan")]
@@ -436,13 +365,6 @@ pub enum Command {
         #[serde(flatten)]
         output: serde_json::Map<String, Value>,
     },
-    /// The orchestrator's grouping and classification of the pending import candidates.
-    #[serde(rename = "board.import_group")]
-    ImportGroup {
-        project: String,
-        #[serde(flatten)]
-        output: serde_json::Map<String, Value>,
-    },
     #[serde(rename = "board.plans")]
     Plans { project: String },
     /// Makes Build cards of the plan's items: all of them, or those at these positions.
@@ -453,58 +375,6 @@ pub enum Command {
     },
     #[serde(rename = "board.reject_plan")]
     RejectPlan { plan_id: i64 },
-    /// A project's routing rules and the global ones (`project` `*` is only those), by
-    /// status, in the user's order.
-    #[serde(rename = "board.rules")]
-    Rules {
-        project: String,
-        status: Option<String>,
-    },
-    /// Adds an active rule of the user's. `project` is `*` for a global rule.
-    #[serde(rename = "board.add_rule")]
-    AddRule {
-        project: String,
-        rule: board_core::Rule,
-    },
-    #[serde(rename = "board.edit_rule")]
-    EditRule {
-        rule_id: i64,
-        rule: board_core::Rule,
-    },
-    /// Accepts (`active`), rejects (`rejected`), disables or restores a rule: the user's call.
-    #[serde(rename = "board.set_rule_status")]
-    SetRuleStatus { rule_id: i64, status: String },
-    /// Moves a rule one place up (`by` below 0) or down, among those of its status.
-    #[serde(rename = "board.move_rule")]
-    MoveRule { rule_id: i64, by: i64 },
-    #[serde(rename = "board.delete_rule")]
-    DeleteRule { rule_id: i64 },
-    /// Which rule would win for a card like this, or what the orchestrator would be asked.
-    #[serde(rename = "board.rule_preview")]
-    RulePreview {
-        project: String,
-        stage: Stage,
-        #[serde(default)]
-        tags: Vec<String>,
-        #[serde(default)]
-        files: Vec<String>,
-        kind: Option<String>,
-        #[serde(default)]
-        attempt: u32,
-    },
-    /// How many open cards the active rules cover, and which cards and rules are left over.
-    #[serde(rename = "board.rule_coverage")]
-    RuleCoverage { project: String },
-    #[serde(rename = "board.rules_export")]
-    RulesExport { project: String },
-    #[serde(rename = "board.rules_import")]
-    RulesImport {
-        project: String,
-        rules: Vec<board_core::Rule>,
-    },
-    /// A rule made of a card: its stage, kind, tags and the agent it has.
-    #[serde(rename = "board.rule_draft")]
-    RuleDraft { card_id: CardId },
     #[serde(rename = "board.deliverables")]
     Deliverables { project: String },
     #[serde(rename = "board.set_deliverable")]
@@ -561,7 +431,6 @@ impl Command {
             Command::Heartbeat { .. }
                 | Command::EndSession { .. }
                 | Command::AddCard { .. }
-                | Command::MoveCard { .. }
                 | Command::Attach { .. }
                 | Command::Detach { .. }
                 | Command::Assign { .. }
@@ -583,36 +452,12 @@ impl Command {
                 | Command::Remotes {}
                 | Command::SetRemote { .. }
                 | Command::RemoveRemote { .. }
-                | Command::ImportScan { .. }
-                | Command::ImportStatus { .. }
                 | Command::RunStart(_)
                 | Command::Runs {}
                 | Command::RunTail { .. }
-                | Command::ImportCandidates { .. }
-                | Command::ImportAccept { .. }
-                | Command::ImportAcceptAbove { .. }
-                | Command::ImportReject { .. }
-                | Command::ImportEdit { .. }
-                | Command::ImportMerge { .. }
-                | Command::ImportSplit { .. }
-                | Command::ImportSettings { .. }
-                | Command::SetImportSettings { .. }
-                | Command::ImportWriteBack { .. }
-                | Command::ImportGroup { .. }
                 | Command::Plans { .. }
                 | Command::ApprovePlan { .. }
                 | Command::RejectPlan { .. }
-                | Command::Rules { .. }
-                | Command::AddRule { .. }
-                | Command::EditRule { .. }
-                | Command::SetRuleStatus { .. }
-                | Command::MoveRule { .. }
-                | Command::DeleteRule { .. }
-                | Command::RulePreview { .. }
-                | Command::RuleCoverage { .. }
-                | Command::RulesExport { .. }
-                | Command::RulesImport { .. }
-                | Command::RuleDraft { .. }
                 | Command::Deliverables { .. }
                 | Command::SetDeliverable { .. }
                 | Command::RemoveDeliverable { .. }
@@ -661,7 +506,6 @@ pub struct Engine {
     registry: Option<Arc<dyn ProjectRegistry>>,
     clock: Clock,
     timing: Timing,
-    jobs: Arc<import::Jobs>,
     /// The program that stands for `ssh` (tests); `ssh` itself when absent.
     ssh: Option<PathBuf>,
     /// Where each agent run has its directory (M51): beside the store.
@@ -690,7 +534,6 @@ impl Engine {
             registry,
             clock,
             timing,
-            jobs: Arc::default(),
             ssh: None,
             runs: None,
             vyne: None,
@@ -731,6 +574,19 @@ impl Engine {
     /// Runs a tool or command given as the socket gives it.
     pub fn call(&self, tool: &str, args: Value) -> std::result::Result<Value, String> {
         let args = if args.is_null() { json!({}) } else { args };
+        if goals::GoalCommand::TOOLS.contains(&tool) {
+            let command: goals::GoalCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            let context = self.context();
+            return self
+                .lock()
+                .transaction(|tx| {
+                    context.expire_leases(tx)?;
+                    context.goal_command(tx, command)
+                })
+                .map_err(|error| error.to_string());
+        }
         let command: Command = serde_json::from_value(json!({ "tool": tool, "args": args }))
             .map_err(|error| bad_call(tool, &error))?;
         self.run(command).map_err(|error| error.to_string())
@@ -738,22 +594,12 @@ impl Engine {
 
     /// Runs one command alone, in one transaction.
     pub fn run(&self, command: Command) -> Result<Value> {
-        // These do not run inside a transaction: a scan takes its time and a write-back
-        // runs `git`, and neither may hold the one lock.
+        // These do not run inside a transaction: an agent's host is started, and runs are
+        // reconciled, without holding the one lock.
         match &command {
-            Command::ImportScan {
-                project,
-                remote,
-                root,
-                depth,
-            } => {
-                return self.start_scan(project, remote.clone(), root.clone(), *depth);
-            }
-            Command::ImportStatus { project } => return self.import_status(project),
             Command::RunStart(start) => return self.start_run(start),
             Command::Runs {} => return self.list_runs(),
             Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
-            Command::ImportWriteBack { project } => return self.write_back(project),
             _ => {}
         }
         let now = (self.clock)();
@@ -925,22 +771,18 @@ pub(crate) fn set_needs(tx: &Tx<'_>, card: &Card, needs: &[CardId]) -> Result<()
             )));
         }
     }
-    // Walks what the needed cards need, in turn: reaching `card` would be a cycle.
-    let mut seen: Vec<CardId> = Vec::new();
-    let mut next: Vec<CardId> = needs.to_vec();
-    while let Some(id) = next.pop() {
-        if id == card.id {
-            return Err(Error::refused(
-                "that would make the card wait for itself, through the cards it needs",
-            ));
-        }
-        if seen.contains(&id) {
-            continue;
-        }
-        seen.push(id);
-        if let Some(other) = cards.iter().find(|other| other.id == id) {
-            next.extend(&other.needs);
-        }
+    let edges: std::collections::BTreeMap<CardId, Vec<CardId>> = cards
+        .iter()
+        .filter(|other| other.id != card.id)
+        .map(|other| (other.id, other.needs.clone()))
+        .collect();
+    if needs
+        .iter()
+        .any(|need| board_core::node::would_cycle(&edges, card.id, *need))
+    {
+        return Err(Error::refused(
+            "that would make the card wait for itself, through the cards it needs",
+        ));
     }
     Ok(tx.set_needs(card.id, needs)?)
 }
@@ -1190,6 +1032,17 @@ impl Context<'_> {
         // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
         // agents working side by side in one project are not taken for one.
         let tab = payload["vyne_tab"].as_str();
+        // An agent the board started says which run it is (`vyne hook` passes it): its hook
+        // events feed its live state.
+        if let Some(hook) =
+            board_core::node::Hook::of_event(event, payload["message"].as_str().unwrap_or_default())
+            && let Some(run) = payload["vyne_run"]
+                .as_str()
+                .and_then(|run| run.parse().ok())
+            && tx.read().run(run)?.is_some_and(|row| row.state.is_live())
+        {
+            tx.set_run_hook(run, hook.as_str(), self.now)?;
+        }
         let mine: Vec<Session> = tx
             .read()
             .open_sessions()?
@@ -1508,19 +1361,9 @@ impl Context<'_> {
 
     fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
-            command @ (Command::ImportCandidates { .. }
-            | Command::ImportAccept { .. }
-            | Command::ImportAcceptAbove { .. }
-            | Command::ImportReject { .. }
-            | Command::ImportEdit { .. }
-            | Command::ImportMerge { .. }
-            | Command::ImportSplit { .. }
-            | Command::ImportSettings { .. }
-            | Command::SetImportSettings { .. }) => self.import_command(tx, command),
             command @ (Command::SubmitPlan { .. }
             | Command::OrchestratorAssign { .. }
             | Command::ProposeRule { .. }
-            | Command::ImportGroup { .. }
             | Command::Plans { .. }
             | Command::ApprovePlan { .. }
             | Command::RejectPlan { .. }
@@ -1532,26 +1375,12 @@ impl Context<'_> {
             command @ (Command::RecordCommit { .. }
             | Command::KnowledgeExport { .. }
             | Command::OrchestratorBlocked { .. }) => self.polish_command(tx, command),
-            command @ (Command::Rules { .. }
-            | Command::AddRule { .. }
-            | Command::EditRule { .. }
-            | Command::SetRuleStatus { .. }
-            | Command::MoveRule { .. }
-            | Command::DeleteRule { .. }
-            | Command::RulePreview { .. }
-            | Command::RuleCoverage { .. }
-            | Command::RulesExport { .. }
-            | Command::RulesImport { .. }
-            | Command::RuleDraft { .. }
-            | Command::Deliverables { .. }
+            command @ (Command::Deliverables { .. }
             | Command::SetDeliverable { .. }
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
-            Command::ImportScan { .. }
-            | Command::ImportStatus { .. }
-            | Command::RunStart(_)
+            Command::RunStart(_)
             | Command::Runs {}
-            | Command::RunTail { .. }
-            | Command::ImportWriteBack { .. } => {
+            | Command::RunTail { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
             }
             Command::SyncStart {
@@ -1561,6 +1390,7 @@ impl Context<'_> {
                 model,
                 origin,
                 tab,
+                run,
             } => {
                 text("agent", &agent, 100)?;
                 text("cwd", &cwd, FILE * 4)?;
@@ -1604,6 +1434,36 @@ impl Context<'_> {
                     None,
                     &json!({ "agent": agent, "cwd": cwd }),
                 )?;
+                // An agent the engine started under a host: its session is its run's, and the
+                // run says which node it works on and in what role.
+                let bound = match run {
+                    None => Value::Null,
+                    Some(run) => {
+                        let row = tx
+                            .read()
+                            .run(run)?
+                            .filter(|row| row.state.is_live())
+                            .ok_or_else(|| Error::refused(format!("there is no live run {run}")))?;
+                        tx.bind_run(run, session.id.0)?;
+                        // Its session holds the node; the live host keeps the claim from
+                        // lapsing (`expire_leases`), so no heartbeat is needed.
+                        if let Some(mut card) = tx.read().card(row.node)? {
+                            card.claim = Some(board_core::Claim {
+                                session: session.id,
+                                until_ms: self.now + self.timing.lease_ms,
+                            });
+                            tx.save_card(&card)?;
+                        }
+                        tx.log(
+                            self.now,
+                            "run.bound",
+                            Some(session.id),
+                            Some(row.node),
+                            &json!({ "run": run }),
+                        )?;
+                        json!({ "id": run, "node": row.node.0, "role": row.role })
+                    }
+                };
                 self.wake(tx, session.project.as_ref())?;
                 let context = self.context(tx, &session)?;
                 Ok(json!({
@@ -1611,6 +1471,7 @@ impl Context<'_> {
                     "project": session.project,
                     "context": context,
                     "heartbeat_every_secs": self.timing.lease_ms / 3000,
+                    "run": bound,
                 }))
             }
             Command::Hook { event, payload } => self.hook(tx, &event, &payload),
@@ -1840,6 +1701,15 @@ impl Context<'_> {
                 )?;
                 Ok(json!({ "id": id }))
             }
+            Command::ReportStatus { session_id, status } => {
+                text("status", &status, TITLE)?;
+                let session = self.session(tx, session_id)?;
+                let run = tx.read().run_of_session(session.id.0)?.ok_or_else(|| {
+                    Error::refused("only an agent the board started has a status to report")
+                })?;
+                tx.set_run_report(run.id, &status, self.now)?;
+                Ok(json!({}))
+            }
             Command::ReportStep {
                 session_id,
                 card_id,
@@ -2033,34 +1903,6 @@ impl Context<'_> {
                 } else {
                     self.route(tx, &mut card)?;
                 }
-                Ok(json!({ "card": card_json(&card) }))
-            }
-            Command::MoveCard {
-                card_id,
-                stage,
-                draft,
-                before,
-            } => {
-                let mut card = self.card(tx, card_id)?;
-                if let Some(before) = before
-                    && self.card(tx, before)?.project != card.project
-                {
-                    return Err(Error::refused(
-                        "a card moves only among the cards of its own project",
-                    ));
-                }
-                let was_draft = card.status == Status::Draft;
-                if draft && !was_draft {
-                    card.shelve(self.now)?;
-                }
-                card.restage(stage, self.now)?;
-                if was_draft && !draft {
-                    card.promote(self.now)?;
-                    self.settle(tx, &mut card)?;
-                }
-                self.save(tx, &card, "card.moved", None)?;
-                tx.place_card(&card, before)?;
-                self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
             Command::Attach {
@@ -2562,9 +2404,6 @@ fn save_remotes(tx: &Tx<'_>, all: &[Remote]) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod import_tests;
 
 #[cfg(test)]
 mod orchestrator_tests;

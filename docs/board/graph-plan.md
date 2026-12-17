@@ -43,11 +43,14 @@ dependencies, attachments, claims and progress reports.
 | `board-exec` | Local and SSH executors, remote build upload | **Keep**. The agent host runs on a remote host through it (M57) |
 | `board-sync` | The engine: the only writer to the store | **Keep**, and give it dispatch, the event feed, the reconciler and the checks on what the master does |
 | `events` table | The engine's event log | **Reuse** as the master's durable feed |
-| `board-mcp`, `board-ipc`, `board-integrations`, `board-tray` | Transport, adapters, menu-bar icon | **Keep** unchanged. The tray counts running agents |
+| `board-mcp`, `board-ipc`, `board-integrations` | Transport, adapters | **Keep** unchanged |
+| `board-tray` | The menu-bar icon | **Deleted** on 2026-12-17 at the owner's word. Running agents are counted by the mode-line chip (M56) |
 | `vyne-acp` | Vyne's ACP agent, and the `VyneAcpAgent` for the orchestrator | **Keep**. It backs the fallback |
 | `vyne-server` `terminals.rs` | Owns each terminal's PTY, and kills its process group on drop | **Extend**: a terminal can show an agent host instead of owning a PTY |
-| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Delete** once the Scheme screens replace it (M56, M57) |
-| `board-import` | Scanners that turn TODOs and plans into cards | **Keep** the crate. Its review screen goes with `board-ui`, and imports become draft tasks. Rebuilding that screen is left out |
+| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Deleted** on 2026-12-17, ahead of M57 at the owner's word: the board is unavailable until the Scheme screens (M56) |
+| `board-import` | Scanners that turn TODOs and plans into cards | **Deleted** on 2026-12-17 at the owner's word, with the engine's import commands and the orchestrator's grouping. Import is dropped |
+| The old screens' engine commands | `board.move_card`, `board.import_*`, the Rules screen's `board.rules`, `board.add_rule` and the rest | **Deleted** on 2026-12-17. The deliverable commands stay: they create, list and remove goals. Stored rules still route |
+| Launcher entries | `vyne launchers`, the *Vyne Board* app, `vyne-board.desktop` | **Deleted** on 2026-12-17 at the owner's word. The `vyne://` scheme stays with the main app |
 | Plan, Build and Test lanes, `Stage`, card `position` | The kanban's layout | **Delete** |
 
 ## Who owns an agent: one host process per agent **(chosen)**
@@ -418,11 +421,11 @@ it with `C-x b`, kill it, or keep it beside code.
   `board-goal` (which completes a goal's name) and `board-agents`. Each opens the buffer in the
   current window, or switches to it if it is already open. `C-u` first opens it in another
   window, as `C-x 4 b` does. The buffers follow the display rules in Scheme like any other.
-- **From outside the editor.** `vyne board [--goal NAME]`, a `vyne://board/...` link and the
-  *Vyne Board* launcher entry all ask the running editor to open the buffer in its main window,
-  and they start the editor first if it is not running. **None of them opens a separate Board
-  window.** This changes the spec's "the board launches directly" requirement: the launcher entry
-  stays, but it leads to a buffer. The spec is rewritten in M57.
+- **From outside the editor.** `vyne board [--goal NAME]` and a `vyne://board/...` link both ask
+  the running editor to open the buffer in its main window, and they start the editor first if
+  it is not running. **Neither opens a separate Board window.** This drops the spec's "the board
+  launches directly" requirement: the *Vyne Board* launcher entry was removed on 2026-12-17 at
+  the owner's word. The spec is rewritten in M57.
 - **Buffers survive like agents do.** A board buffer holds no state of its own. Closing it, or
   closing every window, changes nothing for the master or the workers, and opening it again
   draws the goal from the store.
@@ -481,7 +484,9 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
    the reconciler, and a test that kills `vyne server` with `kill -9` and finds the agent alive
    and reattached.
 2. **M52: the goal graph model.** Node statuses and `next`, the migration (context, handoffs,
-   messages), cycle checks, readiness, the event kinds, and live agent status.
+   messages), cycle checks, readiness, the event kinds, and live agent status. **(built; see
+   `wiring.md`, "The goal graph".)** Node statuses sit beside the old card statuses until M57,
+   since `board-ui` still reads the old ones; nothing pauses a run before M53.
 3. **M53: the master.** The master run, its tools, the durable event feed with its cursor,
    decisions with reasons, validation, hold and replace, the restart path, and the headless
    fallback.
@@ -509,5 +514,6 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 4. **Lost agents.** A lost run, the master's included, is started again on its own up to 3
    times, resuming its session where it can. Is that right, or should it wait for you?
 5. **Import.** The import review screen goes with `board-ui`. Should imported TODOs become draft
-   goals, or should import be dropped for now?
+   goals, or should import be dropped for now? *Answered 2026-12-17: dropped; `board-import` is
+   deleted.*
 6. **Turning the board back on.** Should M57 put `board` back into the default features?

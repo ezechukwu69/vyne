@@ -7,6 +7,7 @@ mod card;
 mod deliverable;
 pub mod git;
 mod model;
+pub mod node;
 mod orchestrator;
 mod remote;
 mod rules;

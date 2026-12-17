@@ -86,11 +86,11 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-terminal-start-queued` |  | Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last. |
 | `agent-terminal-start-quietly` |  | Start the agent terminals the Board asked for, for cards that wait, without showing them; C-c a o shows one. |
 | `agent-terminal-wake` |  | Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt. |
-| `board-dock-board` | `C-c b b` | Dock the Board's lanes below the text of the window, or take them away again. |
-| `board-dock-knowledge` | `C-c b k` | Dock what the agents have learned, searchable, below the text of the window, or take it away again. |
-| `board-dock-needs-you` | `C-c b n` | Dock the cards that need you, with the answer box, below the text of the window, or take them away again. |
-| `board-dock-deliverables` | `C-c b d` | Dock the deliverables and their cards, with the host each runs on, below the text of the window, or take them away again. |
-| `board-dock-settings` | `C-c b s` | Dock the Board's settings (where agents run, API keys, the web port) below the text of the window, or take them away again. |
+| `board-dock-board` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
+| `board-dock-knowledge` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
+| `board-dock-needs-you` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
+| `board-dock-deliverables` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
+| `board-dock-settings` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
 | `newline` |  | Break the line at every cursor. |
 | `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
@@ -422,7 +422,7 @@ See [the start screen](start-screen.md). The digit keys and `q` work only in it.
 
 | Command | Keys | Does |
 |---|---|---|
-| `board-open` | `C-c v` | Open the Vyne Board window, the same as running vyne board. |
+| `board-open` | `C-c v` | Ask for the Vyne Board, the same as running vyne board: its window has been removed, so for now this says so. |
 | `start-screen` | `C-c s` | Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board. |
 | `start-screen-close` | `q` | Close the start screen. |
 | `start-mode` |  | Show this buffer as the start screen. |

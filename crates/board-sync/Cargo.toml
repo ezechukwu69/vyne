@@ -9,8 +9,6 @@ publish.workspace = true
 # crate changes the board's state. No Vyne types come in here.
 [dependencies]
 board-core = { path = "../board-core" }
-board-exec = { path = "../board-exec" }
-board-import = { path = "../board-import" }
 board-git = { path = "../board-git" }
 board-host = { path = "../board-host" }
 board-ipc = { path = "../board-ipc" }

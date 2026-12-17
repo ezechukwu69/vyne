@@ -1059,12 +1059,10 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     assert!(started["project"].is_null() || started.get("project").is_none());
     let session = started["session_id"].as_i64().unwrap();
     *later.0.lock().unwrap() = true;
-    let card = rig.ok(
+    rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Add a locale", "draft": true}),
-    )["card"]["id"]
-        .as_i64()
-        .unwrap();
+        json!({"project": "/w", "stage": "build", "title": "Not yet", "draft": true}),
+    );
     let hook = |event: &str| {
         rig.ok(
             "board.hook",
@@ -1073,17 +1071,19 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     };
     // A draft waits for nobody.
     assert_eq!(hook("UserPromptSubmit"), json!({}));
-    rig.ok(
-        "board.move_card",
-        json!({"card_id": card, "stage": "build", "draft": false}),
-    );
+    let card = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
     // No rule took it and the orchestrator is off: Claude Code is told it waits.
     let told = hook("UserPromptSubmit");
     let context = told["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
     assert!(
-        context.contains("#1 Add a locale") && context.contains("next_work"),
+        context.contains("#2 Add a locale") && context.contains("next_work"),
         "{context}"
     );
     assert_eq!(hook("PostToolUse"), json!({}));
@@ -1558,4 +1558,131 @@ fn an_agent_starts_on_its_cards_host_else_its_deliverables_else_the_setting() {
     rig.ok("board.set_host", json!({"card_id": own, "host": ""}));
     let detail = rig.ok("board.card", json!({"card_id": own}));
     assert_eq!(detail["runs_on"], "ssh:setting");
+}
+
+#[test]
+fn an_agent_started_under_a_host_is_bound_to_its_run_and_reports_its_live_state() {
+    let rig = Rig::new();
+    let card = rig.card(Some("claude"));
+    let run = rig
+        .engine
+        .lock()
+        .transaction(|tx| {
+            tx.new_run(&board_store::NewRun {
+                node: CardId(card),
+                role: "worker".to_owned(),
+                agent: "claude".to_owned(),
+                model: None,
+                dir: "/runs/1".to_owned(),
+                worktree: "/p".to_owned(),
+                started_ms: 1_000,
+            })
+        })
+        .unwrap();
+    let started = rig.ok(
+        "sync_start",
+        json!({ "agent": "claude", "cwd": "/p", "project": "/p", "run": run }),
+    );
+    assert_eq!(started["run"]["node"], card, "{started}");
+    assert_eq!(started["run"]["role"], "worker");
+    let session = started["session_id"].as_i64().unwrap();
+    let row = rig.engine.lock().read().run(run).unwrap().unwrap();
+    assert_eq!(row.session, Some(session));
+    // It holds its node, with no claim of its own.
+    let step = rig.call(
+        "report_step",
+        json!({ "session_id": session, "card_id": card, "title": "read", "kind": "edit" }),
+    );
+    assert!(step.is_ok(), "{step:?}");
+
+    // Started as `board.run_start` starts it, it completes its node itself.
+    rig.engine
+        .lock()
+        .transaction(|tx| {
+            let mut node = tx.read().card(CardId(card))?.unwrap();
+            node.node_go(
+                board_core::node::NodeAction::Start,
+                board_core::node::Actor::Engine,
+                true,
+                1,
+            )
+            .unwrap();
+            tx.save_card(&node)
+        })
+        .unwrap();
+    let done = rig.ok(
+        "complete_card",
+        json!({ "session_id": session, "card_id": card, "summary": "done" }),
+    );
+    let node = rig
+        .engine
+        .lock()
+        .read()
+        .card(CardId(card))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        node.node,
+        board_core::node::NodeStatus::NeedsReview,
+        "{done}"
+    );
+
+    let unknown = rig
+        .call(
+            "sync_start",
+            json!({ "agent": "claude", "cwd": "/p", "project": "/p", "run": run + 9 }),
+        )
+        .unwrap_err();
+    assert!(unknown.contains("no live run"), "{unknown}");
+
+    // Its live state: what it reports, then its tool's hook events. The run is still within
+    // its start grace, so the reconciler in `board.runs` leaves it be.
+    let live = |rig: &Rig| {
+        let runs = rig.ok("board.runs", json!({}));
+        let row = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == run)
+            .unwrap()
+            .clone();
+        (
+            row["live"].as_str().unwrap().to_owned(),
+            row["report"].clone(),
+        )
+    };
+    assert_eq!(live(&rig).0, "starting");
+    rig.ok(
+        "report_status",
+        json!({ "session_id": session, "status": "reading the store" }),
+    );
+    assert_eq!(
+        live(&rig),
+        ("working".to_owned(), json!("reading the store"))
+    );
+    rig.advance(10);
+    let hook = |event: &str, message: &str| {
+        rig.ok(
+            "board.hook",
+            json!({ "event": event, "payload": {
+                "cwd": "/p", "vyne_run": run.to_string(), "message": message,
+            }}),
+        );
+    };
+    hook("Notification", "Claude needs your permission to use Bash");
+    assert_eq!(live(&rig).0, "waiting_for_permission");
+    rig.advance(10);
+    hook("PostToolUse", "");
+    assert_eq!(live(&rig).0, "working");
+    rig.advance(10_000);
+    assert_eq!(live(&rig).0, "thinking");
+
+    let outsider = rig.ok("sync_start", json!({ "agent": "codex", "cwd": "/p" }));
+    let refused = rig
+        .call(
+            "report_status",
+            json!({ "session_id": outsider["session_id"], "status": "hi" }),
+        )
+        .unwrap_err();
+    assert!(refused.contains("board started"), "{refused}");
 }

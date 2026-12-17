@@ -302,10 +302,6 @@ pub enum WindowKind {
         #[serde(default)]
         card: Option<String>,
     },
-    /// One of the Board's panels docked in an editor window of the window process, or
-    /// taken away again if it is the one that is shown: `board`, `needs-you` or
-    /// `knowledge`. Neither `path` nor `session` apply.
-    BoardDock { panel: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

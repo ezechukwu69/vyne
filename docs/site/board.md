@@ -1,8 +1,11 @@
-# The Board window
+# The Board
 
-> **The Board is off in the default build** while it is under review: none of it is
-> shown or bound (no `vyne board`, `C-c v`, **Open Board** tile or launcher entry). Build
-> with `cargo build -p vyne-cli --features board` to have it, as described below.
+> **The Board window has been removed.** The board is being rebuilt as buffers in the
+> editor's own window, around one master agent and the agents it starts. Until it is back,
+> `vyne board`, `C-c v`, the start screen's Board controls and `vyne://board` links say so.
+> The *Vyne Board* launcher entry, the menu-bar icon, import from the codebase, and the
+> Rules screen's commands were removed too. The rest of this page describes the old window,
+> for reference.
 
 Vyne Board is a kanban of the work your coding agents do. `vyne board`, the **Vyne Board**
 launcher entry, `C-c v` and the start screen's **Open Board** tile open it. Every screen

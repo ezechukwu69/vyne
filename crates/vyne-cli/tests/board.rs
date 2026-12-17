@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, WindowKind};
+use vyne_protocol::{Attach, Capabilities, Client, Request};
 
 const VYNE: &str = env!("CARGO_BIN_EXE_vyne");
 
@@ -148,20 +148,10 @@ fn a_second_server_is_not_started_and_the_first_engine_stays() {
 }
 
 #[test]
-fn vyne_board_asks_the_window_process_for_a_board_window_and_leaves() {
+fn vyne_board_says_the_board_window_is_gone() {
     let place = Place::new("hand");
     let server = place.server(&[]);
     place.ready();
-
-    // Nobody to ask: no window process is connected, so `vyne board` would be the one
-    // (which a test cannot draw). It is asked here by a window process that is not one.
-    let declared = Capabilities {
-        open_windows: true,
-        ..Capabilities::default()
-    };
-    let stream = vyne_server::connect(&place.socket()).unwrap();
-    let mut windows = Client::greet(stream, Attach::New, declared).unwrap();
-
     let socket = place.socket();
     let asked = place
         .vyne(&[
@@ -171,24 +161,13 @@ fn vyne_board_asks_the_window_process_for_a_board_window_and_leaves() {
             "--project",
             "p1",
         ])
-        .status()
+        .stderr(std::process::Stdio::piped())
+        .output()
         .unwrap();
-    assert!(asked.success());
-    loop {
-        if let ServerMessage::OpenWindow { kind, path, .. } = windows.receive(WAIT).unwrap() {
-            let project = Some("p1".to_owned());
-            assert_eq!(
-                kind,
-                WindowKind::Board {
-                    project,
-                    card: None
-                }
-            );
-            assert_eq!(path, None);
-            break;
-        }
-    }
-    // The engine is the one server's: asking started no other.
+    assert!(!asked.status.success());
+    let said = String::from_utf8_lossy(&asked.stderr);
+    assert!(said.contains("Board window has been removed"), "{said}");
+    // Asking started no other engine.
     assert_eq!(place.ready(), server.0.id());
 }
 

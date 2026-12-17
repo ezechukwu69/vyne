@@ -13,7 +13,7 @@ All of these agents share one **knowledge store** per project. It records what's
 ### Hard requirements
 
 1. **One binary, one install.** The Vyne GUI, the board, the sync engine, the MCP server and the remote relay all ship in the single `vyne` executable. There is no separate daemon package, Node/Python runtime, or helper installer.
-2. **The board launches directly.** It has its own entry in the OS launcher (Start menu, Dock/Launchpad, Linux app menu), labelled **"Vyne Board"**, which opens straight to the kanban. It also opens from Vyne's start screen and from `vyne board`.
+2. **The board launches directly.** *(Dropped 2026-12-17: the launcher entries were removed, and the board opens as buffers in the editor, from `vyne board` or a `vyne://board` link.)* It had its own entry in the OS launcher (Start menu, Dock/Launchpad, Linux app menu), labelled **"Vyne Board"**, which opens straight to the kanban. It also opens from Vyne's start screen and from `vyne board`.
 3. **Sync keeps running when no window is open.** External agents can keep syncing after the user closes every Vyne window.
 4. **Everything is configured in the UI.** That covers projects, remotes, agents, rules and the orchestrator.
 
@@ -26,10 +26,10 @@ All of these agents share one **knowledge store** per project. It records what's
 | Invocation | What it does |
 |---|---|
 | `vyne` | Opens the Vyne main window (and starts the engine if it isn't running). |
-| `vyne board [--project <id>]` | Opens the **Board window** only. This is what the "Vyne Board" launcher entry runs. |
+| `vyne board [--project <id>]` | Opened the **Board window**, which was removed on 2026-12-17; the board comes back as buffers in the editor (M56, see `graph-plan.md`). |
 | `vyne mcp [--project <id>]` | Stdio MCP relay. This command goes into every agent's MCP config. It connects to the running engine, or starts one headless if none is running. |
 | `vyne hook <event>` | Hook entry point for agents with lifecycle hooks. It reads the event JSON from stdin, forwards it to the engine, and prints the response. |
-| `vyne engine --background` | Runs the engine headless, with a tray/menu-bar icon. Normally started automatically; users rarely run this themselves. |
+| `vyne engine --background` | Runs the engine headless (its tray icon was removed on 2026-12-17). Normally started automatically; users rarely run this themselves. |
 | `vyne relay --remote` | Runs on a remote host as the agents' MCP endpoint, and tunnels back to the desktop engine over SSH. |
 | `vyne integrations install/uninstall/status` | Headless setup for the same actions as the UI, for scripting and CI. |
 
@@ -37,11 +37,13 @@ All of these agents share one **knowledge store** per project. It records what's
 
 - **One engine per user.** The first `vyne` process to start takes a lock (`$XDG_RUNTIME_DIR`/`%LOCALAPPDATA%`/`~/Library/Application Support`) and hosts the engine **in-process**. Its services are the store, sync, MCP endpoints and the orchestrator.
 - **Later launches hand off.** Later `vyne`, `vyne board`, `vyne mcp` and `vyne hook` processes find the lock, connect over IPC (a Unix socket or Windows named pipe), and either ask the engine to open a window or relay their traffic. Their own process then exits, or stays a thin relay in the case of `mcp`.
-- **The engine stays up.** Closing the last window does **not** stop the engine while any agent session is connected, or while "Keep syncing in background" is on (the default). A tray/menu-bar icon shows the session count and the number of open Needs You items, with Open Board and Quit.
+- **The engine stays up.** Closing the last window does **not** stop the engine while any agent session is connected, or while "Keep syncing in background" is on (the default). (The tray icon that showed the session count was removed on 2026-12-17; M56's mode-line chip counts agents.)
 - **The engine comes back on demand.** If the engine isn't running when an agent starts, `vyne mcp` / `vyne hook` launch `vyne engine --background` and connect to it. This is why agent configs always point at the `vyne` binary path, never at a separate server.
 - **Engine endpoints:** IPC socket/pipe (for the GUI and relays), stdio through `vyne mcp`, and localhost Streamable HTTP MCP (for clients that only accept a URL). The HTTP endpoint is bound to `127.0.0.1` and needs a per-install token.
 
 ### Board launcher entry
+
+*Removed 2026-12-17, with `vyne launchers`: kept as history. The `vyne://` scheme stays with the main app.*
 
 | OS | How "Vyne Board" is registered |
 |---|---|
@@ -129,6 +131,8 @@ All agents call the same `vyne` binary.
 
 ## Initial sync: importing existing work from the codebase
 
+*Removed 2026-12-17 with `board-import` and the engine's import commands, at the owner's word: kept as history.*
+
 When a project is first connected, and whenever the user clicks **Re-scan**, the engine scans the existing codebase. It turns work that's already planned, in progress or done into deliverables, cards and knowledge entries, so the board isn't empty on day one.
 
 ### Sources (each one is a `Scanner` in `board-import`)
@@ -160,7 +164,7 @@ When a project is first connected, and whenever the user clicks **Re-scan**, the
 
 ### MCP tools
 
-`sync_start`, `next_work`, `claim`/`release`, `get_context`, `search_knowledge`, `record_knowledge`, `report_step`, `attach_screenshot`, `ask_user`, `complete_card`/`fail_card`, plus the orchestrator-only tools `submit_plan`, `assign`, `propose_rule`. (`submit_plan` is also allowed for agents that a rule routes Plan work to.)
+`sync_start`, `next_work`, `claim`/`release`, `get_context`, `search_knowledge`, `record_knowledge`, `report_status` (agents the board started), `report_step`, `attach_screenshot`, `ask_user`, `complete_card`/`fail_card`, plus the orchestrator-only tools `submit_plan`, `assign`, `propose_rule`. (`submit_plan` is also allowed for agents that a rule routes Plan work to.)
 
 ---
 
@@ -200,8 +204,8 @@ crates/
   board-orchestrator/  # Backends (VyneAcp, AgentSession, DirectApi), prompts, catalogue, stats, suggester
   board-exec/      # Local/SSH executor, remote binary upload, tunnels
   board-git/       # Worktrees, diffs, commit watching
-  board-import/    # Scanners, ImportCandidate, fingerprints, heuristic grouping, re-scan diffing
-  board-ui/        # GPUI views: Board window + panels embeddable in Vyne main window
+  board-import/    # (removed 2026-12-17) Scanners, ImportCandidate, fingerprints, re-scan diffing
+  board-ui/        # (removed 2026-12-17) GPUI views: Board window + panels; the new board is buffers in the editor
 ```
 
 - `board-*` crates must not depend on Vyne's editor/terminal crates. Vyne depends on them, not the other way round. Integration points are traits that Vyne implements: `VyneAcpAgent`, `TerminalLauncher`, `ProjectRegistry`.
@@ -219,7 +223,7 @@ crates/
   - The header shows the orchestrator's status and live sessions.
 - **Agents:** detected tools and live sessions (grouped by origin), Connect/Disconnect with a diff, the capability catalogue, and outcome stats. For Vyne terminal sessions, there's a "Jump to terminal" action; a waiting card's panel can start its agent in a Vyne terminal (`s`).
 - **Settings:** Start agents for waiting cards (on by default), Agents at once (how many sessions may hold cards), the model Claude Code and Codex run with, Orchestrator, Remotes, Background sync (keep running, start at login), Launcher entries (repair/re-register), and HTTP MCP endpoint (port, rotate token).
-- **Tray/menu bar:** session count, Needs You count, Open Board, Pause sync, Quit.
+- **Tray/menu bar:** *(removed 2026-12-17)* session count, Needs You count, Open Board, Pause sync, Quit.
 
 ---
 

@@ -10,7 +10,7 @@ terminal.
 
 | Tile | Keys anywhere | What it does |
 |---|---|---|
-| Open Board | `C-c v` | Opens the Vyne Board window, the same as running `vyne board` |
+| Open Board | `C-c v` | Asks for the Vyne Board, the same as running `vyne board`: its window has been removed, so for now this says so |
 | Open file | `C-x C-f` | Asks for a file |
 | Open project | `C-x p p` | Asks for a project, then what to do in it |
 | Start an agent | `C-c a s` | Opens the picker for an agent |
@@ -22,14 +22,13 @@ in first, as [the project list](projects.md) keeps them. Each row has a number a
 targets:
 
 - the project's name opens its folder; the key is the digit, `1` to `9`;
-- **Board** opens the project's board in the Board window; the keys are `b` and the
-  digit.
+- **Board** asks for the project's board, which for now says the Board window has been
+  removed; the keys are `b` and the digit.
 
 `TAB` moves between the buttons and links, `RET` or a click presses one, and `q` closes the
 screen. A project is named to the board by its root path.
 
-The Board window is a graphical window: in the terminal, `C-c v` says so, and `vyne board`
-from a shell opens it.
+The board is being rebuilt as buffers in the editor (see [the Board](board.md)).
 
 ## Whether it shows
 

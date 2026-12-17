@@ -1888,38 +1888,13 @@ impl Core {
         }
     }
 
-    /// Passes a Board window request from a command to the window process that has been
-    /// connected longest, and says so to the session that asked.
-    fn open_board(&mut self, session: u64, project: Option<String>) {
-        let target = self
-            .connections
-            .iter()
-            .filter(|(_, found)| found.capabilities.open_windows)
-            .map(|(&other, _)| other)
-            .min();
-        let text = match target {
-            Some(target) => {
-                self.connections[&target]
-                    .outbox
-                    .push(ServerMessage::OpenWindow {
-                        path: None,
-                        session: None,
-                        // `board-dock!` asks for a panel as "dock:<panel>".
-                        kind: match project.as_deref().and_then(|p| p.strip_prefix("dock:")) {
-                            Some(panel) => vyne_protocol::WindowKind::BoardDock {
-                                panel: panel.to_owned(),
-                            },
-                            None => vyne_protocol::WindowKind::Board {
-                                project,
-                                card: None,
-                            },
-                        },
-                    });
-                "Board window requested"
-            }
-            None => "Board needs the window: run vyne board from a shell",
-        };
-        self.tell(SessionId(session), text);
+    /// A command asked for the Board. Its window has been removed (2026-12-17); M56 opens the
+    /// board's buffers here instead.
+    fn open_board(&mut self, session: u64, _project: Option<String>) {
+        self.tell(
+            SessionId(session),
+            "The Board window has been removed: the board comes back as buffers in the editor",
+        );
     }
 
     /// How long a formatter may take, which is as long as leaving waits for one.

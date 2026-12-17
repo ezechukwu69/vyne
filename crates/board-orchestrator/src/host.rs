@@ -4,12 +4,11 @@
 //! setting is off (the default), and then it only follows what the spec says:
 //!
 //! - a new deliverable (`deliverable.created`) is planned (`plan`);
-//! - a finished import scan (`import.scanned`) has its candidates grouped (`group_import`);
 //! - a queued card that no rule covered (still queued, with no agent, after the engine
 //!   routed it) is assigned (`assign`).
 //!
 //! One operation runs per tick, and only what happened after the host first looked is
-//! considered for plans and groups, so enabling the orchestrator does not plan the past.
+//! considered for plans, so enabling the orchestrator does not plan the past.
 //! Cards that were already queued are assigned, within the day's budget. Nothing here
 //! changes the board: each operation sends the orchestrator's output to the engine, which
 //! checks it, and a plan still waits for the user's approval.
@@ -26,7 +25,6 @@ use crate::{Error, Orchestrator, PlanRequest, Sink};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Work {
     Plan { project: String, slug: String },
-    Group { project: String },
     Assign { project: String, card: i64 },
 }
 
@@ -76,15 +74,11 @@ impl<S: Sink> Host<S> {
                 for event in said["events"].as_array().cloned().unwrap_or_default() {
                     let data = &event["data"];
                     let project = data["project"].as_str().unwrap_or_default().to_owned();
-                    match event["kind"].as_str() {
-                        Some("deliverable.created") => self.queue.push_back(Work::Plan {
+                    if event["kind"] == "deliverable.created" {
+                        self.queue.push_back(Work::Plan {
                             project,
                             slug: data["slug"].as_str().unwrap_or_default().to_owned(),
-                        }),
-                        Some("import.scanned") if !project.is_empty() => {
-                            self.queue.push_back(Work::Group { project });
-                        }
-                        _ => {}
+                        });
                     }
                 }
             }
@@ -167,18 +161,6 @@ impl<S: Sink> Host<S> {
         let work = self.queue.pop_front()?;
         let result = match &work {
             Work::Plan { project, slug } => self.plan(project, slug, cancel),
-            Work::Group { project } => self
-                .orchestrator
-                .group_import(project, cancel)
-                .map(|g| match g {
-                    crate::Grouping::Orchestrated { changed, merged } => {
-                        format!("grouped the import: {changed} changed, {merged} merged")
-                    }
-                    crate::Grouping::Fallback(why) => {
-                        format!("the scanner's grouping stands: {why}")
-                    }
-                })
-                .map_err(|e| e.to_string()),
             Work::Assign { project, card } => {
                 let tried = self.orchestrator.assign(project, *card, cancel);
                 match &tried {

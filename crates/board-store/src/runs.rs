@@ -84,17 +84,32 @@ pub struct RunRow {
     pub exit_signal: Option<i32>,
     pub started_ms: u64,
     pub ended_ms: Option<u64>,
+    /// The agent's session, once its `vyne mcp` said `VYNE_BOARD_RUN`.
+    pub session: Option<i64>,
+    /// What it last said of itself (`report_status`), and when.
+    pub report: Option<String>,
+    pub report_ms: Option<u64>,
+    /// Its tool's last hook event, and when.
+    pub hook: Option<String>,
+    pub hook_ms: Option<u64>,
+    /// When it last printed anything, as its host said.
+    pub output_ms: Option<u64>,
 }
 
 const RUN: &str = "SELECT id, node, role, cursor, agent, model, host, dir, worktree, state, \
-    host_pid, agent_pid, agent_started, resume, exit_code, exit_signal, started_ms, ended_ms \
-    FROM agent_runs";
+    host_pid, agent_pid, agent_started, resume, exit_code, exit_signal, started_ms, ended_ms, \
+    session, report, report_ms, hook, hook_ms, output_ms FROM agent_runs";
 
 fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
     let pid = |at| -> rusqlite::Result<Option<u32>> {
         Ok(row
             .get::<_, Option<i64>>(at)?
             .and_then(|pid| u32::try_from(pid).ok()))
+    };
+    let ms = |at| -> rusqlite::Result<Option<u64>> {
+        Ok(row
+            .get::<_, Option<i64>>(at)?
+            .map(|ms| u64::try_from(ms).unwrap_or(0)))
     };
     Ok(RunRow {
         id: row.get(0)?,
@@ -114,9 +129,13 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
         exit_code: row.get(14)?,
         exit_signal: row.get(15)?,
         started_ms: u64::try_from(row.get::<_, i64>(16)?).unwrap_or(0),
-        ended_ms: row
-            .get::<_, Option<i64>>(17)?
-            .map(|ms| u64::try_from(ms).unwrap_or(0)),
+        ended_ms: ms(17)?,
+        session: row.get(18)?,
+        report: row.get(19)?,
+        report_ms: ms(20)?,
+        hook: row.get(21)?,
+        hook_ms: ms(22)?,
+        output_ms: ms(23)?,
     })
 }
 
@@ -140,6 +159,12 @@ impl Reader<'_> {
         let mut statement = self.0.prepare(&sql)?;
         let found = statement.query_map([], run_row)?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The live run a session is bound to.
+    pub fn run_of_session(&self, session: i64) -> Result<Option<RunRow>> {
+        let sql = format!("{RUN} WHERE session = ?1 AND state IN ('starting', 'running')");
+        Ok(self.0.query_row(&sql, [session], run_row).optional()?)
     }
 
     /// Whether a node has a run that is starting or running.
@@ -192,6 +217,44 @@ impl Tx<'_> {
         self.0.execute(
             "UPDATE agent_runs SET host_pid = ?2, agent_pid = ?3, agent_started = ?4 WHERE id = ?1",
             params![id, host_pid, agent_pid, agent_started],
+        )?;
+        Ok(())
+    }
+
+    /// Binds a live run to `session`: its agent's newest session, as a relay that reconnects
+    /// starts another. Returns whether it did.
+    pub fn bind_run(&self, id: i64, session: i64) -> Result<bool> {
+        let changed = self.0.execute(
+            "UPDATE agent_runs SET session = ?2 WHERE id = ?1 \
+             AND state IN ('starting', 'running')",
+            params![id, session],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// What the agent said of itself.
+    pub fn set_run_report(&self, id: i64, report: &str, now: u64) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET report = ?2, report_ms = ?3 WHERE id = ?1",
+            params![id, report, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    /// Its tool's last hook event.
+    pub fn set_run_hook(&self, id: i64, hook: &str, now: u64) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET hook = ?2, hook_ms = ?3 WHERE id = ?1",
+            params![id, hook, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    /// When the agent last printed, as its host said.
+    pub fn set_run_output(&self, id: i64, at_ms: u64) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET output_ms = ?2 WHERE id = ?1",
+            params![id, stored(at_ms)],
         )?;
         Ok(())
     }
