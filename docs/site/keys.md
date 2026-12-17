@@ -1669,7 +1669,7 @@ The [HTTP client](http-client.md) sends the requests of `.http` and `.rest` file
 | `http-response-text-mode` |  | The last response as text, to search, select and copy in: q leaves. |
 | `http-send` | `C-c C-c` | Send the request the cursor is in, in an .http file, and show the response in a panel. The editor does not wait: the request is given up after http-timeout seconds. Only https URLs, and http to this machine, are asked. |
 | `http-send-all` | `C-c C-a` | Send every request of this .http file one after another, showing each response in the panel in turn; one that fails is shown and the others still go. |
-| `http-sign-out` |  | Forget the OAuth tokens of .http files, which are kept in memory only: the next request that uses one signs in again. |
+| `http-sign-out` |  | Forget the OAuth tokens of .http files, which are kept in memory only, and stop waiting for a sign-in: the next request that uses one signs in again. |
 
 ## Git
 
