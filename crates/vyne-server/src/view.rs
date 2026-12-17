@@ -263,6 +263,7 @@ fn text_window(
                 hidden: &hidden,
                 tab: editor.tab_width(window),
                 spans: spans.as_ref(),
+                keep: editor.wrap_keeps(window),
             };
             let top = rows.start(editor.top_of(window)?);
             let most = window.rows + usize::from(offset > 0);
@@ -1650,6 +1651,7 @@ fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
         cut: end < range.end,
         continues: false,
         folded: 0,
+        indent: 0,
     }
 }
 
@@ -1757,6 +1759,7 @@ fn wrapped(
         let starts = rows.of(line);
         let after = line + 1;
         let after = rows.hidden.holding(after).map_or(after, |held| held.end);
+        let lead = rows.lead(line) as u64;
         let folded = (after - line - 1) as u64;
         // A line too long to be parted is shown as it is where none are wrapped, as
         // every line of a window that only folds is.
@@ -1776,6 +1779,7 @@ fn wrapped(
                     cut: false,
                     continues: index > 0,
                     folded: if index + 1 == starts.len() { folded } else { 0 },
+                    indent: if index > 0 { lead } else { 0 },
                 });
             shown.extend(found);
         }

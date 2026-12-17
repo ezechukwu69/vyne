@@ -136,6 +136,8 @@ pub struct ScriptCall {
     /// What is drawn larger of the lines about the cursor, for a client that draws
     /// scaled faces and a buffer that wraps.
     pub spans: crate::Spans,
+    /// For rows of wrapped lines that keep their indentation: the comment string.
+    pub keep: Option<String>,
 }
 
 /// What a script is told of a command.

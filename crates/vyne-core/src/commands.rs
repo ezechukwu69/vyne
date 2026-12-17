@@ -1125,6 +1125,7 @@ fn page_rows(
     let top = context.top();
     let hidden = context.hidden.clone();
     let tab = context.tab_width;
+    let keep = context.keep.clone();
     let text = context.buffer().text();
     let wrapped = Rows {
         text,
@@ -1132,6 +1133,7 @@ fn page_rows(
         hidden: &hidden,
         tab,
         spans,
+        keep: keep.as_deref(),
     };
     let top = wrapped.start(top);
     let weight = |row| spans.map_or(100, |spans| weight_of(spans, text.line_of(row)));
@@ -1203,6 +1205,7 @@ fn page_rows(
             hidden: &hidden,
             tab,
             spans,
+            keep: keep.as_deref(),
         };
         let row = wrapped.start(head);
         let across = text.boundaries_after(row).take_while(|&next| next <= head);

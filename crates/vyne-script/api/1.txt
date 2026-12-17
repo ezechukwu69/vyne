@@ -3025,4 +3025,5 @@ setting window-width integer
 setting workspace-label string
 setting workspace-line boolean
 setting wrap boolean
+setting wrap-keeps-indent boolean
 setting yank-reindent boolean

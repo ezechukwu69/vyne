@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, inline-diagnostics-style, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, fill-column, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, inline-diagnostics-style, language-servers, line-numbers, markdown-live, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width, wrap and wrap-keeps-indent can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 ;; The grammar of each major mode that has one, which vyne health reads.
@@ -243,6 +243,7 @@
 (define-setting 'workspace-label "{number} {name}")
 ;; Whether lines longer than a window is wide go on to further rows.
 (define-setting 'wrap #f)
+(define-setting 'wrap-keeps-indent #t)
 ;; Whether Markdown is drawn as it reads while it is edited, in markdown-mode.
 (define-setting 'markdown-live #t)
 ;; The grammar a buffer's text is parsed by, for its syntax; none if empty.
@@ -736,6 +737,8 @@
                    "The column no line is to go past when fill-paragraph, or gq in Evil, breaks the lines of a paragraph anew, from 1 to 1000. It can differ by mode or buffer.")
 (document-setting! 'comment-string
                    "How a comment is written, with %s for what it holds, such as \"// %s\" or \"/* %s */\": what toggle-comment adds and takes away. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
+(document-setting! 'wrap-keeps-indent
+                   "Whether the rows a wrapped line goes on to start where its text does: after its indentation and, for a list item or a comment, after the marker or the comment string (up to half the window's width). It can differ by mode or buffer.")
 (document-setting! 'wrap
                    "Whether a line longer than its window is wide goes on to further rows, parted after a space where it can be. It can differ by mode or buffer.")
 (document-setting! 'markdown-live

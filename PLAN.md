@@ -4394,8 +4394,9 @@ terminal.
 - [ ] Repeat maps: after a command in one, its next keys work alone, such as `o` after
       `C-x o`, for moving between and resizing windows and undo; maps defined in Scheme
       (from `repeat-mode`) (S–M)
-- [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
+- [x] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
+      (done 2026-12-17, see [Long lines](docs/site/themes.md#long-lines))
 - [x] Editable reference lists: edit the language server's references in their list and
       apply them to the files, as project search results do (from Emacs 31's xref) (M) (done 2026-12-17, see
       [Editing references](docs/site/project-search.md#editing-references))

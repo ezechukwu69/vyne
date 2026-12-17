@@ -62,8 +62,8 @@ use crate::style::{Setting, Style, StyleChange};
 use crate::syntax::{GRAMMAR_SETTING, ParseJob, Parsing};
 use crate::text::Text;
 use crate::wrap::{
-    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, Widths,
-    weight_of,
+    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_KEEPS_INDENT_SETTING,
+    WRAP_SETTING, Widths, weight_of,
 };
 
 /// Closing buffers, and saving one a command was not run in.
@@ -1607,6 +1607,20 @@ fn wrap_columns(
     (asked && columns > 0).then_some(columns)
 }
 
+/// What a window's wrapped rows keep of their line's start, if they do: the buffer's
+/// `comment-string`, which leaders of comments are known by.
+fn keeps_indent<'a>(locals: &'a Locals, style: &'a Style, open: &'a OpenBuffer) -> Option<&'a str> {
+
+    let own = locals.of(open).get(WRAP_KEEPS_INDENT_SETTING).copied();
+    let on = !matches!(own.or_else(|| style.setting(WRAP_KEEPS_INDENT_SETTING)), Some(Setting::Bool(false)));
+    let own = locals.of(open).get("comment-string").copied();
+    let comment = match own.or_else(|| style.setting("comment-string")) {
+        Some(Setting::Text(text)) => text.split("%s").next().unwrap_or(""),
+        _ => "",
+    };
+    on.then_some(comment)
+}
+
 /// The setting that holds one step of indentation.
 const INDENT_SETTING: &str = "indent-unit";
 
@@ -1725,6 +1739,8 @@ pub struct Context<'a> {
     pub(crate) hidden: Hidden,
     /// How many columns apart tab stops are.
     pub(crate) tab_width: usize,
+    /// Whether wrapped rows keep their line's indentation, with the buffer's comment string.
+    pub(crate) keep: Option<String>,
     /// For a command that moves by what is drawn, in a client that draws scaled
     /// faces: what is drawn larger.
     pub(crate) spans: Option<Spans>,
@@ -2308,6 +2324,13 @@ impl Editor {
     pub fn tab_width(&self, window: &Window) -> usize {
         let open = self.buffers.get(&window.buffer);
         open.map_or(TAB_WIDTH, |open| tab_width(&self.locals, &self.style, open))
+    }
+
+    /// What the rows after a wrapped line's first keep of its start, if they do: the
+    /// buffer's comment string.
+    pub fn wrap_keeps(&self, window: &Window) -> Option<&str> {
+        let open = self.buffers.get(&window.buffer)?;
+        keeps_indent(&self.locals, &self.style, open)
     }
 
     /// How many columns a window's rows are counted by, if its lines are not each a
@@ -4396,6 +4419,7 @@ impl Editor {
             let mut context = Context {
                 indent_unit,
                 tab_width,
+                keep: keeps_indent(&self.locals, &self.style, open).map(str::to_owned),
                 pairs,
                 smart_indent,
                 margin,
@@ -5720,6 +5744,7 @@ impl Editor {
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
                 spans: Some(spans),
+                keep: keeps_indent(&self.locals, &self.style, open),
             };
             // Rows from the top to the one holding the cursor, each its line's weight.
             let (mut top, cursor) = (wrapped.start(top), wrapped.start(head));
@@ -5782,6 +5807,7 @@ impl Editor {
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
                 spans,
+                keep: keeps_indent(&self.locals, &self.style, open),
             };
             let top = buffer
                 .selection(window.anchor)
@@ -5847,6 +5873,7 @@ impl Editor {
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
                 spans: spans.as_ref(),
+                keep: keeps_indent(&self.locals, &self.style, open),
             };
             if let Some(spans) = &spans {
                 let above = (1..=row).map(|by| text.line_of(wrapped.back(head, by)));
@@ -5895,6 +5922,7 @@ impl Editor {
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
                 spans: spans.as_ref(),
+                keep: keeps_indent(&self.locals, &self.style, open),
             };
             let top = self.top_of(window).expect("a window shows an open buffer");
             let top = wrapped.start(top);
@@ -6425,6 +6453,7 @@ impl Editor {
                     rows: window.rows,
                     windows,
                     folds: window.folds_of(open),
+                    keep: keeps_indent(&self.locals, &self.style, open).map(str::to_owned),
                     locals: owned(self.locals.of(open)),
                     workspaces: spaces,
                     folder: state.folder.clone(),
@@ -6464,6 +6493,7 @@ impl Editor {
         let mut context = Context {
             indent_unit,
             tab_width,
+            keep: keeps_indent(&self.locals, &self.style, open).map(str::to_owned),
             pairs,
             smart_indent,
             margin,

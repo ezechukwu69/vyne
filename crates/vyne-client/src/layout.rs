@@ -205,7 +205,10 @@ impl Shown {
         }
         let mut places = Vec::new();
         let mut blanks = Vec::new();
-        let mut column = 0;
+        // A further row of a wrapped line starts under its line's indentation.
+        let lead = if line.continues { line.indent as usize } else { 0 };
+        text.extend(std::iter::repeat_n(' ', lead));
+        let mut column = lead;
         let mut within = Vec::new();
         let mut notes: Vec<(u64, &str, &str)> = notes
             .iter()
@@ -887,6 +890,7 @@ mod tests {
             cut: false,
             continues: false,
             folded: 0,
+            indent: 0,
         }
     }
 
@@ -942,6 +946,7 @@ mod tests {
             cut: false,
             continues: false,
             folded: 0,
+            indent: 0,
         };
         // The tab is shown as seven spaces, and is one blank.
         assert_eq!(
@@ -1049,6 +1054,20 @@ mod tests {
         // The character before covers itself alone.
         shown.cursor = at(0, 4);
         assert_eq!(rows(&shown)[0].cursors, [cursor(4..5)]);
+    }
+
+    #[test]
+    fn a_further_row_starts_under_the_indent_it_was_told() {
+        let mut shown = window(0, &["    one two", "three"], at(0, 0));
+        shown.lines[1].continues = true;
+        shown.lines[1].indent = 4;
+        shown.lines[1].start = 8;
+        let found = rows(&shown);
+        assert_eq!(found[1].text, "    three");
+        // A click on the blanks is the row's first character; the text is where it was.
+        assert_eq!(found[1].column_at(0), Some(8));
+        assert_eq!(found[1].column_at(4), Some(8));
+        assert_eq!(found[1].column_at(6), Some(10));
     }
 
     #[test]
@@ -1227,6 +1246,7 @@ mod tests {
             cut: true,
             continues: false,
             folded: 0,
+            indent: 0,
         }];
         window.highlights = vec![Highlight {
             start: at(0, 50),

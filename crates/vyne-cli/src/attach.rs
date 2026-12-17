@@ -559,6 +559,7 @@ mod tests {
                     cut: false,
                     continues: false,
                     folded: 0,
+                    indent: 0,
                 }],
                 cursor: Position::default(),
                 selections: Vec::new(),

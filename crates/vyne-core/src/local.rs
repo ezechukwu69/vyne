@@ -8,14 +8,14 @@ use crate::git::GIT_SETTING;
 use crate::language::LANGUAGE_SERVERS_SETTING;
 use crate::style::Setting;
 use crate::syntax::GRAMMAR_SETTING;
-use crate::wrap::{TAB_WIDTH_SETTING, WRAP_SETTING};
+use crate::wrap::{TAB_WIDTH_SETTING, WRAP_KEEPS_INDENT_SETTING, WRAP_SETTING};
 
 /// The most such rules there may be.
 pub const LOCAL_SETTINGS: usize = 2000;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 32] = [
+pub const LOCAL_NAMES: [&str; 33] = [
     AUTO_PAIRS_SETTING,
     CODE_LENSES_SETTING,
     SELF_INSERT_SETTING,
@@ -48,6 +48,7 @@ pub const LOCAL_NAMES: [&str; 32] = [
     "symbol-highlights",
     TAB_WIDTH_SETTING,
     WRAP_SETTING,
+    WRAP_KEEPS_INDENT_SETTING,
 ];
 
 /// The characters typed in pairs, two by two.

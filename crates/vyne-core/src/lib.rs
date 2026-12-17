@@ -154,5 +154,5 @@ pub use vim::{
 pub use vyne_syntax::Tree;
 pub use wrap::{
     FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES,
-    Widths, breaks, breaks_spanned, columns,
+    Widths, WRAP_KEEPS_INDENT_SETTING, breaks, breaks_indented, breaks_spanned, columns, prefix,
 };

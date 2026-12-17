@@ -182,6 +182,7 @@ impl Editor {
                     data,
                 }],
                 called: None,
+                keep: None,
                 modes: open.modes.clone(),
                 answer: None,
                 data: Vec::new(),
