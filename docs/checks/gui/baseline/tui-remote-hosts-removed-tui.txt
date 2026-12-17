@@ -1,27 +1,27 @@
  *scratch* ×   main.rs ×     │ RO  *remote hosts* (Remote hosts)                                            1:0
 ─────────────────────────────│
- RW  main.rs (Rust, …    1:0 │ Remote hosts                                          TAB   next     RET   press
-     1  //! The vyne editor. │ Hosts
-     2                       │   ○ work              ssh · root@192.0.2.10:2222 · key work_ed25519  remote:work
-     3  use std::collections:│   ○ (remembered)      ssh · deploy@192.0.2.20 · key deploy
-     4  use vyne_core::Editor│   +  New host
-     5                       │
-     6  /// Where it starts. │ New host
-     7  fn main() {          │ Name       [what remote:NAME calls it               ]
-     8      let editor = Edit│ Transport: ‹ ssh ›
-     9      editor.open("PLAN│ Host       [an address, or a name of ~/.ssh/config  ]
-    10      // the server kee│ User       [the one ssh would use                   ]
-    11      run(editor);     │ Port       [22                                      ]
-    12  }                    │ Key file   [optional: ~/.ssh/id_ed25519; asked for …]
-    13                       │ No password or passphrase is kept: ssh-agent or the prompt asks for them.
-    14  fn run(editor: Editor│
-    15      let mut seen: Has│ Save                                                                   C-c C-s
-    16      for line in edito│▸Save and connect                                                       C-c C-c
-    17          *seen.entry(l│ Close                                                                      C-g
-    18      }                │ Removed box
-    19      println!("{} dist│
-    20  }                    │
-    21                       │
+ RW  main.rs (Rust, …    1:0 │ Remote hosts                                             TAB  next    RET  press
+     1  //! The vyne editor. │
+     2                       │ HOSTS · 2
+     3  use std::collections:│   ○ work              ssh · root@192.0.2.10:2222 · key work_ed25519  remote:work
+     4  use vyne_core::Editor│   ○ (remembered)      ssh · deploy@192.0.2.20 · key deploy
+     5                       │   +  New host
+     6  /// Where it starts. │
+     7  fn main() {          │ ╭──────────────────────────────────────────────────────────────────────────────╮
+     8      let editor = Edit│ │NEW HOST                                                                      │
+     9      editor.open("PLAN│ │Name       [what remote:NAME calls it               ]                         │
+    10      // the server kee│ │Transport   ‹ ssh ›                                                           │
+    11      run(editor);     │ │Host       [an address, or a name of ~/.ssh/config  ]                         │
+    12  }                    │ │User       [the one ssh would use                   ]                         │
+    13                       │ │Port       [22                                      ]                         │
+    14  fn run(editor: Editor│ │Key file   [optional: ~/.ssh/id_ed25519; asked for …]                         │
+    15      let mut seen: Has│ │No password or passphrase is kept: ssh-agent or the prompt asks for them.     │
+    16      for line in edito│ ╰──────────────────────────────────────────────────────────────────────────────╯
+    17          *seen.entry(l│
+    18      }                │ ✓  Removed box
+    19      println!("{} dist│ Save                                                                   C-c C-s
+    20  }                    │▸Save and connect                                                       C-c C-c
+    21                       │ Close                                                                      C-g
                              │
                              │
                              │
