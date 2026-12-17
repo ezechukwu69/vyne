@@ -716,10 +716,10 @@ keys = "wait:2500 ctrl-x v h wait-for:version+1+of+7 wait:400 p p wait-for:versi
 [[scenario]]
 name = "start-screen"
 design = "BoardStart.dc.html"
-about = "The start screen when Vyne opens on no file: its icons, the projects opened before and the keyboard moved down two buttons to Start an agent. The design's Open Board is left out, as the Board is off in the default build"
+about = "The start screen when Vyne opens on no file: its icons with the design's Open Board (on by default since M58), the projects opened before and the keyboard moved down three buttons to Start an agent"
 appearances = ["dark", "light"]
 fixture = "nofile"
-keys = "wait:2000 down ctrl-n wait:400"
+keys = "wait:2000 down ctrl-n ctrl-n wait:400"
 
 [[scenario]]
 name = "tabs"

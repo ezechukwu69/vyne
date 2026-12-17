@@ -3689,7 +3689,11 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       and not compiled for Linux (no Linux target here): CI's Linux job builds it.*
 - [x] `vyne board` with no window open opens one window, never two (S) *(2026-12-17: the retry after starting a window could be forwarded to a window process as a request for a new window beside the one it opens itself; it now asks for the board in an open window only, which the server refuses until one shows it. Not tried by hand: tests use a stand-in window.)*
 - [x] Peek follows the size of the window it is shown in, not a fixed 120×40 (S) — _2026-12-17: the peek's screen and the agent's terminal follow the window of the screen that asks (`board.goal_view`, `board.agents`, `board.run_tail` take optional `cols`/`rows`); 120×40 only when none is given. A peek and the agent's terminal open in another window take turns at its size._
-- [ ] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
+- [x] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
+      *Done 2026-12-17: `default = ["gui", "board"]`; vyne-cli's engine, agent_host, remote and
+      board tests pass with it; the start-screen GUI scenario moves one more button, past the
+      Open Board tile (not run here: it opens a real window). CI's clients job now runs the
+      board's CLI tests too*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
