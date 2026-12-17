@@ -389,10 +389,10 @@
 
 (define (%agenda-keys-row)
   (define (cap key label)
-    (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
+    (list (text (ui-keycaps key)) (text label 'face 'ui-muted)))
   (append (cap "t" "state") (cap "s" "schedule") (cap "d" "deadline")
           (cap "TAB" "fold") (cap "f b" "week") (cap "RET" "open")
-          (list (%ui-grow))))
+          (list (ui-fill))))
 
 (define-component "agenda"
   (lambda (state)

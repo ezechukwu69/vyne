@@ -62,7 +62,7 @@
 (define (%monitor-ends)
   (define minutes (quotient (* %monitor-history %monitor-seconds) 60))
   (row (text (string-append (number->string minutes) " min ago") 'face 'ui-muted)
-       (%ui-grow)
+       (ui-fill)
        (text "now" 'face 'ui-muted)))
 
 (define (%monitor-last history)

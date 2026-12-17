@@ -1103,3 +1103,19 @@ about = "TUI: the copies local history kept of a file, newest first, with the se
 fixture = "local-history"
 size = "24x100"
 keys = "wait:2500 C-x v H wait:800 n n wait:400"
+
+[[scenario]]
+name = "ui-gallery"
+about = "The UI toolkit's building blocks: chips of each tone, key caps, a card with a bar, buttons of each variant and a row button"
+fixture = "ui-gallery"
+size = "800x620"
+keys = "wait:2500 ctrl-c 0 wait:800"
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-ui-gallery"
+kind = "tui"
+about = "TUI: the UI toolkit's building blocks, as the window draws them"
+fixture = "ui-gallery"
+size = "36x112"
+keys = "wait:1500 C-c 0 wait:800"

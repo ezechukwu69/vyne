@@ -452,7 +452,7 @@
 (%document! "ui-progress"
             "ui"
             "done . options"
-            "Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are."
+            "Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are, and 'face is the face it is drawn in (ui-progress if not given)."
             "(ui-progress 40 'label \"Indexing\")")
 
 (define (ui-progress done . options)
@@ -513,24 +513,69 @@
 (%document! "ui-button"
             "ui"
             "label . options"
-            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border (its text, in a terminal) takes. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string, a face and, if wanted, an icon, as in text) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content."
+            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names. 'cap is a key written before the label as a key cap, and 'face the face whose colour a button's border and text take. 'variant is primary (filled in the accent, the face ui-button-primary), danger (filled in the error colour, ui-button-danger) or ghost (no border or fill, ui-button-ghost); a 'face given wins. With 'flat #t it is a row of a list instead, without a border: 'spans (a list of spans, each a string, a face and, if wanted, an icon, as in text) is written from the left, 'right (spans too, such as key caps or a state) against the right edge, and the whole width is highlighted while it has the keyboard; a flat button in a row takes the width the others leave, unless 'fit #t keeps it to its content."
             "(ui-button \"Refresh\" 'on-activate \"refresh-procs\")")
 
 (define (ui-button label . options)
   (%ui-node "button" (append (list (list "label" label)) (%ui-options options)) (list)))
 
-;; A flat row of a list: the label (read out), the spans at its left and at its right.
-(define (%ui-flat label left right . options)
+(%document! "ui-row-button"
+            "ui"
+            "label left right . options"
+            "Make a row of a list that takes the keyboard, as ui-button with 'flat #t does: label is what is read out, left the spans written from the left edge and right the spans against the right edge (ui-keycaps makes key caps for them), each a list of a string, a face and, if wanted, an icon. The other options are those of ui-button."
+            "(ui-row-button \"Open\" (list (list \"Open\" \"ui-text\")) (ui-keycaps \"RET\") 'key \"open\")")
+
+(define (ui-row-button label left right . options)
   (apply ui-button label 'flat #t 'spans left 'right right options))
 
-;; Nothing, which takes the width the others of a row leave, to put what follows it at the end.
-(define (%ui-grow) (framed (list 'border 'none)))
+(define %ui-flat ui-row-button)
 
-;; A key cap for each key of a space-separated chord such as "C-x C-f", as spans.
-(define (%ui-keycaps keys)
+(%document! "ui-fill"
+            "ui"
+            ""
+            "Make nothing that takes the width the others of its row leave, to put what follows it at the end of the row."
+            "(row (text \"name\") (ui-fill) (text \"cpu\"))")
+
+(define (ui-fill) (framed (list 'border 'none)))
+
+(define (%ui-grow) (ui-fill))
+
+(%document! "ui-keycaps"
+            "ui"
+            "keys"
+            "Make spans, for text or the sides of ui-row-button: a key cap for each key of a space-separated chord such as \"C-x C-f\", each in the face vc-keycap. Show the keys that an element takes beside it, as the design does."
+            "(text (ui-keycaps \"C-x C-f\"))")
+
+(define (ui-keycaps keys)
   (apply append
          (map (lambda (key) (list (list (string-append " " key " ") "vc-keycap") (list " " "ui-text")))
               (split-many keys " "))))
+
+(define (%ui-keycaps keys) (ui-keycaps keys))
+
+(%document! "ui-chip"
+            "ui"
+            "label . options"
+            "Make a chip: a short word in a colour behind it, such as a state. 'tone is success, warning, info, error or muted (the default) and picks the face chip-success and so on; 'face names a face instead. The label is drawn with a space at each end, and in the colour as well as the word, so that it does not rest on colour alone."
+            "(ui-chip \"running\" 'tone 'info)")
+
+(define (ui-chip label . options)
+  (define given (%ui-options options))
+  (define (option name otherwise)
+    (let ([found (filter (lambda (pair) (equal? (car pair) name)) given)])
+      (if (null? found) otherwise (car (cdr (car found))))))
+  (define tone (option "tone" "muted"))
+  (text (list (list (string-append " " label " ")
+                    (option "face" (string-append "chip-" (%name tone)))))))
+
+(%document! "ui-card"
+            "ui"
+            "options . elements"
+            "Make a card: a rounded border with padding round the elements inside it, put one under another, on the card colour (the face ui-card). The first argument is a list of options, those of framed ('title, 'face, 'grow, 'width), which may be empty."
+            "(ui-card (list 'title \"Load\") (text \"fine\"))")
+
+(define (ui-card options . elements)
+  (apply framed (append (list (append (list 'border 'rounded 'padding 1) options)) elements)))
 
 (%document! "ui-link"
             "ui"

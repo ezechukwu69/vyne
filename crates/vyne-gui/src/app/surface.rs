@@ -180,8 +180,8 @@ fn piece(
             if border == Border::None {
                 return div().children(ground).into_any_element();
             }
-            let colour = rgb(palette.foreground(if face.is_empty() { "border" } else { &face }));
-            let card = palette.background("surface");
+            let colour = rgb(palette.foreground(if face.is_empty() { "ui-border" } else { &face }));
+            let card = palette.background("ui-card");
             // The line runs along the middle of the top and bottom rows, so that the
             // title sits on it.
             let frame = spot()
@@ -204,7 +204,7 @@ fn piece(
                         palette.base()
                     }))
                     // A title is read, so it is in muted text, not the faint border.
-                    .text_color(rgb(palette.foreground("ui-muted")))
+                    .text_color(rgb(palette.foreground("ui-title")))
                     .child(SharedString::from(title))
             });
             div()
@@ -214,7 +214,7 @@ fn piece(
                 .into_any_element()
         }
         Paint::Rule { across } => {
-            let colour = rgb(palette.foreground("border"));
+            let colour = rgb(palette.foreground("ui-border"));
             if across {
                 spot()
                     .top(y + line / 2.)
@@ -331,9 +331,10 @@ fn piece(
         } => {
             let focused = shown.focus == Some(element);
             let metrics = drawing.palette.metrics();
-            let accent = rgb(palette.foreground("accent"));
-            let border = rgb(palette.foreground("border"));
-            let raised = rgb(palette.either_background("raised", "surface"));
+            let accent = rgb(palette.foreground("ui-accent"));
+            let focus = rgb(palette.foreground("ui-focus"));
+            let border = rgb(palette.foreground("ui-border"));
+            let raised = rgb(palette.either_background("ui-raised", "surface"));
             let base = spot()
                 .w(w)
                 .h(if flat { h + pad } else { h })
@@ -367,38 +368,56 @@ fn piece(
                     )
                     .into_any_element(),
                 // A chip as wide as the cells the terminal's `[ label ]` takes.
-                "button" => base
-                    .justify_center()
-                    .rounded(px(metrics.spacing))
-                    .border(px(metrics.border))
-                    // A button told a face keeps its colour; the keyboard shows by the fill.
-                    .border_color(if !face.is_empty() {
-                        rgb(palette.foreground(&face))
-                    } else if focused {
-                        accent
-                    } else {
-                        border
-                    })
-                    .bg(if focused {
-                        rgb(palette.either_background("ui-selected", "selection"))
-                    } else {
-                        raised
-                    })
-                    .text_color(rgb(palette.look(Some("ui-button")).foreground))
-                    .when(focused, |chip| chip.font_weight(FontWeight::MEDIUM))
-                    .gap(px(2. * metrics.spacing))
-                    .when(!cap.is_empty(), |chip| {
-                        chip.child(words(
-                            drawing,
-                            Span {
-                                text: cap,
-                                face: "vc-keycap".to_owned(),
-                                icon: None,
-                            },
-                        ))
-                    })
-                    .child(SharedString::from(label))
-                    .into_any_element(),
+                "button" => {
+                    // A primary or danger button is filled with its colour, a ghost one has
+                    // no border or fill; any other told a face keeps its colour in the
+                    // border and the text, and the keyboard shows by the fill.
+                    let solid = matches!(face.as_str(), "ui-button-primary" | "ui-button-danger");
+                    let ghost = face == "ui-button-ghost";
+                    let tint = rgb(palette.foreground(&face));
+                    base.justify_center()
+                        .rounded(px(metrics.spacing))
+                        .border(px(metrics.border))
+                        .border_color(if ghost {
+                            gpui::rgba(0)
+                        } else if !face.is_empty() {
+                            tint
+                        } else if focused {
+                            focus
+                        } else {
+                            border
+                        })
+                        .bg(if focused {
+                            rgb(palette.either_background("ui-selected", "selection"))
+                        } else if solid {
+                            tint
+                        } else if ghost {
+                            gpui::rgba(0)
+                        } else {
+                            raised
+                        })
+                        .text_color(if solid && !focused {
+                            rgb(palette.base())
+                        } else if face.is_empty() {
+                            rgb(palette.look(Some("ui-button")).foreground)
+                        } else {
+                            tint
+                        })
+                        .when(focused, |chip| chip.font_weight(FontWeight::MEDIUM))
+                        .gap(px(2. * metrics.spacing))
+                        .when(!cap.is_empty(), |chip| {
+                            chip.child(words(
+                                drawing,
+                                Span {
+                                    text: cap,
+                                    face: "vc-keycap".to_owned(),
+                                    icon: None,
+                                },
+                            ))
+                        })
+                        .child(SharedString::from(label))
+                        .into_any_element()
+                }
                 "link" => base
                     .text_color(rgb(palette.foreground("link")))
                     .when(focused, |link| link.underline())
@@ -415,7 +434,13 @@ fn piece(
                         .justify_center()
                         .rounded(px(metrics.spacing / 2.))
                         .border(px(metrics.border))
-                        .border_color(if focused || on { accent } else { border })
+                        .border_color(if focused {
+                            focus
+                        } else if on {
+                            accent
+                        } else {
+                            border
+                        })
                         .when(on, |check| {
                             check
                                 .bg(accent)
@@ -438,7 +463,7 @@ fn piece(
                         .overflow_hidden()
                         .rounded(px(metrics.spacing))
                         .border(px(metrics.border))
-                        .border_color(if focused { accent } else { border })
+                        .border_color(if focused { focus } else { border })
                         .bg(raised)
                         .text_color(rgb(palette.foreground(
                             if value.is_empty() && !hint.is_empty() {
@@ -551,7 +576,7 @@ fn piece(
                         table && surface::across(row.cells.len(), &widths) && !cell.text.is_empty(),
                         |row| {
                             row.border_b_1()
-                                .border_color(rgb(drawing.palette.foreground("border")))
+                                .border_color(rgb(drawing.palette.foreground("ui-border")))
                         },
                     )
                     .children(runs.into_iter().flatten().map(|(text, face)| {
@@ -573,7 +598,7 @@ fn piece(
                                 let edge = if face.starts_with("chip-") {
                                     look.foreground
                                 } else {
-                                    drawing.palette.foreground("border")
+                                    drawing.palette.foreground("ui-border")
                                 };
                                 cell.bg(rgb(back))
                                     .rounded(px(4.))
@@ -679,7 +704,7 @@ fn stood_out(
             div()
                 .flex_none()
                 .text_color(rgb(if stands {
-                    drawing.palette.foreground("accent")
+                    drawing.palette.foreground("ui-accent")
                 } else {
                     colour
                 }))

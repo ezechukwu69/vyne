@@ -83,7 +83,7 @@
 (define-component "undo-history"
   (lambda (state)
     (define (cap key label)
-      (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
+      (list (text (ui-keycaps key)) (text label 'face 'ui-muted)))
     (framed
      (list 'border 'none 'full #t)
      ;; A cell in from the edge, as the other panels are.

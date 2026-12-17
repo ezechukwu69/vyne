@@ -5,23 +5,24 @@
  Agent sessions   1 idle                  │ Plan  1 done · 1 in progress · 1 to go
                                           │ Plan progress ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
  ╭──────────────────────────────────────╮ │ ✓ Read it
- │State   Agent   Kind    Project  Files│ │ ◐ Change it
- │ ○ id…  fake    ACP v1  vyne     0    │ │ ○ Test it
+ │State     Agent    K  P  F  R  W     A│ │ ◐ Change it
+ │ ○ idle   fake     A  v  0  1         │ │ ○ Test it
  ╰──────────────────────────────────────╯ │ ╭─────────────────────────────────────────────────────────────────╮
                                           │ │NOW                                                              │
- ╭──────────────────────────────────────╮ │ │planned                                                          │
- │SELECTED · fake, vyne                 │ │ │Nothing here needs your approval.                                │
- │○ idle.                               │ │ ╰─────────────────────────────────────────────────────────────────╯
- │ RET  jump   d  diff   k  stop        │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
+ ╭──────────────────────────────────────╮ │ │planned Nothing here needs your approval.                        │
+ │SELECTED · fake, vyne                 │ │ ╰─────────────────────────────────────────────────────────────────╯
+ │○ idle.                               │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
+ │ RET  open its panel                  │ │
  ╰──────────────────────────────────────╯ │ [ C-c a e  Edit plan ]
-                                          │ Stop interrupts this turn. Edits already accepted stay; proposed
- ╭──────────────────────────────────────╮ │ ones are dropped.
- │Mode line shows it from any buffer:   n…│
+                                          │
+ ╭──────────────────────────────────────╮ │ Stop interrupts this turn. Edits already accepted stay; proposed on
+ │Mode line shows it from any buffer:   n…│ es are dropped.
  ╰──────────────────────────────────────╯ │
-                                          │ YOU
- [ Jump (RET) ] [ Diff (d) ]              │ plan
- [ Retry (r) ] [ Start another (s) ]      │
- [ Stop (k) ] [ Close (x) ]               │ FAKE
+                                          │
+ [ Open (RET) ] [ Start another (s) ] [ S…│ YOU
+                                          │ plan
+                                          │
+                                          │ FAKE
                                           │ planned
                                           │
                                           │ ╭─────────────────────────────────────────────────────────────────╮
@@ -29,7 +30,6 @@
                                           │ │Mode: ‹ Ask ›                                                    │
                                           │ │ @  mention    RET  send    S-RET  newline    TAB  fold          │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
-                                          │
                                           │
                                           │
                                           │

@@ -366,8 +366,8 @@
                'on-activate "notes-backlink-open"
                'focus #t)
      (row (list 'gap 1)
-          (text (%ui-keycaps "RET")) (text "open" 'face 'ui-muted)
-          (text (%ui-keycaps "q")) (text "close" 'face 'ui-muted))))
+          (text (ui-keycaps "RET")) (text "open" 'face 'ui-muted)
+          (text (ui-keycaps "q")) (text "close" 'face 'ui-muted))))
   #f
   (hash 'title "" 'count 0))
 
