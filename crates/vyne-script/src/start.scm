@@ -159,7 +159,7 @@
 (define (%board-off cx) (message! cx "The Board is off in this build"))
 
 (define-command "board-open" "start"
-  "Open the Vyne Board window, the same as running vyne board."
+  "Ask for the Vyne Board, the same as running vyne board: its window has been removed, so for now this says so."
   "M-x b o a r d - o p e n RET"
   (lambda (cx) (if %board? (board-open! cx "") (%board-off cx))))
 
@@ -179,35 +179,32 @@
  (list 1 2 3 4 5 6 7 8 9))
 
 (define-command "board-dock-board" "start"
-  "Dock the Board's lanes below the text of the window, or take them away again."
+  "Removed with the old Board: says that the board comes back as buffers in the editor."
   "M-x b o a r d - d o c k - b o a r d RET"
   (lambda (cx) (if %board? (board-dock! cx "board") (%board-off cx))))
 
 (define-command "board-dock-needs-you" "start"
-  "Dock the cards that need you, with the answer box, below the text of the window, or take them away again."
+  "Removed with the old Board: says that the board comes back as buffers in the editor."
   "M-x b o a r d - d o c k - n e e d s - y o u RET"
   (lambda (cx) (if %board? (board-dock! cx "needs-you") (%board-off cx))))
 
 (define-command "board-dock-knowledge" "start"
-  "Dock what the agents have learned, searchable, below the text of the window, or take it away again."
+  "Removed with the old Board: says that the board comes back as buffers in the editor."
   "M-x b o a r d - d o c k - k n o w l e d g e RET"
   (lambda (cx) (if %board? (board-dock! cx "knowledge") (%board-off cx))))
 
 (define-command "board-dock-deliverables" "start"
-  "Dock the deliverables and their cards, with the host each runs on, below the text of the window, or take them away again."
+  "Removed with the old Board: says that the board comes back as buffers in the editor."
   "M-x b o a r d - d o c k - d e l i v e r a b l e s RET"
   (lambda (cx) (if %board? (board-dock! cx "deliverables") (%board-off cx))))
 
 (define-command "board-dock-settings" "start"
-  "Dock the Board's settings (where agents run, API keys, the web port) below the text of the window, or take them away again."
+  "Removed with the old Board: says that the board comes back as buffers in the editor."
   "M-x b o a r d - d o c k - s e t t i n g s RET"
   (lambda (cx) (if %board? (board-dock! cx "settings") (%board-off cx))))
 
-(bind-key "C-c b b" "board-dock-board")
-(bind-key "C-c b n" "board-dock-needs-you")
-(bind-key "C-c b k" "board-dock-knowledge")
-(bind-key "C-c b d" "board-dock-deliverables")
-(bind-key "C-c b s" "board-dock-settings")
+;; The old Board's docked panels are gone (2026-12-17), so their keys are unbound: the new
+;; board's buffers take `C-c b` (M56).
 (bind-key "C-c v" "board-open")
 (bind-key "C-c s" "start-screen")
 (bind-key-in "start-mode" "b" "+boards")

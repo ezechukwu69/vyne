@@ -26,7 +26,7 @@ All of these agents share one **knowledge store** per project. It records what's
 | Invocation | What it does |
 |---|---|
 | `vyne` | Opens the Vyne main window (and starts the engine if it isn't running). |
-| `vyne board [--project <id>]` | Opens the **Board window** only. This is what the "Vyne Board" launcher entry runs. |
+| `vyne board [--project <id>]` | Opened the **Board window**, which was removed on 2026-12-17; the board comes back as buffers in the editor (M56, see `graph-plan.md`). This is what the "Vyne Board" launcher entry runs. |
 | `vyne mcp [--project <id>]` | Stdio MCP relay. This command goes into every agent's MCP config. It connects to the running engine, or starts one headless if none is running. |
 | `vyne hook <event>` | Hook entry point for agents with lifecycle hooks. It reads the event JSON from stdin, forwards it to the engine, and prints the response. |
 | `vyne engine --background` | Runs the engine headless, with a tray/menu-bar icon. Normally started automatically; users rarely run this themselves. |
@@ -201,7 +201,7 @@ crates/
   board-exec/      # Local/SSH executor, remote binary upload, tunnels
   board-git/       # Worktrees, diffs, commit watching
   board-import/    # Scanners, ImportCandidate, fingerprints, heuristic grouping, re-scan diffing
-  board-ui/        # GPUI views: Board window + panels embeddable in Vyne main window
+  board-ui/        # (removed 2026-12-17) GPUI views: Board window + panels; the new board is buffers in the editor
 ```
 
 - `board-*` crates must not depend on Vyne's editor/terminal crates. Vyne depends on them, not the other way round. Integration points are traits that Vyne implements: `VyneAcpAgent`, `TerminalLauncher`, `ProjectRegistry`.

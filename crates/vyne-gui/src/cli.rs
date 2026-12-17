@@ -40,42 +40,6 @@ fn hand_off(socket: &std::path::Path, options: &Options) -> bool {
     vyne_server::request_window(socket, path, options.session, WindowKind::Editor)
 }
 
-/// `vyne board`: asks the running window process for a Board window, or else becomes the
-/// window process with one.
-pub fn board(
-    socket: Option<PathBuf>,
-    project: Option<String>,
-    card: Option<String>,
-) -> Result<(), String> {
-    self::socket(socket).and_then(|path| {
-        let kind = WindowKind::Board {
-            project: project.clone(),
-            card: card.clone(),
-        };
-        if vyne_server::request_window(&path, None, None, kind) {
-            return Ok(());
-        }
-        board_window(&path, project, card)
-    })
-}
-
-#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "board"))]
-fn board_window(
-    socket: &std::path::Path,
-    project: Option<String>,
-    card: Option<String>,
-) -> Result<(), String> {
-    crate::app::run_board(socket, project, card)
-}
-
-#[cfg(not(all(any(target_os = "macos", target_os = "linux"), feature = "board")))]
-fn board_window(_: &std::path::Path, _: Option<String>, _: Option<String>) -> Result<(), String> {
-    Err(
-        "no Board window can be opened here: it needs macOS or Linux and the `board` feature"
-            .to_owned(),
-    )
-}
-
 /// Runs `vyne` for the arguments after the program's name, which are not a subcommand
 /// of the command-line program's.
 pub fn cli(args: &[String]) -> ExitCode {

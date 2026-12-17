@@ -24,7 +24,7 @@ built the skeleton of it: see [how it is wired](board/wiring.md).
 | Single-instance lock | `vyne_server::socket::claim`: a `flock` on `server.sock.lock` beside the socket, in a `0700` directory under `XDG_RUNTIME_DIR` or the temporary directory. A crash releases it, and a stale socket is removed | Reused, as built in M33. Do not move it to `~/Library/Application Support`, because socket paths of about 100 bytes are refused (M1 known limits) |
 | Engine hosted in-process by the first `vyne` | The server process, started by the first client that needs one | `board-sync` runs inside the server process. `vyne engine --background` is the server, plus the tray, kept alive |
 | IPC between `vyne` processes | `vyne-protocol` over the Unix socket | `board-ipc` has its own handshake and messages, on a second socket in the same private directory under the same lock, so that board crates need no Vyne types |
-| Later launches hand off | Clients `connect`, else start a server | `vyne board` asks the engine to open a Board window in a running GUI process, else starts one, and exits |
+| Later launches hand off | Clients `connect`, else start a server | `vyne board` says the Board window has been removed (2026-12-17); M56 has it open the board's buffers in the running editor |
 | Engine stays up after the last window | `quit_when_alone: true`: the server quits when its last client leaves | It stays while agent sessions are connected or "Keep syncing in background" is on, which it is by default; the tray's Quit stops it (decided 2026-12-02) |
 
 Built in M33: the engine so far is `board-ipc`'s listener, hosted by `vyne server`

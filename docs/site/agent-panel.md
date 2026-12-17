@@ -77,8 +77,7 @@ saving over it is still refused.
 
 `C-c a t` starts a coding agent in a Vyne terminal, in this project, with the Board's MCP
 server set up. `C-c a o` shows the terminal of an agent (the Board's Agents screen asks for
-one with `t`). `C-c b b`, `C-c b n`, `C-c b k`, `C-c b d` and `C-c b s` dock the Board, Needs You, Knowledge,
-Deliverables and Settings panels below the text of the window; press them again to take the panel away.
+one with `t`). The Board's docked panels were removed with its window.
 
 ## Agents on another machine
 

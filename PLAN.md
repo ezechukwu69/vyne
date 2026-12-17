@@ -3457,7 +3457,15 @@ owner has seen them.
 
 - [ ] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
       Plan, Build and Test lanes, `Stage`, and card positions. The import review screen goes with
-      them
+      them. *Partly done 2026-12-17, early, at the owner's word: `board-ui` (the window, its docked
+      panels, the import review screen and Needs You notifications), `vyne-gui`'s `board`
+      feature and `WindowKind::BoardDock` are gone. `vyne board`, `C-c v`, `board-open!`, the
+      start screen's Board controls and `vyne://board` links say the window was removed;
+      `board-dock!` and the `board-dock-*` commands keep their names (version 1 of the Scheme
+      interface promises them) and say the same, and their `C-c b` keys are unbound for M56.
+      Left: `WindowKind::Board` (M56 points it at the buffers), `Stage` and card positions (the
+      engine and store still use them), and the decisions asked of the owner on the tray, the
+      launcher entries, `board-import` and the old screens' engine commands*
 - [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
       surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
       [the design](docs/design/board.md) and a site page for the Board

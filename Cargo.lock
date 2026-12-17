@@ -871,22 +871,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-ui"
-version = "0.1.0"
-dependencies = [
- "board-core",
- "board-integrations",
- "board-ipc",
- "board-orchestrator",
- "board-store",
- "board-sync",
- "gpui",
- "mac-notification-sys",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7913,9 +7897,6 @@ dependencies = [
 name = "vyne-gui"
 version = "0.1.0"
 dependencies = [
- "board-core",
- "board-ipc",
- "board-ui",
  "futures",
  "gpui",
  "gpui_platform",
@@ -7923,7 +7904,6 @@ dependencies = [
  "vyne-client",
  "vyne-core",
  "vyne-protocol",
- "vyne-script",
  "vyne-server",
  "wry",
 ]

@@ -2,14 +2,15 @@
 
 **Switched off for review.** `vyne-cli`'s default features are `["gui"]`; the `board`
 feature (`cargo build -p vyne-cli --features board`) brings back the engine
-(`vyne-server/board`, which also turns on `vyne-script/board`), the Board window
-(`vyne-gui/board`) and `vyne hook`, `vyne integrations`, `vyne engine`, `vyne mcp`. Without it
+(`vyne-server/board`, which also turns on `vyne-script/board`) and `vyne hook`, `vyne integrations`, `vyne engine`, `vyne mcp`. Without it
 Scheme's `board-available?` is false, so `start.scm` leaves out the Board tile, the project
 rows' board control and every `board-*` command and key (`C-c v`, `C-c b ...`, `b 1-9`), and the
 Board commands of the CLI say the Board is off. To turn it back on, put `"board"` in
 `default` in `crates/vyne-cli/Cargo.toml`; the installers add the launcher entries with
 `VYNE_BOARD=1`, and the `skip` keys of the Board scenarios in `scripts/gui-check/scenarios.toml`
 come out. The Board's crates are still built and tested in CI on their own.
+
+**Removed 2026-12-17.** The old Board window, its docked panels and the `board-ui` crate are gone: the board comes back as buffers in the editor's own window (M56). `vyne board`, `C-c v`, `board-open!`, the start screen's Board controls and `vyne://board` links now say so.
 
 The skeleton of [the spec](CLAUDE.md), and where it differs from it. The mapping onto
 Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piece-runs).
@@ -30,12 +31,9 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-orchestrator` | The orchestrator: backends (`VyneAcp`, `DirectApi` with the OS keychain, M48), prompts, the capability catalogue and outcome stats (M42) | `board-core`, `keyring`, the system's `curl` |
 | `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45; run by `board-sync`'s `CommitWatch`, M48) | `board-core`, the system's `git` |
-| `board-ui` | The Board window, the state machine behind its keys, and Needs You notifications (M33, M39) | `board-core`, `board-ipc`, `board-integrations`, GPUI, `mac-notification-sys` |
 
-None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
-`git` line as `vyne-gui`, so the workspace's `Cargo.lock` has one GPUI; macOS and Linux, as
-the window is. Needs You notifications are shown on macOS only. The `board` cargo feature of `vyne-cli` (off by default while the Board is reviewed) turns on
-`vyne-server/board` (the engine) and `vyne-gui/board` (the window, with `board-ui`).
+None of them depends on a crate of Vyne's editor. The `board` cargo feature of `vyne-cli` (off by default while the Board is reviewed) turns on
+`vyne-server/board` (the engine).
 `--no-default-features` links none of it.
 
 ## One lock, two sockets
@@ -336,6 +334,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   trust prompt for workspace servers (Amp, Claude Code's `.mcp.json`) is not handled.
 
 ## Board UI (M39)
+
+*Removed 2026-12-17 with `board-ui`: what follows, to the next `##`, is how the old window worked.*
 
 `board-ui` is three layers, and only the last needs a window (macOS):
 

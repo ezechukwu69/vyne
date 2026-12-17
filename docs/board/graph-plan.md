@@ -46,7 +46,7 @@ dependencies, attachments, claims and progress reports.
 | `board-mcp`, `board-ipc`, `board-integrations`, `board-tray` | Transport, adapters, menu-bar icon | **Keep** unchanged. The tray counts running agents |
 | `vyne-acp` | Vyne's ACP agent, and the `VyneAcpAgent` for the orchestrator | **Keep**. It backs the fallback |
 | `vyne-server` `terminals.rs` | Owns each terminal's PTY, and kills its process group on drop | **Extend**: a terminal can show an agent host instead of owning a PTY |
-| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Delete** once the Scheme screens replace it (M56, M57) |
+| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Deleted** on 2026-12-17, ahead of M57 at the owner's word: the board is unavailable until the Scheme screens (M56) |
 | `board-import` | Scanners that turn TODOs and plans into cards | **Keep** the crate. Its review screen goes with `board-ui`, and imports become draft tasks. Rebuilding that screen is left out |
 | Plan, Build and Test lanes, `Stage`, card `position` | The kanban's layout | **Delete** |
 

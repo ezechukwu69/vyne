@@ -40,6 +40,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne --version | --help";
 
 /// What a Board command says in a build without the Board.
+#[cfg(not(feature = "board"))]
 const BOARD_OFF: &str =
     "the Board is off in this build while it is under review: build with `--features board`";
 
@@ -59,7 +60,7 @@ health  List each language with its grammar, language servers and debuggers, and
 server  Run the editor's server in this terminal until it is stopped. It stays when the
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is off for now.
-board   Open a Board window: in the running window process, or in this one if none runs.
+board   The board, which is being rebuilt as buffers in the editor (M56): for now it says so.
 launchers
         Register or repair the Vyne Board launcher entries: the link in /Applications on
         macOS, the .desktop files in ~/.local/share/applications on Linux. Done once, on the
@@ -387,34 +388,11 @@ fn is_subcommand(first: Option<&str>) -> bool {
         )
 }
 
-/// `vyne board`: hands off to the window process that runs, or becomes it.
-#[cfg(feature = "gui")]
-fn board(
-    socket: Option<PathBuf>,
-    project: Option<String>,
-    card: Option<String>,
-) -> Result<(), Failure> {
-    if !cfg!(feature = "board") {
-        return Err(BOARD_OFF.to_owned().into());
-    }
-    Ok(vyne_gui::cli::board(socket, project, card)?)
-}
-
-/// Without the window, the board's window can only be asked for.
-#[cfg(not(feature = "gui"))]
-fn board(
-    socket: Option<PathBuf>,
-    project: Option<String>,
-    card: Option<String>,
-) -> Result<(), Failure> {
-    let socket = std::path::absolute(socket.unwrap_or_else(default_socket))
-        .map_err(|error| format!("bad socket path: {error}"))?;
-    let kind = vyne_protocol::WindowKind::Board { project, card };
-    if vyne_server::request_window(&socket, None, None, kind) {
-        return Ok(());
-    }
+/// `vyne board` and `vyne://board` links. The Board window is gone (2026-12-17); M56 has them
+/// open the board's buffers in the running editor.
+fn board(_: Option<PathBuf>, _: Option<String>, _: Option<String>) -> Result<(), Failure> {
     Err(
-        "no window process is running, and this build has no window: built without `gui`"
+        "the Board window has been removed: the board comes back as buffers in the editor (M56)"
             .to_owned()
             .into(),
     )
