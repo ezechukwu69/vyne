@@ -1056,3 +1056,21 @@ about = "TUI: C-x p p, the project chosen and dired run in it: the project's own
 fixture = "project-known"
 size = "36x112"
 keys = "wait:1500 C-x p p wait:600 RET wait:600 type(dired) RET wait:1200"
+
+[[scenario]]
+name = "http-client"
+design = "Debug.dc.html"
+about = "An .http file and the response panel beside it: status, time and size as chips, the headers open with the cookie masked, a JSON body laid out (the time varies, so the chips are masked in the comparison)"
+fixture = "http-client"
+keys = "wait:2500 ctrl-c ctrl-e type(dev) enter wait:600 alt-n ctrl-c ctrl-c wait:2500 ctrl-c ctrl-r wait:600 tab wait:800"
+mask = [[590, 88, 170, 24]]
+appearances = ["dark", "light"]
+
+[[scenario]]
+name = "tui-http-client"
+kind = "tui"
+about = "TUI: the same file and response panel, headers open"
+fixture = "http-client"
+size = "36x140"
+keys = "wait:2500 C-c C-e type(dev) RET wait:600 M-n C-c C-c wait:2500 C-c C-r wait:600 TAB wait:800"
+ignore_rows = [[3, 3]]

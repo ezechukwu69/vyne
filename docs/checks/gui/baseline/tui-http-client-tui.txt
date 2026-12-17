@@ -1,0 +1,36 @@
+ *scratch* ×   api.http ×                                 │ RO  *http-response* (HTTP response)                                         1:0
+──────────────────────────────────────────────────────────│
+ RW  api.http (HTTP, #main)                           5:0 │  200  2 ms  159 B
+     1  @page = 1                                         │ GET {{host}}/users?page={{page}}   # users
+     2                                                    │
+     3  ### list users                                    │
+     4  # @name users                                     │   ▾ Headers (5)
+     5  GET {{host}}/users?page={{page}}                  │     content-type: application/json; charset=utf-8
+     6  Accept: application/json                          │     content-length: 159
+     7  Authorization: Bearer {{token}}                   │     x-request-id: req-1
+     8                                                    │     set-cookie: ••••
+     9  ###                                               │     connection: close
+    10  POST {{host}}/users                               │   Body
+    11  Content-Type: application/json                    │     {
+    12                                                    │       "page": 1,
+    13  {"name": "Ada"}                                   │       "total": 2,
+    14                                                    │       "users": [
+                                                          │         {
+                                                          │           "id": 7,
+                                                          │           "name": "Ada Lovelace",
+                                                          │           "roles": [
+                                                          │             "admin",
+                                                          │             "author"
+                                                          │           ],
+                                                          │           "active": true
+                                                          │         },
+                                                          │         {
+                                                          │           "id": 9,
+                                                          │           "name": "Grace Hopper",
+                                                          │           "roles": [],
+                                                          │           "active": false
+                                                          │         }
+                                                          │
+                                                          │─────────────────────────────────────────────────────────────────────────────────
+                                                          │   TAB   fold  w   save  r   resend  c   curl  v   reveal  q   leave
+

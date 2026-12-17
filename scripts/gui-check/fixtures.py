@@ -573,6 +573,18 @@ def forge(token=True, branch="feature", mode=""):
     return make
 
 
+def http_client(base):
+    """A file of requests, an environment beside it that holds the server's address and a token, and
+    a web server of this machine that answers canned JSON."""
+    import sys
+    d = repo(base)
+    p = subprocess.Popen([sys.executable, str(FAKES / "fake_http.py")], stdout=subprocess.PIPE, text=True)
+    port = p.stdout.readline().strip()
+    write(d / "api.http", "@page = 1\n\n### list users\n# @name users\nGET {{host}}/users?page={{page}}\nAccept: application/json\nAuthorization: Bearer {{token}}\n\n###\nPOST {{host}}/users\nContent-Type: application/json\n\n{\"name\": \"Ada\"}\n")
+    write(d / "http-client.env.json", json.dumps({"$shared": {"host": f"http://127.0.0.1:{port}"}, "dev": {"token": "dev-token-8f3a1c"}}))
+    return {"file": d / "api.http", "cwd": d, "procs": [p]}
+
+
 def forge_agent(base):
     """The forge, and the fake ACP agent that drafts a review of it."""
     fx = forge()(base)
@@ -663,7 +675,7 @@ def names(base):
 
 
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
-            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
+            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
