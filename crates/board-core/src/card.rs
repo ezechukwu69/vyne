@@ -652,18 +652,18 @@ mod tests {
     fn a_node_action_moves_the_old_status_and_lost_runs_count() {
         use crate::node::{Actor, NodeAction, NodeStatus as N};
         let mut card = assigned();
-        for attempt in 0..=crate::node::LOST_LIMIT {
+        for attempt in 0..crate::node::LOST_LIMIT {
             card.claim(ME, "claude", vec![], 2, LEASE).unwrap();
             assert_eq!(card.attempt, attempt);
             card.node_go(NodeAction::Lost, Actor::Engine, true, 3)
                 .unwrap();
             assert_eq!(card.claim, None);
-            if attempt < crate::node::LOST_LIMIT {
+            if attempt + 1 < crate::node::LOST_LIMIT {
                 assert_eq!((card.node, card.status), (N::Open, Status::Assigned));
             }
         }
         assert_eq!((card.node, card.status), (N::Blocked, Status::NeedsYou));
-        assert_eq!(card.attempt, crate::node::LOST_LIMIT + 1);
+        assert_eq!(card.attempt, crate::node::LOST_LIMIT);
     }
 
     #[test]

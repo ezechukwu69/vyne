@@ -1646,6 +1646,15 @@ impl Context<'_> {
                             .filter(|row| row.state.is_live())
                             .ok_or_else(|| Error::refused(format!("there is no live run {run}")))?;
                         tx.bind_run(run, session.id.0)?;
+                        // Its session holds the node; the live host keeps the claim from
+                        // lapsing (`expire_leases`), so no heartbeat is needed.
+                        if let Some(mut card) = tx.read().card(row.node)? {
+                            card.claim = Some(board_core::Claim {
+                                session: session.id,
+                                until_ms: self.now + self.timing.lease_ms,
+                            });
+                            tx.save_card(&card)?;
+                        }
                         tx.log(
                             self.now,
                             "run.bound",

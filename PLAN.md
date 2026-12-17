@@ -3335,9 +3335,10 @@ engine that comes back, in the window or headless, reattaches to it.
       state and report. Nothing pauses a run yet, so *paused* waits for M53*
 - [x] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run, node and role. A live host
       holds the claim without heartbeats. *Done 2026-12-17. `vyne mcp` passes the variable, and
-      the relay drops any `run` the agent names itself. A relay that reconnects binds its new
-      session. With M51's follow-ups: starting a run starts its node; the reconciler moves the
-      node when its run ends (lost: ready again, blocked once 3 attempts are behind it; an exit
+      the relay drops any `run` the agent names itself. The bound session holds the node's
+      claim, which the live host keeps from lapsing. A relay that reconnects binds its new
+      session and takes the claim. With M51's follow-ups: starting a run starts its node; the reconciler moves the
+      node when its run ends (lost: ready again, and blocked by its 3rd lost run; an exit
       as `node::on_exit` says, with "ended without reporting" and the log's last lines)*
 
 **Done when:** a goal with context, a graph of nodes and messages can be built through the

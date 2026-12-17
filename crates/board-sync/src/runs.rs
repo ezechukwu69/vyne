@@ -490,6 +490,10 @@ mod tests {
         // Reconciling again changes nothing.
         engine.reconcile().unwrap();
         assert_eq!(node_of(&engine, lost), (NodeStatus::Open, 1));
+        for name in ["lost", "silent", "broken", "reported"] {
+            let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 
     #[test]
@@ -502,7 +506,7 @@ mod tests {
         );
         let (node, _) = node_with_run(&engine, "again", None);
         let dir = std::env::temp_dir().join(format!("vrun-{}-again", std::process::id()));
-        for attempt in 1..=node::LOST_LIMIT {
+        for attempt in 1..node::LOST_LIMIT {
             engine.reconcile().unwrap();
             assert_eq!(node_of(&engine, node), (NodeStatus::Open, attempt));
             engine
@@ -518,6 +522,7 @@ mod tests {
         }
         engine.reconcile().unwrap();
         assert_eq!(node_of(&engine, node).0, NodeStatus::Blocked);
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn seen(state: RunState) -> Observed {

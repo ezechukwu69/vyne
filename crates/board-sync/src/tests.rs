@@ -1588,6 +1588,44 @@ fn an_agent_started_under_a_host_is_bound_to_its_run_and_reports_its_live_state(
     let session = started["session_id"].as_i64().unwrap();
     let row = rig.engine.lock().read().run(run).unwrap().unwrap();
     assert_eq!(row.session, Some(session));
+    // It holds its node, with no claim of its own.
+    let step = rig.call(
+        "report_step",
+        json!({ "session_id": session, "card_id": card, "title": "read", "kind": "edit" }),
+    );
+    assert!(step.is_ok(), "{step:?}");
+
+    // Started as `board.run_start` starts it, it completes its node itself.
+    rig.engine
+        .lock()
+        .transaction(|tx| {
+            let mut node = tx.read().card(CardId(card))?.unwrap();
+            node.node_go(
+                board_core::node::NodeAction::Start,
+                board_core::node::Actor::Engine,
+                true,
+                1,
+            )
+            .unwrap();
+            tx.save_card(&node)
+        })
+        .unwrap();
+    let done = rig.ok(
+        "complete_card",
+        json!({ "session_id": session, "card_id": card, "summary": "done" }),
+    );
+    let node = rig
+        .engine
+        .lock()
+        .read()
+        .card(CardId(card))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        node.node,
+        board_core::node::NodeStatus::NeedsReview,
+        "{done}"
+    );
 
     let unknown = rig
         .call(

@@ -196,8 +196,7 @@ pub enum Actor {
     Engine,
 }
 
-/// How many lost runs a node takes before it is blocked instead of ready again: with this many
-/// attempts behind it, the next lost run blocks it.
+/// How many lost runs block a node: the run lost this many times leaves it blocked, not ready.
 pub const LOST_LIMIT: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -268,7 +267,8 @@ pub fn next(
         (NeedsReview, MergeConflict) => Blocked,
         (NeedsReview, SendBack) => Open,
         (Running, Fail) => Failed,
-        (Running, Lost) if attempt < LOST_LIMIT => Open,
+        // `attempt` is before this loss raises it: the LOST_LIMIT-th loss blocks the node.
+        (Running, Lost) if attempt + 1 < LOST_LIMIT => Open,
         (Running, Lost) => Blocked,
         (Running, EndedSilently) => Blocked,
         (Failed | Blocked, Retry) => Open,
@@ -554,8 +554,8 @@ mod tests {
             (Running, Fail, ENGINE, true, 0, Failed),
             (Running, Fail, USER, true, 0, Failed),
             (Running, Lost, ENGINE, true, 0, Open),
-            (Running, Lost, ENGINE, true, LOST_LIMIT - 1, Open),
-            (Running, Lost, ENGINE, true, LOST_LIMIT, Blocked),
+            (Running, Lost, ENGINE, true, LOST_LIMIT - 2, Open),
+            (Running, Lost, ENGINE, true, LOST_LIMIT - 1, Blocked),
             (Running, EndedSilently, ENGINE, true, 0, Blocked),
             (Failed, Retry, USER, true, 0, Open),
             (Blocked, Retry, MASTER, true, 0, Open),
