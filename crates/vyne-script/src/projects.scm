@@ -508,7 +508,7 @@
   (display-buffer cx name))
 
 (define-command "terminal" "processes"
-  "Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, C-] C-y pastes the latest kill, and any other key after it is an editor key."
+  "Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode (move a cursor as in Vim: h j k l, w b e, 0 ^ $, gg G, H M L, C-u C-d C-b C-f and a count; v and V select, y copies, / ? n N search, q leaves), C-] 1 to 3 answer a question about a port, C-] k ends the program, C-] C-y pastes the latest kill, and any other key after it is an editor key."
   "M-x t e r m i n a l RET"
   (lambda (cx) (%start-terminal! cx (default-directory cx))))
 

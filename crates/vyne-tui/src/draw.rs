@@ -827,23 +827,6 @@ impl Painter<'_> {
                 lift,
             },
         ));
-        for row in 0..screen.rows {
-            if vyne_client::term::selected(screen, row) && usize::from(row) >= lift {
-                let y = room.y + usize::from(row) - lift;
-                if y < room.y + room.height {
-                    self.grid.fill(
-                        room.x,
-                        y,
-                        room.width,
-                        1,
-                        Style {
-                            reverse: true,
-                            ..plain
-                        },
-                    );
-                }
-            }
-        }
         for piece in vyne_client::term::pieces(screen) {
             let run = &piece.run;
             let (row, col) = (usize::from(run.row), usize::from(run.col));
@@ -858,7 +841,7 @@ impl Painter<'_> {
                 italic: looked.italic,
                 underline: looked.underline || piece.link,
                 strikethrough: looked.strike,
-                reverse: vyne_client::term::selected(screen, run.row),
+                reverse: false,
             };
             let text = if looked.hidden {
                 " ".repeat(run.text.chars().count())
@@ -873,6 +856,23 @@ impl Painter<'_> {
                 0,
                 room.x + room.width,
             );
+        }
+        // What copy mode has selected is shown reversed, where it is as well as where
+        // there is no text.
+        for row in 0..screen.rows {
+            let y = room.y + usize::from(row);
+            if let (Some((from, to)), true) = (
+                vyne_client::term::selected(screen, row),
+                usize::from(row) >= lift,
+            ) && y - lift < room.y + room.height
+            {
+                let x = room.x + usize::from(from);
+                let width = usize::from(to - from).min((room.x + room.width).saturating_sub(x));
+                self.grid.paint(x, y - lift, width, |style| Style {
+                    reverse: !style.reverse,
+                    ..style
+                });
+            }
         }
         let muted = Style {
             foreground: self.palette.own_foreground("muted").or(plain.foreground),
@@ -903,7 +903,7 @@ impl Painter<'_> {
                 room.x + usize::from(col),
                 (room.y + usize::from(row)).saturating_sub(lift),
             );
-            if screen.copy.is_none() && x < room.x + room.width && y < room.y + room.height {
+            if x < room.x + room.width && y < room.y + room.height {
                 let shape = match screen.shape {
                     1 => 6,
                     2 => 4,

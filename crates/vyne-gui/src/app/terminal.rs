@@ -37,11 +37,14 @@ pub(super) struct Prepared {
     rows: u16,
     base: u32,
     selection: u32,
-    selected: Vec<bool>,
+    /// The cells selected in each row: from the first to past the last.
+    selected: Vec<Option<(u16, u16)>>,
     label: Option<gpui::ShapedLine>,
     ended: Option<gpui::ShapedLine>,
     cursor: Option<(u16, u16, u8)>,
     cursor_colour: u32,
+    /// Whether the cursor is copy mode's, which lets the character under it show.
+    copying: bool,
     focused: bool,
     active: bool,
     /// What the program asked of the mouse: 0 none, 1 clicks, 2 drags, 3 all motion.
@@ -114,16 +117,14 @@ impl TerminalArea {
             base: palette
                 .own_background("term-background")
                 .unwrap_or_else(|| palette.base()),
-            selection: palette.background("current-line"),
+            selection: palette.background(vyne_client::layout::SELECTION),
             selected: (0..screen.rows)
                 .map(|row| term::selected(screen, row))
                 .collect(),
             label,
             ended,
-            cursor: screen
-                .cursor
-                .filter(|_| screen.copy.is_none())
-                .map(|(col, row)| (col, row, screen.shape)),
+            cursor: screen.cursor.map(|(col, row)| (col, row, screen.shape)),
+            copying: screen.copy.is_some(),
             cursor_colour: palette
                 .own_background("term-cursor")
                 .unwrap_or_else(|| palette.background(vyne_client::layout::CURSOR)),
@@ -220,9 +221,10 @@ impl Element for TerminalArea {
             )
         };
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-            for (row, &on) in prepared.selected.iter().enumerate() {
-                if let (true, Some(row)) = (on, lifted(row as u16)) {
-                    let across = Bounds::new(at(row, 0), size(bounds.size.width, line));
+            for (row, span) in prepared.selected.iter().enumerate() {
+                if let (Some((from, to)), Some(row)) = (span, lifted(row as u16)) {
+                    let across =
+                        Bounds::new(at(row, *from), size(cell * f32::from(to - from), line));
                     window.paint_quad(fill(across, rgb(prepared.selection)));
                 }
             }
@@ -257,6 +259,9 @@ impl Element for TerminalArea {
                 };
                 let quad = match (prepared.active, shape) {
                     (false, _) => outline(block, colour, BorderStyle::Solid),
+                    (true, CursorShape::Block) if prepared.copying => {
+                        fill(block, colour.opacity(0.6))
+                    }
                     (true, CursorShape::Block) => fill(block, colour),
                     (true, CursorShape::Bar) => {
                         fill(Bounds::new(origin, size(px(2.), line)), colour)

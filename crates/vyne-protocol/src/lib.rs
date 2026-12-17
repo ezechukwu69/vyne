@@ -22,7 +22,7 @@ pub use message::{
     Workspace,
 };
 pub use message::{Cell, MAX_SURFACE_DEPTH, ModelPage, ModelRow, MouseAction, Surface, UiTarget};
-pub use message::{TermColour, TermLink, TermRun, TermScreen};
+pub use message::{TermColour, TermCopy, TermLink, TermRun, TermScreen};
 pub use outside::{Call, Outside};
 
 /// The version of the protocol. A server serves only clients of its version.
