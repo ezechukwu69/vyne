@@ -1,4 +1,4 @@
-# Vyne Board, rewritten: task graphs run by terminal agents (M51 to M56)
+# Vyne Board, rewritten: a master agent and a swarm of workers (M51 to M57)
 
 Written 2026-12-17, for the owner to approve before anything is built. This is a plan and a
 design, not an implementation. The milestones are in [PLAN.md](../../PLAN.md#m51--board-graph-1-agent-hosts-that-outlive-vyne)
@@ -11,12 +11,16 @@ and the screens in [docs/design/board-graph.md](../design/board-graph.md). Decis
    work.
 2. A user makes a **task** with a title, a description and **context**: files, notes, links and
    selections.
-3. A **planner agent** breaks the task into a **graph**. Each node is a subtask, and each edge is a
+3. A **planner agent** (now the master) breaks the task into a **graph**. Each node is a subtask, and each edge is a
    dependency.
 4. Agents take the nodes that are ready. Each node shows its status (pending, ready, running,
    blocked, needs review, done, failed) and the live state of its agent.
 5. **Every agent keeps running when Vyne is killed.** When Vyne comes back, it reattaches to the
    agents and rebuilds the graph from durable state.
+6. **The main goal (2026-12-17):** a swarm of agents works toward one goal under a single master,
+   which controls everything and knows what is happening. The master plans the graph, assigns
+   workers, watches them, re-plans, and decides when the goal is done. You can talk to the master
+   and to each worker.
 
 ## What exists, and what happens to it
 
@@ -31,17 +35,18 @@ dependencies, attachments, claims and progress reports.
 | `card_needs` table, `waiting_on`, `takeable` | The cards a card needs done first | **Reuse** as the **edges**, and as the readiness rule |
 | `board-core` `card::next` | The card's state machine | **Rewrite** as the node's statuses (below), with table-driven tests |
 | `PlanItem.after`, `PlanOutput`, `submit_plan` | The orchestrator already plans a graph (`after` names the items that come first) | **Reuse**. `PlanRequest` gains the context |
-| `board-orchestrator` `plan`, `assign` | Headless planning and assignment through Vyne's ACP agent | **Keep** as the planner's fallback, and for picking an agent when no rule does |
+| `board-orchestrator` `plan`, `assign` | Headless planning and assignment through Vyne's ACP agent | **Keep** as the master's fallback when no terminal agent is set up. Its prompts are the starting point for the master's |
 | Rules resolver (`board-core` `rules`) | Picks `{agent, model}` for a card | **Keep** for picking a node's agent. The Rules screen is rebuilt later, not here |
 | MCP tools `sync_start`, `next_work`, `claim`, `release`, `get_context`, `report_step`, `ask_user`, `complete_card`, `fail_card`, `record_knowledge`, `search_knowledge` | How agents report progress | **Keep**. `complete_card` now moves a node to *needs review*. One tool is added: `report_status` |
 | `sessions`, heartbeats, `TAB_ENV` | Binds an MCP session to a Vyne terminal tab | **Keep**, plus a second variable, `VYNE_BOARD_RUN`, that binds a session to its run and node |
 | `board-git` `ensure`, `changes`, `commits`, `Watcher` | One worktree per deliverable | **Reuse**, with one worktree per node (below) and a new `merge` |
-| `board-exec` | Local and SSH executors, remote build upload | **Keep**. The agent host runs on a remote host through it (M56) |
-| `board-sync` | The engine: the only writer to the store | **Keep**, and give it the scheduler and the reconciler |
+| `board-exec` | Local and SSH executors, remote build upload | **Keep**. The agent host runs on a remote host through it (M57) |
+| `board-sync` | The engine: the only writer to the store | **Keep**, and give it dispatch, the event feed, the reconciler and the checks on what the master does |
+| `events` table | The engine's event log | **Reuse** as the master's durable feed |
 | `board-mcp`, `board-ipc`, `board-integrations`, `board-tray` | Transport, adapters, menu-bar icon | **Keep** unchanged. The tray counts running agents |
-| `vyne-acp` | Vyne's ACP agent, and the `VyneAcpAgent` for the orchestrator | **Keep**. It is the planner's fallback |
+| `vyne-acp` | Vyne's ACP agent, and the `VyneAcpAgent` for the orchestrator | **Keep**. It backs the fallback |
 | `vyne-server` `terminals.rs` | Owns each terminal's PTY, and kills its process group on drop | **Extend**: a terminal can show an agent host instead of owning a PTY |
-| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Delete** once the Scheme screens replace it (M55, M56) |
+| `board-ui` (9,911 lines of GPUI) | The kanban window: lanes, columns, panels, the Rules, Import and Agents screens | **Delete** once the Scheme screens replace it (M56, M57) |
 | `board-import` | Scanners that turn TODOs and plans into cards | **Keep** the crate. Its review screen goes with `board-ui`, and imports become draft tasks. Rebuilding that screen is left out |
 | Plan, Build and Test lanes, `Stage`, card `position` | The kanban's layout | **Delete** |
 
@@ -97,7 +102,8 @@ ALTER TABLE attachments ADD COLUMN task TEXT;          -- deliverable slug
 CREATE TABLE agent_runs (
     id INTEGER PRIMARY KEY,
     node INTEGER NOT NULL REFERENCES cards(id),
-    role TEXT NOT NULL,            -- 'planner' | 'worker' | 'fixer'
+    role TEXT NOT NULL,            -- 'master' | 'worker' | 'fixer'
+    cursor INTEGER,                -- master: the last event it has read
     agent TEXT NOT NULL,           -- adapter kind, e.g. claude-code
     model TEXT,
     host TEXT,                     -- NULL: this machine; else a remote's name
@@ -112,8 +118,22 @@ CREATE TABLE agent_runs (
 );
 CREATE INDEX agent_runs_live ON agent_runs(state);
 ALTER TABLE cards ADD COLUMN kind TEXT NOT NULL DEFAULT 'work';  -- 'plan' | 'work' | 'check'
-ALTER TABLE cards ADD COLUMN review TEXT;  -- the user's note when sent back
+ALTER TABLE cards ADD COLUMN review TEXT;  -- the note when sent back
+ALTER TABLE cards ADD COLUMN handoff TEXT; -- what the node passes down its edges
+-- What the user and the master say to agents, and what agents say back.
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    task TEXT NOT NULL,
+    from_run INTEGER REFERENCES agent_runs(id),  -- NULL: the user
+    to_run INTEGER REFERENCES agent_runs(id),    -- NULL: the user
+    body TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    delivered_ms INTEGER
+);
 ```
+
+The master's decisions and the swarm's events go into the `events` table that exists, with new
+kinds (`decision`, `question`, `new_work`, `overlap`, `conflict`, `message` and the like).
 
 The SQL table names stay as they are (`cards`, `card_needs`, `deliverables`). In code the types
 are renamed to `Node` and `Task`. **(chosen)** Renaming the tables would touch every query for no
@@ -149,7 +169,7 @@ directories with no row (the store was restored from a backup) are listed in the
 
 When the engine is gone, an agent that reports progress starts it again: `vyne mcp` already
 starts `vyne engine --background`. So the engine that comes back may be headless, with no
-window. The scheduler runs there too. The graph keeps moving while every window is closed, which
+window. Dispatch runs there too. The graph keeps moving while every window is closed, which
 is the spec's "sync keeps running".
 
 **Exit rules.** An agent that called `complete_card` goes to *needs review*, whatever its exit
@@ -160,15 +180,16 @@ exit or a signal goes to *failed*, and can be retried.
 ## The model
 
 ```
-Task (deliverable)  title, description, criteria, context[], branch task/<slug>, status
- ├─ Node (card)     title, detail, kind, files[], attempt, status, agent choice, review note
+Task = goal (deliverable)  title, description, criteria, context[], branch task/<slug>, status
+ ├─ Master (AgentRun, role master)  one per goal; its cursor into the event log
+ ├─ Node (card)     title, detail, kind, files[], attempt, status, agent choice, review note, handoff
  │   └─ AgentRun    role, agent, model, host, dir, worktree, state, pids, session, resume, exit
- └─ Edge (card_needs)  node → node it needs. The engine rejects cycles
+ ├─ Edge (card_needs)  node → node it needs. The engine rejects cycles
+ └─ Message         from and to (a run or the user), body, delivered
 ```
 
-**Task status** comes from its nodes: *planning* (the planner runs), *proposed* (the graph waits
-for approval), *running*, *needs you* (any node blocked or needing review), *done* (every node
-done and the task branch ready to merge) or *failed*.
+**Goal status** comes from its master and its nodes: *planning* (the master plans), *proposed* (the graph waits
+for approval), *running*, *needs you* (any node blocked or needing review), *done* (the master called `complete_goal` and the branch is ready to merge) or *failed*.
 
 **Node status** is stored, apart from *pending* and *ready*, which come from the edges:
 
@@ -186,16 +207,21 @@ done and the task branch ready to merge) or *failed*.
 | From | Action | To |
 |---|---|---|
 | pending | every node it needs is *done* | ready (derived) |
-| ready | the scheduler starts a run, or an external agent claims it | running |
-| running | `ask_user` | blocked |
-| blocked | the user answers | running (the same run, which reads the answer) |
+| ready | the engine dispatches it (as the plan or `assign_node` says), or an external agent claims it | running |
+| running | `ask_user` | blocked (the question goes to the master) |
+| blocked | the master or the user answers | running (the same run, which reads the answer) |
+| running | pause | running, shown `⏸ paused`; resume undoes it |
 | running | `complete_card` | needs-review |
-| needs-review | accept: merge the node's branch into the task branch | done, or blocked if the merge conflicts |
+| needs-review | accept (by whoever *Who accepts nodes* says): merge into the goal branch | done, or blocked if the merge conflicts |
 | needs-review | send back, with a note | ready (attempt + 1; the note goes into the next run's context) |
 | running | `fail_card`, an exit that isn't 0, or the user kills it | failed |
 | running | the run is lost, attempt ≤ 3 | ready |
 | failed, blocked | retry | ready |
 | any but done | cancel | failed (cancelled) |
+
+Who may take each action is tested too: the master's actions go through the same `next` as
+the user's, refused while the master is held, and a change to a done or running node waits for
+the user.
 
 The table becomes the table-driven tests of `board_core::node::next`. The spec already asks for
 that of every state machine.
@@ -206,76 +232,151 @@ the last `report_status` (the agent's own words: "running tests"), the last hook
 printing or has been quiet for N seconds. The states are *starting*, *working*, *thinking*,
 *waiting for permission*, *asked you*, *quiet* (for 2 minutes or more) and *exited*.
 
-## The planner
+## The master: one agent that owns the goal **(the owner's main goal, 2026-12-17)**
 
-- Making a task starts a **planner run**: a terminal agent on a node of kind `plan`, chosen in
-  the form (the default is the setting *Planner agent*). It survives a kill like any other run.
-  You can watch it, and answer its questions. **(chosen)** A headless orchestrator call would be
-  quicker, but it can't be seen, and it dies with the engine.
-- The planner gets the task, its context and the project's knowledge (`get_context`). It
-  calls `submit_plan` with `PlanOutput`: items, `after` edges and files.
-- `board-sync` validates the plan: every item has a title, the edges form no cycle, there are at
-  most 40 items, and every file is inside the project. It stores the plan as *proposed*. The
-  task then waits for **approval** in the graph view: accept it, edit nodes and edges, or ask for
-  another plan (with a note). The setting *Start a plan without approval* is off by default.
-- If no terminal agent is set up, the planner falls back to `board_orchestrator::plan` on
-  Vyne's ACP agent.
-- **Replan.** On a failed or blocked node, `P` starts a planner run on just that node. Its plan
-  replaces the node with a subgraph, and edges into and out of it are rewired.
+> "The main goal is to achieve a swarm of agents to achieve a common goal, by having a single
+> master to control everything and know what's happening." (the owner)
 
-## The scheduler
+A task is a **goal**, and each goal has exactly one **master**. The master is a terminal agent
+run, with the role `master`, chosen in the form (the default is the setting *Master agent*).
+It is not the headless orchestrator. Like every other run it lives under `vyne agent-host`, so it
+survives a kill, and you can open its terminal and watch it think.
 
-It runs in `board-sync`, on every change and every 5 seconds.
+**What the master does:**
 
-1. Reconcile first, at start-up only (above).
-2. Find every *ready* node: not started, and every node it needs is *done*.
-3. While fewer runs are alive than the setting **Agents at once** allows (the setting exists),
-   start one on the oldest ready node of the oldest running task. The agent comes from the
-   node's own choice, then an active rule, then `board_orchestrator::assign`, then the setting
-   *Default agent*.
-4. Making a run: `board_git::ensure` makes the node's worktree. Then the engine inserts the row,
-   writes `run.json` and starts `vyne agent-host`.
+1. **Plans.** It reads the goal, its context and the project's knowledge, and calls
+   `submit_plan`: nodes, edges, files, and a worker agent for each node. The engine validates
+   the plan (no cycles, at most 40 nodes, files inside the project), and the graph waits for your
+   approval, unless *Start without approval* is on.
+2. **Dispatches.** The engine starts a worker on each ready node, using the agent the master
+   chose, up to *Agents at once*. The master can change that with `assign_node`. Dispatch is
+   carried out by the engine, so a quiet master costs no tokens while workers run.
+3. **Watches.** The master works through an **event feed** (`wait_events`, below): nodes
+   finishing, failing, blocking or asking, workers going quiet, files that two workers touch, new
+   work found, and your messages. For the whole picture at any time it calls `swarm_state`.
+4. **Steers.** It can message, pause, resume, redirect or stop any worker. It can answer a
+   worker's question itself, or pass it on to you.
+5. **Re-plans.** When a node fails, gets blocked or turns up new work, the master changes the
+   graph with `revise_graph`: add, split, remove or rewire nodes, or send a node back with a note.
+   Every change is validated, and a change to a node that is done or running needs your yes.
+6. **Reviews.** It reads each finished node's diff and handoff, and accepts it or sends it back.
+   The setting *Who accepts nodes* is **you** by default; the master's verdict is then shown as a
+   recommendation. It can also be **the master**, or **the master, and you for nodes that touch
+   listed paths**.
+7. **Finishes.** It calls `complete_goal` with a summary once every node is done and the checks
+   it planned pass. The goal then waits for you to merge its branch.
 
-External agents that are not started by Vyne can still take ready nodes through `next_work` and
-`claim`. They show in the graph with an *external* mark and have no output to peek at.
+**Every master action carries a `reason`.** The engine writes each one to the event log as a
+**decision**, and the master's timeline shows it (see the design).
 
-## Isolation: a branch per task, a worktree per node **(chosen)**
+**The master edits no code** (as the spec says of the orchestrator). It gets a read-only
+checkout of the goal branch. The engine shows anything the master changes there as a warning and
+never merges it.
 
-- A task has a branch, `task/<slug>`, made from the default branch when its plan is approved.
-- A node gets its own worktree, `<project>/.vyne/worktrees/<task>/<node>`, on the branch
-  `task/<slug>/<node>`. That branch starts from the task branch as it stands when the node
-  becomes ready, so it holds the work of every node it depends on.
-- Accepting a node merges its branch into the task branch (`board_git::merge`, new: a
-  fast-forward when it can, else a merge commit). The worktree is then removed, and the branch is
-  kept until the task is done.
-- A merge conflict leaves the task branch as it was. The node goes to *blocked* with the
-  conflicting files, and `F` starts a **fixer** run in the node's worktree, with the conflict as
-  its context.
-- When every node is done, the task offers its branch: open it in Git status, merge it, or make a
-  pull request with the forge package. Nothing is merged into the default branch without the
-  user.
-- Sibling nodes run in parallel in separate worktrees, so they never write to each other's
-  files. Files that two siblings plan to touch are flagged in the graph (`overlapping`, which
-  exists).
+**The user still wins.** Your actions in the board (accept, send back, stop, edit the graph,
+answer) apply at once and reach the master as events. `H` **holds** the master. Running workers
+go on, but nothing new starts and no master action applies until you release it.
 
-## How agents report back
+### How the master knows everything
 
-These are the board's MCP tools as they stand, with one added:
-
-| Tool | Effect on the graph |
+| What | How it reaches the master |
 |---|---|
-| `sync_start` | Binds the session to its run (`VYNE_BOARD_RUN`) and returns the node and its context |
-| `get_context` | The task, the node, its dependencies' summaries and diffs, the review note, and knowledge |
-| `report_step` | Adds a step to the node (shown in the node detail) |
-| `report_status` **(new)** | One line of live status, shown on the node. It is not kept in the log |
-| `ask_user` | The node goes to *blocked*, and Needs You lists it |
-| `complete_card` | The node goes to *needs review*, with a summary |
-| `fail_card` | The node goes to *failed*, with the reason |
-| `submit_plan` | The planner's graph (planner runs only) |
-| `record_knowledge` | As now |
+| Every node's status, needs, attempt and review note | `swarm_state`, and an event on each change |
+| Every worker's live state, last status line and last steps | `swarm_state` (`report_status`, hooks, how long the output has been quiet) |
+| Every worker's output | `worker_output(node, lines)`, which reads the host's buffer |
+| Files each worker has touched | `swarm_state`, from `board_git::changes` on each live worktree, polled every 10 s; an `overlap` event when two live workers touch the same file |
+| Blockers and questions | `ask_user` from a worker becomes a `question` event for the **master**, not for you |
+| What you did and said | `user_action` and `message` events |
 
-Claude Code's hooks (`vyne hook`) give the tool-call and permission states without the agent
-having to report them.
+**The feed is durable.** Events are the store's event log. The master's cursor (the last event it
+has seen) is stored with its run. After a restart, whether its host survived or the master was
+started again with `--resume`, its next `wait_events` returns everything it missed, and the
+timeline shows `↻ read 6 events it missed`. **Nothing the master has to know is held only in its
+own context.** It can be rebuilt from `swarm_state` and the log at any time. That is also how a
+replaced master (`R`: a new run, the old one stopped) takes over.
+
+**If the master is gone** (lost, failed, or held), running workers go on and report as usual, and
+ready nodes still start if they were assigned in the approved plan. Anything that needs a
+decision (a question, a failure, new work, an overlap) waits in the feed. The engine starts the
+master again, resuming its session (up to 3 times, then the goal shows *needs you*).
+
+### Talking to the master and to workers
+
+The owner wants to be able to talk to the master and to each worker. **(chosen)** This is done
+without a chat surface in the board:
+
+- **`m` sends a message.** On the master panel it goes to the master; on a node or a worker, to
+  that worker. It is one line in the minibuffer. The engine keeps it as a `message` row and
+  delivers it by typing it into the agent's terminal through its host. That is the same as you
+  typing there, so it works for any terminal agent, and an agent that is busy queues it. A
+  message to a worker is also an event for the master, so the master never misses what you told
+  a worker.
+- **`o` opens the agent's own terminal,** for a longer exchange in the agent's own interface.
+- The timeline shows each message as one line, with who sent it to whom. There is no
+  conversation view. **This relaxes the spec's "no chat surface" rule** for the master and the
+  workers (a question for the owner below).
+
+## Workers, and how they coordinate
+
+A worker is a run with the role `worker` on one node, in the node's own worktree.
+
+- **Isolation (chosen).** The goal has a branch, `task/<slug>`, made from the default branch when
+  its plan is approved. A node's worktree, `<project>/.vyne/worktrees/<goal>/<node>`, is on the
+  branch `task/<slug>/<node>`, made by `board_git::ensure` from the goal branch as it stands when
+  the node becomes ready. So it holds the work of every node it needs. Workers running at the same
+  time never write to each other's worktrees. Nothing goes into the default branch without you.
+
+- **Results flow down the edges.** `complete_card` takes a `handoff` as well as a summary: the
+  interfaces made, the decisions taken, the files changed and anything the next node must know.
+  A dependent's `get_context` returns the handoffs and diffs of every node it needs. The
+  project's knowledge (`record_knowledge`) is shared by the whole swarm.
+- **Shared context.** Every worker gets the goal, its context, its own node, the handoffs of its
+  needs, and the master's messages to it.
+- **New work.** `report_new_work(title, why, files)` from a worker becomes a `new_work` event.
+  The master decides whether it becomes a node, and where in the graph.
+- **The same files.**
+  1. At plan time, the engine marks sibling nodes that list the same files (`overlapping`,
+     which exists). The master serializes them with an edge, or accepts the risk with a reason.
+  2. While they run, the engine compares the files each live worktree has changed. When two
+     overlap, the master gets an `overlap` event and decides: message one worker to keep off the
+     file, pause one, add an edge, or let the merge sort it out.
+- **Merging back.** Accepting a node merges its branch into the goal branch (`board_git::merge`,
+  new: a fast-forward when it can, else a merge commit). The worktree is removed, and the branch
+  is kept until the goal is done. A conflict leaves the goal branch as it was and becomes a
+  `conflict` event. The master starts a fixer run in the node's worktree, with the conflict as
+  its context. A running worker that needs a sibling's merged work gets it with
+  `update_from_goal`: the engine merges the goal branch into the node's branch, with the same
+  conflict rules. The master can ask a worker to call it.
+- **Pause and stop.** Pause sends `SIGSTOP` to the agent's process group through its host, and
+  resume sends `SIGCONT`. The node shows `⏸ paused`. Stop asks the agent to quit (`SIGINT`, then
+  `SIGTERM`), keeps the worktree, and sets the node to *ready* or *failed*, as the master or you
+  choose.
+
+## The MCP tools
+
+The tools that exist stay. Which tools a session is offered depends on its run's role.
+
+| Tool | Who | What it does |
+|---|---|---|
+| `sync_start`, `get_context`, `report_step`, `record_knowledge`, `search_knowledge` | all | As now. `sync_start` binds the session to its run (`VYNE_BOARD_RUN`) |
+| `report_status` **(new)** | worker | One line of live status. It is not kept in the log |
+| `ask_user` | worker | The node goes to *blocked*, and the question goes to the master |
+| `report_new_work` **(new)** | worker | Proposes work for the master |
+| `update_from_goal` **(new)** | worker | Merges the goal branch into the worker's branch |
+| `complete_card` | worker | The node goes to *needs review*, with a summary and a `handoff` |
+| `fail_card` | worker | The node goes to *failed*, with the reason |
+| `submit_plan` | master | The first graph |
+| `swarm_state` **(new)** | master | Every node, run, live state, file touched, question and message |
+| `wait_events` **(new)** | master | Events after its stored cursor, waiting up to 60 s for one. It moves the cursor |
+| `worker_output` **(new)** | master | The last N lines of a worker's screen |
+| `assign_node`, `revise_graph`, `accept_node`, `send_back` **(new)** | master | Each takes a `reason`; validated by the engine |
+| `message_worker`, `pause_worker`, `resume_worker`, `stop_worker` **(new)** | master | Each takes a `reason` |
+| `answer_worker`, `escalate` **(new)** | master | Answer a worker's question, or pass it to you (Needs You) |
+| `complete_goal` **(new)** | master | Ends the goal, with a summary |
+
+The orchestrator tools that exist (`assign`, `propose_rule`) stay with the headless
+orchestrator. The headless orchestrator is the master's fallback when no terminal agent is set
+up. It can plan and assign, but it does not watch.
 
 ## Seeing and typing to an agent
 
@@ -303,19 +404,21 @@ The board crates still depend on no Vyne crate. `vyne-script` depends on them, a
 does for `TerminalLauncher`. `vyne board` and the launcher entry open a Vyne frame on
 the `*board*` buffer.
 
-There are four screens, drawn in the [design](../design/board-graph.md): **New task**, **Tasks**,
-**Task graph** (with the node detail and a peek) and **Agents**. Every action has a key, shown as
+There are four screens, drawn in the [design](../design/board-graph.md): **New goal**, **Goals**,
+the **Goal** screen and **Agents**. The Goal screen puts the **master** at the centre: its panel and
+timeline of what it knows and decides, the graph, and the swarm of workers around it with a live
+peek of each. Every action has a key, shown as
 a keycap. Focus is always visible, and the mouse is optional.
 
 ## Keys
 
 | Where | Keys |
 |---|---|
-| Anywhere | `C-c b t` tasks, `C-c b n` new task, `C-c b a` agents; the mode line chip `● 3 agents · 1 needs you` opens the list of what needs you |
-| New task | `TAB`/`S-TAB` fields; from any field `C-c f` add a file, `C-c s` add the selection you came from, `C-c l` link, `C-c n` note, `C-c p` planner agent; in the context list, where nothing is typed, the same without `C-c`, and `x` removes the item at point; `C-c C-c` create and plan, `C-c C-k` cancel |
-| Tasks | `j`/`k` move, `RET` open the graph, `n` new, `A` approve the plan, `D` drop the task (asks first) |
-| Graph | `h`/`l` follow edges to what a node needs and what needs it, `j`/`k` the next node in a layer, `RET` detail, `o` open the agent's terminal, `SPC` peek, `a` accept, `b` send back with a note, `r` retry, `K` kill (asks first), `P` replan, `F` fix a conflict, `e` edit, `+` add a node, `=` add an edge, `-` remove an edge, `v` switch between the graph and an outline, `A` approve the plan, `g` refresh |
-| Agents | `j`/`k`, `RET` attach, `SPC` peek, `g` go to the run's node, `K` kill (asks first), `r` restart, `x` dismiss, `a` adopt an orphan |
+| Anywhere | `C-c b t` goals, `C-c b n` new goal, `C-c b a` agents, `C-c b m` message the master of the goal you are in; the mode line chip `● master + 3 workers · 1 needs you` opens the list of what needs you |
+| New goal | `TAB`/`S-TAB` fields; from any field `C-c f` add a file, `C-c s` add the selection you came from, `C-c l` link, `C-c n` note, `C-c p` master agent; in the context list, where nothing is typed, the same without `C-c`, and `x` removes the item at point; `C-c C-c` create and plan, `C-c C-k` cancel |
+| Goals | `j`/`k` move, `RET` open the goal, `n` new, `A` approve the plan, `D` drop the goal (asks first) |
+| Goal | `M` focus the master panel, `TAB` between the master, the graph and the swarm; `m` message the master or the worker at point, `p` pause or resume a worker, `H` hold or release the master, `R` replace the master; `h`/`l` follow edges to what a node needs and what needs it, `j`/`k` the next node in a layer, `RET` detail, `o` open the agent's terminal, `SPC` peek, `a` accept, `b` send back with a note, `r` retry, `K` stop (asks first), `P` ask the master to re-plan this node, `F` fix a conflict, `e` edit, `+` add a node, `=` add an edge, `-` remove an edge, `v` switch between the graph and an outline, `A` approve the plan, `g` refresh |
+| Agents | `j`/`k`, `RET` attach, `SPC` peek, `m` message, `p` pause, `g` go to the run's node, `K` stop (asks first), `r` restart, `x` dismiss, `a` adopt an orphan |
 
 `v` switches to an **outline**: the nodes in dependency order, with their needs shown as text.
 The same keys work there. It is the form a screen reader and a narrow terminal get.
@@ -325,38 +428,43 @@ The same keys work there. It is the form a screen reader and a narrow terminal g
 A node whose host is a remote runs `vyne agent-host` on that machine (`board-exec` uploads the
 build). The run directory and socket live there, and the engine reaches the socket through the
 SSH tunnel (`board_exec::Tunnel`) that exists. If Vyne dies, the agent keeps running on the
-remote. That comes last, in M56.
+remote. That comes last, in M57.
 
 ## Milestones, in build order
 
-They are written into [PLAN.md](../../PLAN.md) as M51 to M56, riskiest first.
+They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 
 1. **M51: agent hosts that outlive Vyne.** `vyne agent-host`, its socket and log, `agent_runs`,
-   the reconciler, and a test that kills `vyne server` with `kill -9` and finds the agent alive and
-   reattached.
-2. **M52: the task graph model.** Node statuses and `next`, the migration, task context,
-   cycle checks, readiness, and live agent status (`report_status`, hooks, output).
-3. **M53: planner and scheduler.** The planner run, validation and approval, replanning, the
-   scheduler, a worktree per node, merging on accept, the fixer, and the exit rules.
-4. **M54: agent terminals and peek.** Vyne terminals backed by a host, attach and detach, the
+   the reconciler, and a test that kills `vyne server` with `kill -9` and finds the agent alive
+   and reattached.
+2. **M52: the goal graph model.** Node statuses and `next`, the migration (context, handoffs,
+   messages), cycle checks, readiness, the event kinds, and live agent status.
+3. **M53: the master.** The master run, its tools, the durable event feed with its cursor,
+   decisions with reasons, validation, hold and replace, the restart path, and the headless
+   fallback.
+4. **M54: workers and coordination.** Dispatch, a worktree per node, handoffs down edges, new
+   work, overlap events, merging, `update_from_goal`, the fixer, and pause, stop and message
+   delivery.
+5. **M55: agent terminals and peek.** Vyne terminals backed by a host, attach and detach, the
    headless emulator and peek.
-5. **M55: the board's screens in Scheme.** The Rust layout, the Rust functions, the four
-   screens, the keys, the mode-line chip, and `vyne board` opening them.
-6. **M56: cut over.** Delete the kanban (`board-ui`, the lanes and `Stage`), rewrite the spec,
-   wiring and design docs, run agent hosts on remotes, and turn the `board` feature back on (with
-   the owner's yes).
+6. **M56: the board's screens in Scheme.** The Rust layout, the Rust functions, the four screens
+   with the master at the centre, messages, the keys, the mode-line chip, and `vyne board`
+   opening them.
+7. **M57: cut over.** Delete the kanban, rewrite the spec, wiring and design docs, run agents on
+   remotes, and turn the `board` feature back on (with the owner's yes).
 
 ## Questions for the owner
 
-1. **The UI in Scheme rather than GPUI.** On 2026-12-02 you made `board-ui` an exception that
+1. **Talking to agents.** The spec says "no chat surface". This plan lets you send one-line
+   messages to the master and to workers, and open their terminals, but shows no conversation
+   view. Is that the kind of talking you want, or do you want a full conversation panel?
+2. **Who accepts nodes.** You by default, with the master's verdict shown as a recommendation. Or
+   should it be the master, or the master except for paths you list?
+3. **The UI in Scheme rather than GPUI.** On 2026-12-02 you made `board-ui` an exception that
    is GPUI. This plan reverses that, so the board uses the toolkit and works in the terminal too.
    Do you agree?
-2. **Review before merge.** A node waits for your *accept* before its work goes into the task
-   branch. Should there be a setting to accept automatically when the node's checks pass?
-3. **Lost agents.** A run that is lost (after a reboot, say) is started again on its own up to 3
-   times, resuming the agent's own session where it can. Is that right, or should a lost run
-   always wait for you?
-4. **Import.** The import review screen goes with `board-ui`. Should imported TODOs become draft
-   tasks with no review screen, or should import be dropped for now?
-5. **Turning the board back on.** Should M56 put `board` back into the default features, or should
-   it stay off until you have tried it?
+4. **Lost agents.** A lost run, the master's included, is started again on its own up to 3
+   times, resuming its session where it can. Is that right, or should it wait for you?
+5. **Import.** The import review screen goes with `board-ui`. Should imported TODOs become draft
+   goals, or should import be dropped for now?
+6. **Turning the board back on.** Should M57 put `board` back into the default features?
