@@ -1559,3 +1559,41 @@ fn an_agent_starts_on_its_cards_host_else_its_deliverables_else_the_setting() {
     let detail = rig.ok("board.card", json!({"card_id": own}));
     assert_eq!(detail["runs_on"], "ssh:setting");
 }
+
+#[test]
+fn an_agent_started_under_a_host_is_bound_to_its_run_and_node() {
+    let rig = Rig::new();
+    let card = rig.card(Some("claude"));
+    let run = rig
+        .engine
+        .lock()
+        .transaction(|tx| {
+            tx.new_run(&board_store::NewRun {
+                node: CardId(card),
+                role: "worker".to_owned(),
+                agent: "claude".to_owned(),
+                model: None,
+                dir: "/runs/1".to_owned(),
+                worktree: "/p".to_owned(),
+                started_ms: 1_000,
+            })
+        })
+        .unwrap();
+    let started = rig.ok(
+        "sync_start",
+        json!({ "agent": "claude", "cwd": "/p", "project": "/p", "run": run }),
+    );
+    assert_eq!(started["run"]["node"], card, "{started}");
+    assert_eq!(started["run"]["role"], "worker");
+    let session = started["session_id"].as_i64().unwrap();
+    let row = rig.engine.lock().read().run(run).unwrap().unwrap();
+    assert_eq!(row.session, Some(session));
+
+    let unknown = rig
+        .call(
+            "sync_start",
+            json!({ "agent": "claude", "cwd": "/p", "project": "/p", "run": run + 9 }),
+        )
+        .unwrap_err();
+    assert!(unknown.contains("no live run"), "{unknown}");
+}

@@ -334,9 +334,14 @@ mod with_board {
         // `board_core::TAB_ENV`: set by the terminal launcher of a Vyne terminal.
         let tab = std::env::var("VYNE_BOARD_TERMINAL").ok();
         let origin = tab.as_ref().map(|_| "vyne_terminal".to_owned());
+        // Set by the engine on an agent it started under a host (M52).
+        let run = std::env::var("VYNE_BOARD_RUN")
+            .ok()
+            .and_then(|run| run.parse().ok());
         let relay = Relay::new(connect, relay::current_directory(), project)
             .with_origin(origin)
-            .with_tab(tab);
+            .with_tab(tab)
+            .with_run(run);
         let mut server = Server::new(relay);
         if http.is_none() && !rotate_token {
             let (input, output) = (io::stdin().lock(), io::stdout().lock());

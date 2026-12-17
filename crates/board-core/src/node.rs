@@ -278,6 +278,17 @@ pub fn next(
     Ok(to)
 }
 
+/// What an agent's exit does to its node. A node the agent already moved, by completing or
+/// failing it, only records the exit. A running node whose agent exited 0 without a word is
+/// blocked; any other exit, or a signal, fails it.
+pub fn on_exit(status: NodeStatus, code: Option<i32>) -> Option<NodeAction> {
+    match (status, code) {
+        (NodeStatus::Running, Some(0)) => Some(NodeAction::EndedSilently),
+        (NodeStatus::Running, _) => Some(NodeAction::Fail),
+        _ => None,
+    }
+}
+
 /// The nodes of `needs` that are not done, given the statuses of the goal's nodes. A node that
 /// is not there any more holds nothing up.
 pub fn waiting_on(needs: &[CardId], statuses: &BTreeMap<CardId, NodeStatus>) -> Vec<CardId> {
@@ -587,6 +598,24 @@ mod tests {
             assert_eq!(NodeStatus::parse(node.as_str()), Some(node));
         }
         assert_eq!(card_status_for(Open, false), Status::Queued);
+    }
+
+    #[test]
+    fn an_exit_moves_only_a_node_still_running() {
+        let rows = [
+            (Running, Some(0), Some(EndedSilently)),
+            (Running, Some(2), Some(Fail)),
+            (Running, None, Some(Fail)),
+            (NeedsReview, Some(0), None),
+            (Failed, Some(1), None),
+            (Blocked, Some(0), None),
+        ];
+        for (status, code, want) in rows {
+            assert_eq!(on_exit(status, code), want, "{status:?} {code:?}");
+            if let Some(action) = want {
+                assert!(next(status, action, ENGINE, true, 0).is_ok());
+            }
+        }
     }
 
     #[test]

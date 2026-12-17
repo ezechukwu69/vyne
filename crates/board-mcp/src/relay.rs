@@ -70,12 +70,20 @@ pub struct Relay {
     origin: Option<String>,
     /// The Vyne terminal tab, told with the origin.
     tab: Option<String>,
+    /// The agent run the engine started this agent as: `VYNE_BOARD_RUN`.
+    run: Option<i64>,
 }
 
 impl Relay {
     /// Sessions of this relay are of `origin` (`vyne_terminal` in a Vyne terminal).
     pub fn with_tab(mut self, tab: Option<String>) -> Self {
         self.tab = tab;
+        self
+    }
+
+    /// Sessions of this relay are of the agent run `run` (M52).
+    pub fn with_run(mut self, run: Option<i64>) -> Self {
+        self.run = run;
         self
     }
 
@@ -95,6 +103,7 @@ impl Relay {
             project,
             origin: None,
             tab: None,
+            run: None,
         }
     }
 
@@ -172,6 +181,10 @@ impl Backend for Relay {
             if let Some(fields) = args.as_object_mut() {
                 fields.remove("origin");
                 fields.remove("tab");
+                fields.remove("run");
+            }
+            if let Some(run) = self.run {
+                args["run"] = json!(run);
             }
             if let Some(origin) = &self.origin {
                 args["origin"] = json!(origin);
@@ -296,8 +309,9 @@ mod tests {
             relay.call("claim", json!({"card_id": 1})),
             Err("call sync_start first".to_owned())
         );
+        // A run the agent names itself is not believed: only `VYNE_BOARD_RUN` is.
         relay
-            .call("sync_start", json!({"agent": "claude"}))
+            .call("sync_start", json!({"agent": "claude", "run": 7}))
             .unwrap();
         assert_eq!(
             relay.call("claim", json!({"card_id": 1})),
@@ -316,6 +330,17 @@ mod tests {
             ("claim".to_owned(), json!({"card_id": 1, "session_id": 42}))
         );
         assert_eq!(calls.last().unwrap().0, "board.end_session");
+
+        let path = socket.clone();
+        let connect: Connect = Arc::new(move || Client::connect(&path).map_err(|e| e.to_string()));
+        let mut hosted = Relay::new(connect, "/work".to_owned(), None).with_run(Some(3));
+        hosted
+            .call("sync_start", json!({"agent": "claude", "run": 7}))
+            .unwrap();
+        drop(hosted);
+        let calls = spy.0.lock().unwrap().clone();
+        let started = calls.iter().rev().find(|(tool, _)| tool == "sync_start");
+        assert_eq!(started.unwrap().1["run"], 3);
         std::fs::remove_dir_all(directory).unwrap();
     }
 

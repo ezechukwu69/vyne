@@ -3286,7 +3286,7 @@ first because it is the riskiest part.
       `board-sync/src/runs.rs`: `Engine::open` runs it, the server runs it every 10 s, and a
       node with a live run keeps its claim. Commands `board.run_start`, `board.runs` and
       `board.run_tail`. A lost run only marks its row: moving the node back to ready, with 3
-      attempts before blocked, needs M52's statuses*
+      attempts before blocked, needs M52's statuses (done in M52)*
 - [x] A test with real processes (M): start a fake agent under a host, `kill -9` the server, find
       the agent still running, start the server again, and see the run reattached with its output
       continuing. The same test runs with the host killed instead, and ends in *lost*. *Done
@@ -3329,8 +3329,12 @@ engine that comes back, in the window or headless, reattaches to it.
 - [ ] The live state of agents (M): `report_status`, Claude Code's hook events, and how long the
       output has been quiet, giving starting, working, thinking, waiting for permission, asked,
       paused, quiet and exited
-- [ ] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run, node and role. A live host
-      holds the claim without heartbeats
+- [x] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run, node and role. A live host
+      holds the claim without heartbeats. *Done 2026-12-17. `vyne mcp` passes the variable, and
+      the relay drops any `run` the agent names itself. A relay that reconnects binds its new
+      session. With M51's follow-ups: starting a run starts its node; the reconciler moves the
+      node when its run ends (lost: ready again, blocked once 3 attempts are behind it; an exit
+      as `node::on_exit` says, with "ended without reporting" and the log's last lines)*
 
 **Done when:** a goal with context, a graph of nodes and messages can be built through the
 engine's calls, and every transition in the plan's table is tested.

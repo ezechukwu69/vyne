@@ -221,10 +221,11 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Binds a live run that no session holds yet to `session`. Returns whether it did.
+    /// Binds a live run to `session`: its agent's newest session, as a relay that reconnects
+    /// starts another. Returns whether it did.
     pub fn bind_run(&self, id: i64, session: i64) -> Result<bool> {
         let changed = self.0.execute(
-            "UPDATE agent_runs SET session = ?2 WHERE id = ?1 AND session IS NULL \
+            "UPDATE agent_runs SET session = ?2 WHERE id = ?1 \
              AND state IN ('starting', 'running')",
             params![id, session],
         )?;

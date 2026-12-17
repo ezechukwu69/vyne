@@ -151,6 +151,9 @@ pub enum Command {
         /// The Vyne terminal tab, from `vyne mcp` in a Vyne terminal.
         #[serde(default)]
         tab: Option<String>,
+        /// The agent run it is (M52): `VYNE_BOARD_RUN`, which `vyne mcp` alone passes on.
+        #[serde(default)]
+        run: Option<i64>,
     },
     #[serde(rename = "next_work")]
     NextWork { session_id: SessionId },
@@ -1571,6 +1574,7 @@ impl Context<'_> {
                 model,
                 origin,
                 tab,
+                run,
             } => {
                 text("agent", &agent, 100)?;
                 text("cwd", &cwd, FILE * 4)?;
@@ -1614,6 +1618,27 @@ impl Context<'_> {
                     None,
                     &json!({ "agent": agent, "cwd": cwd }),
                 )?;
+                // An agent the engine started under a host: its session is its run's, and the
+                // run says which node it works on and in what role.
+                let bound = match run {
+                    None => Value::Null,
+                    Some(run) => {
+                        let row = tx
+                            .read()
+                            .run(run)?
+                            .filter(|row| row.state.is_live())
+                            .ok_or_else(|| Error::refused(format!("there is no live run {run}")))?;
+                        tx.bind_run(run, session.id.0)?;
+                        tx.log(
+                            self.now,
+                            "run.bound",
+                            Some(session.id),
+                            Some(row.node),
+                            &json!({ "run": run }),
+                        )?;
+                        json!({ "id": run, "node": row.node.0, "role": row.role })
+                    }
+                };
                 self.wake(tx, session.project.as_ref())?;
                 let context = self.context(tx, &session)?;
                 Ok(json!({
@@ -1621,6 +1646,7 @@ impl Context<'_> {
                     "project": session.project,
                     "context": context,
                     "heartbeat_every_secs": self.timing.lease_ms / 3000,
+                    "run": bound,
                 }))
             }
             Command::Hook { event, payload } => self.hook(tx, &event, &payload),
