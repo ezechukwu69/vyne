@@ -314,6 +314,12 @@ its first leftover is built.
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
 | M31 | LSP touch-ups | M | M5, M26 (M16), M28 | C | 5 |
 | M50 | Chosen features and toolkit | L | M20, M28 | C | 5 |
+| M51 | Board graph 1: agent hosts that outlive Vyne | L | M22, M37 | B (owner, 2026-12-17) | 4 |
+| M52 | Board graph 2: the task graph model | M | M51 | B | 4 |
+| M53 | Board graph 3: planner and scheduler | L | M52, M45 | B | 4 |
+| M54 | Board graph 4: agent terminals and peek | M | M51, M22 | B | 4 |
+| M55 | Board graph 5: the board's screens in Scheme | L | M53, M54, M50 | B | 4 |
+| M56 | Board graph 6: cut over | M | M55 | B | 4 |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
@@ -357,6 +363,12 @@ Vyne's M1 to M12.
 **The Board is switched off pending review (2026-12-09):** `board` is out of `vyne-cli`'s default
 features, so the installed app has none of it; `--features board` builds it, and nothing is deleted.
 See [docs/board/wiring.md](docs/board/wiring.md). The effort goes to the ACP agent panel.
+
+**The kanban is to be replaced (asked for by the owner on 2026-12-17):** tasks become graphs of
+subtasks that terminal agents work on, and the agents survive Vyne being killed. M39's lanes and
+`board-ui` are superseded by [M51 to M56](#m51--board-graph-1-agent-hosts-that-outlive-vyne),
+whose plan is [docs/board/graph-plan.md](docs/board/graph-plan.md). The finished milestones below
+are left as they were built.
 
 Each status below was checked against the commit that landed it, not only against its
 tick here. Shas are on `main`.
@@ -4189,6 +4201,129 @@ terminal.
 
 **Done when:** each item above is built, or the owner has dropped it.
 
+### M51 — Board graph 1: agent hosts that outlive Vyne
+
+**Bucket B, step 4.** It begins the rewrite of the Board, which the owner asked for on
+2026-12-17. The kanban gives way to task graphs whose nodes terminal agents work on, and
+every agent keeps running when Vyne is killed. The plan is
+[docs/board/graph-plan.md](docs/board/graph-plan.md), and the screens are in
+[docs/design/board-graph.md](docs/design/board-graph.md). Depends on M22 and M37. This comes
+first because it is the riskiest part.
+
+- [ ] `vyne agent-host <run-dir>`, a hidden subcommand (L). It double-forks, calls `setsid`,
+      owns one PTY and starts the agent on it. It logs output to `output.log` (8 MiB, rotated
+      once), keeps the last 256 KiB in memory, and serves `host.sock` with `Hello`, `Attach`,
+      `Input`, `Resize`, `Tail`, `Status`, `Signal` and `Detach`. It writes `exit.json` when the
+      agent ends. It touches no store, Scheme or GPUI
+- [ ] `agent_runs` in a new migration, and the order of writes: the row and `run.json` first,
+      then the host, then the pids (S)
+- [ ] The reconciler, which runs when the engine starts and before lease expiry (M). It reattaches
+      to live hosts and records exits. It kills orphaned agents, checking each pid's start time.
+      It marks lost runs, and lists run directories that have no row
+- [ ] A test with real processes (M): start a fake agent under a host, `kill -9` the server, find
+      the agent still running, start the server again, and see the run reattached and its output
+      continuing. The same test is repeated with the host killed instead, which ends in *lost*
+
+**Done when:** an agent started by the engine survives `kill -9` of `vyne server`, and the
+engine that comes back, in the window or headless, reattaches to it.
+
+### M52 — Board graph 2: the task graph model
+
+**Bucket B, step 4.** Depends on M51. This reuses deliverables as tasks, cards as nodes,
+`card_needs` as edges and attachments as context.
+
+- [ ] Node statuses in `board-core` (M): pending and ready come from the edges; running,
+      blocked, needs review, done and failed are stored. `node::next` follows the table in
+      the plan, with table-driven tests. `Stage` and the lanes leave the state machine
+- [ ] A migration (S) that adds `attachments.task`, `cards.kind` (plan, work or check) and
+      `cards.review`, and maps the old card statuses onto the new ones
+- [ ] Edges (S): adding one that would make a cycle is refused. A task's status comes from its
+      nodes
+- [ ] The agent's live status (M): a new MCP tool, `report_status`, plus Claude Code's hook
+      events and how long the output has been quiet. These give the states starting, working,
+      thinking, waiting for permission, asked you, quiet and exited
+- [ ] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run and node, and a live host
+      holds the claim without heartbeats
+
+**Done when:** a task with context and a graph of nodes can be built through the engine's
+calls, and every status change in the plan's table is tested.
+
+### M53 — Board graph 3: planner and scheduler
+
+**Bucket B, step 4.** Depends on M52 and M45.
+
+- [ ] The planner run (M): making a task starts a terminal agent on its `plan` node. That agent
+      calls `submit_plan`, and `PlanRequest` carries the context. The engine checks the plan:
+      no cycles, at most 40 items, and files inside the project. The plan then waits for
+      approval, edits or a new attempt with a note. The fallback is `board_orchestrator::plan`
+      on Vyne's ACP agent
+- [ ] The scheduler in `board-sync` (M): it starts runs on ready nodes up to *Agents at once*.
+      The agent comes from the node's own choice, then a rule, then `assign`, then *Default
+      agent*. External agents can still take nodes with `next_work`
+- [ ] Isolation (M): each task gets the branch `task/<slug>`. Each node gets a worktree on
+      `task/<slug>/<node>`, made from the task branch when the node becomes ready. Accepting a
+      node merges it into the task branch with `board_git::merge` (new). A conflict blocks the
+      node, and `F` starts a fixer run
+- [ ] The exit rules and recovery (S): what `complete_card`, `fail_card`, a silent exit and an
+      exit code each lead to. A lost run starts again up to 3 times, resuming the agent's own
+      session where it can
+- [ ] Replanning a failed or blocked node into a subgraph (S)
+
+**Done when:** a task given to a fake agent is planned, approved, run node by node in its own
+worktrees, and merged into its task branch, and it survives a kill in the middle.
+
+### M54 — Board graph 4: agent terminals and peek
+
+**Bucket B, step 4.** Depends on M51 and M22.
+
+- [ ] A Vyne terminal backed by an agent host (M). Opening it attaches, replays the buffer and
+      sends a resize so the agent redraws. Keys go to the host. Killing the buffer only detaches,
+      and ending the agent asks first. This works in the window and the terminal client
+- [ ] Peek (S): a headless emulator for each live run, in the engine's process, which gives the
+      last 6 rows of the screen as text
+
+**Done when:** an agent started by the board can be opened, typed to, left and reopened, across
+a restart of Vyne, and its last lines show without opening it.
+
+### M55 — Board graph 5: the board's screens in Scheme
+
+**Bucket B, step 4.** Depends on M53, M54 and M50's toolkit. This replaces the GPUI screens of
+M39. Following the owner's preference, the screens are Scheme over Rust functions, built with
+the toolkit's `ui-card`, `ui-chip`, `ui-keycaps` and `ui-row-button`. Every element follows
+[the design](docs/design/board-graph.md) and works from the keyboard, in the window and in the
+terminal.
+
+- [ ] The layout of the graph in Rust, in `board-core` (M): layers by longest path, the order
+      within a layer by barycentre, and the routes of the edges on a grid. It is tested, and
+      Scheme only draws it
+- [ ] Rust functions in `vyne-script` (S): tasks, a task's graph and layout, a node's detail,
+      runs, peek, and the actions on them
+- [ ] New task (S): title, description, context (files, the selection, links and notes), and the
+      planner agent; `C-c C-c` creates the task and starts the plan
+- [ ] Tasks, and the task graph with its node detail and peek (L). It has the keys in
+      [the plan](docs/board/graph-plan.md#keys), and an outline view on `v`
+- [ ] Agents (S): runs and orphans, with attach, peek, kill (which asks first), restart and adopt
+- [ ] The mode-line chip, `● N agents · N need you`, and `C-c b t`, `C-c b n` and `C-c b a`. `vyne
+      board` and the launcher entry open the `*board*` buffer (S)
+
+**Done when:** the four screens are built as designed, they work from the keyboard alone in the
+window and the terminal, and the owner has seen them.
+
+### M56 — Board graph 6: cut over
+
+**Bucket B, step 4.** Depends on M55.
+
+- [ ] Delete the kanban (M): the `board-ui` crate, the Plan, Build and Test lanes, `Stage`, and
+      card positions. The import review screen goes with them, and imports become draft tasks
+- [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), [the wiring](docs/board/wiring.md),
+      [the design](docs/design/board.md) and a site page for the Board
+- [ ] Agent hosts on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and
+      the engine reaches its socket through the SSH tunnel
+- [ ] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S)
+
+**Done when:** the kanban is gone, the docs describe the graph board, and the owner has decided
+whether the board is turned on.
+
 ## 4. Requirement coverage
 
 | Requirement (INSTRUCTIONS.md) | Milestone |
@@ -4250,6 +4385,7 @@ terminal.
 | Editing files over SSH, as TRAMP does (added) | M23 |
 | UI built from the owner's design (added) | Section 1.10; every milestone with an interface |
 | Vyne Board: agent sync and a kanban in the one binary (added and approved 2026-12-02) | M32 to M49; [spec](docs/board/CLAUDE.md) |
+| Vyne Board rewritten: task graphs worked by terminal agents that outlive Vyne (asked for 2026-12-17) | M51 to M56; [plan](docs/board/graph-plan.md) |
 
 ## 5. Main risks
 
