@@ -301,10 +301,22 @@ sent; the next ones use the same token until it ends, and then its refresh token
 server gave one. `{{$auth.idToken("api")}}` gives the ID token, as does `$auth.token` with
 `"Use ID Token": true`.
 
-- `Grant Type` is `Client Credentials` or `Password` (with `Username` and `Password`).
+- `Grant Type` is one of these:
+  - `Client Credentials`.
+  - `Password`, with `Username` and `Password`.
+  - `Authorization Code`, with `Auth URL` and `Redirect URL`. Vyne opens the sign-in page
+    in your browser and listens at the Redirect URL for the browser to come back, for five
+    minutes; it must be `http://127.0.0.1:PORT/...` or `http://localhost:PORT/...` (port 0
+    takes a free one, when the server allows any). `"PKCE": true` adds a SHA-256 challenge;
+    an object with `Code Challenge Method` (`Plain` or `SHA-256`) and `Code Verifier` sets
+    them.
+  - `Device Authorization`, with `Device Auth URL`: the echo area says the code to enter and
+    where, and Vyne waits for you to sign in there.
 - `Client Credentials` says how the client is named: `basic` (at first), `in body`, or
   `none` for a client with no secret.
 - The settings take `{{variables}}`, so the secret can stay in a `.env` file.
+- The setting `http-open-sign-in` (on at first) opens the sign-in page; turned off, the
+  address is only shown, to open where you are, as when Vyne runs over ssh.
 - Tokens are kept in memory only: they are never written, in the history or a kept
   response, and are masked in the panel like any secret. `M-x http-sign-out` forgets them.
 
@@ -312,8 +324,8 @@ server gave one. `{{$auth.idToken("api")}}` gives the ID token, as does `$auth.t
 
 Response chaining (`{{users.response.body.$.id}}`), `# @prompt`,
 `http-client.private.env.json`, cookies and `OPTIONS`/`TRACE` requests are not done. Of
-OAuth, the Authorization Code and Device Authorization grants, `Custom Request Parameters`
-and `Acquire Automatically` are not there yet.
+OAuth, the Implicit grant, `Custom Request Parameters`, `Custom Request Headers`, `Open
+Complete URI` and `Acquire Automatically` are not there.
 
 ## Colours
 

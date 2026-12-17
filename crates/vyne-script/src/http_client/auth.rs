@@ -5,6 +5,8 @@
 //! task: `http-client.scm` signs in first and then sends the request again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -297,8 +299,10 @@ pub(super) fn fetch(
             ("password", get(&settings, "password").to_owned()),
         ],
         "" => return failed(&id, "it has no Grant Type".to_owned()),
-        // shortcut: Authorization Code and Device Authorization come in the next change.
-        other => return failed(&id, format!("the Grant Type {other} is not offered yet")),
+        "authorization code" | "device authorization" => {
+            return failed(&id, "its sign-in begins with %http-auth-begin".to_owned());
+        }
+        other => return failed(&id, format!("the Grant Type {other} is not known")),
     };
     match obtain(&key, &settings, fields) {
         Ok(()) => vec!["ok".to_owned()],
@@ -306,8 +310,397 @@ pub(super) fn fetch(
     }
 }
 
-/// Forgets every token, and says how many there were.
+/// How long a sign-in in the browser, or on another device, is waited for.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(300);
+
+/// What a sign-in is waiting for, by the auth's key.
+enum Waiting {
+    Browser {
+        listener: TcpListener,
+        state: String,
+        verifier: String,
+        redirect: String,
+    },
+    Device {
+        code: String,
+        interval: u64,
+    },
+}
+
+static WAITING: Mutex<BTreeMap<String, Waiting>> = Mutex::new(BTreeMap::new());
+
+fn random_text() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
+        .map_err(|_| "no random bytes for the sign-in".to_owned())?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// PKCE's S256 challenge of a verifier (RFC 7636).
+fn challenge(verifier: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest.as_ref())
+}
+
+/// The verifier and the challenge's method of `PKCE`: `true`, or an object with
+/// `Code Challenge Method` (`Plain` or `SHA-256`) and `Code Verifier`; none without it.
+fn pkce(setting: &str) -> Result<Option<(String, &'static str)>, String> {
+    match setting.trim() {
+        "" | "false" => Ok(None),
+        "true" => Ok(Some((random_text()?, "S256"))),
+        object => {
+            let json: Value = serde_json::from_str(object)
+                .map_err(|_| "PKCE is true, false or an object".to_owned())?;
+            let field = |name: &str| {
+                json.as_object()
+                    .and_then(|fields| {
+                        fields
+                            .iter()
+                            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    })
+                    .and_then(|(_, value)| value.as_str())
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let verifier = match field("Code Verifier") {
+                given if given.is_empty() => random_text()?,
+                given => given,
+            };
+            let plain = field("Code Challenge Method").eq_ignore_ascii_case("plain");
+            Ok(Some((verifier, if plain { "plain" } else { "S256" })))
+        }
+    }
+}
+
+/// The first step of signing in, which needs no network: "fetch" to ask for a token in a
+/// task (by the grant, or by the refresh token kept); "browser" and the address to open, a
+/// listener for the answer having been started; "device" to ask for a device's code in a
+/// task; or "error" and why.
+pub(super) fn begin(
+    text: String,
+    environment_path: String,
+    environment_name: String,
+    id: String,
+) -> Vec<String> {
+    let settings = match config(&text, &environment_path, &environment_name, &id) {
+        Ok(settings) => settings,
+        Err(reason) => return failed(&id, reason),
+    };
+    let key = key(&environment_path, &environment_name, &id);
+    let refreshable = TOKENS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .is_some_and(|token| !token.refresh.is_empty());
+    match get(&settings, "grant type").to_ascii_lowercase().as_str() {
+        _ if refreshable => vec!["fetch".to_owned()],
+        "device authorization" => vec!["device".to_owned()],
+        "authorization code" => match listen(&settings, &key) {
+            Ok(address) => vec!["browser".to_owned(), address],
+            Err(reason) => failed(&id, reason),
+        },
+        "implicit" => failed(
+            &id,
+            "the Implicit grant is not offered: use Authorization Code".to_owned(),
+        ),
+        _ => vec!["fetch".to_owned()],
+    }
+}
+
+const ON_THIS_MACHINE: &str = "the sign-in comes back to Vyne: Redirect URL must be http://127.0.0.1:PORT/... or http://localhost:PORT/...";
+
+/// Starts the listener a browser's sign-in comes back to, on this machine, and returns the
+/// address to open.
+fn listen(settings: &BTreeMap<String, String>, key: &str) -> Result<String, String> {
+    let auth_url = get(settings, "auth url");
+    if auth_url.is_empty() {
+        return Err("it has no Auth URL".to_owned());
+    }
+    let written = match get(settings, "redirect url") {
+        "" => "http://127.0.0.1:0/callback",
+        url => url,
+    };
+    let rest = written.strip_prefix("http://").ok_or(ON_THIS_MACHINE)?;
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let (host, port) = authority.rsplit_once(':').unwrap_or((authority, "80"));
+    if host != "127.0.0.1" && host != "localhost" {
+        return Err(ON_THIS_MACHINE.to_owned());
+    }
+    let port: u16 = port.parse().map_err(|_| ON_THIS_MACHINE.to_owned())?;
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|error| format!("{written} cannot be listened on: {error}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let path = if path.is_empty() { "/" } else { path };
+    let redirect = format!("http://{host}:{port}{path}");
+    let state = random_text()?;
+    let pkce = pkce(get(settings, "pkce"))?;
+    let mut query = vec![
+        ("response_type", "code".to_owned()),
+        ("client_id", get(settings, "client id").to_owned()),
+        ("redirect_uri", redirect.clone()),
+        ("state", state.clone()),
+        ("scope", get(settings, "scope").to_owned()),
+    ];
+    if let Some((verifier, method)) = &pkce {
+        let sent = if *method == "plain" {
+            verifier.clone()
+        } else {
+            challenge(verifier)
+        };
+        query.push(("code_challenge", sent));
+        query.push(("code_challenge_method", (*method).to_owned()));
+    }
+    let query: Vec<String> = query
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| format!("{name}={}", strict_encoded(value)))
+        .collect();
+    let joiner = if auth_url.contains('?') { '&' } else { '?' };
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key.to_owned(),
+        Waiting::Browser {
+            listener,
+            state,
+            verifier: pkce.map(|(verifier, _)| verifier).unwrap_or_default(),
+            redirect,
+        },
+    );
+    Ok(format!("{auth_url}{joiner}{}", query.join("&")))
+}
+
+/// In a task, waits for the browser to come back with a code, and trades it for a token:
+/// "ok", or "error" and why.
+pub(super) fn wait(
+    text: String,
+    environment_path: String,
+    environment_name: String,
+    id: String,
+) -> Vec<String> {
+    if !crate::tasks::on_task() {
+        return vec![
+            "error".to_owned(),
+            "%http-auth-wait waits for the browser: call it in a task".to_owned(),
+        ];
+    }
+    let key = key(&environment_path, &environment_name, &id);
+    let waiting = WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&key);
+    let Some(Waiting::Browser {
+        listener,
+        state,
+        verifier,
+        redirect,
+    }) = waiting
+    else {
+        return failed(&id, "no sign-in in the browser was begun".to_owned());
+    };
+    let code = match receive(&listener, &state) {
+        Ok(code) => code,
+        Err(reason) => return failed(&id, reason),
+    };
+    drop(listener);
+    let settings = match config(&text, &environment_path, &environment_name, &id) {
+        Ok(settings) => settings,
+        Err(reason) => return failed(&id, reason),
+    };
+    let fields = vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("code", code),
+        ("redirect_uri", redirect),
+        ("code_verifier", verifier),
+    ];
+    match obtain(&key, &settings, fields) {
+        Ok(()) => vec!["ok".to_owned()],
+        Err(reason) => failed(&id, reason),
+    }
+}
+
+/// The code the browser brings back to the listener, its state checked; other requests,
+/// such as for an icon, are answered and waited past.
+fn receive(listener: &TcpListener, state: &str) -> Result<String, String> {
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let until = Instant::now() + SIGN_IN_WAIT;
+    while Instant::now() < until {
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut said = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while !said.windows(4).any(|w| w == b"\r\n\r\n") && said.len() < 16_384 {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => said.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let head = String::from_utf8_lossy(&said).into_owned();
+        let target = head.split_whitespace().nth(1).unwrap_or("");
+        let query = target.split_once('?').map_or("", |(_, query)| query);
+        let field = |name: &str| {
+            query.split('&').find_map(|pair| {
+                let (key, value) = pair.split_once('=')?;
+                (key == name).then(|| percent_decoded(value))
+            })
+        };
+        let (code, error) = (field("code"), field("error"));
+        if code.is_none() && error.is_none() {
+            let _ = stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            continue;
+        }
+        let page = |words: &str| {
+            let body = format!("<!doctype html><title>Vyne</title><p>{words}</p>");
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        };
+        if field("state").as_deref() != Some(state) {
+            let _ =
+                stream.write_all(page("This sign-in is not the one Vyne asked for.").as_bytes());
+            return Err("the browser came back with another sign-in's state".to_owned());
+        }
+        if let Some(error) = error {
+            let _ = stream
+                .write_all(page("The sign-in was refused. You can close this tab.").as_bytes());
+            return Err(error);
+        }
+        let _ = stream
+            .write_all(page("Signed in. You can close this tab and go back to Vyne.").as_bytes());
+        return code.ok_or_else(|| "no code came".to_owned());
+    }
+    Err("no sign-in came back within five minutes".to_owned())
+}
+
+/// A field of a query as it was before it was encoded.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let hex = |byte: u8| (byte as char).to_digit(16);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match (
+            bytes[at],
+            bytes.get(at + 1).copied().and_then(hex),
+            bytes.get(at + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            (b'+', _, _) => {
+                out.push(b' ');
+                at += 1;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// In a task, asks the server for a device's code: "code", the code to enter and where to
+/// enter it; or "error" and why.
+pub(super) fn device_start(
+    text: String,
+    environment_path: String,
+    environment_name: String,
+    id: String,
+) -> Vec<String> {
+    if !crate::tasks::on_task() {
+        return vec![
+            "error".to_owned(),
+            "%http-auth-device-start waits for the network: call it in a task".to_owned(),
+        ];
+    }
+    let settings = match config(&text, &environment_path, &environment_name, &id) {
+        Ok(settings) => settings,
+        Err(reason) => return failed(&id, reason),
+    };
+    let json = match post_form(&settings, get(&settings, "device auth url"), Vec::new()) {
+        Ok(json) => json,
+        Err(reason) => return failed(&id, reason),
+    };
+    let word = |name: &str| json[name].as_str().unwrap_or("").to_owned();
+    let (code, user) = (word("device_code"), word("user_code"));
+    let place = word("verification_uri");
+    if code.is_empty() || user.is_empty() || place.is_empty() {
+        return failed(
+            &id,
+            "the answer has no device_code, user_code or verification_uri".to_owned(),
+        );
+    }
+    let interval = json["interval"].as_u64().unwrap_or(5).max(1);
+    let key = key(&environment_path, &environment_name, &id);
+    WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, Waiting::Device { code, interval });
+    vec!["code".to_owned(), user, place]
+}
+
+/// In a task, asks for the device's token until it is given, refused or waited for too
+/// long: "ok", or "error" and why.
+pub(super) fn device_poll(
+    text: String,
+    environment_path: String,
+    environment_name: String,
+    id: String,
+) -> Vec<String> {
+    if !crate::tasks::on_task() {
+        return vec![
+            "error".to_owned(),
+            "%http-auth-device-poll waits for the network: call it in a task".to_owned(),
+        ];
+    }
+    let key = key(&environment_path, &environment_name, &id);
+    let waiting = WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&key);
+    let Some(Waiting::Device { code, mut interval }) = waiting else {
+        return failed(&id, "no sign-in on a device was begun".to_owned());
+    };
+    let settings = match config(&text, &environment_path, &environment_name, &id) {
+        Ok(settings) => settings,
+        Err(reason) => return failed(&id, reason),
+    };
+    let until = Instant::now() + SIGN_IN_WAIT;
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_secs(interval));
+        let fields = vec![
+            (
+                "grant_type",
+                "urn:ietf:params:oauth:grant-type:device_code".to_owned(),
+            ),
+            ("device_code", code.clone()),
+        ];
+        match obtain(&key, &settings, fields) {
+            Ok(()) => return vec!["ok".to_owned()],
+            Err(reason) if reason.starts_with("authorization_pending") => {}
+            Err(reason) if reason.starts_with("slow_down") => interval += 5,
+            Err(reason) => return failed(&id, reason),
+        }
+    }
+    failed(&id, "no sign-in came within five minutes".to_owned())
+}
+
+/// Forgets every token and every sign-in under way, and says how many tokens there were.
 pub(super) fn forget() -> i64 {
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let mut tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
     let count = tokens.len();
     tokens.clear();
@@ -325,6 +718,21 @@ mod tests {
         assert_eq!(reference("$auth.token()"), None);
         assert_eq!(reference("token"), None);
         assert_eq!(strict_encoded("a%41 b+/~"), "a%2541%20b%2B%2F~");
+    }
+
+    #[test]
+    fn pkce_follows_rfc_7636_and_codes_come_back_decoded() {
+        // RFC 7636, appendix B.
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            challenge(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+        let given = r#"{"Code Challenge Method": "Plain", "Code Verifier": "v"}"#;
+        assert_eq!(pkce(given).unwrap(), Some(("v".to_owned(), "plain")));
+        assert_eq!(pkce("false").unwrap(), None);
+        assert_eq!(pkce("true").unwrap().unwrap().1, "S256");
+        assert_eq!(percent_decoded("a%2Fb+c%é%4"), "a/b c%é%4");
     }
 
     #[test]

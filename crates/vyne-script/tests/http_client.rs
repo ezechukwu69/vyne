@@ -56,6 +56,10 @@ fn answer(mut stream: TcpStream) {
         ),
         "/head" => ("text/plain", head),
         "/echo" => ("text/plain", String::from_utf8_lossy(&sent).into_owned()),
+        "/device" => (
+            "application/json",
+            "{\"device_code\":\"device-0004\",\"user_code\":\"ABCD-EFGH\",\"verification_uri\":\"https://auth.example.com/activate\",\"interval\":1}".to_owned(),
+        ),
         "/token" => {
             let form = String::from_utf8_lossy(&sent).into_owned();
             let grant = form
@@ -66,6 +70,22 @@ fn answer(mut stream: TcpStream) {
             let body = match grant {
                 _ if !head.contains(&client.to_ascii_lowercase()) => String::new(),
                 "client_credentials" => token("access-client-0001"),
+                "authorization_code"
+                    if form.contains("code=code-0003") && form.contains("code_verifier=") =>
+                {
+                    token("access-code-0003")
+                }
+                "urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
+                    if form.contains("device_code=device-0004") =>
+                {
+                    // Pending the first time it is asked, as while the user signs in.
+                    if PENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                        let pending = "{\"error\":\"authorization_pending\"}";
+                        let _ = stream.write_all(format!("HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{pending}", pending.len()).as_bytes());
+                        return;
+                    }
+                    token("access-device-0004")
+                }
                 "refresh_token" if form.contains("refresh_token=refresh-0001") => {
                     token("access-refresh-0002")
                 }
@@ -90,6 +110,8 @@ fn answer(mut stream: TcpStream) {
     );
     let _ = stream.write_all(reply.as_bytes());
 }
+
+static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// A client's id and secret as RFC 6749 sends them in Basic: each encoded, then together.
 fn basic(id: &str, secret: &str) -> String {
@@ -366,10 +388,16 @@ fn forms_are_sent_encoded_and_files_named_in_a_body_go_as_their_bytes() {
     s.run("C-c C-c");
     shown(&mut s);
     let rows = panel_rows(&s);
-    assert!(rows.iter().any(|row| row == "  name=Ada+Lovelace&role=a%2Fb"), "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|row| row == "  name=Ada+Lovelace&role=a%2Fb"),
+        "{rows:?}"
+    );
     s.run("M-n");
     s.run("C-c C-c");
-    until(&mut s, |s| panel_rows(s).iter().any(|row| row.contains("from a file")));
+    until(&mut s, |s| {
+        panel_rows(s).iter().any(|row| row.contains("from a file"))
+    });
     let rows = panel_rows(&s);
     // Its lines end in CRLF, which the panel shows as lines.
     assert!(rows.iter().any(|row| row == "  --B"), "{rows:?}");
@@ -381,7 +409,10 @@ fn c_c_c_n_writes_a_sample_environment_file_once_and_opens_it() {
     s.run("C-c C-n");
     let path = directory.0.join("http-client.env.json");
     let written = fs::read_to_string(&path).unwrap();
-    assert!(written.contains("\"$shared\"") && written.contains("\"dev\""), "{written}");
+    assert!(
+        written.contains("\"$shared\"") && written.contains("\"dev\""),
+        "{written}"
+    );
     assert!(common::read_asked(&s.asked).is_some(), "the file is opened");
     s.asked.clear();
     // A file that is there is opened as it is, never replaced.
@@ -407,9 +438,16 @@ fn c_c_c_v_makes_a_value_a_variable_and_a_lens_above_each_request_offers_it() {
     s.run("C-n C-c C-v");
     s.run("RET");
     s.run("$ s h a r e d RET");
-    assert!(s.text().contains("Authorization: Bearer {{token}}\n"), "{}", s.text());
+    assert!(
+        s.text().contains("Authorization: Bearer {{token}}\n"),
+        "{}",
+        s.text()
+    );
     let json = fs::read_to_string(directory.0.join("http-client.env.json")).unwrap();
-    assert!(json.contains("\"$shared\": {\n    \"token\": \"abc-secret\"\n  }"), "{json}");
+    assert!(
+        json.contains("\"$shared\": {\n    \"token\": \"abc-secret\"\n  }"),
+        "{json}"
+    );
     // A selection is taken as it is; a name with a value there is kept unless you say yes.
     s.run("C-x h C-c C-v");
     s.run("C-a C-k t o k e n RET");
@@ -432,7 +470,13 @@ fn responses_are_kept_masked_beside_the_file_and_the_history_shows_and_compares_
     s.run("C-c C-c");
     shown(&mut s);
     let folder = directory.0.join(".http-responses");
-    assert_eq!(fs::read_to_string(folder.join(".gitignore")).unwrap().lines().last(), Some("*"));
+    assert_eq!(
+        fs::read_to_string(folder.join(".gitignore"))
+            .unwrap()
+            .lines()
+            .last(),
+        Some("*")
+    );
     let kept: Vec<_> = fs::read_dir(&folder)
         .unwrap()
         .flatten()
@@ -442,7 +486,10 @@ fn responses_are_kept_masked_beside_the_file_and_the_history_shows_and_compares_
     assert_eq!(kept.len(), 1);
     let text = fs::read_to_string(&kept[0]).unwrap();
     // The server says back the header it was sent; the token is masked wherever it is.
-    assert!(text.contains("bearer ••••") && !text.contains("kept-secret-1"), "{text}");
+    assert!(
+        text.contains("bearer ••••") && !text.contains("kept-secret-1"),
+        "{text}"
+    );
     // The history shows it again: its line is found by this server's own address.
     s.run("C-c C-c");
     until(&mut s, |_| fs::read_dir(&folder).unwrap().count() == 3);
@@ -457,13 +504,18 @@ fn responses_are_kept_masked_beside_the_file_and_the_history_shows_and_compares_
     }
     s.run("d");
     assert!(
-        s.editor.buffers().any(|(_, buffer)| buffer.name() == "*http-compare*"),
+        s.editor
+            .buffers()
+            .any(|(_, buffer)| buffer.name() == "*http-compare*"),
         "the two kept responses are compared"
     );
     s.run("C-x b * h t t p - h i s t o r y * RET");
     s.run("RET");
     let rows = panel_rows(&s);
-    assert!(rows.iter().any(|row| row.contains("bearer ••••")), "{rows:?}");
+    assert!(
+        rows.iter().any(|row| row.contains("bearer ••••")),
+        "{rows:?}"
+    );
     s.heard();
     s.run("C-c C-r r");
     assert!(s.heard().join(" ").contains("kept from before"));
@@ -483,10 +535,17 @@ fn a_request_with_an_oauth_token_signs_in_masks_it_and_refreshes_it_once_it_ends
     s.run("C-c C-c");
     shown(&mut s);
     let rows = panel_rows(&s).join("\n");
-    assert!(rows.contains("bearer ••••") && !rows.contains("access-client"), "{rows}");
+    assert!(
+        rows.contains("bearer ••••") && !rows.contains("access-client"),
+        "{rows}"
+    );
     s.run("C-c C-r");
     s.run("v");
-    assert!(panel_rows(&s).join("\n").contains("bearer access-client-0001"));
+    assert!(
+        panel_rows(&s)
+            .join("\n")
+            .contains("bearer access-client-0001")
+    );
     // The token lasts a second; the next request refreshes it.
     thread::sleep(Duration::from_millis(1100));
     s.run("q");
@@ -500,6 +559,98 @@ fn a_request_with_an_oauth_token_signs_in_masks_it_and_refreshes_it_once_it_ends
     s.run("v");
     let rows = panel_rows(&s).join("\n");
     assert!(rows.contains("bearer access-refresh-0002"), "{rows}");
-    s.run("M-x h t t p - s i g n - o u t RET");
-    assert!(s.heard().join(" ").contains("Forgot 1 token"));
+    // http-sign-out is left to the examples: it forgets the tokens of tests running beside.
+}
+
+/// A file of one request with the token of the auth `api`, whose settings are `grant`.
+fn signing_in(test: &str, url: &str, grant: &str) -> (Directory, Server) {
+    let (directory, mut s) = opened(
+        test,
+        "GET {{host}}/head\nAuthorization: Bearer {{$auth.token(\"api\")}}\n",
+    );
+    let auth = format!(
+        "{{\"$shared\": {{\"host\": \"{url}\", \"Security\": {{\"Auth\": {{\"api\": {{\"Type\": \"OAuth2\", \"Client ID\": \"my id\", \"Client Secret\": \"s%41\", \"Token URL\": \"{{{{host}}}}/token\", {grant}}}}}}}}}}}"
+    );
+    fs::write(directory.0.join("http-client.env.json"), auth).unwrap();
+    s.eval("(set-setting! 'http-open-sign-in #f)").unwrap();
+    (directory, s)
+}
+
+fn revealed(s: &mut Server) -> String {
+    s.run("C-c C-r");
+    s.run("v");
+    panel_rows(s).join("\n")
+}
+
+#[test]
+fn authorization_code_signs_in_through_the_browser_with_pkce_and_its_state_checked() {
+    let url = serve();
+    let (_directory, mut s) = signing_in(
+        "http-oauth-code",
+        &url,
+        "\"Grant Type\": \"Authorization Code\", \"Auth URL\": \"https://auth.example.com/authorize\", \"Redirect URL\": \"http://127.0.0.1:0/callback\", \"PKCE\": true",
+    );
+    s.heard();
+    s.run("C-c C-c");
+    let said = s.heard().join(" ");
+    let address = said
+        .split(" at ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(address.starts_with("https://auth.example.com/authorize?response_type=code"));
+    assert!(address.contains("code_challenge_method=S256"), "{address}");
+    let field = |name: &str| {
+        address
+            .split(['?', '&'])
+            .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+            .unwrap()
+            .to_owned()
+    };
+    let back = field("redirect_uri")
+        .replace("%3A", ":")
+        .replace("%2F", "/");
+    let state = field("state");
+    // Another sign-in's state is refused; the browser coming back is played here.
+    let come_back = |query: &str| {
+        let rest = back.strip_prefix("http://").unwrap();
+        let (host, path) = rest.split_at(rest.find('/').unwrap());
+        let mut stream = TcpStream::connect(host).unwrap();
+        write!(
+            stream,
+            "GET {path}?{query} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        )
+        .unwrap();
+        let mut page = String::new();
+        let _ = stream.read_to_string(&mut page);
+        page
+    };
+    assert!(come_back("favicon=1").starts_with("HTTP/1.1 404"));
+    assert!(come_back(&format!("code=code-0003&state={state}")).contains("Signed in"));
+    until(&mut s, |s| panel_rows(s).join("\n").contains("bearer ••••"));
+    assert!(revealed(&mut s).contains("bearer access-code-0003"));
+}
+
+#[test]
+fn device_authorization_shows_the_code_and_waits_for_the_sign_in() {
+    let url = serve();
+    let (_directory, mut s) = signing_in(
+        "http-oauth-device",
+        &url,
+        "\"Grant Type\": \"Device Authorization\", \"Device Auth URL\": \"{{host}}/device\"",
+    );
+    s.run("C-c C-c");
+    until(&mut s, |s| {
+        s.said.iter().any(|(_, line)| line.contains("ABCD-EFGH"))
+    });
+    assert!(
+        s.heard()
+            .join(" ")
+            .contains("Enter ABCD-EFGH at https://auth.example.com/activate")
+    );
+    until(&mut s, |s| panel_rows(s).join("\n").contains("bearer ••••"));
+    assert!(revealed(&mut s).contains("bearer access-device-0004"));
 }

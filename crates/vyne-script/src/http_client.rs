@@ -1235,7 +1235,11 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%http-history", history);
     engine.register_fn("%http-keep!", keep);
     engine.register_fn("%http-kept", kept);
+    engine.register_fn("%http-auth-begin", auth::begin);
     engine.register_fn("%http-auth-fetch", auth::fetch);
+    engine.register_fn("%http-auth-wait", auth::wait);
+    engine.register_fn("%http-auth-device-start", auth::device_start);
+    engine.register_fn("%http-auth-device-poll", auth::device_poll);
     engine.register_fn("%http-auth-forget", auth::forget);
 }
 

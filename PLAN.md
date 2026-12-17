@@ -4667,9 +4667,9 @@ terminal.
       `{{$env.X}}`, `C-c C-n` writes a sample environment file, urlencoded and multipart
       bodies with `< ./file`, `C-c C-v` and a lens make a value a variable, each response
       kept masked in `.http-responses` with a history that shows and compares them, and
-      OAuth 2.0 (client credentials, password, refresh) with tokens in memory only
-- [ ] HTTP client: OAuth 2.0's Authorization Code (with PKCE, through the browser and a
-      listener on `127.0.0.1`) and Device Authorization grants (M)
+      OAuth 2.0 (client credentials, password, authorization code with PKCE through the
+      browser and a listener on `127.0.0.1`, device authorization, refresh) with tokens in
+      memory only
 - [ ] UI toolkit: public components and faces, full keyboard use with a focus ring, mouse
       parity in the terminal, free-form drawing and charts, and composing one's own
       components

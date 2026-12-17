@@ -5,6 +5,9 @@
 
 (define-setting 'http-timeout 30)
 (define-setting 'http-keep-responses #t)
+(define-setting 'http-open-sign-in #t)
+(document-setting! 'http-open-sign-in
+  "When true, signing in to an OAuth 2.0 auth through the browser, or on another device, opens its page in the browser of the system; when false the address is only shown, to open where you choose, such as on the machine you are at when Vyne runs over ssh.")
 (document-setting! 'http-keep-responses
   "When true, each response of an .http file is kept, with its secrets masked, in a folder .http-responses beside the file, which has a .gitignore of its own; the 200 newest are kept. http-history lists them and RET there shows one again.")
 (document-setting! 'http-timeout
@@ -96,11 +99,31 @@
             "file"
             "Return a kept response: its name, method, URL as written, file and line, then as %http-send returns one (ok, status, milliseconds, size, kind, body and the headers); or an empty list if it cannot be read."
             "(%http-kept \"/tmp/.http-responses/1-000-GET.200.json\")")
+(%document! "%http-auth-begin"
+            "internal"
+            "text environment-file environment id"
+            "Begin signing in to an auth of Security.Auth in http-client.env.json, with no network: return (\"fetch\") to call %http-auth-fetch in a task, (\"browser\" address) once a listener on 127.0.0.1 waits for the browser to come back from the address, (\"device\") to call %http-auth-device-start in a task, or (\"error\" why)."
+            "(%http-auth-begin \"GET /\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
 (%document! "%http-auth-fetch"
             "internal"
             "text environment-file environment id"
             "In a task, ask for the token of an auth of Security.Auth in http-client.env.json, by its refresh token if one is kept, else by its Grant Type (Client Credentials or Password), and keep it in memory. Return (\"ok\"), (\"again\") if a refresh token was refused and dropped, or (\"error\" why)."
             "(%http-auth-fetch \"GET {{$auth.token(\\\"api\\\")}}\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
+(%document! "%http-auth-wait"
+            "internal"
+            "text environment-file environment id"
+            "In a task, wait up to five minutes for the browser to come back from signing in by Authorization Code, its state checked, and trade the code (with PKCE's verifier) for a token kept in memory. Return (\"ok\") or (\"error\" why)."
+            "(%http-auth-wait \"GET /\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
+(%document! "%http-auth-device-start"
+            "internal"
+            "text environment-file environment id"
+            "In a task, ask the Device Auth URL for a code to sign in with on another device. Return (\"code\" user-code address) or (\"error\" why)."
+            "(%http-auth-device-start \"GET /\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
+(%document! "%http-auth-device-poll"
+            "internal"
+            "text environment-file environment id"
+            "In a task, ask the Token URL for the device's token until it is given, refused or five minutes have gone, and keep it in memory. Return (\"ok\") or (\"error\" why)."
+            "(%http-auth-device-poll \"GET /\" \"/tmp/http-client.env.json\" \"dev\" \"api\")")
 (%document! "%http-auth-forget"
             "internal"
             ""
@@ -197,14 +220,49 @@
 
 (define (%http-sign-in! cx then)
   (define id (hash-ref then 'id))
+  (define begun (%http-auth-begin (hash-ref then 'text) (hash-ref then 'file)
+                                  (hash-ref then 'environment) id))
+  (define kind (car begun))
   (set! %http-pending then)
-  (message! cx (string-append "Signing in to " id " ..."))
-  (start-task! cx "http" "%http-signed-in"
+  (cond
+    [(equal? kind "error") (set! %http-pending #f) (message! cx (cadr begun))]
+    [(equal? kind "browser")
+     (%http-open-sign-in! cx (cadr begun))
+     (message! cx (string-append "Sign in to " id " in the browser, at " (cadr begun)))
+     (%http-auth-task! cx then "%http-signed-in" %http-auth-wait)]
+    [(equal? kind "device")
+     (message! cx (string-append "Asking for a code to sign in to " id " ..."))
+     (%http-auth-task! cx then "%http-device-code" %http-auth-device-start)]
+    [else
+     (message! cx (string-append "Signing in to " id " ..."))
+     (%http-auth-task! cx then "%http-signed-in" %http-auth-fetch)]))
+
+(define (%http-auth-task! cx then done call)
+  (start-task! cx "http" done
                (lambda ()
                  (with-handler
                   (lambda (failure) (list "error" (to-string failure)))
-                  (%http-auth-fetch (hash-ref then 'text) (hash-ref then 'file)
-                                    (hash-ref then 'environment) id)))))
+                  (call (hash-ref then 'text) (hash-ref then 'file) (hash-ref then 'environment)
+                        (hash-ref then 'id))))))
+
+(define (%http-open-sign-in! cx address)
+  (when (setting 'http-open-sign-in)
+    (with-handler (lambda (failure) #f) (open-external! cx address))))
+
+(define-command "%http-device-code" "http"
+  "Show the code to sign in with on another device, and wait for that sign-in."
+  "M-x % h t t p - d e v i c e - c o d e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define then %http-pending)
+    (when (and then (pair? data))
+      (cond
+        [(equal? (car data) "code")
+         (%http-open-sign-in! cx (caddr data))
+         (message! cx (string-append "Enter " (cadr data) " at " (caddr data) " to sign in to "
+                                     (hash-ref then 'id)))
+         (%http-auth-task! cx then "%http-signed-in" %http-auth-device-poll)]
+        [else (set! %http-pending #f) (message! cx (cadr data))]))))
 
 (define-command "%http-signed-in" "http"
   "Send the request that waited for a sign-in, once the sign-in has ended."

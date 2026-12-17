@@ -2137,6 +2137,48 @@ Example:
 (%hooked-but "file-opened-hook" "greet")
 ```
 
+## `%http-auth-begin`
+
+```scheme
+(%http-auth-begin text environment-file environment id)
+```
+
+Begin signing in to an auth of Security.Auth in http-client.env.json, with no network: return ("fetch") to call %http-auth-fetch in a task, ("browser" address) once a listener on 127.0.0.1 waits for the browser to come back from the address, ("device") to call %http-auth-device-start in a task, or ("error" why).
+
+Example:
+
+```scheme
+(%http-auth-begin "GET /" "/tmp/http-client.env.json" "dev" "api")
+```
+
+## `%http-auth-device-poll`
+
+```scheme
+(%http-auth-device-poll text environment-file environment id)
+```
+
+In a task, ask the Token URL for the device's token until it is given, refused or five minutes have gone, and keep it in memory. Return ("ok") or ("error" why).
+
+Example:
+
+```scheme
+(%http-auth-device-poll "GET /" "/tmp/http-client.env.json" "dev" "api")
+```
+
+## `%http-auth-device-start`
+
+```scheme
+(%http-auth-device-start text environment-file environment id)
+```
+
+In a task, ask the Device Auth URL for a code to sign in with on another device. Return ("code" user-code address) or ("error" why).
+
+Example:
+
+```scheme
+(%http-auth-device-start "GET /" "/tmp/http-client.env.json" "dev" "api")
+```
+
 ## `%http-auth-fetch`
 
 ```scheme
@@ -2163,6 +2205,20 @@ Example:
 
 ```scheme
 (%http-auth-forget)
+```
+
+## `%http-auth-wait`
+
+```scheme
+(%http-auth-wait text environment-file environment id)
+```
+
+In a task, wait up to five minutes for the browser to come back from signing in by Authorization Code, its state checked, and trade the code (with PKCE's verifier) for a token kept in memory. Return ("ok") or ("error" why).
+
+Example:
+
+```scheme
+(%http-auth-wait "GET /" "/tmp/http-client.env.json" "dev" "api")
 ```
 
 ## `%http-create-environment`
