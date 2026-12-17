@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use board_core::node::{NodeKind, NodeStatus};
 use board_core::{
     Attachment, AttachmentId, AttachmentKind, Card, CardId, Claim, Knowledge, KnowledgeId,
     KnowledgeKind, KnowledgeStatus, Origin, ProjectId, Question, QuestionId, Session, SessionId,
@@ -18,7 +19,9 @@ use board_core::{
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
 
+mod goals;
 mod runs;
+pub use goals::{ContextRow, MessageRow, NewMessage};
 pub use runs::{NewRun, RunRow, RunState};
 
 #[derive(Debug, thiserror::Error)]
@@ -249,6 +252,49 @@ CREATE TABLE agent_runs (
 CREATE INDEX agent_runs_live ON agent_runs(state);
 CREATE INDEX agent_runs_node ON agent_runs(node);
 ",
+    // The goal graph (M52). A card's node status beside its old one, mapped from it; what a
+    // node is, its review note and handoff; a goal's context and when it was completed; what
+    // a run last said of itself; and the messages between the user, the master and workers.
+    // A goal is a deliverable, named by its project and slug.
+    "
+ALTER TABLE cards ADD COLUMN node_status TEXT NOT NULL DEFAULT 'open';
+UPDATE cards SET node_status = CASE status
+    WHEN 'claimed' THEN 'running'
+    WHEN 'needs_you' THEN 'blocked'
+    WHEN 'completed' THEN 'done'
+    WHEN 'failed' THEN 'failed'
+    ELSE 'open' END;
+ALTER TABLE cards ADD COLUMN kind TEXT NOT NULL DEFAULT 'work';
+ALTER TABLE cards ADD COLUMN review TEXT;
+ALTER TABLE cards ADD COLUMN handoff TEXT;
+ALTER TABLE deliverables ADD COLUMN completed_ms INTEGER;
+CREATE TABLE task_context (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    task TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX task_context_task ON task_context(project, task);
+ALTER TABLE agent_runs ADD COLUMN report TEXT;
+ALTER TABLE agent_runs ADD COLUMN report_ms INTEGER;
+ALTER TABLE agent_runs ADD COLUMN hook TEXT;
+ALTER TABLE agent_runs ADD COLUMN hook_ms INTEGER;
+ALTER TABLE agent_runs ADD COLUMN output_ms INTEGER;
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    task TEXT NOT NULL,
+    from_run INTEGER REFERENCES agent_runs(id),
+    to_run INTEGER REFERENCES agent_runs(id),
+    body TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    delivered_ms INTEGER
+);
+CREATE INDEX messages_task ON messages(project, task);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -390,7 +436,8 @@ fn stored(value: u64) -> i64 {
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
     claim_until, files, attempt, created_ms, updated_ms, deliverable, \
-    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id), host FROM cards";
+    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id), host, \
+    node_status, kind, review, handoff FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -418,6 +465,16 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         deliverable: row.get(13)?,
         needs: needs(row.get::<_, Option<String>>(14)?.as_deref())?,
         host: row.get(15)?,
+        node: {
+            let node: String = row.get(16)?;
+            NodeStatus::parse(&node).ok_or_else(|| corrupt("node status", &node))?
+        },
+        kind: {
+            let kind: String = row.get(17)?;
+            NodeKind::parse(&kind).ok_or_else(|| corrupt("kind", &kind))?
+        },
+        review: row.get(18)?,
+        handoff: row.get(19)?,
     })
 }
 
@@ -1042,8 +1099,8 @@ impl Tx<'_> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
             "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
-             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12, host = ?13 \
-             WHERE id = ?1",
+             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12, host = ?13, \
+             node_status = ?14, kind = ?15, review = ?16, handoff = ?17 WHERE id = ?1",
             params![
                 card.id.0,
                 card.stage.as_str(),
@@ -1058,6 +1115,10 @@ impl Tx<'_> {
                 stored(card.updated_ms),
                 card.deliverable,
                 card.host,
+                card.node.as_str(),
+                card.kind.as_str(),
+                card.review,
+                card.handoff,
             ],
         )?;
         Ok(())
@@ -1675,7 +1736,43 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 12);
+        assert_eq!(MIGRATIONS.len(), 13);
+    }
+
+    #[test]
+    fn the_goal_graph_migration_maps_old_card_statuses_onto_node_statuses() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..12] {
+            conn.execute_batch(sql).unwrap();
+        }
+        for status in [
+            "draft",
+            "assigned",
+            "claimed",
+            "needs_you",
+            "completed",
+            "failed",
+        ] {
+            conn.execute(
+                "INSERT INTO cards (project, stage, status, title, detail, attempt, created_ms, \
+                 updated_ms) VALUES ('/p', 'build', ?1, 'T', 'd', 0, 1, 1)",
+                [status],
+            )
+            .unwrap();
+        }
+        conn.pragma_update(None, "user_version", 12).unwrap();
+        let store = Store::migrated(conn).unwrap();
+        let nodes: Vec<&str> = store
+            .read()
+            .cards(None)
+            .unwrap()
+            .iter()
+            .map(|card| card.node.as_str())
+            .collect();
+        assert_eq!(
+            nodes,
+            ["open", "open", "running", "blocked", "done", "failed"]
+        );
     }
 
     #[test]

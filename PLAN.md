@@ -3311,8 +3311,14 @@ engine that comes back, in the window or headless, reattaches to it.
       statuses in step (`Card::node_go`, and the old actions set the node status), so the claim
       tools drive nodes. The 4th lost run blocks a node (`LOST_LIMIT` = 3 attempts behind it);
       the attempt counts sends back and retries too. Pause is not a status*
-- [ ] A migration (S) that adds `attachments.task`, `cards.kind`, `cards.review`, `cards.handoff`,
-      `agent_runs.cursor` and `messages`, and maps the old card statuses onto the new ones
+- [x] A migration (S) that adds `attachments.task`, `cards.kind`, `cards.review`, `cards.handoff`,
+      `agent_runs.cursor` and `messages`, and maps the old card statuses onto the new ones.
+      *Done 2026-12-17. The mapped status goes in a new `cards.node_status`, beside the old one
+      (see the item above). A goal's context is a new `task_context` table, not
+      `attachments.task`: `attachments.card` is `NOT NULL`. `agent_runs.cursor` came in M51.
+      Messages and context name the goal by project and slug, as slugs are unique per project
+      only. Also added: `deliverables.completed_ms` (for `complete_goal`) and, on
+      `agent_runs`, the last report, hook event and output time*
 - [ ] Edges and event kinds (S). Adding an edge that would make a cycle is refused. A goal's
       status comes from its master and nodes. The swarm's events are `decision`, `question`,
       `new_work`, `overlap`, `conflict`, `message` and `user_action`
