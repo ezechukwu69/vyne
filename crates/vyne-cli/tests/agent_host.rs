@@ -373,3 +373,294 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     assert_eq!(run_of(&mut engine, run)["state"], "lost");
     kill_hard(&mut server);
 }
+
+/// A fake worker (M54): commits a file in its node's worktree (`shared.txt` for the nodes
+/// titled left and right, which so overlap and conflict), says so, and waits for the test to
+/// let it exit. Run again on a node it committed to, it is the fixer: it brings the goal's
+/// branch in, keeping its own side.
+const WORKER: &str = r#"n=$(printf '%s' "$*" | sed -n 's/.*node #\([0-9]*\).*/\1/p')
+id="-c user.name=w -c user.email=w@w"
+if git log --format=%s | grep -qx "node $n"; then
+  git $id merge -q -X ours -m "resolve $n" task/auth && echo "resolved $n"
+else
+  case "$*" in *'"left"'*|*'"right"'*) f=shared.txt ;; *) f=node$n.txt ;; esac
+  echo "$n" > "$f"; git add -A; git $id commit -qm "node $n" && echo "committed $n"
+fi
+while [ ! -f "$HOME/stop-$VYNE_BOARD_RUN" ] && [ ! -f "$HOME/stop-all" ]; do sleep 0.2; done"#;
+
+#[test]
+fn workers_run_side_by_side_pass_results_down_and_the_goals_branch_holds_them_all() {
+    let mut place = Place::new("swarm");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let project = fs::canonicalize(&place.directory).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(&project)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap()
+    };
+    git(&["init", "-q"]);
+    fs::write(project.join("README"), "goal\n").unwrap();
+    git(&["add", "README"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let worker = project.join("fake-worker");
+    fs::write(&worker, format!("#!/bin/sh\n{WORKER}\n")).unwrap();
+    fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
+    git(&["add", "fake-worker"]);
+    git(&["commit", "-q", "-m", "worker"]);
+    let path = project.to_str().unwrap().to_owned();
+    let call = |engine: &mut Client, tool: &str, args: Value| {
+        engine
+            .call(tool, args.clone())
+            .unwrap_or_else(|error| panic!("{tool} {args}: {error}"))
+    };
+    call(&mut engine, "board.add_project", json!({"path": path}));
+    call(
+        &mut engine,
+        "board.set_deliverable",
+        json!({"project": path, "deliverable": {"title": "Auth", "slug": "auth"}}),
+    );
+    for (key, value) in [
+        ("agent_program:fake", worker.to_str().unwrap()),
+        ("who_accepts", "master"),
+        // Nothing here may start a real agent.
+        ("agent_program:claude-code", "/usr/bin/false"),
+        ("agent_program:codex", "/usr/bin/false"),
+    ] {
+        call(
+            &mut engine,
+            "board.set_setting",
+            json!({"key": key, "value": value}),
+        );
+    }
+
+    // The master, a loop that waits; the test speaks for it.
+    let start = json!({"project": path, "goal": "auth", "program": "/bin/sh",
+                       "args": ["-c", "while :; do sleep 1; done"], "agent": "fake"});
+    let master_run = call(&mut engine, "board.start_master", start)["run"]
+        .as_i64()
+        .unwrap();
+    let found = wait_for_state(&mut engine, master_run, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&found, key));
+    }
+    let master = call(
+        &mut engine,
+        "sync_start",
+        json!({"agent": "fake", "cwd": path, "project": path, "run": master_run}),
+    )["session_id"]
+        .clone();
+    let items = json!([
+        {"title": "base", "agent": "fake"},
+        {"title": "left", "agent": "fake", "after": [0], "files": ["shared.txt"]},
+        {"title": "right", "agent": "fake", "after": [0], "files": ["shared.txt"]},
+        {"title": "join", "agent": "fake", "after": [1, 2]},
+    ]);
+    call(
+        &mut engine,
+        "submit_plan",
+        json!({"session_id": master, "title": "Auth", "items": items}),
+    );
+    let goal = call(
+        &mut engine,
+        "board.goal",
+        json!({"project": path, "goal": "auth"}),
+    );
+    let plan = goal["nodes"][0]["id"].clone();
+    let made: Vec<i64> = call(
+        &mut engine,
+        "board.node_action",
+        json!({"node": plan, "action": "accept", "by": "user"}),
+    )["made"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_i64().unwrap())
+        .collect();
+    let [base, left, right, join] = made[..] else {
+        panic!("{made:?}")
+    };
+
+    // Each beat starts the ready nodes' workers; the test binds each to its run, as `vyne mcp`
+    // would, and waits for its commit.
+    // The server's own beat may be the one that starts them: new worker runs are looked for.
+    let mut known: Vec<i64> = Vec::new();
+    let mut beat = |engine: &mut Client, want: usize| -> Vec<i64> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            engine.call("board.tick", json!({})).unwrap();
+            let runs = engine.call("board.runs", json!({})).unwrap();
+            let started: Vec<i64> = runs["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|run| run["role"] == "worker")
+                .filter_map(|run| run["id"].as_i64())
+                .filter(|id| !known.contains(id))
+                .collect();
+            if started.len() >= want {
+                assert_eq!(started.len(), want, "{runs}");
+                known.extend(&started);
+                return started;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "only {started:?} started: {runs}"
+            );
+            sleep(Duration::from_millis(100));
+        }
+    };
+    let bind = |engine: &mut Client, place: &mut Place, run: i64, said: &str| -> (Value, i64) {
+        let found = wait_for_state(engine, run, "running");
+        for key in ["agent_pid", "host_pid"] {
+            place.leftovers.push(proc_of(&found, key));
+        }
+        let session = engine
+            .call(
+                "sync_start",
+                json!({"agent": "fake", "cwd": found["worktree"], "project": path, "run": run}),
+            )
+            .unwrap()["session_id"]
+            .clone();
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let tail = engine
+                .call("board.run_tail", json!({"run": run, "lines": 5}))
+                .unwrap();
+            if tail["text"].as_str().unwrap_or_default().contains(said) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{run} never said {said}: {tail}");
+            sleep(Duration::from_millis(100));
+        }
+        (session, found["node"].as_i64().unwrap())
+    };
+    // Completes the node for its worker, which then exits.
+    let home = place.directory.clone();
+    let finish = |engine: &mut Client, session: &Value, node: i64, handoff: &str| {
+        let runs = engine.call("board.runs", json!({})).unwrap();
+        let run = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|run| run["node"] == node && run["state"] == "running")
+            .unwrap_or_else(|| panic!("no worker on {node}: {runs}"))["id"]
+            .clone();
+        engine
+            .call(
+                "complete_card",
+                json!({"session_id": session, "card_id": node, "summary": "done",
+                       "handoff": handoff}),
+            )
+            .unwrap();
+        fs::write(home.join(format!("stop-{run}")), "").unwrap();
+    };
+    let accept = |engine: &mut Client, node: i64| -> String {
+        let said = engine
+            .call(
+                "accept_node",
+                json!({"session_id": master, "node": node, "reason": "looks right"}),
+            )
+            .unwrap();
+        said["node"]["node"].as_str().unwrap().to_owned()
+    };
+
+    let runs = beat(&mut engine, 1);
+    let (session, node) = bind(&mut engine, &mut place, runs[0], "committed");
+    assert_eq!(node, base);
+    finish(&mut engine, &session, base, "base made node file");
+    assert_eq!(accept(&mut engine, base), "done");
+
+    // Left and right run at the same time, and change the same file.
+    let runs = beat(&mut engine, 2);
+    let mut sessions = Vec::new();
+    for run in runs {
+        sessions.push(bind(&mut engine, &mut place, run, "committed"));
+    }
+    // The master's feed, kept whole: reading it moves its cursor. (The server's own beat may
+    // be the one that sees the overlap.)
+    let mut feed = String::new();
+    let deadline = Instant::now() + PATIENCE;
+    while !feed.contains("\"running\"") {
+        engine.call("board.tick", json!({})).unwrap();
+        let read = engine
+            .call("wait_events", json!({"session_id": master, "wait_secs": 0}))
+            .unwrap();
+        feed.push_str(&read.to_string());
+        assert!(
+            Instant::now() < deadline,
+            "the running overlap was never seen: {feed}"
+        );
+        sleep(Duration::from_millis(200));
+    }
+    for (session, node) in &sessions {
+        let handoff = if *node == left {
+            "left wrote shared"
+        } else {
+            "right wrote shared"
+        };
+        finish(&mut engine, session, *node, handoff);
+    }
+    assert_eq!(accept(&mut engine, left), "done");
+    // The second conflicts: blocked, and the goal's branch is left as it was.
+    assert_eq!(accept(&mut engine, right), "blocked");
+    feed.push_str(
+        &call(
+            &mut engine,
+            "wait_events",
+            json!({"session_id": master, "wait_secs": 0}),
+        )
+        .to_string(),
+    );
+    for kind in ["\"conflict\"", "\"overlap\"", "\"plan\"", "\"running\""] {
+        assert!(feed.contains(kind), "no {kind} in {feed}");
+    }
+    // The master has it worked again: the fixer brings the goal in and keeps its side.
+    call(
+        &mut engine,
+        "retry_node",
+        json!({"session_id": master, "node": right, "note": "bring the goal in",
+               "reason": "conflict in shared.txt"}),
+    );
+    let runs = beat(&mut engine, 1);
+    let (session, node) = bind(&mut engine, &mut place, runs[0], "resolved");
+    assert_eq!(node, right);
+    finish(
+        &mut engine,
+        &session,
+        right,
+        "right wrote shared, merged with left",
+    );
+    assert_eq!(accept(&mut engine, right), "done");
+
+    // Join gets what the nodes before it handed down.
+    let runs = beat(&mut engine, 1);
+    let (session, node) = bind(&mut engine, &mut place, runs[0], "committed");
+    assert_eq!(node, join);
+    let context = call(&mut engine, "get_context", json!({"session_id": session}));
+    let needs = context["nodes"][0]["needs"].to_string();
+    assert!(needs.contains("left wrote shared"), "{context}");
+    assert!(needs.contains("merged with left"), "{context}");
+    assert_eq!(context["nodes"][0]["goal"]["slug"], "auth", "{context}");
+    finish(&mut engine, &session, join, "joined");
+    assert_eq!(accept(&mut engine, join), "done");
+
+    // The goal's branch holds every node's work.
+    for file in [format!("node{base}.txt"), format!("node{join}.txt")] {
+        git(&["cat-file", "-e", &format!("task/auth:{file}")]);
+    }
+    assert_eq!(
+        git(&["show", "task/auth:shared.txt"]).trim(),
+        right.to_string()
+    );
+    fs::write(project.join("stop-all"), "").unwrap();
+    kill_hard(&mut server);
+}

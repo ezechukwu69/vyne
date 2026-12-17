@@ -76,7 +76,7 @@ pub struct MasterStart {
 }
 
 /// The goal's plan node, if it has one.
-fn plan_node(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Option<Card>> {
+pub(crate) fn plan_node(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Option<Card>> {
     Ok(tx
         .read()
         .cards(Some(project))?
@@ -277,7 +277,7 @@ impl Engine {
 /// `args` of `program` with the board's MCP server added, as Claude Code and Codex are told of
 /// one on their command line: the owner keeps `vyne-board` out of the agents' own settings.
 /// Any other program is left as it is.
-fn with_board(
+pub(crate) fn with_board(
     program: &str,
     vyne: &Path,
     socket: &Path,
@@ -452,8 +452,15 @@ impl Engine {
     /// The engine's beat, every few seconds while the server runs: runs reconciled, lost
     /// masters started again, and messages to live agents typed in.
     pub(crate) fn tick(&self) -> Result<Value> {
+        // One beat at a time: two would both start a worker on the same ready node.
+        let _beat = self
+            .beat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.reconcile()?;
         let restarted = self.restart_masters()?;
+        let dispatched = self.dispatch()?;
+        let overlaps = self.watch_overlaps()?;
         let waiting: Vec<i64> = self
             .lock()
             .read()
@@ -464,7 +471,7 @@ impl Engine {
         for message in &waiting {
             self.deliver(*message)?;
         }
-        Ok(json!({"restarted": restarted}))
+        Ok(json!({"restarted": restarted, "dispatched": dispatched, "overlaps": overlaps}))
     }
 }
 
@@ -605,6 +612,8 @@ impl Context<'_> {
                 set_needs(tx, &made[&at], &ids)?;
             }
         }
+        let all = crate::goals::nodes(tx, &plan_card.project, &goal)?;
+        crate::workers::log_planned_overlaps(tx, self.now, &goal, &all)?;
         tx.log(
             self.now,
             "plan.approved",

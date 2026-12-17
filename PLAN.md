@@ -3369,10 +3369,10 @@ and knows everything.
       that has a plan node: they are the master's to hand out. The caller gives the master's
       program, prompt and model: the *Master agent* setting comes with M56's New goal form. Not
       done yet: the checkout being read-only (the warning on a master's changes); a direct
-      `claim` of a mastered node is still allowed. Known: a send-back raises the plan node's
+      `claim` of a mastered node is still allowed (since M54, only one with no live worker). Known: a send-back raises the plan node's
       `attempt`, which `LOST_LIMIT` counts, so after two send-backs one lost master blocks the
       plan node, and a master lost after approval (its node done) is not counted: item 4
-      gives the master a count of its own. The branch is still `deliv/<slug>`; M54 renames it
+      gives the master a count of its own. The branch was still `deliv/<slug>`; M54 renamed it
       `task/<slug>`*
 - [x] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
       question and message), `worker_output`, and `wait_events`, a long poll over the event log
@@ -3426,25 +3426,54 @@ across a kill of Vyne, with every decision in the log and its reason.
 
 **Bucket B, step 4.** Depends on M53 and M45.
 
-- [ ] Dispatch (S). The engine starts workers on ready nodes, using the agent the master chose,
+- [x] Dispatch (S). The engine starts workers on ready nodes, using the agent the master chose,
       up to *Agents at once*. External agents can still take nodes with `next_work`
-- [ ] Isolation and merging (M). Each goal gets the branch `task/<slug>`, and each node a worktree
+      *(2026-12-17: `board.tick` starts them (`workers.rs`), one beat at a time, each in its node's
+      worktree with role `worker` and the board's tools. The beat now runs every 10 s. Claude
+      Code and Codex are started; another kind needs the setting `agent_program:<kind>`, an
+      absolute path. A node the master gave a kind the board cannot start is offered to that kind
+      in `next_work`. Claiming a node that has a worker the board started is refused)*
+- [x] Isolation and merging (M). Each goal gets the branch `task/<slug>`, and each node a worktree
       made from it when the node becomes ready. Accepting a node merges it with `board_git::merge`
       (new). `update_from_goal` brings sibling work into a running node. A conflict becomes an
       event, and the master starts a fixer
-- [ ] Handoffs and new work (S). `complete_card` takes a handoff, which dependents get in
+      *(2026-12-17: the node's branch is `task/<slug>-node-<id>`, since git cannot hold a branch
+      `task/<slug>/<id>` beside `task/<slug>`. Its worktree is `.vyne/worktrees/<slug>.nodes/<id>`.
+      The master's checkout is now detached at `task/<slug>`. The merge is `board_git::merge_node`,
+      in a short-lived worktree of the goal's branch, and the node's worktree is removed once
+      it is merged. A conflict is aborted, blocks the node and becomes a `conflict` event. The
+      fixer is the master's new `retry_node` with a note: its next run works in the same
+      worktree and brings the goal in. Goals without a master keep `deliv/<slug>`)*
+- [x] Handoffs and new work (S). `complete_card` takes a handoff, which dependents get in
       `get_context`. `report_new_work` goes to the master
-- [ ] Overlaps (S). Sibling nodes that list the same files are flagged at plan time. While they
+      *(2026-12-17: `get_context` gains `nodes`: the goal, its context, the handoffs of the
+      nodes needed, the review note and the master's messages. `report_new_work` is a
+      `new_work` event in the master's feed. A goal's nodes no longer get the old Test/Fix
+      follow-up cards)*
+- [x] Overlaps (S). Sibling nodes that list the same files are flagged at plan time. While they
       run, the files each worktree changes are compared every 10 s, and an overlap is an event
-- [ ] Messages, pause and stop (S). A message is kept and typed into the agent's terminal by its
+      *(2026-12-17: only nodes that may run side by side (neither needs the other) are
+      compared. An `overlap` event has `when` set to `plan` or `running`, and each running
+      overlap is told once. The master's `swarm_state` shows each live worker's files, and
+      `accept_node` checks `accept_paths` against what the worktree changed)*
+- [x] Messages, pause and stop (S). A message is kept and typed into the agent's terminal by its
       host. Pause and resume send `SIGSTOP` and `SIGCONT` to the agent's process group. Stop asks
       the agent to quit and keeps its worktree. A worker's question goes to the master
-- [ ] The exit rules (S): what `complete_card`, `fail_card`, a silent exit and an exit code
+      *(2026-12-17: built in M53. A worker's messages also show in its `get_context`)*
+- [x] The exit rules (S): what `complete_card`, `fail_card`, a silent exit and an exit code
       each lead to
+      *(2026-12-17: `node::on_exit` from M51, now for workers too. `complete_card` leads to
+      review, `fail_card` to failed, an exit with 0 and no report to failed with the last
+      lines, any other exit to failed, and a lost run to open again, then blocked after three)*
 
 **Done when:** several fake workers run at the same time on one goal, pass results down
 edges, hit an overlap and a merge conflict that the master resolves, and the goal's branch ends
-up holding every node's work.
+up holding every node's work. *(2026-12-17: done in `vyne-cli/tests/agent_host.rs`,
+`workers_run_side_by_side_pass_results_down_and_the_goals_branch_holds_them_all`. Shell
+workers run in their own worktrees. Two of them change the same file, which is an overlap at
+plan time and while running, and then a conflict. The master retries the node with a note, the
+fixer merges, and `task/auth` ends up holding every node's work. The test plays each worker's
+board calls over IPC: a shell script cannot speak MCP)*
 
 ### M55 — Board graph 5: agent terminals and peek
 

@@ -193,8 +193,11 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "complete_card",
-            "Finish the card you hold.",
-            json!({ "card_id": number("The card."), "summary": text("What was done.") }),
+            "Finish the card you hold. On a goal's node, give a handoff: the interfaces made, \
+             the decisions taken, the files changed, and anything the nodes after yours must \
+             know. They get it in get_context.",
+            json!({ "card_id": number("The card."), "summary": text("What was done."),
+                    "handoff": text("What the nodes after yours must know.") }),
             &["card_id"],
         ),
         tool(
@@ -202,6 +205,21 @@ pub fn tools() -> Vec<Value> {
             "Give up on the card you hold, saying why. The user may retry it.",
             json!({ "card_id": number("The card."), "reason": text("Why it failed.") }),
             &["card_id", "reason"],
+        ),
+        tool(
+            "report_new_work",
+            "On a goal's node: work you found that is not your node's. The goal's master \
+             decides whether it becomes a node.",
+            json!({ "card_id": number("Your node."), "title": text("The work."),
+                    "why": text("Why it is needed."), "files": files }),
+            &["card_id", "title", "why"],
+        ),
+        tool(
+            "update_from_goal",
+            "On a goal's node: bring what other nodes merged into the goal since you started \
+             into your worktree. A conflict is aborted and its files named.",
+            json!({ "card_id": number("Your node.") }),
+            &["card_id"],
         ),
     ]
 }
@@ -365,6 +383,13 @@ pub fn master_tools() -> Vec<Value> {
             json!({"node": node, "then": {"type": "string", "enum": ["ready", "failed"]},
              "reason": reason}),
             &["node", "reason"],
+        ),
+        tool(
+            "retry_node",
+            "Have a failed or blocked node worked again, with a note for its next run: how to \
+             fix a merge conflict, say (its run calls update_from_goal).",
+            json!({"node": node, "note": text("what to do differently"), "reason": reason}),
+            &["node", "note", "reason"],
         ),
         tool(
             "complete_goal",
@@ -744,7 +769,9 @@ mod tests {
                 "attach_screenshot",
                 "ask_user",
                 "complete_card",
-                "fail_card"
+                "fail_card",
+                "report_new_work",
+                "update_from_goal"
             ]
         );
         for tool in tools() {

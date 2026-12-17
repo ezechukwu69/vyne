@@ -328,7 +328,8 @@ impl Engine {
             let node = read.card(run.node)?.map(|card| card.node);
             runs.push(json!({
                 "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
-                "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
+                "dir": run.dir, "worktree": run.worktree, "state": run.state.as_str(),
+                "host_pid": run.host_pid,
                 "agent_pid": run.agent_pid, "exit_code": run.exit_code,
                 "exit_signal": run.exit_signal, "started_ms": run.started_ms,
                 "ended_ms": run.ended_ms, "session": run.session, "report": run.report,
