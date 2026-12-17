@@ -1,13 +1,13 @@
 # How Vyne Board is wired (M33)
 
-**Switched off for review.** `vyne-cli`'s default features are `["gui"]`; the `board`
-feature (`cargo build -p vyne-cli --features board`) brings back the engine
+**On by default since M58.** `vyne-cli`'s default features are `["gui", "board"]`; the `board`
+feature brings in the engine
 (`vyne-server/board`, which also turns on `vyne-script/board`) and `vyne hook`, `vyne integrations`, `vyne engine`, `vyne mcp`. Without it
 Scheme's `board-available?` is false, so `start.scm` leaves out the Board tile, the project
 rows' board control and every `board-*` command and key (`C-c v`, `C-c b ...`, `b 1-9`), and the
-Board commands of the CLI say the Board is off. To turn it back on, put `"board"` in
-`default` in `crates/vyne-cli/Cargo.toml`, and the `skip` keys of the Board scenarios in `scripts/gui-check/scenarios.toml`
-come out. The Board's crates are still built and tested in CI on their own.
+Board commands of the CLI say the Board is not in the build. A build without it is
+`--no-default-features --features gui`. The Board's crates are also built and tested in CI on
+their own.
 
 **Removed 2026-12-17.** The old Board window, its docked panels and the `board-ui` crate are gone: the board is buffers in the editor's own window (M56).
 
@@ -39,7 +39,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-orchestrator` | The orchestrator: backends (`VyneAcp`, `DirectApi` with the OS keychain, M48), prompts, the capability catalogue and outcome stats (M42) | `board-core`, `keyring`, the system's `curl` |
 | `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45; run by `board-sync`'s `CommitWatch`, M48) | `board-core`, the system's `git` |
 
-None of them depends on a crate of Vyne's editor. The `board` cargo feature of `vyne-cli` (off by default while the Board is reviewed) turns on
+None of them depends on a crate of Vyne's editor. The `board` cargo feature of `vyne-cli` (on by default since M58) turns on
 `vyne-server/board` (the engine).
 `--no-default-features` links none of it.
 
