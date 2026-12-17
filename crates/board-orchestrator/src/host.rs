@@ -94,11 +94,21 @@ impl<S: Sink> Host<S> {
     /// Queues the cards nobody has been asked to assign.
     fn queued(&mut self) -> Result<(), String> {
         let said = self.call("board.cards", json!({}))?;
-        for card in said["cards"].as_array().cloned().unwrap_or_default() {
+        let cards = said["cards"].as_array().cloned().unwrap_or_default();
+        // A goal with a plan node has a master (M53), which hands its nodes out itself.
+        let mastered = |card: &Value| {
+            !card["deliverable"].is_null()
+                && cards.iter().any(|other| {
+                    other["kind"] == "plan"
+                        && other["project"] == card["project"]
+                        && other["deliverable"] == card["deliverable"]
+                })
+        };
+        for card in &cards {
             let (Some(id), Some(project)) = (card["id"].as_i64(), card["project"].as_str()) else {
                 continue;
             };
-            let free = card["status"] == "queued" && card["assignee"].is_null();
+            let free = card["status"] == "queued" && card["assignee"].is_null() && !mastered(card);
             let work = Work::Assign {
                 project: project.to_owned(),
                 card: id,

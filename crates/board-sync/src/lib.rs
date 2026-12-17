@@ -518,6 +518,8 @@ pub struct Engine {
     runs: Option<PathBuf>,
     /// The `vyne` binary, which hosts each agent.
     vyne: Option<PathBuf>,
+    /// The socket of the server this engine is in, which a master's `vyne mcp` is told.
+    server_socket: Option<PathBuf>,
 }
 
 impl Engine {
@@ -552,10 +554,18 @@ impl Engine {
             ssh: None,
             runs: None,
             vyne: None,
+            server_socket: None,
         }
     }
 
     /// Reaches remote hosts with `program` in place of `ssh`.
+    /// Tells the engine the socket of the server it is in, so that the agents it starts reach
+    /// it with `vyne mcp --socket`.
+    pub fn with_server_socket(mut self, socket: impl Into<PathBuf>) -> Self {
+        self.server_socket = Some(socket.into());
+        self
+    }
+
     pub fn with_ssh_program(mut self, program: impl Into<PathBuf>) -> Self {
         self.ssh = Some(program.into());
         self

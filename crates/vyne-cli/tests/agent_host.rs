@@ -318,7 +318,7 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     }
     assert_eq!(found["role"], "master", "{found}");
     let checkout = started["checkout"].as_str().unwrap().to_owned();
-    assert!(checkout.ends_with(".vyne/worktrees/auth"), "{checkout}");
+    assert!(checkout.ends_with(".vyne/worktrees/auth.master"), "{checkout}");
     assert!(PathBuf::from(&checkout).join("README").is_file());
     // Its output says its role and where it runs.
     let deadline = Instant::now() + PATIENCE;
@@ -327,7 +327,7 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
             .call("board.run_tail", json!({"run": run, "lines": 5}))
             .unwrap();
         let text = tail["text"].as_str().unwrap_or_default().to_owned();
-        if text.contains("role=master") && text.contains(".vyne/worktrees/auth") {
+        if text.contains("role=master") && text.contains(".vyne/worktrees/auth.master") {
             break;
         }
         assert!(Instant::now() < deadline, "no role in {text:?}");

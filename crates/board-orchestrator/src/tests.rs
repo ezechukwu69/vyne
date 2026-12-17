@@ -768,3 +768,29 @@ fn a_retried_card_is_assigned_with_an_instruction_to_escalate() {
         "{retried}"
     );
 }
+
+#[test]
+fn the_host_leaves_a_goal_with_a_plan_node_to_its_master() {
+    let (rig, orchestrator) = Rig::new(vec![Ok(assignment(1, 90))], true);
+    enable(&rig);
+    let mut host = Host::new(orchestrator);
+    rig.ok(
+        "board.set_deliverable",
+        json!({ "project": "/p", "deliverable": { "slug": "auth", "title": "Auth" } }),
+    );
+    for kind in ["plan", "work"] {
+        rig.ok(
+            "board.add_node",
+            json!({ "project": "/p", "goal": "auth", "title": kind, "kind": kind }),
+        );
+    }
+    assert!(
+        host.tick(&Cancel::default()).is_none(),
+        "the first tick only looks"
+    );
+    assert!(
+        host.tick(&Cancel::default()).is_none(),
+        "nothing of auth is assigned"
+    );
+    assert!(rig.asked.lock().unwrap().is_empty());
+}

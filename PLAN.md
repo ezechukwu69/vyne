@@ -3355,16 +3355,25 @@ and knows everything.
       approval. If no terminal agent is set up, `board_orchestrator::plan` is the fallback
       *(done 2026-12-17: `board.start_master {project, goal, program, args, env, agent, model}`
       makes the goal's plan node and starts the master on it under `vyne agent-host`, in
-      `board_git::ensure`'s checkout of the goal's branch, with `VYNE_BOARD_ROLE=master`, which
-      has its `vyne mcp` offer `submit_plan`. The engine takes a master's `submit_plan` as the
+      `board_git::ensure_master`'s detached checkout, `.vyne/worktrees/<goal>.master` (the goal's
+      branch if it is there, else the default branch), so the goal's branch stays free for
+      merges and the node worktrees are not inside it. A `claude` or `codex` master is given the
+      board's MCP server on its command line (`vyne mcp --socket <server>`), and
+      `VYNE_BOARD_ROLE=master` has that `vyne mcp` offer `submit_plan`. The engine takes a master's `submit_plan` as the
       goal's graph: at most 40 nodes, files inside the project, no cycle, and an optional
       `agent` and `model` per node. The proposal is kept as the plan node's handoff, and the
       plan node in *needs review* is the goal's *proposed*. The user's `accept` on it makes the
       nodes, their edges and each node's agent (as the user's own pick); `send_back` returns
       the note, and the master plans again. The orchestrator's host leaves a goal with a master
-      alone. The caller gives the master's program and arguments: the *Master agent* setting
-      and the command line it builds come with M56's New goal form. Not enforced yet: the
-      checkout being read-only (the warning on a master's changes)*
+      alone, and neither it, `next_work`, waking nor the hook offers anyone the nodes of a goal
+      that has a plan node: they are the master's to hand out. The caller gives the master's
+      program, prompt and model: the *Master agent* setting comes with M56's New goal form. Not
+      done yet: the checkout being read-only (the warning on a master's changes); a direct
+      `claim` of a mastered node is still allowed. Known: a send-back raises the plan node's
+      `attempt`, which `LOST_LIMIT` counts, so after two send-backs one lost master blocks the
+      plan node, and a master lost after approval (its node done) is not counted: item 4
+      gives the master a count of its own. The branch is still `deliv/<slug>`; M54 renames it
+      `task/<slug>`*
 - [ ] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
       question and message), `worker_output`, and `wait_events`, a long poll over the event log
       from the master's stored cursor, so nothing is missed across a restart

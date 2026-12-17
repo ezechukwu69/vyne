@@ -154,8 +154,12 @@ set moves the other, until M57 retires the old one.
 `board-sync/src/master.rs`. `board.start_master {project, goal, program, args?, env?, agent?,
 model?}` runs outside the lock, as `board.run_start` does. It makes the goal's plan node (kind
 `plan`, stage Plan, titled "Plan") if there is none, refuses a goal whose master is live, makes
-the goal's checkout with `board_git::ensure(root, goal)`, and starts the run there with role
-`master` and `VYNE_BOARD_ROLE=master` added to its environment. The run sits on the plan node,
+the goal's checkout with `board_git::ensure_master(root, goal)` (detached, at
+`.vyne/worktrees/<goal>.master`, from the goal's branch if it is there, else the default branch),
+and starts the run there with role `master` and `VYNE_BOARD_ROLE=master` added to its
+environment. A program named `claude` or `codex` is given the board's MCP server on its command
+line, `vyne mcp --socket <server> --project <p>`: the engine knows the `vyne` binary and, from
+`Engine::with_server_socket`, the server's socket. The run sits on the plan node,
 so the plan node runs while the master plans. `vyne mcp` reads `VYNE_BOARD_ROLE` and offers a
 master `board_mcp::master_tools()` (`submit_plan`, for now) besides the agents' tools.
 
@@ -171,7 +175,9 @@ item with an `agent`, the user's own pick (`record_override`), and returns `made
 gives `master`: the live master run, or null. Every other session's `submit_plan` still goes to
 the orchestrator's check, which refuses all but the orchestrator.
 
-The orchestrator's host does not plan a goal whose `board.goal` has a master. Shortcut: a
+`board_core::takeable` refuses a node of a goal that has a plan node, so `next_work`, waking
+and the hook offer nobody the master's nodes; the orchestrator's host does not assign them
+either. The orchestrator's host does not plan a goal whose `board.goal` has a master. Shortcut: a
 master started after the host's tick still finds the orchestrator's plan, which waits for the
 user like any other.
 

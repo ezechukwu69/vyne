@@ -16,7 +16,7 @@
 //! goal as before (`board_orchestrator::plan`, run by its host).
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
 use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId, Stage};
@@ -170,7 +170,7 @@ impl Engine {
         let root = self
             .registered_root(&project.0)
             .unwrap_or_else(|| PathBuf::from(&project.0));
-        let checkout = board_git::ensure(&root, &start.goal).map_err(|error| {
+        let checkout = board_git::ensure_master(&root, &start.goal).map_err(|error| {
             Error::refused(format!(
                 "no checkout of goal {} for its master: {error}",
                 start.goal
@@ -178,10 +178,16 @@ impl Engine {
         })?;
         let mut env = start.env.clone();
         env.insert("VYNE_BOARD_ROLE".to_owned(), MASTER.to_owned());
+        let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
+            (Some(vyne), Some(socket)) => {
+                with_board(&start.program, vyne, socket, &project.0, start.args.clone())
+            }
+            _ => start.args.clone(),
+        };
         let started = self.start_run(&RunStart {
             node: node.0,
             program: start.program.clone(),
-            args: start.args.clone(),
+            args,
             cwd: checkout.to_string_lossy().into_owned(),
             env,
             role: Some(MASTER.to_owned()),
@@ -193,6 +199,51 @@ impl Engine {
             "node": node.0,
             "checkout": checkout.to_string_lossy(),
         }))
+    }
+}
+
+/// `args` of `program` with the board's MCP server added, as Claude Code and Codex are told of
+/// one on their command line: the owner keeps `vyne-board` out of the agents' own settings.
+/// Any other program is left as it is.
+fn with_board(
+    program: &str,
+    vyne: &Path,
+    socket: &Path,
+    project: &str,
+    mut args: Vec<String>,
+) -> Vec<String> {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program);
+    let vyne = vyne.to_string_lossy();
+    let relay = [
+        "mcp",
+        "--socket",
+        &socket.to_string_lossy(),
+        "--project",
+        project,
+    ]
+    .map(str::to_owned);
+    match name {
+        "codex" => {
+            // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
+            let mut told = vec![
+                "-c".to_owned(),
+                format!("mcp_servers.vyne-board.command={}", json!(vyne)),
+                "-c".to_owned(),
+                format!("mcp_servers.vyne-board.args={}", json!(relay)),
+            ];
+            told.append(&mut args);
+            told
+        }
+        "claude" => {
+            // Last: `--mcp-config` takes every word after it, so the prompt comes before.
+            let config = json!({"mcpServers": {"vyne-board": {"command": vyne, "args": relay}}});
+            args.extend(["--mcp-config".to_owned(), config.to_string()]);
+            args
+        }
+        _ => args,
     }
 }
 
@@ -425,6 +476,26 @@ mod tests {
     }
 
     #[test]
+    fn claude_and_codex_masters_are_told_of_the_board_and_keep_their_prompt() {
+        let prompt = vec!["plan goal auth".to_owned()];
+        let (vyne, socket) = (Path::new("/b/vyne"), Path::new("/s/v.sock"));
+        let claude = with_board("/usr/bin/claude", vyne, socket, "/p", prompt.clone());
+        assert_eq!(claude[..2], ["plan goal auth", "--mcp-config"]);
+        let config: Value = serde_json::from_str(&claude[2]).unwrap();
+        assert_eq!(
+            config["mcpServers"]["vyne-board"]["args"],
+            json!(["mcp", "--socket", "/s/v.sock", "--project", "/p"])
+        );
+        let codex = with_board("codex", vyne, socket, "/p", prompt.clone());
+        assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/b/vyne\"");
+        assert_eq!(codex.last().unwrap(), "plan goal auth");
+        assert_eq!(
+            with_board("/bin/sh", vyne, socket, "/p", prompt.clone()),
+            prompt
+        );
+    }
+
+    #[test]
     fn a_master_proposes_its_goals_graph_and_the_users_yes_makes_the_nodes() {
         let (engine, plan, master) = with_master();
         assert_eq!(goal(&engine)["master"]["state"], "running");
@@ -510,6 +581,14 @@ mod tests {
             .clone();
         assert_eq!(chosen["agent"], "codex", "{chosen}");
         assert_eq!(chosen["model"], "gpt-5", "{chosen}");
+
+        // The goal's nodes are the master's to hand out, never offered to whoever asks.
+        for session in [other, master] {
+            let offered = engine
+                .call("next_work", json!({"session_id": session}))
+                .unwrap();
+            assert_eq!(offered["cards"], json!([]), "{offered}");
+        }
 
         // Once approved, the graph changes only by revising it.
         let refused = submit(&engine, master, json!([{"title": "more"}])).unwrap_err();

@@ -137,7 +137,7 @@ impl ProjectRegistry for KnownProjects {
 
 /// The engine of this server, over a store beside Vyne's other state. With no state
 /// directory there is nowhere to keep one, and the server has none.
-pub fn engine() -> Option<Arc<board_sync::Engine>> {
+pub fn engine(socket: &Path) -> Option<Arc<board_sync::Engine>> {
     let directory = state_directory()?;
     let registry: Arc<dyn ProjectRegistry> = Arc::new(KnownProjects::new(&directory));
     let board = directory.join("board");
@@ -151,7 +151,7 @@ pub fn engine() -> Option<Arc<board_sync::Engine>> {
                 .map_err(|error| error.to_string())
         });
     match opened {
-        Ok(engine) => Some(Arc::new(engine)),
+        Ok(engine) => Some(Arc::new(engine.with_server_socket(socket))),
         Err(error) => {
             eprintln!("vyne: the board's store cannot be opened, so there is no engine: {error}");
             None
