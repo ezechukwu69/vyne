@@ -266,7 +266,7 @@ then told that directory. Each beat (`board.tick`, 10 s) `watch_remote` asks eve
 run's directory, one `ssh` each, for `exit.json` and whether `host.pid` still runs; the
 reconciles the screens ask for read what the last beat saw and never `ssh`. A host that does
 not answer leaves its runs as they are. Accepting a node worked on another machine is refused
-(`accepting`): its work is in the project's folder there, not in a node branch here.
+(`accepting`): its work is in the project's folder there, not in a node branch here. As workers of a project share that folder, `dispatch` starts one at a time per host and project. `M-x board-agents-run-on` sets `agent_host` and `agent_root`; the old `board-dock-*` commands, kept for version 1, now show the goals.
 
 Shortcuts, each a follow-up: the master always runs here; a remote worker has no worktree of its
 own, and its work is brought back by hand; a remote run cannot be peeked, tailed or opened from
