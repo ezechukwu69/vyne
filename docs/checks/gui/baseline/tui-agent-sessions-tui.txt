@@ -6,24 +6,24 @@
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │State          Agent    Kind    Project    Files    Running    Waiting for         Actions                  │
- │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
- │ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test       RET  open   k  stop     │
- │ ● running     fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
- │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  open   k  stop     │
- │ ✕ ended       fake     ACP v1  vyne       0        ended      end of output        RET  open   x  close    │
+ │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  jump   d  diff   k │
+ │ ⏸ needs you   fake     ACP v1  vyne       0        9 s        Run cargo test       RET  jump   d  diff   k │
+ │ ● running     fake     ACP v1  vyne       0        9 s                             RET  jump   d  diff   k │
+ │ ○ idle        fake     ACP v1  vyne       0        9 s                             RET  jump   d  diff   k │
+ │ ✕ ended       fake     ACP v1  vyne       0        ended      end of output        r  retry   d  diff   x …│
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │✖ ERROR · fake, vyne                                                                                        │
  │end of output                                                                                               │
- │ x  close it   RET  open its panel                                                                          │
+ │ r  retry   x  close it   RET  jump                                                                         │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │Mode line shows it from any buffer:   ⏸ 1 agent needs you    C-c j      opens this list                     │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
- [ Open (RET) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
+ [ Jump (RET) ] [ Diff (d) ] [ Retry (r) ] [ Start another (s) ] [ Stop (k) ] [ Close (x) ]
 
 
 
@@ -32,5 +32,5 @@
 
 
 
-
-  RET  open             s  start another      k  stop…              x  close              TAB  next control
+  RET  jump         d  diff           y/a/n  answer     r  retry          k  stop…          x  close
+  s  start another

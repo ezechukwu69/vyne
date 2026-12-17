@@ -9,17 +9,18 @@
  │ ○ id…  fake    ACP v1  vyne     0    │ │ ○ Test it
  ╰──────────────────────────────────────╯ │ ╭─────────────────────────────────────────────────────────────────╮
                                           │ │NOW                                                              │
- ╭──────────────────────────────────────╮ │ │planned Nothing here needs your approval.                        │
- │SELECTED · fake, vyne                 │ │ ╰─────────────────────────────────────────────────────────────────╯
- │○ idle.                               │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
- │ RET  open its panel                  │ │ [ C-c a e  Edit plan ]
- ╰──────────────────────────────────────╯ │ Stop interrupts this turn. Edits already accepted stay; proposed
-                                          │ ones are dropped.
- ╭──────────────────────────────────────╮ │
+ ╭──────────────────────────────────────╮ │ │planned                                                          │
+ │SELECTED · fake, vyne                 │ │ │Nothing here needs your approval.                                │
+ │○ idle.                               │ │ ╰─────────────────────────────────────────────────────────────────╯
+ │ RET  jump   d  diff   k  stop        │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
+ ╰──────────────────────────────────────╯ │ [ C-c a e  Edit plan ]
+                                          │ Stop interrupts this turn. Edits already accepted stay; proposed
+ ╭──────────────────────────────────────╮ │ ones are dropped.
  │Mode line shows it from any buffer:   n…│
- ╰──────────────────────────────────────╯ │ YOU
-                                          │ plan
- [ Open (RET) ] [ Start another (s) ]     │
+ ╰──────────────────────────────────────╯ │
+                                          │ YOU
+ [ Jump (RET) ] [ Diff (d) ]              │ plan
+ [ Retry (r) ] [ Start another (s) ]      │
  [ Stop (k) ] [ Close (x) ]               │ FAKE
                                           │ planned
                                           │
@@ -28,7 +29,6 @@
                                           │ │Mode: ‹ Ask ›                                                    │
                                           │ │ @  mention    RET  send    S-RET  newline    TAB  fold          │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
-                                          │
                                           │
                                           │
                                           │

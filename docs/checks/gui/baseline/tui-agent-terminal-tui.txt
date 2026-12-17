@@ -1,7 +1,6 @@
  *scratch* ×   main.rs ×   ❯ *Claude Code* ×
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- RO  TERM *Claude Code* (Fundamental)                                                         ⟳ running  112×32
-   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
+ RO  TERM *Claude Code* (Fundamental)                                                         ⟳ running  112×31
                                              ░▓▓███▓▓░
  *                                 ░░░░
                                  ░░░░░░░░
@@ -34,3 +33,4 @@
  ↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting
 
  Started Claude Code in *Claude Code*; C-] then a key leaves it; it reports to the Board
+  C-]  editor key next  C-] [  copy mode      C-] C-y  paste        C-] k  end process

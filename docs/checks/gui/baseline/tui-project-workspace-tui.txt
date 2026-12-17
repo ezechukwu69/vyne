@@ -33,4 +33,4 @@
 
 
 
-
+  RET  open         n   p  move       m   u  mark       d  flag delete    x  delete flagg…  q  leave
