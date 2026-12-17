@@ -248,3 +248,48 @@ fn m_n_and_m_p_move_between_requests_and_the_mode_is_for_http_and_rest() {
         "GET http://127.0.0.1:1/a\n\n###\n# @name second\n".len()
     );
 }
+
+#[test]
+fn y_copies_the_line_at_the_cursor_and_o_opens_the_response_as_text() {
+    let url = serve();
+    let (_directory, mut s) = opened("http-copy-open", &format!("GET {url}/json\n"));
+    s.run("C-c C-c");
+    shown(&mut s);
+    s.run("C-c C-r");
+    // The cursor starts on the first row; three down is the "id" line of the body.
+    s.run("j j j");
+    s.heard();
+    s.run("y");
+    let heard = s.heard().join(" ");
+    assert!(heard.contains("Copied   \"id\": 7,"), "{heard}");
+    s.run("k");
+    s.heard();
+    s.run("y");
+    assert!(s.heard().join(" ").contains("Copied {"));
+    // o opens all of it, the folded headers too, in a buffer to search and copy in.
+    s.run("o");
+    s.run("C-x b * h t t p - r e s p o n s e - t e x t * RET");
+    let text = s.text();
+    assert!(text.contains("x-served: yes"), "{text}");
+    assert!(text.contains("\"id\": 7"), "{text}");
+    assert!(text.starts_with(&format!("GET {url}/json\n200")), "{text}");
+}
+
+#[test]
+fn with_evil_on_the_panel_keys_are_its_own_and_j_and_k_move() {
+    let url = serve();
+    let (_directory, mut s) = opened("http-evil", &format!("GET {url}/json\n"));
+    // Evil's normal state has a v, a j and a y of its own, which must not take the panel's.
+    s.eval(include_str!("../packages/evil/evil.scm")).unwrap();
+    s.eval("(set-setting! 'evil #t)").unwrap();
+    s.run("C-c C-c");
+    shown(&mut s);
+    s.run("C-c C-r");
+    s.run("v");
+    assert!(state(&mut s).contains("revealed"), "v reveals");
+    s.run("j");
+    s.heard();
+    s.run("y");
+    let heard = s.heard().join(" ");
+    assert!(heard.contains("Copied Body"), "{heard}");
+}

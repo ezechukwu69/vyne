@@ -58,7 +58,7 @@ Also:
 
 ### Build and packaging
 
-- There is one Cargo workspace and one binary target, `vyne`. The board and engine are library crates linked into it, behind a cargo feature `board`, off by default until the owner turns it back on.
+- There is one Cargo workspace and one binary target, `vyne`. The board and engine are library crates linked into it, behind a cargo feature `board`, on by default since M58 (`--no-default-features` leaves it out).
 - MCP, the relay and the hooks are pure Rust (stdio, IPC, HTTP), with no external runtimes.
 - **Remote hosts:** the engine uploads a matching `vyne` build to `~/.vyne/bin/` on the remote, and runs `vyne relay --remote` there. Builds are cached per target triple and checked against a hash. If the remote's OS/arch has no build, the UI says so.
 

@@ -278,7 +278,8 @@
   (define (cap key label)
     (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
   (list (apply row (cons (list 'gap 1) (append (cap "TAB" "fold") (cap "w" "save") (cap "r" "resend"))))
-        (apply row (cons (list 'gap 1) (append (cap "c" "curl") (cap "v" "reveal") (cap "q" "leave"))))))
+        (apply row (cons (list 'gap 1) (append (cap "c" "curl") (cap "v" "reveal") (cap "y" "copy line"))))
+        (apply row (cons (list 'gap 1) (append (cap "o" "open as text") (cap "q" "leave"))))))
 
 ;; As the design's Debug panel: the title and the keys above, a rule, then the sections.
 (define-component "http-response"
@@ -308,7 +309,7 @@
   (hash 'chips (list) 'time "" 'size "" 'request "" 'name "" 'revealed #f))
 
 (define-major-mode "http-response-mode" "HTTP response"
-  "Keys of the response panel: TAB folds the headers, w saves the body, r sends the request again, c copies it as curl, v shows what is masked, q leaves."
+  "Keys of the response panel: TAB folds the headers, w saves the body, r sends the request again, c copies it as curl, v shows what is masked, y copies the line at the cursor, o opens the response as text, j and k move, q leaves."
   (list %http-name))
 (display-rule! 'http-response (list 'name %http-name) (list 'panel-right) (list 'columns 52) #t)
 (set-setting-for! (list 'mode 'http-response-mode) 'line-numbers 'off)
@@ -326,7 +327,7 @@
 
 ;; Gives the keyboard to the panel, which a response that comes while you type does not take.
 (define-command "http-response-panel" "http"
-  "Go to the response panel, showing the last response; its keys are TAB, w, r, c, v and q."
+  "Go to the response panel, showing the last response; its keys are TAB, w, r, c, v, y, o, j, k and q."
   "M-x h t t p - r e s p o n s e - p a n e l RET"
   (lambda (cx)
     (if %http-shown
@@ -396,9 +397,102 @@
         (message! cx (%http-save %http-saving #t))
         (message! cx "Not saved"))))
 
+;; The row of the list at its cursor, or the first.
+(define (%http-row-at cx)
+  (define rows (%http-rows))
+  (define on (ui-model-cursor cx %http-name %http-model))
+  (let loop ([left rows])
+    (cond [(null? left) (if (null? rows) #f (car rows))]
+          [(equal? (car (car left)) on) (car left)]
+          [else (loop (cdr left))])))
+
+;; Moves the cursor of the list by so many rows, as j and k do with Evil on.
+(define (%http-step! cx step)
+  (define keys (map car (%http-rows)))
+  (define on (ui-model-cursor cx %http-name %http-model))
+  (define here
+    (let loop ([left keys] [n 0])
+      (cond [(null? left) #f]
+            [(equal? (car left) on) n]
+            [else (loop (cdr left) (+ n 1))])))
+  (unless (null? keys)
+    (define to (if here (max 0 (min (- (length keys) 1) (+ here step))) 0))
+    (ui-model-view! cx %http-name %http-model (list-ref keys to) (list))))
+
+(define-command "http-response-next-line" "http"
+  "Move the cursor of the response panel down a line; j with Evil on."
+  "M-x h t t p - r e s p o n s e - n e x t - l i n e RET"
+  (lambda (cx) (if %http-shown (%http-step! cx 1) (message! cx "No response yet"))))
+
+(define-command "http-response-previous-line" "http"
+  "Move the cursor of the response panel up a line; k with Evil on."
+  "M-x h t t p - r e s p o n s e - p r e v i o u s - l i n e RET"
+  (lambda (cx) (if %http-shown (%http-step! cx -1) (message! cx "No response yet"))))
+
+(define-command "http-response-copy-line" "http"
+  "Copy the line of the response panel at the cursor, as it is shown: what is masked stays masked unless v has shown it."
+  "M-x h t t p - r e s p o n s e - c o p y - l i n e RET"
+  (lambda (cx)
+    (define found (and %http-shown (%http-row-at cx)))
+    (if found
+        (let* ([shown (list-ref found 2)]
+               [line (if (starts-with? shown "  ") (substring shown 2 (string-length shown)) shown)])
+          (copy! cx (list line))
+          (message! cx (string-append "Copied " line)))
+        (message! cx "No response to copy from"))))
+
+;; The response as text: the request, the status, every header and the whole body, masked
+;; as the panel masks them.
+(define (%http-response-text)
+  (define shown %http-shown)
+  (define state (%http-state))
+  (define head
+    (string-append (hash-ref state 'request) "\n"
+                   (if (hash-contains? shown 'error)
+                       (hash-ref shown 'error)
+                       (string-append (%http-status-text (hash-ref shown 'status))
+                                      (if (equal? (hash-ref state 'time) "") "" (string-append "  " (hash-ref state 'time)))
+                                      (if (equal? (hash-ref state 'size) "") "" (string-append "  " (hash-ref state 'size)))))
+                   "\n"))
+  (if (hash-contains? shown 'error)
+      head
+      (string-append
+       head "\n"
+       (apply string-append
+              (map (lambda (pair)
+                     (string-append (car pair) ": "
+                                    (if (and (not %http-revealed) (%http-private-header? (car pair)))
+                                        "••••"
+                                        (%http-hidden (cdr pair)))
+                                    "\n"))
+                   (%http-pairs (hash-ref shown 'headers))))
+       "\n"
+       (if (equal? (hash-ref shown 'kind) "binary")
+           "(not text: w in the panel saves it)\n"
+           (%http-hidden (hash-ref shown 'body))))))
+
+(define-major-mode "http-response-text-mode" "HTTP response text"
+  "The last response as text, to search, select and copy in: q leaves."
+  (list "*http-response-text*"))
+(bind-key-in "http-response-text-mode" "q" "quit-window")
+
+(define-command "http-response-open" "http"
+  "Open the last response as text in a buffer, the whole body and every header, to search, select and copy in as in any buffer; masked as the panel is, unless v has shown it."
+  "M-x h t t p - r e s p o n s e - o p e n RET"
+  (lambda (cx)
+    (if %http-shown
+        (begin
+          (set-buffer-text! cx "*http-response-text*" (%http-response-text))
+          (display-buffer cx "*http-response-text*"))
+        (message! cx "No response yet"))))
+
 (for-each
  (lambda (binding) (bind-key-in "http-response-mode" (car binding) (cadr binding)))
  (list (list "TAB" "http-response-fold")
+       (list "y" "http-response-copy-line")
+       (list "o" "http-response-open")
+       (list "j" "http-response-next-line")
+       (list "k" "http-response-previous-line")
        (list "w" "http-response-save")
        (list "r" "http-response-resend")
        (list "c" "http-response-copy-as-curl")

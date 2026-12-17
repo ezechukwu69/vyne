@@ -561,12 +561,16 @@ fn run_example(command: &Command) {
             // The example runs in no file of requests.
             "http-send" | "http-copy-as-curl" => Some("No request here"),
             "http-send-all" => Some("No request in this buffer"),
-            "http-environment" => Some("No http-client.env.json beside this file"),
+            "http-environment" => Some("No http-client.env.json or .env.NAME file beside this file"),
+            "http-response-copy-line" => Some("No response to copy from"),
             "http-history-open" => Some("No request here"),
             "http-next-request" => Some("No later request"),
             "http-previous-request" => Some("No earlier request"),
             "http-response-resend" => Some("No response to send again"),
-            "http-response-panel" => Some("No response yet"),
+            "http-response-panel"
+            | "http-response-next-line"
+            | "http-response-previous-line"
+            | "http-response-open" => Some("No response yet"),
             "http-response-copy-as-curl" => Some("No response to copy"),
             "http-response-save" => Some("No response to save"),
             // The example runs in no note.

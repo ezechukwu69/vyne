@@ -39,7 +39,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
 
 /// What a Board command says in a build without the Board.
 const BOARD_OFF: &str =
-    "the Board is off in this build while it is under review: build with `--features board`";
+    "the Board is not in this build: build with `--features board`";
 
 const HELP: &str = "\
 The Board (board, mcp, hook, engine, integrations, vyne://board) is off in the default build while
@@ -56,7 +56,7 @@ health  List each language with its grammar, language servers and debuggers, and
         output is not a terminal.
 server  Run the editor's server in this terminal until it is stopped. It stays when the
         last window closes (keep syncing in background, which `--no-keep` or
-        VYNE_NO_KEEP turns off) in a build with the `board` feature, which is off for now.
+        VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
 board   The board's goals, as buffers of the running editor (a window is started if none
         runs): `--goal` opens one, by name, in `--project`, a folder or its name.
 mcp     The board's MCP server on standard input and output, which goes in an agent's
