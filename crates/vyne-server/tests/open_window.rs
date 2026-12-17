@@ -77,6 +77,14 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
         }
     }
 
+    // Asked to show it in an open window only (what `vyne board` asks after starting a
+    // window, which opens its own), it is refused and no second window is asked for.
+    let only_shown = ask_for(&mut control, None, Some(0), board);
+    assert!(only_shown.contains("no window shows it"), "{only_shown}");
+    while let Ok(message) = windows.receive(Duration::from_millis(300)) {
+        assert!(!matches!(message, ServerMessage::OpenWindow { .. }));
+    }
+
     // A path that is not absolute is refused, and nothing is passed on.
     assert!(ask(&mut control, Some("f"), None).contains("absolute"));
 }

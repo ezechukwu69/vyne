@@ -1887,6 +1887,10 @@ impl Core {
                 });
                 return self.reply(id, "board shown".to_owned());
             }
+            // A window just started has its own first window; the board is not for a second.
+            if session == Some(0) {
+                return self.refuse(id, Some(seq), "no window shows it yet".to_owned());
+            }
         }
         let target = self
             .connections
