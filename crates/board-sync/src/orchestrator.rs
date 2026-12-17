@@ -13,8 +13,8 @@
 use std::collections::{HashMap, HashSet};
 
 use board_core::{
-    AssignOutput, AssignSource, Assignment, CardId, ORCHESTRATOR_AGENT,
-    OrchestratorSettings, PlanOutput, ProjectId, RuleOutput, Session, SessionId, Stage, schema_for,
+    AssignOutput, AssignSource, Assignment, CardId, ORCHESTRATOR_AGENT, OrchestratorSettings,
+    PlanOutput, ProjectId, RuleOutput, Session, SessionId, Stage, schema_for,
 };
 use board_store::{CallRow, Tx};
 use serde_json::{Map, Value, json};
@@ -23,7 +23,7 @@ use crate::schema::validate;
 use crate::{Command, Context, Error, Result, TEXT, TITLE, files, text};
 
 /// `text`, trimmed, cut to `most` characters with an ellipsis where it was cut.
-fn truncate(text: &str, most: usize) -> String {
+pub(crate) fn truncate(text: &str, most: usize) -> String {
     let text = text.trim();
     if text.chars().count() <= most {
         return text.to_owned();
@@ -63,7 +63,10 @@ pub(crate) fn name(what: &str, value: &str) -> Result<()> {
     }
 }
 
-fn typed<T: serde::de::DeserializeOwned>(tool: &str, output: Map<String, Value>) -> Result<T> {
+pub(crate) fn typed<T: serde::de::DeserializeOwned>(
+    tool: &str,
+    output: Map<String, Value>,
+) -> Result<T> {
     let value = Value::Object(output);
     if let Some(schema) = schema_for(tool) {
         validate(&schema, &value).map_err(|why| {
@@ -108,6 +111,11 @@ impl Context<'_> {
     pub(crate) fn orchestrator_command(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
             Command::SubmitPlan { session_id, output } => {
+                // A goal's master plans its goal's graph (M53).
+                if let Some(run) = self.master_run(tx, session_id)? {
+                    self.session(tx, session_id)?;
+                    return self.master_plan(tx, &run, output);
+                }
                 let session = self.orchestrator(tx, session_id, "submit_plan")?;
                 let project = Self::project_of(&session, "submit_plan")?;
                 let plan: PlanOutput = typed("submit_plan", output)?;
@@ -180,12 +188,7 @@ impl Context<'_> {
                          (best guess {}, {}% sure, below {}%). Pick one. {}",
                         given.agent, given.confidence, threshold, given.reason
                     );
-                    tx.add_question(
-                        card.id,
-                        session.id,
-                        &truncate(&question, TEXT),
-                        self.now,
-                    )?;
+                    tx.add_question(card.id, session.id, &truncate(&question, TEXT), self.now)?;
                 }
                 let assignment = Assignment {
                     source: AssignSource::Orchestrator,

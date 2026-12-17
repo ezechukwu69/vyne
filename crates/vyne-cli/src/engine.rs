@@ -344,7 +344,9 @@ mod with_board {
             .with_origin(origin)
             .with_tab(tab)
             .with_run(run);
-        let mut server = Server::new(relay);
+        // Set by the engine on a goal's master (M53): it is offered the master's tools.
+        let master = std::env::var("VYNE_BOARD_ROLE").is_ok_and(|role| role == "master");
+        let mut server = Server::new(relay).with_master(master);
         if http.is_none() && !rotate_token {
             let (input, output) = (io::stdin().lock(), io::stdout().lock());
             relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;

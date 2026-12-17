@@ -237,6 +237,21 @@ pub fn orchestrator_tools() -> Vec<Value> {
     ]
 }
 
+/// The tools a goal's master is offered besides the agents' (M53). The engine refuses them
+/// from any session that is not bound to a master run.
+pub fn master_tools() -> Vec<Value> {
+    vec![json!({
+        "name": "submit_plan",
+        "description": "Propose your goal's graph: its nodes, in order. Give each node a title, \
+             its detail, the files it will change, and `agent` (and `model`) for the worker \
+             that should do it. Each node's `after` lists the nodes (by their place, from 0) \
+             that must be done first; leave it out and a node follows the one before it, give \
+             [] for one that can start at once. At most 40 nodes, and no cycles. The graph \
+             waits for the user's approval; if it is sent back, plan again with the note.",
+        "inputSchema": board_core::plan_schema(),
+    })]
+}
+
 fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> Value {
     let mut error = json!({ "code": code, "message": message });
     if let Some(data) = data {
@@ -256,6 +271,8 @@ pub struct Server<B> {
     client: Option<String>,
     /// Whether the orchestrator's tools are offered too.
     orchestrator: bool,
+    /// Whether a goal's master's tools are offered too.
+    master: bool,
     /// Other tools in place of the board's, and what is said of them.
     other: Option<(Vec<Value>, &'static str)>,
 }
@@ -266,6 +283,7 @@ impl<B: Backend> Server<B> {
             backend,
             client: None,
             orchestrator: false,
+            master: false,
             other: None,
         }
     }
@@ -300,6 +318,12 @@ impl<B: Backend> Server<B> {
         }
     }
 
+    /// Offers the master's tools too, when `master` (`VYNE_BOARD_ROLE=master`, M53).
+    pub fn with_master(mut self, master: bool) -> Self {
+        self.master = master;
+        self
+    }
+
     fn offered(&self) -> Vec<Value> {
         if let Some((tools, _)) = &self.other {
             return tools.clone();
@@ -307,6 +331,8 @@ impl<B: Backend> Server<B> {
         let mut all = tools();
         if self.orchestrator {
             all.extend(orchestrator_tools());
+        } else if self.master {
+            all.extend(master_tools());
         }
         all
     }
@@ -644,6 +670,11 @@ mod tests {
         }
         assert_eq!(names(&mut orchestrator).len(), names(&mut agents).len() + 3);
         assert_eq!(orchestrator.backend().calls.len(), 3);
+        // A master is offered submit_plan, and not the orchestrator's assign.
+        let mut master = Server::new(Fake::default()).with_master(true);
+        assert!(names(&mut master).contains(&"submit_plan".to_owned()));
+        assert!(!names(&mut master).contains(&"assign".to_owned()));
+        assert_eq!(call(&mut master, "submit_plan")["result"]["isError"], false);
     }
 
     #[test]

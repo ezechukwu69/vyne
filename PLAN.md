@@ -3349,10 +3349,22 @@ engine's calls, and every transition in the plan's table is tested.
 **Bucket B, step 4.** Depends on M52. This is the owner's main goal: one master owns the goal
 and knows everything.
 
-- [ ] The master run (M). Making a goal starts the master, a terminal agent of the role `master`,
+- [x] The master run (M). Making a goal starts the master, a terminal agent of the role `master`,
       in a read-only checkout of the goal branch. It plans with `submit_plan`, and the plan
       carries a worker agent for each node. The engine validates the plan, which then waits for
       approval. If no terminal agent is set up, `board_orchestrator::plan` is the fallback
+      *(done 2026-12-17: `board.start_master {project, goal, program, args, env, agent, model}`
+      makes the goal's plan node and starts the master on it under `vyne agent-host`, in
+      `board_git::ensure`'s checkout of the goal's branch, with `VYNE_BOARD_ROLE=master`, which
+      has its `vyne mcp` offer `submit_plan`. The engine takes a master's `submit_plan` as the
+      goal's graph: at most 40 nodes, files inside the project, no cycle, and an optional
+      `agent` and `model` per node. The proposal is kept as the plan node's handoff, and the
+      plan node in *needs review* is the goal's *proposed*. The user's `accept` on it makes the
+      nodes, their edges and each node's agent (as the user's own pick); `send_back` returns
+      the note, and the master plans again. The orchestrator's host leaves a goal with a master
+      alone. The caller gives the master's program and arguments: the *Master agent* setting
+      and the command line it builds come with M56's New goal form. Not enforced yet: the
+      checkout being read-only (the warning on a master's changes)*
 - [ ] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
       question and message), `worker_output`, and `wait_events`, a long poll over the event log
       from the master's stored cursor, so nothing is missed across a restart

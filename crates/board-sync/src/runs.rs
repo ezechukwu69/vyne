@@ -259,7 +259,7 @@ impl Engine {
                 node,
                 role: start.role.clone().unwrap_or_else(|| "worker".to_owned()),
                 agent: start.agent.clone().unwrap_or_else(|| "custom".to_owned()),
-                model: None,
+                model: start.model.clone(),
                 dir: String::new(),
                 worktree: start.cwd.clone(),
                 started_ms: now,
@@ -380,6 +380,8 @@ pub struct RunStart {
     pub env: BTreeMap<String, String>,
     pub role: Option<String>,
     pub agent: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[cfg(test)]

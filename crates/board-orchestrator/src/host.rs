@@ -116,6 +116,12 @@ impl<S: Sink> Host<S> {
             .as_array()
             .and_then(|all| all.iter().find(|d| d["slug"] == slug))
             .ok_or_else(|| format!("deliverable {slug} is gone"))?;
+        // A goal with a master (M53) is the master's to plan; the orchestrator is its fallback.
+        // shortcut: a master started after this tick still finds the orchestrator's plan.
+        let goal = self.call("board.goal", json!({ "project": project, "goal": slug }))?;
+        if !goal["master"].is_null() {
+            return Ok(format!("{slug} has a master, which plans it"));
+        }
         let request = PlanRequest {
             title: found["title"].as_str().unwrap_or(slug).to_owned(),
             description: found["description"].as_str().unwrap_or_default().to_owned(),

@@ -34,6 +34,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod goals;
+mod master;
+pub use master::{MASTER, MasterStart};
 mod orchestrator;
 mod polish;
 mod rules;
@@ -339,6 +341,9 @@ pub enum Command {
     /// Starts an agent on a node under a host that outlives Vyne (M51).
     #[serde(rename = "board.run_start")]
     RunStart(RunStart),
+    /// Makes the goal's plan node if it has none, and starts its master (M53).
+    #[serde(rename = "board.start_master")]
+    StartMaster(MasterStart),
     /// Every agent run, after reconciling, and run directories with no row.
     #[serde(rename = "board.runs")]
     Runs {},
@@ -453,6 +458,7 @@ impl Command {
                 | Command::SetRemote { .. }
                 | Command::RemoveRemote { .. }
                 | Command::RunStart(_)
+                | Command::StartMaster(_)
                 | Command::Runs {}
                 | Command::RunTail { .. }
                 | Command::Plans { .. }
@@ -516,6 +522,15 @@ pub struct Engine {
 
 impl Engine {
     /// A project's root, where Vyne knows it.
+    /// What a command runs with, at `now`.
+    pub(crate) fn context_at(&self, now: u64) -> Context<'_> {
+        Context {
+            now,
+            timing: self.timing,
+            registry: self.registry.as_deref(),
+        }
+    }
+
     pub(crate) fn registered_root(&self, project: &str) -> Option<PathBuf> {
         self.registry
             .as_deref()?
@@ -598,6 +613,7 @@ impl Engine {
         // reconciled, without holding the one lock.
         match &command {
             Command::RunStart(start) => return self.start_run(start),
+            Command::StartMaster(start) => return self.start_master(start),
             Command::Runs {} => return self.list_runs(),
             Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
             _ => {}
@@ -609,11 +625,7 @@ impl Engine {
                 "syncing is paused by the user: nothing changes until they resume it",
             ));
         }
-        let context = Context {
-            now,
-            timing: self.timing,
-            registry: self.registry.as_deref(),
-        };
+        let context = self.context_at(now);
         store.transaction(|tx| {
             context.expire_leases(tx)?;
             context.handle(tx, command)
@@ -1379,6 +1391,7 @@ impl Context<'_> {
             | Command::SetDeliverable { .. }
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
             Command::RunStart(_)
+            | Command::StartMaster(_)
             | Command::Runs {}
             | Command::RunTail { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
