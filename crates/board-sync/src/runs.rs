@@ -144,7 +144,10 @@ impl Engine {
                     Action::Lost => (RunState::Lost, "run.lost", None),
                     Action::Failed => (RunState::Failed, "run.failed", None),
                 };
-                tx.set_run_state(run.id, state, now, exit)?;
+                // Another reconcile got there first: no second event.
+                if !tx.set_run_state(run.id, state, now, exit)? {
+                    continue;
+                }
                 let why = fs::read_to_string(Path::new(&run.dir).join(board_host::FAILED)).ok();
                 tx.log(
                     now,
@@ -235,7 +238,9 @@ impl Engine {
             .and_then(|()| board_host::spawn(vyne, &dir));
         if let Err(error) = started {
             self.lock().transaction(|tx| {
-                tx.set_run_state(id, RunState::Failed, now, None)?;
+                if !tx.set_run_state(id, RunState::Failed, now, None)? {
+                    return Ok(());
+                }
                 tx.log(
                     now,
                     "run.failed",

@@ -150,7 +150,8 @@ pub struct Exit {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
     Hello,
-    /// Sends what the host holds in memory, then everything the agent prints, as `Output`.
+    /// Answers `Ok`, then sends what the host holds in memory and everything the agent
+    /// prints, as `Output`, between the replies to whatever else is asked.
     Attach,
     /// Typing, in base64.
     Input {
@@ -575,6 +576,8 @@ fn answer(
                 },
             },
             Request::Attach if attached.is_none() => {
+                // `Ok` first, so the reply to `Attach` comes before any `Output`.
+                send(&writer, &Reply::Ok)?;
                 let (client, output) = mpsc::sync_channel::<Vec<u8>>(256);
                 {
                     let mut shared = locked(shared);
@@ -672,9 +675,13 @@ impl Client {
         let mut line = serde_json::to_vec(request)?;
         line.push(b'\n');
         self.writer.write_all(&line)?;
-        match self.receive()? {
-            Reply::Error { message } => Err(Error::Host(message)),
-            reply => Ok(reply),
+        loop {
+            match self.receive()? {
+                // Streamed after `Attach`: not the reply. Read it with `receive` instead.
+                Reply::Output { .. } => {}
+                Reply::Error { message } => return Err(Error::Host(message)),
+                reply => return Ok(reply),
+            }
         }
     }
 
@@ -707,6 +714,11 @@ impl Client {
             data: STANDARD.encode(bytes),
         })
         .map(drop)
+    }
+
+    /// Starts the `Output` stream: read it with [`Client::receive`].
+    pub fn attach(&mut self) -> Result<()> {
+        self.ask(&Request::Attach).map(drop)
     }
 
     pub fn signal(&mut self, signal: &str) -> Result<()> {

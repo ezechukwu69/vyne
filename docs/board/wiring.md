@@ -93,8 +93,9 @@ plan is [graph-plan.md](graph-plan.md); the code is `board-host` and `board-sync
   group. It writes `agent.pid`, logs to `output.log` (8 MiB, rotated once to `output.1.log`),
   keeps the last 256 KiB in memory and serves `host.sock` (`0700`): one line of JSON per
   message, `{"type":"hello"|"attach"|"input"|"resize"|"tail"|"status"|"signal"|"detach",...}`.
-  Input and output are base64. An attached client that falls behind is dropped, so it never
-  holds the agent up. When the agent ends the host writes `exit.json`, keeps the socket for a
+  Input and output are base64. `attach` is answered `ok`, then `output` lines stream between
+  the replies to whatever else the client asks; `Client::ask` skips them. An attached client
+  that falls behind is dropped, so it never holds the agent up. When the agent ends the host writes `exit.json`, keeps the socket for a
   minute, and quits. It touches no store, Scheme or GPUI. Every JSON file is written to a
   temporary name and renamed.
 - **Start times.** `host.pid` and `agent.pid` hold the pid and the process's start time as
@@ -116,7 +117,10 @@ plan is [graph-plan.md](graph-plan.md); the code is `board-host` and `board-sync
 - **Tests.** `crates/vyne-cli/tests/agent_host.rs` (headless: `cargo test -p vyne-cli
   --no-default-features --features board --test agent_host`) starts a counting shell loop under
   a real server, kills the server with `kill -9`, finds the agent still counting, and has a new
-  server reattach with the count gone on. Killing the host instead ends the run *lost*.
+  server reattach with the count gone on. Killing the host instead ends the run *lost*. A third
+  types to an echoing agent, attaches a second client, and signals it: the run ends *exited*
+  with signal 15. Ends are recorded once: a run already ended is not changed, so two
+  reconciles at once log one event.
 
 ## The engine (M37)
 

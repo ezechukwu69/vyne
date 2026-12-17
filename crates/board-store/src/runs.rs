@@ -196,23 +196,25 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Moves a run to `state`. An end (any state not live) records when, and the exit if any.
+    /// Moves a live run to `state`. An end (any state not live) records when, and the exit if
+    /// any. Returns whether it changed: a run that already ended stays as it is, so two
+    /// reconcilers at once record an end only once.
     pub fn set_run_state(
         &self,
         id: i64,
         state: RunState,
         now: u64,
         exit: Option<(Option<i32>, Option<i32>)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let ended = (!state.is_live()).then(|| stored(now));
         let (code, signal) = exit.unwrap_or_default();
-        self.0.execute(
+        let changed = self.0.execute(
             "UPDATE agent_runs SET state = ?2, ended_ms = COALESCE(ended_ms, ?3), \
              exit_code = COALESCE(?4, exit_code), exit_signal = COALESCE(?5, exit_signal) \
-             WHERE id = ?1",
+             WHERE id = ?1 AND state IN ('starting', 'running') AND state != ?2",
             params![id, state.as_str(), ended, code, signal],
         )?;
-        Ok(())
+        Ok(changed > 0)
     }
 }
 
@@ -243,7 +245,7 @@ mod tests {
                 })?;
                 tx.set_run_dir(id, "/runs/1")?;
                 tx.set_run_pids(id, Some(10), Some(11), Some("then"))?;
-                tx.set_run_state(id, RunState::Running, 6, None)?;
+                assert!(tx.set_run_state(id, RunState::Running, 6, None)?);
                 Ok::<_, crate::Error>(id)
             })
             .unwrap();
@@ -255,6 +257,10 @@ mod tests {
         store
             .transaction(|tx| tx.set_run_state(run, RunState::Exited, 9, Some((Some(3), None))))
             .unwrap();
+        let again = store
+            .transaction(|tx| tx.set_run_state(run, RunState::Lost, 10, None))
+            .unwrap();
+        assert!(!again, "an ended run is not ended twice");
         let read = store.read();
         assert!(!read.has_live_run(CardId(1)).unwrap());
         assert!(read.live_runs().unwrap().is_empty());

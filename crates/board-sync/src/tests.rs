@@ -301,7 +301,10 @@ fn a_claim_whose_agent_runs_under_a_host_does_not_lapse() {
 
     rig.engine
         .lock()
-        .transaction(|tx| tx.set_run_state(run, board_store::RunState::Lost, 6_000, None))
+        .transaction(|tx| {
+            tx.set_run_state(run, board_store::RunState::Lost, 6_000, None)
+                .map(drop)
+        })
         .unwrap();
     assert_eq!(
         rig.status(card),

@@ -76,6 +76,11 @@ impl Place {
 
     /// Starts the counter on a new node, and waits until its run is `running`.
     fn start_counter(&mut self, engine: &mut Client) -> Value {
+        self.start(engine, COUNTER)
+    }
+
+    /// Starts `script` on a new node, and waits until its run is `running`.
+    fn start(&mut self, engine: &mut Client, script: &str) -> Value {
         let project = fs::canonicalize(&self.directory).unwrap();
         let project = project.to_str().unwrap().to_owned();
         engine
@@ -91,7 +96,7 @@ impl Place {
         let started = engine
             .call(
                 "board.run_start",
-                json!({"node": node, "program": "/bin/sh", "args": ["-c", COUNTER],
+                json!({"node": node, "program": "/bin/sh", "args": ["-c", script],
                        "cwd": project, "agent": "counter"}),
             )
             .unwrap();
@@ -217,6 +222,49 @@ fn a_run_whose_host_is_killed_is_lost() {
         );
         sleep(Duration::from_millis(100));
     }
+
+    kill_hard(&mut server);
+}
+
+#[test]
+fn a_host_takes_typing_streams_output_and_its_agent_ends_in_exited() {
+    let mut place = Place::new("io");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let run = place.start(&mut engine, "while read l; do echo got $l; done");
+    let id = run["id"].as_i64().unwrap();
+    let dir = PathBuf::from(run["dir"].as_str().unwrap());
+
+    let mut host = board_host::Client::connect(&dir).unwrap();
+    host.input(b"hi\n").unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let tail = engine
+            .call("board.run_tail", json!({"run": id, "lines": 5}))
+            .unwrap();
+        if tail["text"].as_str().unwrap().contains("got hi") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the typing was not read: {tail}");
+        sleep(Duration::from_millis(100));
+    }
+
+    // A second client attaches, is sent what is held, and can still ask between outputs.
+    let mut watcher = board_host::Client::connect(&dir).unwrap();
+    watcher.attach().unwrap();
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).contains("got hi") {
+        match watcher.receive().unwrap() {
+            board_host::Reply::Output { data } => seen.extend(board_host::decode(&data)),
+            other => panic!("not output: {other:?}"),
+        }
+    }
+    host.input(b"again\n").unwrap();
+    assert!(watcher.status().unwrap().0, "asked while attached");
+
+    host.signal("TERM").unwrap();
+    let exited = wait_for_state(&mut engine, id, "exited");
+    assert_eq!(exited["exit_signal"], 15, "{exited}");
 
     kill_hard(&mut server);
 }
