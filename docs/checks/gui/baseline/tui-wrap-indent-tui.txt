@@ -1,0 +1,30 @@
+ *scratch* ×   notes.txt ×
+────────────────────────────────────────────────────────────────────────────────
+ RW  notes.txt (Text)                                                       1:0
+     1  Notes on wrapping
+     2      An indented paragraph: the rows after the first start where the
+            text of the line does, under its indentation, not at the edge the
+            rows after the first start where the text of the line does, under
+            its indentation, not at the edge
+     3  - A list item: the rows after the first start where the text of the
+          line does, under its indentation, not at the edge the rows after the
+          first start where the text of the line does, under its indentation,
+          not at the edge
+     4    - A nested item: the rows after the first start where the text of the
+            line does, under its indentation, not at the edge
+     5  12. A numbered item: the rows after the first start where the text of
+            the line does, under its indentation, not at the edge the rows
+            after the first start where the text of the line does, under its
+            indentation, not at the edge
+     6  // A comment: the rows after the first start where the text of the line
+           does, under its indentation, not at the edge the rows after the
+           first start where the text of the line does, under its indentation,
+           not at the edge
+     7  A plain line has nothing to keep: the rows after the first start where
+        the text of the line does, under its indentation, not at the edge the
+        rows after the first start where the text of the line does, under its
+        indentation, not at the edge
+     8
+
+
+

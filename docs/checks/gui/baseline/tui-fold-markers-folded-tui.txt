@@ -1,0 +1,24 @@
+ *scratch* ×   config.txt ×
+────────────────────────────────────────────────────────────────────────────────
+ RW  config.txt (Text)                                                      9:0
+▸    1  server: … 7 lines
+▸    9  database: … 2 lines
+▾   12  logging:
+    13    level: info
+    14    file: out.log
+    15
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
