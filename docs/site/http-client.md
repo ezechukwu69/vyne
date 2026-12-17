@@ -119,10 +119,24 @@ At most 3,000 lines of a body are shown; `w` writes all of it.
 | `r` | Send the request again |
 | `c` | Copy it as `curl` |
 | `v` | Show what is masked, or mask it again |
+| `y` | Copy the line at the cursor, as it is shown |
+| `o` | Open the response as text in a buffer, `*http-response-text*` |
+| `j`, `k` | Move down and up a line |
 | `q` | Leave the panel |
 
-The cursor keys of a list (`C-n`, `C-p`, `C-v`, `M-v`) move in the body. The keys are
-shown at the foot of the panel.
+The cursor keys of a list (`C-n`, `C-p`, the arrows, `C-v`, `M-v`, `M-<`, `M->`) move in
+the body too. The keys are shown at the top of the panel.
+
+The panel shows a line to a row and keeps to 3,000 lines of the body. To search the
+response, select part of a line or copy more than a line, press `o`: the buffer holds the
+request, the status, every header (folded or not) and the whole body, and you move, search
+and copy in it as in any buffer; `q` leaves it. Both `y` and `o` give what the panel shows,
+so a masked value stays `••••` unless `v` has shown it.
+
+With [Evil](evil.md) on, the panel's letters are its own, as the agenda's are: `v`, `y`,
+`w`, `c`, `r` and `q` do what the table says, not what they do in normal state. The
+history and the response buffer are in motion state, so `j`, `k`, `/` and the other
+motions work there and `q` still leaves.
 
 ## What is masked and what is kept
 
