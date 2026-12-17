@@ -1619,6 +1619,25 @@ See [Git](git.md).
 | `compile-goto-error` | `RET` | Go to the place named on this line of a compilation's output, or on the first line after it that names one, in another window. |
 | `compilation-mode` |  | Show this buffer as the output of a command, with its errors to go to. |
 
+## Testing
+
+[Testing](testing.md) runs the test at the cursor, a file's tests or the project's, and shows how each went.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `test-at-point` | `C-c t t` | Run the test the cursor is in, with the test runner of the project, and show how it went. |
+| `test-file` | `C-c t f` | Run the tests of the file of this buffer, with the test runner of the project. |
+| `test-go` |  | In the results of tests, go to the place a failure names, or else show the output of the run. |
+| `test-next-failure` | `n` | In the results of tests, move to the next failure. |
+| `test-output` | `o` | Show the output of the last run of tests, whose places next-error goes to. |
+| `test-panel-mode` |  | Keys of the results of tests: RET goes to a failure, TAB shows or hides what it printed, n and p go to the next and previous failure, r runs again, R runs the failures again, o shows the output, q leaves. |
+| `test-previous-failure` | `p` | In the results of tests, move to the failure before. |
+| `test-project` | `C-c t p` | Run every test of the project, with its test runner: cargo test, pytest, npm test, vitest or jest, go test, dart test or flutter test, or one defined with define-test-runner!. |
+| `test-rerun` | `C-c t r`, `r` | Run the last run of tests again, as it ran. |
+| `test-rerun-failed` | `C-c t R`, `R` | Run only the tests that failed in the last run, where the test runner can. |
+| `test-results` | `C-c t v` | Show the results of the last run of tests: a count of those that passed, failed and were ignored, and each with a mark, the failures with the place to go to and what they printed. |
+| `test-toggle-output` |  | In the results of tests, show what a failure printed, or hide it again. TAB does it in the results. |
+
 ## Debugging
 
 [Debugging](debugging.md) runs debug adapters, several at once.

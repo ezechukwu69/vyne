@@ -371,6 +371,22 @@ fixture = "debugging"
 keys = "down down down down down down down down ctrl-c d b ctrl-c d p ctrl-x o ctrl-c d d wait:800 enter wait:4000"
 
 [[scenario]]
+name = "test-results"
+design = "Diagnostics.dc.html"
+about = "The test results after a fake failing run: summary, the tests with their marks, a failure's output opened, the hint bar"
+fixture = "testing"
+keys = "wait:2000 ctrl-c t p wait:2500 ctrl-c t v wait:1000 n tab wait:800"
+
+[[scenario]]
+name = "tui-test-results"
+kind = "tui"
+design = "TuiDebug.dc.html"
+about = "TUI: the test results after a fake failing run, a failure's output opened"
+fixture = "testing"
+size = "36x112"
+keys = "wait:1500 C-c t p wait:2500 C-c t v wait:1000 n TAB wait:800"
+
+[[scenario]]
 name = "process-monitor"
 design = "Monitor.dc.html"
 about = "The process monitor: charts and the table of what Vyne started (figures vary, so the content is masked in the comparison)"

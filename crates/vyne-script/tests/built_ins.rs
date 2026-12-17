@@ -561,6 +561,15 @@ fn run_example(command: &Command) {
             "project-revoke-trust" => Some("/ was not trusted"),
             // No agent panel is open where the example runs.
             "agent-newline" => Some("Open an agent panel first (C-c a a)"),
+            // No tests have been run where the example runs.
+            "test-rerun" | "test-rerun-failed" | "test-go" | "test-output" => {
+                Some("No tests have been run yet")
+            }
+            "test-next-failure" => Some("No more failures"),
+            "test-previous-failure" => Some("No failures before this one"),
+            "test-file" | "test-project" | "test-at-point" => {
+                Some("No test runner fits /: define one with define-test-runner!")
+            }
             // The Board is off in the default build; its commands say so.
             name if name.starts_with("board-") || name.starts_with("start-board-") => {
                 Some("The Board is off in this build")

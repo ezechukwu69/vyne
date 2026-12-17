@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×                                    │ RO  *test results* (Tests)     ✗ tests 2 fa…  1:0
+────────────────────────────────────────────────────────────│Tests  fake · project
+ RW  main.rs (Rust, #main)                              1:0 │✓ 3 passed   ✗ 2 failed   ○ 0 ignored   0.1s
+     1  //! The vyne editor.                                │───────────────────────────────────────────────────
+     2                                                      │  ✓ parser::tests::reads_numbers
+     3  use std::collections::HashMap;                      │  ✓ parser::tests::reads_strings
+     4  use vyne_core::Editor;                              │▾ ✗ parser::tests::rejects_empty  src/main.rs:2
+     5                                                      │    thread 'parser::tests::rejects_empty' panicked…
+     6  /// Where it starts.                                │    assertion `left == right` failed
+     7  fn main() {                                         │      left: Ok(())
+     8      let editor = Editor::new();                     │     right: Err(Empty)
+     9      editor.open("PLAN.md", 42);                     │  ✓ eval::tests::adds
+    10      // the server keeps running                     │▸ ✗ eval::tests::divides_by_zero  src/main.rs:4
+    11      run(editor);                                    │
+    12  }                                                   │
+    13                                                      │
+    14  fn run(editor: Editor) {                            │
+    15      let mut seen: HashMap<String, usize> = HashMap::│
+    16      for line in editor.lines() {                    │
+    17          *seen.entry(line.to_string()).or_default() +│
+    18      }                                               │
+    19      println!("{} distinct lines", seen.len());      │
+    20  }                                                   │
+    21                                                      │
+ RO  *test compilation* (Compilation)                                            ✗ tests 2 failed  C-c t v  1:0
+     1  In /private/tmp/vgc/tui-test-results-tui/vyne
+     2  $ sh fake.sh
+     3
+     4  running 5 tests
+     5  test parser::tests::reads_numbers ... ok
+     6  test parser::tests::reads_strings ... ok
+     7  test parser::tests::rejects_empty ... FAILED
+     8  test eval::tests::adds ... ok
+     9  test eval::tests::divides_by_zero ... FAILED
+  RET  go to        TAB  output       n  next failure   p  previous       r  rerun          R  rerun failed
+  o  output buffer  q  leave

@@ -100,6 +100,15 @@
   (%compile! cx name (list command directory #f #f))
   (set! %compile-then (hash-insert %compile-then name proceed)))
 
+;; By compilation buffer: what to call with how it ended however it did, done once.
+(define %compile-finally (hash))
+
+;; Runs a command line into the buffer of a name, and when it ends, however it does,
+;; calls finally with a command's context, "exited" or "signalled", and the code.
+(define (%compile-finally! cx name command directory finally)
+  (%compile! cx name (list command directory #f #f))
+  (set! %compile-finally (hash-insert %compile-finally name finally)))
+
 ;; Runs a program given as its words, which no shell reads, showing a line for it.
 (define (%compile-program! cx program shown directory)
   (%compile! cx (%compile-free cx) (list shown directory program #f)))
@@ -149,6 +158,8 @@
   (define detail (list-ref data 3))
   (define then (hash-try-get %compile-then name))
   (set! %compile-then (hash-insert %compile-then name #f))
+  (define finally (hash-try-get %compile-finally name))
+  (set! %compile-finally (hash-insert %compile-finally name #f))
   (define said
     (cond [(and (equal? kind "exited") (equal? detail "0")) "Compilation finished"]
           [(equal? kind "exited") (string-append "Compilation exited with code " detail)]
@@ -156,7 +167,8 @@
           [else detail]))
   (message! cx (if (equal? name %compile-buffer) said (string-append name ": " said)))
   (when (and then (equal? kind "exited") (equal? detail "0"))
-    (then cx)))
+    (then cx))
+  (when (function? finally) (finally cx kind detail)))
 
 (define-command "compile" "processes"
   "Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*, or in *2 compilation* and so on while one runs there; from a compilation's output, where it ran and in its place. With C-u, what is typed with i in the output is given it to read. Errors it names can be gone to with next-error."

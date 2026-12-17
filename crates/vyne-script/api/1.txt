@@ -1096,6 +1096,18 @@ command terminal-open-link
 command terminal-port-embedded
 command terminal-port-external
 command terminal-yank
+command test-at-point
+command test-file
+command test-go
+command test-next-failure
+command test-output
+command test-panel-mode
+command test-previous-failure
+command test-project
+command test-rerun
+command test-rerun-failed
+command test-results
+command test-toggle-output
 command text-mode
 command text-scale-decrease
 command text-scale-increase
@@ -1912,6 +1924,7 @@ function (define-snippet-source! name procedure)
 function (define-status-segment! name side priority . procedure)
 function (define-tab-label! procedure)
 function (define-tab-segment! name side priority . procedure)
+function (define-test-runner! name . options)
 function (define-theme name appearance faces)
 function (define-workspace-segment! name side priority . procedure)
 function (definition-place name)
@@ -2745,6 +2758,7 @@ mode teal-mode major
 mode templ-mode major
 mode tera-mode major
 mode terminal-mode major
+mode test-panel-mode major
 mode text-mode major
 mode textproto-mode major
 mode tfvars-mode major
