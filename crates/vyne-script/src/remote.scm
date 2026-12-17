@@ -61,10 +61,11 @@
 (define (%remote-row host chosen)
   (define name (list-ref host 1))
   (%ui-flat (if (equal? name "") (%remote-login host) name)
-            (list (list (if chosen "  ● " "  ○ ") (if chosen "success" "ui-muted"))
+            (list (list (if chosen "  ▸ " "  ○ ") (if chosen "success" "ui-muted"))
                   (list (%remote-pad (if (equal? name "") "(remembered)" name) 18)
                         (if chosen "ui-heading" "ui-text"))
-                  (list (%remote-about host) "ui-muted"))
+                  (list (%remote-about host) "ui-muted")
+                  (list (if chosen "  (open)" "") "ui-muted"))
             (if (equal? name "") (list) (list (list (string-append "remote:" name) "link")))
             'key (string-append "host:" (car host))))
 
@@ -108,12 +109,12 @@
                 'face 'ui-muted 'wrap #t))
       (text "No password or passphrase is kept: ssh-agent or the prompt asks for them." 'face 'ui-muted 'wrap #t)
       (spacer 1)
-      (%ui-flat "Save" (list (list "Save this host" "success")) (%ui-keycaps "RET") 'key "save")
-      (%ui-flat "Connect" (list (list "Save it and connect, as remote:NAME does" "ui-text")) (list) 'key "connect")
+      (%ui-flat "Save" (list (list "Save" "success")) (%ui-keycaps "C-c C-s") 'key "save")
+      (%ui-flat "Connect" (list (list "Save and connect" "ui-text")) (%ui-keycaps "C-c C-c") 'key "connect")
       (if (equal? key "")
           (spacer 0)
-          (%ui-flat "Remove" (list (list "Remove this host" "warning")) (list) 'key "remove"))
-      (%ui-flat "Leave" (list (list "Leave; what is saved stays" "ui-muted")) (list) 'key "leave")
+          (%ui-flat "Remove" (list (list "Remove" "warning")) (%ui-keycaps "C-c C-d") 'key "remove"))
+      (%ui-flat "Leave" (list (list "Close" "ui-muted")) (%ui-keycaps "C-g") 'key "leave")
       (if (equal? (hash-ref state 'note) "")
           (spacer 0)
           (text (hash-ref state 'note) 'face (if (hash-ref state 'bad) 'warning 'ui-muted) 'wrap #t)))))
@@ -125,16 +126,23 @@
     (cond
       [(equal? name "input") (hash-insert state (string->symbol key) (ui-event-value event))]
       [(equal? name "choose") (hash-insert state 'method (string->number (ui-event-value event)))]
-      [(or (equal? name "submit") (pressed "save")) (%remote-save cx state #f)]
-      [(pressed "connect") (%remote-save cx state #t)]
-      [(pressed "remove") (%remote-remove state)]
+      [(or (equal? name "submit") (pressed "save")) (%remote-do cx state "save")]
+      [(pressed "connect") (%remote-do cx state "connect")]
+      [(pressed "remove") (%remote-do cx state "remove")]
       [(pressed "new") (%remote-state (hash-ref state 'hosts) #f "" #f)]
-      [(pressed "leave") (ui-close! cx %remote-surface) state]
+      [(pressed "leave") (%remote-do cx state "leave")]
       [(and (equal? name "activate") (starts-with? key "host:"))
        (define hosts (hash-ref state 'hosts))
        (%remote-state hosts (%remote-find hosts (substring key 5 (string-length key))) "" #f)]
       [else state]))
   (%remote-state (list) #f "" #f))
+
+;; What a button of the form does, and so what its key does.
+(define (%remote-do cx state what)
+  (cond [(equal? what "save") (%remote-save cx state #f)]
+        [(equal? what "connect") (%remote-save cx state #t)]
+        [(equal? what "remove") (if (equal? (hash-ref state 'key) "") state (%remote-remove state))]
+        [else (ui-close! cx %remote-surface) state]))
 
 ;; Keeps the form's host, and with `connect` opens its home there.
 (define (%remote-save cx state connect)
@@ -216,3 +224,18 @@
                         (cadr wanted))
           (%prompt-keep! cx (list (car wanted)))]
          [else (message! cx "No login is waiting for a key file")])])))
+
+;; The buttons' keys, which work from a field too.
+(define (%remote-key! command what doc key)
+  (define-command command "files" doc key
+    (lambda (cx) (ui-update! cx %remote-surface (lambda (state) (%remote-do cx state what)))))
+  (bind-key-in "remote-hosts-mode" key command))
+
+(%remote-key! "remote-hosts-save" "save" "Keep the host of the form in the remote hosts panel." "C-c C-s")
+(%remote-key! "remote-hosts-connect" "connect" "Keep the host of the form and connect to it, from the remote hosts panel." "C-c C-c")
+(%remote-key! "remote-hosts-remove" "remove" "Remove the host of the form from the remote hosts panel." "C-c C-d")
+(%remote-key! "remote-hosts-close" "leave" "Close the remote hosts panel; what is saved stays." "C-g")
+
+(define-key-row! %remote-surface
+  (list (list "TAB" "next") (list "RET" "press") (list "C-c C-s" "save") (list "C-c C-c" "save and connect")
+        (list "C-c C-d" "remove") (list "C-g" "close")))

@@ -291,6 +291,9 @@ pub fn segments(window: &TextWindow, columns: usize, nano: bool) -> Vec<Shown> {
     fitted(said, window, columns, nano)
 }
 
+/// The segments that are about the editor, not the window they stand in.
+const GLOBAL: [&str; 2] = ["agents", "agent-step"];
+
 /// Those of a line's segments that there is room for in so many columns, in order,
 /// the ones Vyne writes itself being of this window. Where there is too little, the
 /// one of the highest priority number is shortened, or left out once little of it
@@ -304,6 +307,10 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize, nano: bool)
         .iter()
         .filter_map(|segment| {
             let name = segment.name.as_str();
+            // What is about the whole editor is said once, on the line of the window with the keyboard.
+            if !window.focused && GLOBAL.contains(&name) {
+                return None;
+            }
             let modified = name == "buffer" && window.modified && !badged;
             let text = match name {
                 _ if !segment.text.is_empty() => one_line(&segment.text),
@@ -438,6 +445,23 @@ mod tests {
         );
         let named: Vec<_> = shown.iter().map(|s| (s.name.as_str(), s.action)).collect();
         assert_eq!(named, [("clock", true), ("plain", false)]);
+    }
+
+    #[test]
+    fn a_segment_about_the_editor_stands_only_on_the_focused_windows_line() {
+        let mut window = window();
+        window.status = vec![Segment {
+            name: "agents".to_owned(),
+            text: "1 agent needs you".to_owned(),
+            spans: Vec::new(),
+            right: true,
+            priority: 6,
+            action: false,
+            label: String::new(),
+        }];
+        assert_eq!(fitted(&window.status, &window, 40, false).len(), 1);
+        window.focused = false;
+        assert!(fitted(&window.status, &window, 40, false).is_empty());
     }
 
     #[test]

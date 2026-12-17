@@ -54,6 +54,9 @@ In the classic style the window draws the Git branch and the diagnostics as labe
 line of the window with the keyboard the editing state, the counts of errors and warnings
 and those of changed lines have [colours](#colours-and-hiding).
 
+The segments about the whole editor rather than the window, `agents` (agents that need
+you) and `agent-step`, stand only on the line of the window with the keyboard.
+
 Where a window is too narrow for all of them, the segment with the **highest** priority
 number is shortened with `…`, or left out once there would be little of it, and then the
 next.

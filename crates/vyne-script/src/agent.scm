@@ -1169,11 +1169,11 @@
   (define found (list-ref choice 3))
   (define acp? (equal? (car choice) "acp"))
   (%ui-flat (list-ref choice 1)
-            (list (list (string-append " " (number->string (+ n 1)) " ") "vc-keycap")
+            (list (list (string-append (if (< n 9) "  " " ") (number->string (+ n 1)) " ") "vc-keycap")
                   (list "  ▣ " (if found "link" "ui-muted"))
                   (list (%agent-pad (list-ref choice 1) 20) (cond [chosen? "ui-heading"] [(or found remote) "ui-text"] [else "ui-muted"]))
-                  (list (%agent-pad (list-ref choice 2) 14) "ui-muted")
-                  (list (cond [remote "Runs there, in a Vyne terminal here"]
+                  (list (%agent-pad (list-ref choice 2) 16) "ui-muted")
+                  (list (cond [remote "Runs on that machine; its terminal is here"]
                               [(not found) ""]
                               [acp? "Vyne's panel: plan, diffs and approvals inline"]
                               [else "Its own interface, inside a Vyne terminal window"])
@@ -1317,8 +1317,8 @@
                                        'key "more"))))))])
      (if (and chosen acp?)
          (column
-          (text (string-append (list-ref chosen 4) " " (list-ref chosen 6)) 'face 'ui-muted 'wrap #t)
-          (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
+          (text (string-append "Command: " (list-ref chosen 4) " " (list-ref chosen 6)) 'face 'ui-muted 'wrap #t)
+          (ui-toggle "Try ACP version 2 (a preview); an agent that does not speak it uses version 1"
                      (list-ref chosen 7) 'key "v2"))
          (spacer 0))
      (%agent-machine-view state editing)

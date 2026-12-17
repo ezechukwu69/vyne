@@ -359,11 +359,13 @@
         (ui-tree "variables" 'label "Variables" 'rows 6 'on-expand "debug-expand-variable"
                  'activate-opens #t))
       (%debug-section "Watches"
-        (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 3))
+        (ui-table "watches" (list "Expression" "Value") 'label "Watches" 'rows 3)
+        (if (hash-ref state 'watching) (spacer 0) (text "w adds a watch" 'face 'ui-muted)))
       (%debug-section "Breakpoints"
-        (ui-list "breakpoints" 'label "Breakpoints" 'rows 3 'on-activate "debug-go-to-breakpoint"))))
+        (ui-list "breakpoints" 'label "Breakpoints" 'rows 3 'on-activate "debug-go-to-breakpoint")
+        (if (hash-ref state 'breaking) (spacer 0) (text "C-c d b sets one in the code" 'face 'ui-muted)))))
   #f
-  (hash 'title "Debugging"))
+  (hash 'title "Debugging" 'watching #f 'breaking #f))
 
 ;; Whether the panel of a project is open.
 (define (%debug-shown? cx root)
@@ -380,8 +382,7 @@
     (define (session-row one)
       (list (number->string (car one)) ""
             (string-append (if (equal? (car one) focused) "▶ " "  ")
-                           (cadr one) "  (" (caddr one) ")  " (list-ref one 4)
-                           (if (equal? (list-ref one 6) "") "" (string-append ": " (list-ref one 6))))))
+                           (cadr one) "  " (caddr one) " · " (list-ref one 4))))
     (define mine (filter (lambda (one) (equal? (%fourth one) root)) (debug-sessions cx)))
     (ui-model-set! cx surface "sessions" (map session-row mine))
     (define (breakpoint-row one)
@@ -398,7 +399,8 @@
     (ui-model-set! cx surface "watches"
                    (map (lambda (one) (ui-table-row (car one) (car one) (cadr one))) watched))
     (ui-set-state! cx surface
-                   (hash 'title (string-append "Debugging " (project-name root)))))
+                   (hash 'title (string-append "Debugging " (project-name root))
+                         'watching (pair? watched) 'breaking (pair? here))))
 
 (define (%debug-frame-row frame)
   (list (%number-text (car frame)) ""
