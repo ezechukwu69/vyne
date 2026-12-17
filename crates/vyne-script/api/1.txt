@@ -651,6 +651,23 @@ command hoon-mode
 command hosts-mode
 command html-mode
 command htmldjango-mode
+command http-copy-as-curl
+command http-environment
+command http-history
+command http-history-mode
+command http-history-open
+command http-mode
+command http-next-request
+command http-previous-request
+command http-response-copy-as-curl
+command http-response-fold
+command http-response-mode
+command http-response-panel
+command http-response-resend
+command http-response-reveal
+command http-response-save
+command http-send
+command http-send-all
 command hurl-mode
 command hy-mode
 command hyprlang-mode
@@ -2557,6 +2574,9 @@ mode hoon-mode major
 mode hosts-mode major
 mode html-mode major
 mode htmldjango-mode major
+mode http-history-mode major
+mode http-mode major
+mode http-response-mode major
 mode hurl-mode major
 mode hy-mode major
 mode hyprlang-mode major
@@ -2858,6 +2878,7 @@ setting grammar string
 setting grammar-directory string
 setting grammar-fetching boolean
 setting history-order boolean
+setting http-timeout integer
 setting indent-guides integer
 setting indent-unit string
 setting inlay-hints boolean

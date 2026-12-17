@@ -1,0 +1,250 @@
+//! The HTTP client of `.http` files, against a small server on this machine: sending the
+//! request at the cursor, the response in its panel, the time limit, masking and what the
+//! history keeps. No test needs the internet.
+
+use crate::common;
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+use common::{A, Directory, Server, until};
+
+/// "/json" answers a compact JSON text, "/head" what it was sent, "/slow" never answers.
+fn serve() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            thread::spawn(move || answer(stream));
+        }
+    });
+    url
+}
+
+fn answer(mut stream: TcpStream) {
+    let mut said = Vec::new();
+    let mut chunk = [0; 1024];
+    while !said.windows(4).any(|w| w == b"\r\n\r\n") {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => said.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&said).to_ascii_lowercase();
+    let path = head.split(' ').nth(1).unwrap_or("").to_owned();
+    let (kind, body) = match path.as_str() {
+        "/json" => (
+            "application/json",
+            "{\"id\":7,\"tags\":[\"a\",\"b\"]}".to_owned(),
+        ),
+        "/head" => ("text/plain", head),
+        "/slow" => {
+            thread::sleep(Duration::from_secs(8));
+            return;
+        }
+        _ => ("text/plain", "no".to_owned()),
+    };
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nx-served: yes\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(reply.as_bytes());
+}
+
+/// A server that has opened a file of requests in a folder of its own.
+fn opened(test: &str, text: &str) -> (Directory, Server) {
+    let directory = Directory::with(test, &[]);
+    let path = directory.0.join("api.http");
+    fs::write(&path, text).unwrap();
+    let mut s = Server::new();
+    s.open(A, &path.display().to_string(), text);
+    (directory, s)
+}
+
+/// The rows of the panel's list, as text.
+fn panel_rows(s: &Server) -> Vec<String> {
+    let surface = s.editor.surfaces().by_name("*http-response*");
+    let rows = surface.map(|surface| surface.shown("list", "http-body"));
+    let rows = rows.unwrap_or_default();
+    rows.iter().map(|one| one.row.text.clone()).collect()
+}
+
+/// The panel's state, which holds its chips, as a command says it.
+fn state(s: &mut Server) -> String {
+    s.command(
+        "say-state",
+        "C-c y",
+        r#"(message! cx (to-string (ui-state "*http-response*")))"#,
+    );
+    s.heard();
+    s.run("C-c y");
+    s.heard().join(" ")
+}
+
+/// Waits for a response to be shown.
+fn shown(s: &mut Server) {
+    until(s, |s| !panel_rows(s).is_empty());
+}
+
+fn history() -> String {
+    let path = vyne_core::state_directory()
+        .unwrap()
+        .join("http-history.jsonl");
+    fs::read_to_string(path).unwrap_or_default()
+}
+
+#[test]
+fn the_request_at_the_cursor_is_sent_and_a_json_body_is_shown_laid_out() {
+    let url = serve();
+    let (_directory, mut s) = opened(
+        "http-json",
+        &format!(
+            "@host = {url}\n\nGET {{{{host}}}}/json\nAccept: application/json\n\n###\nGET {{{{host}}}}/head\n"
+        ),
+    );
+    s.run("C-c C-c");
+    shown(&mut s);
+    let rows = panel_rows(&s);
+    // The headers are folded; the body is laid out a line to a row, keys in their order.
+    assert_eq!(rows[0], "▸ Headers (4)", "{rows:?}");
+    assert_eq!(rows[1], "Body");
+    assert_eq!(rows[2], "  {");
+    assert_eq!(rows[3], "    \"id\": 7,");
+    assert!(rows.iter().any(|row| row == "    \"tags\": ["), "{rows:?}");
+    // TAB opens the headers, in the panel, which C-c C-r goes to.
+    s.run("C-c C-r");
+    s.run("TAB");
+    let rows = panel_rows(&s);
+    assert!(rows.iter().any(|row| row == "  x-served: yes"), "{rows:?}");
+    let kept = history();
+    assert!(
+        kept.contains("{{host}}/json") && kept.contains("\"status\":\"200\""),
+        "{kept}"
+    );
+    assert!(!kept.contains(&url), "{kept}");
+}
+
+#[test]
+fn the_status_the_time_and_the_size_are_chips() {
+    let url = serve();
+    let (_directory, mut s) = opened("http-chips", &format!("GET {url}/json\n"));
+    s.run("C-c C-c");
+    shown(&mut s);
+    let said = state(&mut s);
+    assert!(
+        said.contains("\" 200 \"") && said.contains("chip-success"),
+        "{said}"
+    );
+    assert!(said.contains(" ms") && said.contains("25 B"), "{said}");
+}
+
+#[test]
+fn a_server_that_does_not_answer_ends_at_the_time_limit_and_the_editor_goes_on() {
+    let url = serve();
+    let (_directory, mut s) = opened("http-slow", &format!("GET {url}/slow\n"));
+    s.eval("(set-setting! 'http-timeout 1)").unwrap();
+    let began = std::time::Instant::now();
+    s.run("C-c C-c");
+    // The key came back at once: the request is a task, and the buffer takes typing.
+    assert!(began.elapsed() < Duration::from_millis(900));
+    s.enter(A, "x");
+    assert!(s.text().starts_with('x'));
+    shown(&mut s);
+    assert!(began.elapsed() < Duration::from_secs(6));
+    let rows = panel_rows(&s);
+    assert!(rows[0].contains("took longer than 1 second"), "{rows:?}");
+    assert!(history().contains("\"status\":\"error\""));
+}
+
+#[test]
+fn secrets_are_masked_until_asked_for_and_never_kept() {
+    let url = serve();
+    let (directory, mut s) = opened(
+        "http-mask",
+        &format!("GET {url}/head\nAuthorization: Bearer {{{{token}}}}\nX-Other: plain-visible\n"),
+    );
+    fs::write(
+        directory.0.join("http-client.env.json"),
+        r#"{"dev": {"token": "t0ken-for-dev-only"}, "prod": {"token": "other"}}"#,
+    )
+    .unwrap();
+    // Without an environment the variable has no value, and nothing is sent.
+    s.run("C-c C-c");
+    assert!(s.heard().iter().any(|line| line.contains("{{token}}")));
+    s.run("M-x h t t p - e n v i r o n m e n t RET");
+    s.enter(A, "dev");
+    s.run("RET");
+    until(&mut s, |s| s.editor.session(A).unwrap().prompt().is_none());
+    s.run("C-c C-c");
+    shown(&mut s);
+    let rows = panel_rows(&s);
+    let all = rows.join("\n");
+    assert!(!all.contains("t0ken-for-dev-only"), "{all}");
+    assert!(all.contains("authorization: bearer ••••"), "{all}");
+    // Revealing, and masking again.
+    s.run("C-c C-r");
+    s.run("v");
+    assert!(panel_rows(&s).join("\n").contains("t0ken-for-dev-only"));
+    s.run("v");
+    assert!(!panel_rows(&s).join("\n").contains("t0ken-for-dev-only"));
+    // What is kept names no header and no value of the environment.
+    let kept = history();
+    assert!(
+        kept.contains("/head")
+            && !kept.contains("t0ken")
+            && !kept.to_lowercase().contains("authorization"),
+        "{kept}"
+    );
+}
+
+#[test]
+fn w_keeps_the_bytes_that_came_and_asks_before_replacing_a_file() {
+    let url = serve();
+    let (directory, mut s) = opened("http-save", &format!("GET {url}/json\n"));
+    s.run("C-c C-c");
+    shown(&mut s);
+    let path = directory.0.join("out.json");
+    s.eval(&format!(
+        "(define-command \"save-it\" \"test\" \"Save.\" \"(save-it cx)\" (lambda (cx) (message! cx (%http-save \"{0}\" (equal? (prompt-answer cx) \"force\")))))",
+        path.display()
+    ))
+    .unwrap();
+    s.run("M-x s a v e - i t RET");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"id\":7,\"tags\":[\"a\",\"b\"]}"
+    );
+    // A second time it is kept as it is.
+    fs::write(&path, "mine").unwrap();
+    s.heard();
+    s.run("M-x s a v e - i t RET");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+}
+
+#[test]
+fn m_n_and_m_p_move_between_requests_and_the_mode_is_for_http_and_rest() {
+    let (_directory, mut s) = opened(
+        "http-move",
+        "GET http://127.0.0.1:1/a\n\n###\n# @name second\nGET http://127.0.0.1:1/b\n\n###\nGET http://127.0.0.1:1/c\n",
+    );
+    s.run("M-n");
+    assert_eq!(
+        s.selection()[0].0,
+        "GET http://127.0.0.1:1/a\n\n###\n# @name second\n".len()
+    );
+    s.run("M-n");
+    s.run("M-n");
+    assert!(
+        s.heard()
+            .iter()
+            .any(|line| line.contains("No later request"))
+    );
+    s.run("M-p");
+    assert_eq!(
+        s.selection()[0].0,
+        "GET http://127.0.0.1:1/a\n\n###\n# @name second\n".len()
+    );
+}

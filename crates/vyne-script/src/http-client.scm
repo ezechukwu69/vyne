@@ -1,0 +1,501 @@
+;; The HTTP client of .http and .rest files: http-mode to write requests in, and a panel for
+;; the response. Rust reads the requests, fills in their variables, sends one and keeps the
+;; history (http_client.rs); this is the mode, the commands and the panel. Only https, or
+;; http to this machine, is asked: see http-request. See docs/site/http-client.md.
+
+(define-setting 'http-timeout 30)
+(document-setting! 'http-timeout
+  "How many seconds a request of an .http file may take, connect included, from 1 to 120, before it is given up with an error.")
+
+;; Rust's functions of the client, in the order http_client.rs registers them.
+(%document! "%http-requests"
+            "internal"
+            "text"
+            "Return the requests of an .http file's text, each as the strings name, method, URL as written, the first and last line of its block and the line of its request line, from 0."
+            "(%http-requests \"GET http://127.0.0.1/\")")
+(%document! "%http-resolve"
+            "internal"
+            "text line environment-file environment"
+            "Return the request whose block holds a line, with its variables filled in, as three lists of strings: the name, method, URL, body and URL as written; the names and values of the headers one after another; and the secrets (values of the environment, and of Authorization, Cookie and Proxy-Authorization headers) to mask. A failure is one list, error and its reason, such as which variable has no value."
+            "(%http-resolve \"GET http://127.0.0.1/\" 0 \"\" \"\")")
+(%document! "%http-environments"
+            "internal"
+            "file"
+            "Return the names of the environments in an http-client.env.json file, without $shared, or an empty list."
+            "(%http-environments \"/tmp/http-client.env.json\")")
+(%document! "%http-send"
+            "internal"
+            "method url headers body seconds"
+            "Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. The bytes are kept for %http-save."
+            "(%http-send \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" 30)")
+(%document! "%http-mask"
+            "internal"
+            "text secrets"
+            "Return a text with each of the secrets in it replaced by four dots."
+            "(%http-mask \"Bearer abcd1234\" (list \"abcd1234\"))")
+(%document! "%http-private-header?"
+            "internal"
+            "name"
+            "Return whether the value of a header of this name is never shown without being asked for."
+            "(%http-private-header? \"Authorization\")")
+(%document! "%http-curl"
+            "internal"
+            "method url headers body"
+            "Return a curl command for a request, headers as names and values one after another."
+            "(%http-curl \"GET\" \"http://127.0.0.1/\" (list) \"\")")
+(%document! "%http-save"
+            "internal"
+            "path overwrite"
+            "Write the last response's bytes to a file, and return exists if one is there and overwrite is #f, else a sentence saying what was done."
+            "(%http-save \"/tmp/body.json\" #f)")
+(%document! "%http-remember!"
+            "internal"
+            "name method url status milliseconds file line"
+            "Add a request to the history in the state directory: never a header, a body, the URL's query or a variable's value."
+            "(%http-remember! \"\" \"GET\" \"{{host}}/a\" \"200\" \"5\" \"/tmp/a.http\" 1)")
+(%document! "%http-history"
+            "internal"
+            ""
+            "Return the history, newest first, as rows of strings: how long ago, name, method, URL as written, status, milliseconds, file and line."
+            "(%http-history)")
+
+;;; The mode.
+
+(define-major-mode "http-mode" "HTTP"
+  "Write requests to send: a request line, headers, a blank line and a body, with ### between requests. C-c C-c sends the one at the cursor."
+  (list "*.http" "*.rest"))
+(set-setting-for! (list 'mode 'http-mode) 'comment-string "# %s")
+
+(font-lock! "http-comment" (list "mode" "http-mode") "^\\s*(?:#|//).*$" 'comment)
+(font-lock! "http-method" (list "mode" "http-mode")
+            "^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE)\\b" 'keyword 1)
+(font-lock! "http-url" (list "mode" "http-mode")
+            "^(?:(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE)\\s+)?(https?://\\S+|\\{\\{[^}]+\\}\\}\\S*)" 'string 1)
+(font-lock! "http-header" (list "mode" "http-mode") "^([A-Za-z][A-Za-z0-9-]*)\\s*:" 'function 1)
+(font-lock! "http-define" (list "mode" "http-mode") "^\\s*(@[A-Za-z0-9_.-]+)\\s*=" 'keyword 1)
+(font-lock! "http-name" (list "mode" "http-mode") "^\\s*(?:#|//)\\s*(@name)\\b" 'keyword 1)
+(font-lock! "http-variable" (list "mode" "http-mode") "\\{\\{[^}]*\\}\\}" 'type)
+
+;;; Sending.
+
+(define %http-sent (hash))
+(define %http-count 0)
+;; The requests of http-send-all still to send, and the one the panel shows.
+(define %http-queue (list))
+(define %http-shown #f)
+(define %http-folded #f)
+(define %http-revealed #f)
+(define %http-environments-chosen (hash))
+(define %http-history-rows (list))
+
+(define %http-name "*http-response*")
+(define %http-model "http-body")
+;; The most lines of a body put in the panel's list: the rest is for w.
+(define %http-most-lines 3000)
+
+(define (%http-text cx) (buffer-substring cx 0 (buffer-size cx)))
+(define (%http-head cx) (cadr (list-ref (selections cx) (primary-selection cx))))
+(define (%http-line cx) (line-at cx (%http-head cx)))
+
+(define (%http-environment-file cx)
+  (define path (buffer-path cx))
+  (if path
+      (let loop ([at (- (string-length path) 1)])
+        (cond [(< at 0) ""]
+              [(equal? (substring path at (+ at 1)) "/")
+               (string-append (substring path 0 (+ at 1)) "http-client.env.json")]
+              [else (loop (- at 1))]))
+      ""))
+
+(define (%http-environment cx)
+  (or (hash-try-get %http-environments-chosen (or (buffer-path cx) "")) ""))
+
+;; The request at a line, filled in; or #f, having said why not.
+(define (%http-request-at cx line)
+  (define found
+    (%http-resolve (%http-text cx) line (%http-environment-file cx) (%http-environment cx)))
+  (cond [(equal? (car (car found)) "error") (message! cx (cadr (car found))) #f]
+        [else found]))
+
+(define (%http-context cx request line)
+  (define head (car request))
+  (hash 'name (car head) 'method (cadr head) 'url (caddr head) 'body (cadddr head)
+        'written (list-ref head 4) 'headers (cadr request) 'secrets (caddr request)
+        'file (or (buffer-path cx) "") 'line (+ line 1)))
+
+(define (%http-start! cx context)
+  (set! %http-count (+ %http-count 1))
+  (define id (number->string %http-count))
+  (define seconds (setting 'http-timeout))
+  (set! %http-sent (hash-insert %http-sent id context))
+  (message! cx (string-append (hash-ref context 'method) " " (hash-ref context 'written) " ..."))
+  (start-task! cx "http" "%http-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list id "error" (to-string failure)))
+                  (cons id (%http-send (hash-ref context 'method) (hash-ref context 'url)
+                                       (hash-ref context 'headers) (hash-ref context 'body) seconds))))))
+
+(define (%http-send-at! cx)
+  (define line (%http-line cx))
+  (define request (%http-request-at cx line))
+  (when request (%http-start! cx (%http-context cx request line))))
+
+(define-command "http-send" "http"
+  "Send the request the cursor is in, in an .http file, and show the response in a panel. The editor does not wait: the request is given up after http-timeout seconds. Only https URLs, and http to this machine, are asked."
+  "M-x h t t p - s e n d RET"
+  (lambda (cx) (%http-send-at! cx)))
+
+(define-command "http-send-all" "http"
+  "Send every request of this .http file one after another, showing each response in the panel in turn; one that fails is shown and the others still go."
+  "M-x h t t p - s e n d - a l l RET"
+  (lambda (cx)
+    (define lines (map (lambda (row) (string->number (list-ref row 5))) (%http-requests (%http-text cx))))
+    (define requests (map (lambda (line) (%http-request-at cx line)) lines))
+    (cond
+      [(null? lines) (message! cx "No request in this buffer")]
+      [(member #f requests) #f]
+      [else
+       (define contexts (map (lambda (request line) (%http-context cx request line)) requests lines))
+       (set! %http-queue (cdr contexts))
+       (%http-start! cx (car contexts))])))
+
+;; The task has ended: data is the id, then ok, the status, milliseconds, size, kind, body and
+;; the headers one after another; or the id, error and why.
+(define-command "%http-done" "http" "Show the response of a request that was sent."
+  "M-x % h t t p - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (hash-contains? %http-sent (car data)))
+      (define context (hash-ref %http-sent (car data)))
+      (set! %http-sent (hash-remove %http-sent (car data)))
+      (define ok (equal? (cadr data) "ok"))
+      (%http-remember! (hash-ref context 'name) (hash-ref context 'method) (hash-ref context 'written)
+                       (if ok (caddr data) "error") (if ok (cadddr data) "0")
+                       (hash-ref context 'file) (hash-ref context 'line))
+      (set! %http-shown
+            (if ok
+                (hash 'context context 'status (string->number (caddr data)) 'ms (cadddr data)
+                      'size (list-ref data 4) 'kind (list-ref data 5) 'body (list-ref data 6)
+                      'headers (list-tail data 7))
+                (hash 'context context 'status 0 'error (caddr data))))
+      (set! %http-folded #t)
+      (set! %http-revealed #f)
+      (%http-show! cx)
+      (message! cx (string-append (hash-ref context 'method) " " (hash-ref context 'written) ": "
+                                  (if ok (string-append (caddr data) " in " (cadddr data) " ms") (caddr data))
+                                  " (C-c C-r shows the response)"))
+      (unless (null? %http-queue)
+        (define next (car %http-queue))
+        (set! %http-queue (cdr %http-queue))
+        (%http-start! cx next)))))
+
+;;; The panel.
+
+(define (%http-size-text bytes)
+  (define n (string->number bytes))
+  (cond [(< n 1000) (string-append bytes " B")]
+        [(< n 1000000) (string-append (number->string (/ (round (/ n 100)) 10.0)) " kB")]
+        [else (string-append (number->string (/ (round (/ n 100000)) 10.0)) " MB")]))
+
+(define (%http-status-chip status)
+  (cond [(= status 0) "chip-error"]
+        [(< status 300) "chip-success"]
+        [(< status 400) "chip-info"]
+        [(< status 500) "chip-warning"]
+        [else "chip-error"]))
+
+(define (%http-status-text status)
+  (cond [(= status 0) "error"] [else (number->string status)]))
+
+(define (%http-hidden text)
+  (define context (hash-ref %http-shown 'context))
+  (if %http-revealed text (%http-mask text (hash-ref context 'secrets))))
+
+(define (%http-pairs flat)
+  (if (or (null? flat) (null? (cdr flat)))
+      (list)
+      (cons (cons (car flat) (cadr flat)) (%http-pairs (cddr flat)))))
+
+(define (%http-row key text face)
+  (list key "" text "" #f face))
+
+(define (%http-split-lines text)
+  (split-many text "\n"))
+
+(define (%http-body-rows shown)
+  (define lines (%http-split-lines (%http-hidden (hash-ref shown 'body))))
+  (define kept (if (> (length lines) %http-most-lines) (take lines %http-most-lines) lines))
+  (append
+   (list (%http-row "b" "Body" "ui-heading"))
+   (if (equal? (hash-ref shown 'kind) "binary")
+       (list (%http-row "b0" (string-append "  binary, " (%http-size-text (hash-ref shown 'size)) ": w saves it") "ui-muted"))
+       (let loop ([left kept] [n 1] [rows (list)])
+         (if (null? left)
+             (reverse rows)
+             (loop (cdr left) (+ n 1)
+                   (cons (%http-row (string-append "b" (number->string n)) (string-append "  " (car left)) "ui-text") rows)))))
+   (if (> (length lines) %http-most-lines)
+       (list (%http-row "bm" (string-append "  ... " (number->string (- (length lines) %http-most-lines)) " more lines: w saves them all") "ui-muted"))
+       (list))))
+
+(define (%http-rows)
+  (define shown %http-shown)
+  (if (hash-contains? shown 'error)
+      (list (%http-row "e" (string-append "  " (hash-ref shown 'error)) "ui-text")
+            (%http-row "e1" "  r sends it again" "ui-muted"))
+      (let ([pairs (%http-pairs (hash-ref shown 'headers))])
+        (append
+         (list (%http-row "h" (string-append (if %http-folded "▸ " "▾ ") "Headers (" (number->string (length pairs)) ")") "ui-heading"))
+         (if %http-folded
+             (list)
+             (let loop ([left pairs] [n 1] [rows (list)])
+               (if (null? left)
+                   (reverse rows)
+                   (loop (cdr left) (+ n 1)
+                         (cons (%http-row (string-append "h" (number->string n))
+                                          (string-append "  " (car (car left)) ": "
+                                                         (if (and (not %http-revealed) (%http-private-header? (car (car left))))
+                                                             "••••"
+                                                             (%http-hidden (cdr (car left)))))
+                                          "ui-text")
+                               rows)))))
+         (%http-body-rows shown)))))
+
+(define (%http-state)
+  (define shown %http-shown)
+  (define context (hash-ref shown 'context))
+  (hash 'chips (list (list (string-append " " (%http-status-text (hash-ref shown 'status)) " ")
+                           (%http-status-chip (hash-ref shown 'status))))
+        'time (if (hash-contains? shown 'ms) (string-append (hash-ref shown 'ms) " ms") "")
+        'size (if (hash-contains? shown 'size) (%http-size-text (hash-ref shown 'size)) "")
+        'request (string-append (hash-ref context 'method) " "
+                                (if %http-revealed (hash-ref context 'url) (hash-ref context 'written)))
+        'name (hash-ref context 'name)
+        'revealed %http-revealed))
+
+(define (%http-keys-row)
+  (define (cap key label)
+    (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
+  (append (cap "TAB" "fold") (cap "w" "save") (cap "r" "resend") (cap "c" "curl")
+          (cap "v" "reveal") (cap "q" "leave")
+          (list (%ui-grow))))
+
+(define-component "http-response"
+  (lambda (state)
+    (framed
+     (list 'border 'none 'full #t 'tab-key "tab")
+     (framed (list 'border 'none 'padding 1)
+             (column (list 'gap 0)
+                     (row (list 'gap 1)
+                          (text (append (hash-ref state 'chips)
+                                        (if (equal? (hash-ref state 'time) "") (list) (list (list (string-append " " (hash-ref state 'time) " ") "chip-muted")))
+                                        (if (equal? (hash-ref state 'size) "") (list) (list (list (string-append " " (hash-ref state 'size) " ") "chip-muted")))
+                                        (if (hash-ref state 'revealed) (list (list " revealed " "chip-warning")) (list)))))
+                     (text (string-append (hash-ref state 'request)
+                                          (if (equal? (hash-ref state 'name) "") "" (string-append "   # " (hash-ref state 'name))))
+                           'face 'ui-muted)))
+     (framed (list 'border 'none 'padding 1 'grow #t)
+             (ui-list %http-model 'label "Response" 'rows 1 'grow #t 'focus #t))
+     (framed (list 'border 'none 'background 'agenda-panel)
+             (separator)
+             (apply row (cons (list 'gap 1) (cons (spacer 1) (%http-keys-row)))))))
+  ;; TAB is the panel's, to fold the headers, and does not move between elements.
+  (lambda (state event)
+    (when (and (equal? (ui-event-name event) "activate") (equal? (ui-event-key event) "tab"))
+      (run-command! (ui-event-context) "http-response-fold"))
+    state)
+  (hash 'chips (list) 'time "" 'size "" 'request "" 'name "" 'revealed #f))
+
+(define-major-mode "http-response-mode" "HTTP response"
+  "Keys of the response panel: TAB folds the headers, w saves the body, r sends the request again, c copies it as curl, v shows what is masked, q leaves."
+  (list %http-name))
+(display-rule! 'http-response (list 'name %http-name) (list 'panel-right) (list 'columns 72) #t)
+(set-setting-for! (list 'mode 'http-response-mode) 'line-numbers 'off)
+
+(define (%http-show! cx)
+  (ui-open! cx "http-response" %http-name)
+  (ui-set-state! cx %http-name (%http-state))
+  (ui-model-set! cx %http-name %http-model (%http-rows))
+  (ui-focus! cx %http-name %http-model))
+
+(define (%http-redraw! cx)
+  (when %http-shown
+    (ui-set-state! cx %http-name (%http-state))
+    (ui-model-set! cx %http-name %http-model (%http-rows))))
+
+;; Gives the keyboard to the panel, which a response that comes while you type does not take.
+(define-command "http-response-panel" "http"
+  "Go to the response panel, showing the last response; its keys are TAB, w, r, c, v and q."
+  "M-x h t t p - r e s p o n s e - p a n e l RET"
+  (lambda (cx)
+    (if %http-shown
+        (begin (%http-show! cx) (%http-redraw! cx))
+        (message! cx "No response yet"))))
+
+(define-command "http-response-fold" "http"
+  "Fold the headers of the response in the panel, or open them."
+  "M-x h t t p - r e s p o n s e - f o l d RET"
+  (lambda (cx)
+    (set! %http-folded (not %http-folded))
+    (%http-redraw! cx)))
+
+(define-command "http-response-reveal" "http"
+  "Show what the response panel masks (the values of Authorization and Cookie headers, and of your environment) as it is, or mask it again."
+  "M-x h t t p - r e s p o n s e - r e v e a l RET"
+  (lambda (cx)
+    (set! %http-revealed (not %http-revealed))
+    (%http-redraw! cx)))
+
+(define-command "http-response-resend" "http"
+  "Send the request of the response in the panel again, as it was sent."
+  "M-x h t t p - r e s p o n s e - r e s e n d RET"
+  (lambda (cx)
+    (if %http-shown
+        (%http-start! cx (hash-ref %http-shown 'context))
+        (message! cx "No response to send again"))))
+
+(define (%http-copy-curl! cx context)
+  (copy! cx (list (%http-curl (hash-ref context 'method) (hash-ref context 'url)
+                              (hash-ref context 'headers) (hash-ref context 'body))))
+  (message! cx "Copied the request as curl"))
+
+(define-command "http-response-copy-as-curl" "http"
+  "Copy the request of the response in the panel as a curl command, with its secrets in it."
+  "M-x h t t p - r e s p o n s e - c o p y - a s - c u r l RET"
+  (lambda (cx)
+    (if %http-shown
+        (%http-copy-curl! cx (hash-ref %http-shown 'context))
+        (message! cx "No response to copy"))))
+
+(define-command "http-response-save" "http"
+  "Ask for a file and write the body of the response in the panel to it, exactly as it came; one that exists is replaced only after you say yes."
+  "M-x h t t p - r e s p o n s e - s a v e RET"
+  (lambda (cx)
+    (if %http-shown
+        (prompt-file! cx "Save body to: " "%http-response-saved" (default-directory cx))
+        (message! cx "No response to save"))))
+
+(define %http-saving #f)
+
+(define-command "%http-response-saved" "http" "Write the response's body to the file that was asked for."
+  "M-x % h t t p - r e s p o n s e - s a v e d RET"
+  (lambda (cx)
+    (define path (prompt-answer cx))
+    (when (and path (not (equal? path "")))
+      (set! %http-saving path)
+      (define done (%http-save path #f))
+      (if (equal? done "exists")
+          (prompt! cx (string-append path " exists; overwrite? ") "%http-response-overwrite" (list "yes" "no"))
+          (message! cx done)))))
+
+(define-command "%http-response-overwrite" "http" "Replace the file the body was to be saved to, if it was said yes."
+  "M-x % h t t p - r e s p o n s e - o v e r w r i t e RET"
+  (lambda (cx)
+    (if (and %http-saving (equal? (prompt-answer cx) "yes"))
+        (message! cx (%http-save %http-saving #t))
+        (message! cx "Not saved"))))
+
+(for-each
+ (lambda (binding) (bind-key-in "http-response-mode" (car binding) (cadr binding)))
+ (list (list "TAB" "http-response-fold")
+       (list "w" "http-response-save")
+       (list "r" "http-response-resend")
+       (list "c" "http-response-copy-as-curl")
+       (list "v" "http-response-reveal")
+       (list "q" "quit-window")))
+
+;;; The other commands of the mode.
+
+(define-command "http-copy-as-curl" "http"
+  "Copy the request the cursor is in as a curl command, with its variables filled in and its secrets in it."
+  "M-x h t t p - c o p y - a s - c u r l RET"
+  (lambda (cx)
+    (define line (%http-line cx))
+    (define request (%http-request-at cx line))
+    (when request (%http-copy-curl! cx (%http-context cx request line)))))
+
+(define-command "http-environment" "http"
+  "Choose the environment of this .http file: one of those in the http-client.env.json beside it, whose variables fill {{name}} (those of $shared are always there). Variables the file defines with @name = value win over the environment's."
+  "M-x h t t p - e n v i r o n m e n t RET"
+  (lambda (cx)
+    (define names (%http-environments (%http-environment-file cx)))
+    (if (null? names)
+        (message! cx "No http-client.env.json beside this file")
+        (prompt! cx "Environment: " "%http-environment-set" names))))
+
+(define-command "%http-environment-set" "http" "Use the environment that was chosen for this .http file."
+  "M-x % h t t p - e n v i r o n m e n t - s e t RET"
+  (lambda (cx)
+    (define name (prompt-answer cx))
+    (when (and name (buffer-path cx))
+      (set! %http-environments-chosen (hash-insert %http-environments-chosen (buffer-path cx) name))
+      (message! cx (string-append "Environment " name)))))
+
+(define (%http-jump! cx line)
+  (define at (line-start cx line))
+  (select! cx (list (list at at)) 0))
+
+(define (%http-move! cx forward)
+  (define here (%http-line cx))
+  (define starts (map (lambda (row) (string->number (list-ref row 5))) (%http-requests (%http-text cx))))
+  (define found
+    (if forward
+        (filter (lambda (at) (> at here)) starts)
+        (reverse (filter (lambda (at) (< at here)) starts))))
+  (if (null? found)
+      (message! cx (if forward "No later request" "No earlier request"))
+      (%http-jump! cx (car found))))
+
+(define-command "http-next-request" "http" "Move to the request line of the next request in this .http file."
+  "M-x h t t p - n e x t - r e q u e s t RET"
+  (lambda (cx) (%http-move! cx #t)))
+(define-command "http-previous-request" "http" "Move to the request line of the request before the cursor in this .http file."
+  "M-x h t t p - p r e v i o u s - r e q u e s t RET"
+  (lambda (cx) (%http-move! cx #f)))
+
+(for-each
+ (lambda (binding) (bind-key-in "http-mode" (car binding) (cadr binding)))
+ (list (list "C-c C-c" "http-send")
+       (list "C-c C-a" "http-send-all")
+       (list "C-c C-e" "http-environment")
+       (list "C-c C-k" "http-copy-as-curl")
+       (list "C-c C-r" "http-response-panel")
+       (list "M-n" "http-next-request")
+       (list "M-p" "http-previous-request")))
+
+;;; The history.
+
+(define-major-mode "http-history-mode" "HTTP history"
+  "The requests sent from .http files, newest first: RET opens the request in its file."
+  (list "*http-history*"))
+
+(define-command "http-history" "http"
+  "List the requests sent from .http files, newest first, with their status and time: RET opens the request in its file. It keeps the method, the URL as written without its query, the status and the time, never a header, a body or the value of a variable."
+  "M-x h t t p - h i s t o r y RET"
+  (lambda (cx)
+    (set! %http-history-rows (%http-history))
+    (set-buffer-text! cx "*http-history*"
+                      (if (null? %http-history-rows)
+                          "No request sent yet\n"
+                          (apply string-append
+                                 (map (lambda (row)
+                                        (string-append (list-ref row 0) "  " (list-ref row 2) " " (list-ref row 3)
+                                                       "  " (list-ref row 4) "  " (list-ref row 5) " ms"
+                                                       (if (equal? (list-ref row 1) "") "" (string-append "  # " (list-ref row 1)))
+                                                       "\n"))
+                                      %http-history-rows))))
+    (display-buffer cx "*http-history*")))
+
+(define-command "http-history-open" "http" "Open the request the cursor is on in the history in its file, in another window."
+  "M-x h t t p - h i s t o r y - o p e n RET"
+  (lambda (cx)
+    (define n (%http-line cx))
+    (if (< n (length %http-history-rows))
+        (let ([row (list-ref %http-history-rows n)])
+          (use-other-window! cx)
+          (open-file! cx (list-ref row 6))
+          (show-at-line! cx (string->number (list-ref row 7))))
+        (message! cx "No request here"))))
+(bind-key-in "http-history-mode" "RET" "http-history-open")
+(bind-key-in "http-history-mode" "q" "quit-window")

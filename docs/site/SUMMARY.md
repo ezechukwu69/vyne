@@ -30,6 +30,7 @@
 - [Spelling](spelling.md)
 - [Notes](notes.md)
 - [Agenda and deadlines](agenda.md)
+- [HTTP client](http-client.md)
 - [Other programs](outside.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)

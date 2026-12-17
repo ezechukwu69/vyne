@@ -1,0 +1,744 @@
+//! The HTTP client of `.http` and `.rest` files: reading the requests, filling in their
+//! variables, sending one, and what is kept of it. What is drawn and asked is
+//! `http-client.scm`'s. The sending is `http.rs`'s, so its limits hold (https, or http to
+//! this machine). See `docs/site/http-client.md`.
+
+use std::collections::hash_map::RandomState;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{BuildHasher, Hasher};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+
+use crate::http::{self, Options};
+
+const METHODS: [&str; 8] = [
+    "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE",
+];
+/// Headers whose values are never shown, kept, or written to the history.
+const PRIVATE: [&str; 4] = [
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+];
+/// The shortest value of an environment that is masked wherever it appears: a shorter one
+/// would hide a letter in every sentence.
+const MASKED_FROM: usize = 4;
+const HISTORY_LINES: usize = 500;
+const MASK: &str = "••••";
+
+/// The bytes of the last response, for `w`.
+static LAST: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// One request of a file, as it is written.
+#[derive(Debug, PartialEq)]
+struct Request {
+    name: String,
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    /// The lines the request's block covers, and the one with its request line (from 0).
+    first: usize,
+    last: usize,
+    at: usize,
+}
+
+fn is_comment(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with('#') || line.starts_with("//")
+}
+
+/// `@name = value`, as the name and the value.
+fn variable(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim_start().strip_prefix('@')?;
+    let (name, value) = rest.split_once('=')?;
+    let name = name.trim();
+    (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| (name, value.trim()))
+}
+
+/// The name a `# @name req` comment gives.
+fn name_comment(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let line = line
+        .strip_prefix('#')
+        .or_else(|| line.strip_prefix("//"))?
+        .trim_start();
+    line.strip_prefix("@name")?.split_whitespace().next()
+}
+
+/// The requests of a text, and its file variables.
+fn read(text: &str) -> (Vec<Request>, BTreeMap<String, String>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut blocks: Vec<(usize, usize, String)> = Vec::new();
+    let mut begin = 0;
+    let mut title = String::new();
+    for (at, line) in lines.iter().enumerate() {
+        if line.starts_with("###") {
+            blocks.push((begin, at, std::mem::take(&mut title)));
+            begin = at + 1;
+            title = line.trim_start_matches('#').trim().to_owned();
+        }
+    }
+    blocks.push((begin, lines.len(), title));
+    let mut found = Vec::new();
+    let mut variables = BTreeMap::new();
+    for (first, end, title) in blocks {
+        let mut name = title;
+        let mut cursor = first;
+        let mut start = None;
+        while cursor < end {
+            let line = lines[cursor];
+            if let Some(named) = name_comment(line) {
+                name = named.to_owned();
+            } else if let Some((key, value)) = variable(line) {
+                variables.insert(key.to_owned(), value.to_owned());
+            } else if !line.trim().is_empty() && !is_comment(line) {
+                start = Some(cursor);
+                break;
+            }
+            cursor += 1;
+        }
+        let Some(at) = start else { continue };
+        let mut words = lines[at].split_whitespace();
+        let first_word = words.next().unwrap_or("");
+        let (method, mut url) = if METHODS.contains(&first_word) {
+            (first_word.to_owned(), words.next().unwrap_or("").to_owned())
+        } else {
+            ("GET".to_owned(), first_word.to_owned())
+        };
+        let mut cursor = at + 1;
+        // A query carried over on lines that begin with a space and a ? or &.
+        while cursor < end {
+            let line = lines[cursor];
+            let trimmed = line.trim();
+            if line.starts_with([' ', '\t'])
+                && (trimmed.starts_with('?') || trimmed.starts_with('&'))
+            {
+                url.push_str(trimmed);
+                cursor += 1;
+            } else {
+                break;
+            }
+        }
+        let mut headers = Vec::new();
+        while cursor < end && !lines[cursor].trim().is_empty() {
+            let line = lines[cursor];
+            if !is_comment(line)
+                && let Some((key, value)) = line.split_once(':')
+            {
+                headers.push((key.trim().to_owned(), value.trim().to_owned()));
+            }
+            cursor += 1;
+        }
+        let body = lines[(cursor + 1).min(end)..end].join("\n");
+        found.push(Request {
+            name,
+            method,
+            url,
+            headers,
+            body: body.trim_end().to_owned(),
+            first,
+            last: end.saturating_sub(1).max(first),
+            at,
+        });
+    }
+    (found, variables)
+}
+
+/// The environments of a file next to the text: its names, and the variables of one.
+fn environment(path: &str, name: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut variables = BTreeMap::new();
+    if path.is_empty() {
+        return Ok(variables);
+    }
+    if name.is_empty() && !Path::new(path).exists() {
+        return Ok(variables);
+    }
+    let text = std::fs::read_to_string(path).map_err(|_| format!("{path} cannot be read"))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|error| format!("{path} is not JSON: {error}"))?;
+    let object = value
+        .as_object()
+        .ok_or("the environment file is not an object")?;
+    for key in ["$shared", name] {
+        if key.is_empty() {
+            continue;
+        }
+        let Some(Value::Object(chosen)) = object.get(key) else {
+            if key == name && key != "$shared" {
+                return Err(format!("the environment {name} is not in {path}"));
+            }
+            continue;
+        };
+        for (variable, value) in chosen {
+            match value {
+                Value::String(text) => variables.insert(variable.clone(), text.clone()),
+                Value::Number(number) => variables.insert(variable.clone(), number.to_string()),
+                Value::Bool(flag) => variables.insert(variable.clone(), flag.to_string()),
+                _ => None,
+            };
+        }
+    }
+    Ok(variables)
+}
+
+fn environment_names(path: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(object)) => object
+            .keys()
+            .filter(|key| key.as_str() != "$shared")
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn random() -> u64 {
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
+    hasher.finish()
+}
+
+fn uuid() -> String {
+    let (a, b) = (random(), random());
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&a.to_be_bytes());
+    bytes[8..].copy_from_slice(&b.to_be_bytes());
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+fn dynamic(words: &str) -> Option<String> {
+    let mut parts = words.split_whitespace();
+    match parts.next()? {
+        "$timestamp" => Some(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs())
+                .to_string(),
+        ),
+        "$uuid" | "$guid" => Some(uuid()),
+        "$randomInt" => {
+            let low: u64 = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let high: u64 = parts.next().and_then(|n| n.parse().ok()).unwrap_or(1000);
+            let span = high.saturating_sub(low).max(1);
+            Some((low + random() % span).to_string())
+        }
+        _ => None,
+    }
+}
+
+struct Scope<'a> {
+    file: &'a BTreeMap<String, String>,
+    environment: &'a BTreeMap<String, String>,
+}
+
+impl Scope<'_> {
+    fn fill(
+        &self,
+        text: &str,
+        secrets: &mut BTreeSet<String>,
+        depth: usize,
+    ) -> Result<String, String> {
+        if depth > 8 {
+            return Err("the variables refer to each other in a circle".to_owned());
+        }
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(open) = rest.find("{{") {
+            let Some(length) = rest[open + 2..].find("}}") else {
+                break;
+            };
+            out.push_str(&rest[..open]);
+            let name = rest[open + 2..open + 2 + length].trim();
+            let value = if let Some(made) = dynamic(name) {
+                made
+            } else if let Some(value) = self.file.get(name) {
+                self.fill(value, secrets, depth + 1)?
+            } else if let Some(value) = self.environment.get(name) {
+                let value = self.fill(value, secrets, depth + 1)?;
+                if value.chars().count() >= MASKED_FROM {
+                    secrets.insert(value.clone());
+                }
+                value
+            } else {
+                return Err(format!("the variable {{{{{name}}}}} has no value"));
+            };
+            out.push_str(&value);
+            rest = &rest[open + 2 + length + 2..];
+        }
+        out.push_str(rest);
+        Ok(out)
+    }
+}
+
+/// The request whose block holds a line, filled in. Rows: the name, method, URL, body and
+/// URL as written; the headers' names and values one after another; the secrets.
+fn resolve(
+    text: &str,
+    line: i64,
+    environment_path: &str,
+    environment_name: &str,
+) -> Result<Vec<Vec<String>>, String> {
+    let (requests, file) = read(text);
+    let line = usize::try_from(line).unwrap_or(0);
+    let request = requests
+        .iter()
+        .find(|request| request.first <= line && line <= request.last)
+        .ok_or("No request here")?;
+    let environment = environment(environment_path, environment_name)?;
+    let scope = Scope {
+        file: &file,
+        environment: &environment,
+    };
+    let mut secrets = BTreeSet::new();
+    let url = scope.fill(&request.url, &mut secrets, 0)?;
+    let body = scope.fill(&request.body, &mut secrets, 0)?;
+    let mut headers = Vec::new();
+    for (name, value) in &request.headers {
+        let value = scope.fill(value, &mut secrets, 0)?;
+        if PRIVATE.contains(&name.to_ascii_lowercase().as_str()) {
+            secrets.insert(value.clone());
+            if let Some(token) = value.split_whitespace().last() {
+                secrets.insert(token.to_owned());
+            }
+        }
+        headers.push(name.clone());
+        headers.push(value);
+    }
+    secrets.retain(|secret| secret.chars().count() >= MASKED_FROM);
+    Ok(vec![
+        vec![
+            request.name.clone(),
+            request.method.clone(),
+            url,
+            body,
+            request.url.clone(),
+        ],
+        headers,
+        secrets.into_iter().collect(),
+    ])
+}
+
+/// Text with every secret replaced by dots, the longest first.
+fn mask(text: &str, secrets: &[String]) -> String {
+    let mut ordered: Vec<&String> = secrets.iter().filter(|secret| !secret.is_empty()).collect();
+    ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    let mut text = text.to_owned();
+    for secret in ordered {
+        text = text.replace(secret.as_str(), MASK);
+    }
+    text
+}
+
+/// A JSON text laid out two spaces to a level, its keys in the order they came in; any
+/// other text as it is.
+fn pretty(text: &str) -> String {
+    if serde_json::from_str::<Value>(text).is_err() {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let (mut depth, mut inside, mut escaped) = (0usize, false, false);
+    let mut chars = text.trim().chars().peekable();
+    let newline = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+    };
+    while let Some(c) = chars.next() {
+        if inside {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                inside = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                inside = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                out.push(c);
+                let close = if c == '{' { '}' } else { ']' };
+                if chars.peek().is_some_and(|next| next.is_whitespace()) {
+                    while chars.peek().is_some_and(|next| next.is_whitespace()) {
+                        chars.next();
+                    }
+                }
+                if chars.peek() == Some(&close) {
+                    out.push(chars.next().unwrap_or(close));
+                } else {
+                    depth += 1;
+                    newline(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                newline(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                newline(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c if c.is_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+fn curl(method: &str, url: &str, headers: &[String], body: &str) -> String {
+    let mut parts = vec!["curl".to_owned()];
+    if method != "GET" {
+        parts.push(format!("-X {method}"));
+    }
+    parts.push(quote(url));
+    for pair in headers.chunks(2) {
+        if let [name, value] = pair {
+            parts.push(format!("-H {}", quote(&format!("{name}: {value}"))));
+        }
+    }
+    if !body.is_empty() {
+        parts.push(format!("--data-raw {}", quote(body)));
+    }
+    parts.join(" \\\n  ")
+}
+
+fn is_private(name: &str) -> bool {
+    PRIVATE.contains(&name.to_ascii_lowercase().as_str())
+}
+
+/// Sends a request, in a task. The answer, as strings: "ok", the status, the milliseconds,
+/// the size in bytes, "json", "text" or "binary", the body as it is shown, and then each
+/// header's name and value.
+fn send(
+    method: String,
+    url: String,
+    headers: Vec<String>,
+    body: String,
+    timeout: i64,
+) -> Result<Vec<String>, String> {
+    if !crate::tasks::on_task() {
+        return Err("%http-send waits for the network: call it in a task".to_owned());
+    }
+    let pairs: Vec<(String, String)> = headers
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [name, value] => Some((name.clone(), value.clone())),
+            _ => None,
+        })
+        .collect();
+    let options = Options {
+        timeout: Duration::from_secs(timeout.clamp(1, 120) as u64),
+        ..Options::default()
+    };
+    let began = Instant::now();
+    let reply = match http::request(&method, &url, &pairs, body.as_bytes(), options) {
+        Ok(reply) => reply,
+        // Said in words, whatever the library calls it.
+        Err(reason) if reason.contains("timeout") || reason.contains("time limit") => {
+            let seconds = options.timeout.as_secs();
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            return Ok(vec![
+                "error".to_owned(),
+                format!("the request took longer than {seconds} {unit}"),
+            ]);
+        }
+        Err(reason) => return Ok(vec!["error".to_owned(), reason]),
+    };
+    let milliseconds = began.elapsed().as_millis();
+    let size = reply.body.len();
+    let (kind, shown) = match std::str::from_utf8(&reply.body) {
+        Ok(text) if serde_json::from_str::<Value>(text).is_ok() => ("json", pretty(text)),
+        Ok(text) => ("text", text.to_owned()),
+        Err(_) => ("binary", String::new()),
+    };
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = reply.body;
+    let mut out = vec![
+        "ok".to_owned(),
+        reply.status.to_string(),
+        milliseconds.to_string(),
+        size.to_string(),
+        kind.to_owned(),
+        shown,
+    ];
+    for (name, value) in reply.headers {
+        out.push(name);
+        out.push(value);
+    }
+    Ok(out)
+}
+
+/// Writes the last response's bytes to a file, and says what was done; a file that is
+/// there is kept, and "exists" said, unless `force`.
+fn save(path: String, force: bool) -> String {
+    let target = Path::new(&path);
+    if target.exists() && !force {
+        return "exists".to_owned();
+    }
+    let bytes = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    match std::fs::write(target, &bytes) {
+        Ok(()) => format!("Saved {} bytes to {path}", bytes.len()),
+        Err(error) => format!("{path} was not written: {error}"),
+    }
+}
+
+fn history_file() -> Option<std::path::PathBuf> {
+    vyne_core::state_directory().map(|directory| directory.join("http-history.jsonl"))
+}
+
+/// Keeps a request in the history: what it was and what came, never a header, a body, a
+/// query, or a variable's value (the URL is as the file wrote it).
+fn remember(name: &str, method: &str, url: &str, status: &str, ms: &str, file: &str, line: i64) {
+    let Some(path) = history_file() else { return };
+    let url = url.split('?').next().unwrap_or(url);
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let entry = serde_json::json!({
+        "at": at, "name": name, "method": method, "url": url,
+        "status": status, "ms": ms, "file": file, "line": line,
+    });
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    lines.push(entry.to_string());
+    let from = lines.len().saturating_sub(HISTORY_LINES);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, lines[from..].join("\n") + "\n");
+}
+
+/// The history, newest first, as rows of how long ago, name, method, URL, status,
+/// milliseconds, file and line.
+fn history() -> Vec<Vec<String>> {
+    let Some(path) = history_file() else {
+        return Vec::new();
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    text.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|entry| {
+            let word = |key: &str| match &entry[key] {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            let at = entry["at"].as_u64().unwrap_or(0);
+            vec![
+                vyne_core::age_text(Duration::from_secs(now.saturating_sub(at))),
+                word("name"),
+                word("method"),
+                word("url"),
+                word("status"),
+                word("ms"),
+                word("file"),
+                word("line"),
+            ]
+        })
+        .collect()
+}
+
+pub(crate) fn register(engine: &mut Engine) {
+    engine.register_fn("%http-requests", |text: String| {
+        read(&text)
+            .0
+            .into_iter()
+            .map(|request| {
+                [
+                    request.name,
+                    request.method,
+                    request.url,
+                    request.first.to_string(),
+                    request.last.to_string(),
+                    request.at.to_string(),
+                ]
+                .to_vec()
+            })
+            .collect::<Vec<_>>()
+    });
+    engine.register_fn("%http-resolve", resolve_for_scheme);
+    engine.register_fn("%http-environments", |path: String| {
+        environment_names(&path)
+    });
+    engine.register_fn("%http-send", send);
+    engine.register_fn("%http-mask", |text: String, secrets: Vec<String>| {
+        mask(&text, &secrets)
+    });
+    engine.register_fn("%http-private-header?", |name: String| is_private(&name));
+    engine.register_fn(
+        "%http-curl",
+        |method: String, url: String, headers: Vec<String>, body: String| {
+            curl(&method, &url, &headers, &body)
+        },
+    );
+    engine.register_fn("%http-save", save);
+    engine.register_fn(
+        "%http-remember!",
+        |name: String,
+         method: String,
+         url: String,
+         status: String,
+         ms: String,
+         file: String,
+         line: i64| {
+            remember(&name, &method, &url, &status, &ms, &file, line);
+        },
+    );
+    engine.register_fn("%http-history", history);
+}
+
+/// As [`resolve`], with a failure as the one row `error` and the reason, which Scheme says
+/// as it is: an error raised there would carry the interpreter's own words too.
+fn resolve_for_scheme(
+    text: String,
+    line: i64,
+    environment_path: String,
+    environment_name: String,
+) -> Vec<Vec<String>> {
+    resolve(&text, line, &environment_path, &environment_name)
+        .unwrap_or_else(|reason| vec![vec!["error".to_owned(), reason]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = "@host = http://127.0.0.1:1\n@id = 7\n\n### list\n# @name all\nGET {{host}}/users\n  ?page={{id}}\nAccept: application/json\n\n###\nPOST {{host}}/users HTTP/1.1\nAuthorization: Bearer {{token}}\nContent-Type: application/json\n\n{\"id\": \"{{$uuid}}\"}\n\n";
+
+    #[test]
+    fn requests_are_split_at_the_marks_with_names_methods_and_bodies() {
+        let (requests, variables) = read(FILE);
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].name, "all");
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].url, "{{host}}/users?page={{id}}");
+        assert_eq!(
+            requests[0].headers,
+            vec![("Accept".into(), "application/json".into())]
+        );
+        assert_eq!(requests[1].method, "POST");
+        assert_eq!(requests[1].url, "{{host}}/users");
+        assert_eq!(requests[1].body, "{\"id\": \"{{$uuid}}\"}");
+        assert_eq!(
+            variables.get("host").map(String::as_str),
+            Some("http://127.0.0.1:1")
+        );
+        // The variables sit above the first mark, in a block with no request of its own.
+        assert_eq!(requests[0].first, 4);
+    }
+
+    #[test]
+    fn variables_the_environment_and_generated_values_are_filled_in() {
+        let directory = std::env::temp_dir().join(format!("vyne-http-env-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("http-client.env.json");
+        std::fs::write(
+            &path,
+            r#"{"$shared": {"token": "shared-secret"}, "dev": {"token": "dev-secret-1"}, "prod": {"token": "prod-secret"}}"#,
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        assert_eq!(environment_names(path), vec!["dev", "prod"]);
+        let rows = resolve(FILE, 12, path, "dev").unwrap();
+        assert_eq!(rows[0][2], "http://127.0.0.1:1/users");
+        assert_eq!(
+            rows[1],
+            vec![
+                "Authorization",
+                "Bearer dev-secret-1",
+                "Content-Type",
+                "application/json"
+            ]
+        );
+        assert!(rows[0][3].starts_with("{\"id\": \"") && rows[0][3].len() == 8 + 36 + 2);
+        assert!(rows[2].contains(&"dev-secret-1".to_owned()));
+        assert!(rows[2].contains(&"Bearer dev-secret-1".to_owned()));
+        // Another environment, another value; and none at all is an error that names it.
+        assert_eq!(
+            resolve(FILE, 12, path, "prod").unwrap()[1][1],
+            "Bearer prod-secret"
+        );
+        let none = resolve(FILE, 12, "", "").unwrap_err();
+        assert!(none.contains("{{token}}"), "{none}");
+        assert!(
+            resolve(FILE, 12, path, "staging")
+                .unwrap_err()
+                .contains("staging")
+        );
+        // File variables fill the first request, and its query.
+        assert_eq!(
+            resolve(FILE, 5, "", "").unwrap()[0][2],
+            "http://127.0.0.1:1/users?page=7"
+        );
+        assert!(resolve(FILE, 99, "", "").is_err());
+    }
+
+    #[test]
+    fn generated_values_look_as_they_should() {
+        assert!(dynamic("$timestamp").unwrap().parse::<u64>().unwrap() > 1_700_000_000);
+        let id = dynamic("$uuid").unwrap();
+        assert_eq!(id.len(), 36);
+        assert_eq!(id.as_bytes()[14], b'4');
+        assert_ne!(id, dynamic("$uuid").unwrap());
+        let n: u64 = dynamic("$randomInt 5 8").unwrap().parse().unwrap();
+        assert!((5..8).contains(&n));
+        assert!(dynamic("$nothing").is_none());
+    }
+
+    #[test]
+    fn secrets_are_masked_and_json_is_laid_out() {
+        let secrets = vec!["abcd1234".to_owned(), "abcd".to_owned()];
+        assert_eq!(
+            mask("Bearer abcd1234 and abcd", &secrets),
+            "Bearer •••• and ••••"
+        );
+        assert_eq!(
+            pretty("{\"b\":1,\"a\":[1,{}],\"s\":\"x, y\"}"),
+            "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    {}\n  ],\n  \"s\": \"x, y\"\n}"
+        );
+        assert_eq!(pretty("not json"), "not json");
+        assert!(
+            curl("POST", "http://a/b", &["X".into(), "it's".into()], "{}")
+                .contains("-H 'X: it'\\''s'")
+        );
+    }
+}
