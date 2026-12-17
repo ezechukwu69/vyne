@@ -160,7 +160,10 @@ impl Engine {
                 let mut why = fs::read_to_string(Path::new(&run.dir).join(board_host::FAILED)).ok();
                 // The node follows its run: lost, it is ready again (blocked past the limit);
                 // ended, as the exit rules say.
+                // A master's end does not move its plan node: it has a count of its own, and
+                // is started again (`restart_masters`).
                 let moved = match action {
+                    _ if run.role == crate::master::MASTER => None,
                     Action::RecordExit(exit) => tx
                         .read()
                         .card(run.node)?
@@ -239,8 +242,12 @@ impl Engine {
             let Some(mut card) = tx.read().card(node)? else {
                 return Err(Error::refused(format!("there is no node {}", start.node)));
             };
-            // Its node starts with it, unless it already runs (a run started again).
-            if card.node != node::NodeStatus::Running {
+            // Its node starts with it, unless it already runs (a run started again). A master's
+            // plan node is the goal's plan: once approved (done) it stays so.
+            let master = start.role.as_deref() == Some(crate::master::MASTER);
+            if card.node != node::NodeStatus::Running
+                && !(master && card.node == node::NodeStatus::Done)
+            {
                 let all = match &card.deliverable {
                     Some(goal) => tx
                         .read()
@@ -319,26 +326,13 @@ impl Engine {
         let mut runs = Vec::new();
         for run in read.runs()? {
             let node = read.card(run.node)?.map(|card| card.node);
-            // shortcut: no run is paused until M53 gives the user a way to pause one.
-            let seen = node::Seen {
-                exited: !run.state.is_live(),
-                paused: false,
-                asked: node == Some(node::NodeStatus::Blocked),
-                reported_ms: run.report_ms,
-                hook: run
-                    .hook
-                    .as_deref()
-                    .and_then(node::Hook::parse)
-                    .zip(run.hook_ms),
-                output_ms: run.output_ms,
-            };
             runs.push(json!({
                 "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
                 "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
                 "agent_pid": run.agent_pid, "exit_code": run.exit_code,
                 "exit_signal": run.exit_signal, "started_ms": run.started_ms,
                 "ended_ms": run.ended_ms, "session": run.session, "report": run.report,
-                "live": node::live_state(&seen, now).as_str(),
+                "live": live_of(&run, node, now).as_str(), "paused": run.paused_ms.is_some(),
             }));
         }
         Ok(json!({ "runs": runs, "strays": strays }))
@@ -358,6 +352,23 @@ impl Engine {
             .unwrap_or_else(|_| last_lines(dir, lines));
         Ok(json!({ "run": id, "text": text }))
     }
+}
+
+/// What a run's agent is doing, from its row and its node's status.
+pub(crate) fn live_of(run: &RunRow, node: Option<node::NodeStatus>, now: u64) -> node::LiveState {
+    let seen = node::Seen {
+        exited: !run.state.is_live(),
+        paused: run.paused_ms.is_some(),
+        asked: node == Some(node::NodeStatus::Blocked),
+        reported_ms: run.report_ms,
+        hook: run
+            .hook
+            .as_deref()
+            .and_then(node::Hook::parse)
+            .zip(run.hook_ms),
+        output_ms: run.output_ms,
+    };
+    node::live_state(&seen, now)
 }
 
 /// The last lines of a run's log.

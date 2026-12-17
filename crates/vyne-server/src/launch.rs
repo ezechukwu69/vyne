@@ -149,6 +149,8 @@ fn wake_idle_agents(engine: PathBuf, server: PathBuf, connector: crate::server::
                 let Ok(mut client) = board_ipc::Client::connect(&engine) else {
                     continue;
                 };
+                // The engine's beat: lost masters restarted, messages typed in (M53).
+                let _ = client.call("board.tick", serde_json::json!({}));
                 let Ok(answer) = client.call("board.wake", serde_json::json!({ "tabs": tabs }))
                 else {
                     continue;

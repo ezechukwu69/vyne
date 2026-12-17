@@ -318,7 +318,10 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     }
     assert_eq!(found["role"], "master", "{found}");
     let checkout = started["checkout"].as_str().unwrap().to_owned();
-    assert!(checkout.ends_with(".vyne/worktrees/auth.master"), "{checkout}");
+    assert!(
+        checkout.ends_with(".vyne/worktrees/auth.master"),
+        "{checkout}"
+    );
     assert!(PathBuf::from(&checkout).join("README").is_file());
     // Its output says its role and where it runs.
     let deadline = Instant::now() + PATIENCE;
@@ -341,5 +344,32 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     // One master a goal.
     let again = engine.call("board.start_master", start).unwrap_err();
     assert!(again.to_string().contains("has a master"), "{again}");
+
+    // Lost (its host and agent killed), it is started again on the engine's beat, in the same
+    // checkout, from where it had read to.
+    proc_of(&found, "host_pid").kill_group();
+    proc_of(&found, "agent_pid").kill_group();
+    let deadline = Instant::now() + PATIENCE;
+    let restarted = loop {
+        let beat = engine.call("board.tick", json!({})).unwrap();
+        if let Some(id) = beat["restarted"][0].as_i64() {
+            break id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the lost master was never started again"
+        );
+        sleep(Duration::from_millis(200));
+    };
+    let again = wait_for_state(&mut engine, restarted, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&again, key));
+    }
+    assert_eq!(again["role"], "master");
+    let goal = engine
+        .call("board.goal", json!({"project": path, "goal": "auth"}))
+        .unwrap();
+    assert_eq!(goal["master"]["run"], restarted, "{goal}");
+    assert_eq!(run_of(&mut engine, run)["state"], "lost");
     kill_hard(&mut server);
 }

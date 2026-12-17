@@ -240,7 +240,7 @@ pub fn orchestrator_tools() -> Vec<Value> {
 /// The tools a goal's master is offered besides the agents' (M53). The engine refuses them
 /// from any session that is not bound to a master run.
 pub fn master_tools() -> Vec<Value> {
-    vec![json!({
+    let mut tools = vec![json!({
         "name": "submit_plan",
         "description": "Propose your goal's graph: its nodes, in order. Give each node a title, \
              its detail, the files it will change, and `agent` (and `model`) for the worker \
@@ -249,7 +249,133 @@ pub fn master_tools() -> Vec<Value> {
              [] for one that can start at once. At most 40 nodes, and no cycles. The graph \
              waits for the user's approval; if it is sent back, plan again with the note.",
         "inputSchema": board_core::plan_schema(),
-    })]
+    })];
+    let node = json!({"type": "integer", "description": "the node's id"});
+    let reason = json!({"type": "string", "description": "why: kept in the log as your decision"});
+    let text = |what: &str| json!({"type": "string", "description": what});
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        json!({"name": name, "description": description, "inputSchema": {
+            "type": "object", "properties": properties, "required": required,
+            "additionalProperties": false}})
+    };
+    let new_node = json!({"type": "object", "properties": {
+        "title": text("what it does"), "detail": text("how, and what done means"),
+        "files": {"type": "array", "items": {"type": "string"}},
+        "kind": {"type": "string", "enum": ["work", "check"]},
+        "needs": {"type": "array", "items": {"type": "integer"},
+                  "description": "ids of the goal's nodes it needs"},
+        "after": {"type": "array", "items": {"type": "integer"},
+                  "description": "nodes added before it in this call that it needs, by place from 0"},
+        "agent": text("the worker agent: claude-code, codex, ..."), "model": text("its model")},
+        "required": ["title"], "additionalProperties": false});
+    tools.extend([
+        tool(
+            "swarm_state",
+            "Everything about your goal now: its nodes with their status, \
+             needs, attempt and review note; every run with its live state and last status; \
+             open questions; messages; whether the user holds you, and who accepts nodes.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "wait_events",
+            "Wait, up to wait_secs (at most 60), for what happened in your \
+             goal since you last asked: nodes finishing, failing, asking, new work, messages \
+             and the user's actions. Nothing is missed across a restart: the place you have \
+             read to is kept. Call it again whenever you have dealt with what it gave.",
+            json!({"wait_secs": {"type": "integer", "minimum": 0, "maximum": 60}}),
+            &[],
+        ),
+        tool(
+            "worker_output",
+            "The last lines of a worker's screen.",
+            json!({"node": node, "lines": {"type": "integer", "minimum": 1, "maximum": 400}}),
+            &["node"],
+        ),
+        tool(
+            "assign_node",
+            "Choose the agent (and model) that works a node that has not \
+             started.",
+            json!({"node": node, "agent": text("claude-code, codex, ..."),
+             "model": text("its model"), "reason": reason}),
+            &["node", "agent", "reason"],
+        ),
+        tool(
+            "revise_graph",
+            "Change the graph: add nodes, remove (cancel) nodes that are not \
+             running or done, and set what nodes need (`needs`: {\"<node id>\": [ids]}). All \
+             or nothing.",
+            json!({"add": {"type": "array", "items": new_node},
+             "remove": {"type": "array", "items": {"type": "integer"}},
+             "needs": {"type": "object", "additionalProperties":
+                 {"type": "array", "items": {"type": "integer"}}},
+             "reason": reason}),
+            &["reason"],
+        ),
+        tool(
+            "accept_node",
+            "Accept a node that waits for review. Unless the user lets you \
+             accept nodes, your verdict is shown to them as a recommendation.",
+            json!({"node": node, "reason": reason}),
+            &["node", "reason"],
+        ),
+        tool(
+            "send_back",
+            "Send a node that waits for review back, with a note for its next \
+             run.",
+            json!({"node": node, "note": text("what to change"), "reason": reason}),
+            &["node", "note", "reason"],
+        ),
+        tool(
+            "answer_worker",
+            "Answer the question a worker asked; it is typed into its \
+             terminal.",
+            json!({"node": node, "answer": text("the answer"), "reason": reason}),
+            &["node", "answer", "reason"],
+        ),
+        tool(
+            "escalate",
+            "Pass a worker's question, or one of your own, to the user.",
+            json!({"node": node, "question": text("what the user should decide"),
+             "reason": reason}),
+            &["node", "question", "reason"],
+        ),
+        tool(
+            "message_worker",
+            "Say something to a worker: it is typed into its terminal.",
+            json!({"node": node, "body": text("the message"), "reason": reason}),
+            &["node", "body", "reason"],
+        ),
+        tool(
+            "pause_worker",
+            "Pause a worker's agent.",
+            json!({"node": node, "reason": reason}),
+            &["node", "reason"],
+        ),
+        tool(
+            "resume_worker",
+            "Resume a paused worker's agent.",
+            json!({"node": node, "reason": reason}),
+            &["node", "reason"],
+        ),
+        tool(
+            "stop_worker",
+            "Ask a worker's agent to quit. Its worktree is kept; its node is \
+             then ready to be worked again (the default) or failed.",
+            json!({"node": node, "then": {"type": "string", "enum": ["ready", "failed"]},
+             "reason": reason}),
+            &["node", "reason"],
+        ),
+        tool(
+            "complete_goal",
+            "End the goal once every node is done, with a summary; the user \
+             then merges its branch.",
+            json!({"summary": text("what was done"),
+             "reason": reason}),
+            &["summary", "reason"],
+        ),
+    ]);
+    tools
 }
 
 fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> Value {

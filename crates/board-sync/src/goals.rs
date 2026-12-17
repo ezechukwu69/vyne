@@ -88,7 +88,7 @@ fn action_named(name: &str) -> Result<NodeAction> {
 }
 
 /// The nodes of a goal.
-fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<Card>> {
+pub(crate) fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<Card>> {
     Ok(tx
         .read()
         .cards(Some(project))?
@@ -178,14 +178,21 @@ impl Context<'_> {
                                "at_ms": message.at_ms, "delivered_ms": message.delivered_ms})
                     })
                     .collect();
+                let master = crate::master::master_json(tx, &project, &goal)?;
+                // A master past its restarts leaves the goal to the user.
+                let status = match goal_status(completed.is_some(), &all) {
+                    node::GoalStatus::Done => node::GoalStatus::Done,
+                    _ if master["needs_you"] == true => node::GoalStatus::NeedsYou,
+                    status => status,
+                };
                 Ok(json!({
                     "goal": goal,
-                    "status": goal_status(completed.is_some(), &all).as_str(),
+                    "status": status.as_str(),
                     "completed_ms": completed,
                     "nodes": shown,
                     "context": context,
                     "messages": messages,
-                    "master": crate::master::master_json(tx, &project, &goal)?,
+                    "master": master,
                 }))
             }
             GoalCommand::AddNode {

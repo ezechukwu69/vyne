@@ -175,6 +175,19 @@ item with an `agent`, the user's own pick (`record_override`), and returns `made
 gives `master`: the live master run, or null. Every other session's `submit_plan` still goes to
 the orchestrator's check, which refuses all but the orchestrator.
 
+The master's other tools are in `board-sync/src/swarm.rs` (`SwarmCommand`, routed before
+`Command` in `Engine::call`): `swarm_state`, `wait_events` (outside the lock, polling every
+250 ms up to 60 s, from `agent_runs.cursor`; `board_ipc::LONG_POLLS` gives it 75 s), and
+`worker_output`, which read; and `assign_node`, `revise_graph`, `accept_node`, `send_back`,
+`answer_worker`, `escalate`, `message_worker`, `pause_worker`, `resume_worker`, `stop_worker`
+and `complete_goal`, which act. Each act needs a `reason`, is refused while the goal is held
+(`deliverables.held_ms`, `board.hold_master`), and is logged as a `decision`. Effects on an
+agent (typing a message, signals) are `swarm::Effect`s applied after the transaction through
+the run's host. `board.tick` (the server calls it every 20 s) reconciles runs, starts a lost
+master again up to `MASTER_RESTARTS` (3) times, and types in undelivered messages;
+`board.replace_master` starts a new master from the old run's `run.json`. A master's end does
+not move its plan node.
+
 `board_core::takeable` refuses a node of a goal that has a plan node, so `next_work`, waking
 and the hook offer nobody the master's nodes; the orchestrator's host does not assign them
 either. The orchestrator's host does not plan a goal whose `board.goal` has a master. Shortcut: a

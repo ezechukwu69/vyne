@@ -79,6 +79,43 @@ impl Reader<'_> {
     }
 
     /// A goal's messages, oldest first.
+    /// Since when the user holds the goal's master, if they do.
+    pub fn held(&self, project: &ProjectId, task: &str) -> Result<Option<u64>> {
+        let at: Option<Option<i64>> = self
+            .0
+            .query_row(
+                "SELECT held_ms FROM deliverables WHERE project = ?1 AND slug = ?2",
+                params![project.0, task],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(at.flatten().map(number))
+    }
+
+    /// Messages to a live run that are not typed in yet, oldest first.
+    pub fn undelivered(&self) -> Result<Vec<MessageRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT m.id, m.project, m.task, m.from_run, m.to_run, m.body, m.at_ms, \
+             m.delivered_ms FROM messages m JOIN agent_runs r ON r.id = m.to_run \
+             WHERE m.delivered_ms IS NULL AND r.state IN ('starting', 'running') ORDER BY m.id",
+        )?;
+        let found = statement.query_map([], message_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A message by its id.
+    pub fn message(&self, id: i64) -> Result<Option<MessageRow>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT id, project, task, from_run, to_run, body, at_ms, delivered_ms \
+                 FROM messages WHERE id = ?1",
+                [id],
+                message_row,
+            )
+            .optional()?)
+    }
+
     pub fn messages(&self, project: &ProjectId, task: &str) -> Result<Vec<MessageRow>> {
         let mut statement = self.0.prepare(
             "SELECT id, project, task, from_run, to_run, body, at_ms, delivered_ms FROM messages \
@@ -150,6 +187,15 @@ impl Tx<'_> {
         let changed = self.0.execute(
             "UPDATE messages SET delivered_ms = ?2 WHERE id = ?1 AND delivered_ms IS NULL",
             params![id, stored(now)],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Holds the goal's master (`H`) since `at`, or lets it go. Returns whether the goal exists.
+    pub fn set_held(&self, project: &ProjectId, task: &str, at: Option<u64>) -> Result<bool> {
+        let changed = self.0.execute(
+            "UPDATE deliverables SET held_ms = ?3 WHERE project = ?1 AND slug = ?2",
+            params![project.0, task, at.map(stored)],
         )?;
         Ok(changed > 0)
     }

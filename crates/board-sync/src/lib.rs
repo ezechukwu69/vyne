@@ -35,7 +35,9 @@ use serde_json::{Value, json};
 
 mod goals;
 mod master;
+mod swarm;
 pub use master::{MASTER, MasterStart};
+pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 mod orchestrator;
 mod polish;
 mod rules;
@@ -344,6 +346,12 @@ pub enum Command {
     /// Makes the goal's plan node if it has none, and starts its master (M53).
     #[serde(rename = "board.start_master")]
     StartMaster(MasterStart),
+    /// `R`: a new master for the goal; the old one is asked to quit (M53).
+    #[serde(rename = "board.replace_master")]
+    ReplaceMaster { project: String, goal: String },
+    /// The engine's beat: runs reconciled, lost masters started again, messages typed in.
+    #[serde(rename = "board.tick")]
+    Tick {},
     /// Every agent run, after reconciling, and run directories with no row.
     #[serde(rename = "board.runs")]
     Runs {},
@@ -459,6 +467,8 @@ impl Command {
                 | Command::RemoveRemote { .. }
                 | Command::RunStart(_)
                 | Command::StartMaster(_)
+                | Command::ReplaceMaster { .. }
+                | Command::Tick {}
                 | Command::Runs {}
                 | Command::RunTail { .. }
                 | Command::Plans { .. }
@@ -612,6 +622,12 @@ impl Engine {
                 })
                 .map_err(|error| error.to_string());
         }
+        if swarm::SwarmCommand::TOOLS.contains(&tool) {
+            let command: swarm::SwarmCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            return self.swarm(command).map_err(|error| error.to_string());
+        }
         let command: Command = serde_json::from_value(json!({ "tool": tool, "args": args }))
             .map_err(|error| bad_call(tool, &error))?;
         self.run(command).map_err(|error| error.to_string())
@@ -624,6 +640,10 @@ impl Engine {
         match &command {
             Command::RunStart(start) => return self.start_run(start),
             Command::StartMaster(start) => return self.start_master(start),
+            Command::ReplaceMaster { project, goal } => {
+                return self.replace_master(project, goal);
+            }
+            Command::Tick {} => return self.tick(),
             Command::Runs {} => return self.list_runs(),
             Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
             _ => {}
@@ -1402,6 +1422,8 @@ impl Context<'_> {
             | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
             Command::RunStart(_)
             | Command::StartMaster(_)
+            | Command::ReplaceMaster { .. }
+            | Command::Tick {}
             | Command::Runs {}
             | Command::RunTail { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
@@ -2108,10 +2130,28 @@ impl Context<'_> {
                         "{key} may not start with - or hold a control character, and a host no space"
                     )));
                 }
+                // Who accepts a finished node (M53), and the paths the user keeps.
+                let accepts = key == swarm::WHO_ACCEPTS;
+                if accepts && !matches!(value.as_str(), "user" | "master" | "master_except") {
+                    return Err(Error::refused(
+                        "who accepts nodes is user, master or master_except",
+                    ));
+                }
+                let paths = key == swarm::ACCEPT_PATHS;
+                if paths {
+                    let named: Vec<String> = value
+                        .split(',')
+                        .map(|path| path.trim().to_owned())
+                        .filter(|path| !path.is_empty())
+                        .collect();
+                    files(&named)?;
+                }
                 if !port
                     && !agents
                     && !model
                     && !text
+                    && !accepts
+                    && !paths
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {
