@@ -975,6 +975,7 @@ list that `C-x r l` shows.
 | `minimize-window-vertically` |  | Make this window as short as it can be. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `other-window` | `C-w C-w`, `C-w w`, `C-x o`, `SPC w w` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `other-window-backward` | `C-x O` | Move the keyboard to the window before this one, or as many windows back as the argument says. |
 | `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom, or with no popup up, move this window there, beside the whole of the others. |
 | `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge, or with no popup up, move this window there, beside the whole of the others. |
 | `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge, or with no popup up, move this window there, beside the whole of the others. |

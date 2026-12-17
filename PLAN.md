@@ -4412,7 +4412,7 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
       `electric-indent-actions`) (S)
 - [x] Delete duplicate lines in the region or buffer (Neovim `:uniq`) (XS)
 - [x] `C-w` with no region kills the word before the cursor (Emacs `kill-region-dwim`) (XS)
-- [ ] `other-window-backward` on `C-x O` (Emacs 31) (XS)
+- [x] `other-window-backward` on `C-x O` (Emacs 31) (XS) (done 2026-12-17, see [Windows](docs/site/windows.md); Evil has `C-w W`)
 - [ ] Split and merge tabs: move a window into a new tab, merge two tabs (Emacs 31
       `split-tab`, `merge-tabs`) (S)
 - [ ] Recent keys: a buffer of the last keys and the commands they ran, updating as keys

@@ -620,6 +620,12 @@
   (lambda (cx) (other-window! cx (or (prefix-argument cx) 1))))
 (bind-key "C-x o" "other-window")
 
+(define-command "other-window-backward" "windows"
+  "Move the keyboard to the window before this one, or as many windows back as the argument says."
+  "C-x 3 C-x O"
+  (lambda (cx) (other-window! cx (- 0 (or (prefix-argument cx) 1)))))
+(bind-key "C-x O" "other-window-backward")
+
 (define-command "enlarge-window" "windows"
   "Make this window a line taller, or as many lines as the argument says; shorter if it is negative."
   "C-x 2 C-x ^"

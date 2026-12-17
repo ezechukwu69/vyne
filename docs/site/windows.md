@@ -8,6 +8,7 @@ that two buffers, or two places in one, are in sight at once.
 | `C-x 2` | Splits the window in two, one above the other |
 | `C-x 3` | Splits it side by side |
 | `C-x o` | Moves the keyboard to the next window, left to right and top to bottom |
+| `C-x O` | Moves the keyboard to the window before this one (in Evil, `C-w W`) |
 | `C-x 0` | Closes this window, giving its room to its neighbour |
 | `C-x 1` | Closes every other window |
 | `C-x ^` | Makes this window a line taller |
