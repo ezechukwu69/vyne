@@ -68,6 +68,8 @@ while True:
         send({"id": ident, "result": {"capabilities": {
             "textDocumentSync": 1, "hoverProvider": True, "codeLensProvider": {},
             "inlayHintProvider": True, "completionProvider": {"triggerCharacters": ["."]},
+            "referencesProvider": True, "documentHighlightProvider": True,
+            "renameProvider": {"prepareProvider": True},
             "executeCommandProvider": {"commands": ["fake.run"]}}}})
     elif method == "textDocument/didOpen":
         doc = msg["params"]["textDocument"]
@@ -108,6 +110,21 @@ while True:
             {"label": "editor", "kind": 6, "detail": "Editor"},
             {"label": "edit_distance", "kind": 3, "detail": "fn(&str, &str) -> usize"},
             {"label": "editable", "kind": 5, "detail": "bool"}]}})
+    elif method in ("textDocument/references", "textDocument/documentHighlight", "textDocument/prepareRename"):
+        uri = msg["params"]["textDocument"]["uri"]
+        at = msg["params"]["position"]
+        text = lines_of(uri)[at["line"]] if at["line"] < len(lines_of(uri)) else ""
+        found = [m for m in re.finditer(r"\w+", text) if m.start() <= at["character"] <= m.end()]
+        if not found:
+            send({"id": ident, "result": None})
+        elif method == "textDocument/prepareRename":
+            send({"id": ident, "result": pos(at["line"], found[0].start(), found[0].end())})
+        else:
+            word = found[0].group()
+            places = [pos(n, m.start(), m.end()) for n, line in enumerate(lines_of(uri))
+                      for m in re.finditer(r"\b" + re.escape(word) + r"\b", line)]
+            send({"id": ident, "result": [{"uri": uri, "range": r} if method == "textDocument/references"
+                                          else {"range": r} for r in places]})
     elif method == "shutdown":
         send({"id": ident, "result": None})
     elif method == "exit":
