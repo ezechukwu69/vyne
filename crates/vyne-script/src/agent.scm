@@ -1787,7 +1787,7 @@
                     (text (list (list (if (= n 0) " no agent needs you now " (string-append " ⏸ " (number->string n) (if (= n 1) " agent needs you " " agents need you ")))
                                       (if (= n 0) "chip-muted" "chip-warning")))))
                   (text (%ui-keycaps "C-c j"))
-                  (text "opens this list · y allow once, a always, n deny answer here without jumping" 'face 'ui-muted)))
+                  (text "opens this list" 'face 'ui-muted)))
      (row (list 'gap 1)
           (ui-button "Jump (RET)" 'key "open")
           (ui-button "Diff (d)" 'key "diff")

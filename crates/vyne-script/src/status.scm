@@ -165,5 +165,5 @@
   (list (list "C-]" "editor key next") (list "C-] [" "copy mode") (list "C-] C-y" "paste") (list "C-] k" "end process")))
 
 (define-key-row! %remote-surface
-  (list (list "TAB" "next") (list "RET" "press") (list "C-c C-s" "save") (list "C-c C-c" "save and connect")
+  (list (list "TAB" "next") (list "RET" "press") (list "C-c C-s" "save") (list "C-c C-c" "connect")
         (list "C-c C-d" "remove") (list "C-g" "close")))

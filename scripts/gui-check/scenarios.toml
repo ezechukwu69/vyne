@@ -336,7 +336,7 @@ keys = "wait:2000"
 name = "lens-click"
 about = "Clicking the Run lens runs it in *compilation*"
 fixture = "lsp"
-keys = "wait:2000 click:100,214 wait:2500"
+keys = "wait:2000 click:84,264 wait:800 enter wait:2500"
 
 [[scenario]]
 name = "inlay-hints"
@@ -434,7 +434,7 @@ keys = "ctrl-h b wait:800 click:260,526 wait:800"
 name = "link-right-click"
 about = "A right click on a link two lines below the cursor, then Open link: the question is about that link"
 fixture = "links"
-keys = "wait:800 right-click:200,136 wait:800 enter wait:800"
+keys = "wait:800 right-click:130,168 wait:800 enter wait:800"
 
 [[scenario]]
 name = "agent-sessions"

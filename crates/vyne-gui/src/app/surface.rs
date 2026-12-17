@@ -137,7 +137,7 @@ fn piece(
                         .into_iter()
                         .map(|line| {
                             let line = Span { text: line, ..span.clone() };
-                            div().h(line_height(drawing)).child(words(drawing, line))
+                            div().h(line_height(drawing)).whitespace_nowrap().child(words(drawing, line))
                         }),
                 )
                 .into_any_element()
