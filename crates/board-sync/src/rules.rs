@@ -78,7 +78,6 @@ impl Context<'_> {
         files.extend(listed(&card.detail, "Files: "));
         Subject {
             project_names: self.names(&card.project),
-            stage: card.stage,
             tags: listed(&card.detail, "Tags: "),
             files,
             kind: Some(kind_of(card).to_owned()),

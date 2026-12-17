@@ -193,8 +193,6 @@ pub struct Allow {
 pub struct RuleOutput {
     pub name: String,
     #[serde(default)]
-    pub stage: Option<String>,
-    #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
     pub files: Vec<String>,
@@ -279,7 +277,6 @@ pub fn rule_schema() -> Value {
         "additionalProperties": false,
         "properties": {
             "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-            "stage": { "enum": ["plan", "build", "test"] },
             "tags": list(text(50), 20),
             "files": list(text(512), 20),
             "kind": text(50),

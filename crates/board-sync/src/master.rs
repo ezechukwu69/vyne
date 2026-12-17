@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
-use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId, Stage};
+use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId};
 use board_store::{RunRow, RunState, Tx};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -222,7 +222,7 @@ impl Engine {
             let node = match plan {
                 Some(plan) => plan.id,
                 None => {
-                    let mut card = tx.new_card(&project, Stage::Plan, "Plan", "", now)?;
+                    let mut card = tx.new_card(&project, "Plan", "", now)?;
                     card.deliverable = Some(start.goal.clone());
                     card.kind = NodeKind::Plan;
                     tx.save_card(&card)?;
@@ -426,23 +426,50 @@ impl Engine {
         Ok(started)
     }
 
+    /// A goal's first master, of the agent the `master_agent` setting names (Claude Code
+    /// unless it says another).
+    fn start_first_master(&self, project: &str, goal: &str) -> Result<Value> {
+        let (agent, program) = self.lock().transaction(|tx| {
+            let agent = tx
+                .read()
+                .setting(crate::MASTER_AGENT)?
+                .unwrap_or_else(|| "claude-code".to_owned());
+            let program = crate::workers::program(tx, &agent)?.ok_or_else(|| {
+                Error::refused(format!("the board cannot start {agent} as a master"))
+            })?;
+            Ok::<_, Error>((agent, program))
+        })?;
+        let agent = agent.as_str();
+        self.start_master(&MasterStart {
+            project: project.to_owned(),
+            goal: goal.to_owned(),
+            program,
+            args: vec![crate::screens::master_prompt(goal)],
+            env: Default::default(),
+            agent: Some(agent.to_owned()),
+            model: None,
+        })
+    }
+
     /// `R`: a new master for the goal, and the old one asked to quit. The new one rebuilds
     /// what it knows from `swarm_state` and the log.
     pub(crate) fn replace_master(&self, project: &str, goal: &str) -> Result<Value> {
         let context = self.context_at((self.clock)());
-        let (old, live) = self.lock().transaction(|tx| {
+        let found = self.lock().transaction(|tx| {
             let project = context.project(project)?;
             context.goal_exists(tx, &project, goal)?;
-            let plan = plan_node(tx, &project, goal)?
-                .ok_or_else(|| Error::refused(format!("goal {goal} has had no master")))?;
-            let runs = master_runs(tx, plan.id)?;
-            let old = runs
-                .iter()
-                .max_by_key(|run| run.id)
-                .cloned()
-                .ok_or_else(|| Error::refused(format!("goal {goal} has had no master")))?;
-            Ok::<_, Error>((old.clone(), old.state.is_live()))
+            let plan = plan_node(tx, &project, goal)?;
+            let old = plan
+                .map(|plan| master_runs(tx, plan.id))
+                .transpose()?
+                .and_then(|runs| runs.into_iter().max_by_key(|run| run.id));
+            Ok::<_, Error>(old.map(|old| (old.clone(), old.state.is_live())))
         })?;
+        // A goal that waits for its first master, such as one made of a card when stages went
+        // (M58), has it started here, as the new goal form does.
+        let Some((old, live)) = found else {
+            return self.start_first_master(project, goal);
+        };
         if live {
             // Its end does not touch the plan node, and an asked-to-quit run is not lost.
             let _ = self.apply(crate::swarm::Effect::Stop {
@@ -602,13 +629,7 @@ impl Context<'_> {
                 detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
             }
             let detail = crate::orchestrator::truncate(detail.trim(), TEXT);
-            let mut card = tx.new_card(
-                &plan_card.project,
-                Stage::Build,
-                &item.title,
-                &detail,
-                self.now,
-            )?;
+            let mut card = tx.new_card(&plan_card.project, &item.title, &detail, self.now)?;
             card.deliverable = Some(goal.clone());
             card.kind = if item.tags.iter().any(|tag| tag == "check") {
                 NodeKind::Check
@@ -679,7 +700,7 @@ mod tests {
             .lock()
             .transaction(|tx| {
                 let project = ProjectId("/p".to_owned());
-                let mut card = tx.new_card(&project, Stage::Plan, "Plan", "", 1)?;
+                let mut card = tx.new_card(&project, "Plan", "", 1)?;
                 card.deliverable = Some("auth".to_owned());
                 card.kind = NodeKind::Plan;
                 card.node_go(NodeAction::Start, Actor::Engine, true, 1)
@@ -1152,5 +1173,31 @@ mod tests {
         assert!(decisions >= 6, "every decision is logged with its reason");
         drop(engine);
         let _ = std::fs::remove_file(&path);
+    }
+    #[test]
+    fn a_goal_with_no_master_has_its_first_one_started_by_r_not_refused() {
+        let engine = engine_on(Store::in_memory().unwrap());
+        let call = |tool: &str, args: Value| engine.call(tool, args);
+        call(
+            "board.set_setting",
+            json!({"key": "agent_program:claude-code", "value": "/usr/bin/false"}),
+        )
+        .unwrap();
+        call(
+            "board.set_deliverable",
+            json!({"project": "/p", "deliverable": {"title": "Auth", "slug": "auth"}}),
+        )
+        .unwrap();
+        // It waits: no master, so the list says so.
+        let listed = call("board.goals", json!({})).unwrap();
+        assert_eq!(listed["goals"][0]["status"], "waiting");
+        // /p is no checkout, so the master cannot start here; what matters is that it is tried.
+        let said = call(
+            "board.replace_master",
+            json!({"project": "/p", "goal": "auth"}),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(said.contains("no checkout of goal auth"), "{said}");
     }
 }

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use board_core::layout::{LayoutNode, Part, layout};
 use board_core::node::{self, Actor, NodeAction, NodeKind, NodeStatus};
-use board_core::{CardId, Deliverable, ProjectId, Stage, slug_of};
+use board_core::{CardId, Deliverable, ProjectId, slug_of};
 use board_host::Client;
 use board_store::{NewMessage, NewRun, RunRow, Tx};
 use serde::Deserialize;
@@ -153,9 +153,15 @@ impl Context<'_> {
                 + shown("needs_review")
                 + usize::from(picture["master"]["needs_you"] == true);
             need_you += needs;
+            // A goal with no master yet waits for the user to start one (R).
+            let status = if picture["status"] == "planning" && picture["master"].is_null() {
+                json!("waiting")
+            } else {
+                picture["status"].clone()
+            };
             goals.push(json!({
                 "project": row.project.0, "goal": row.slug, "title": title,
-                "status": picture["status"], "nodes": total, "done": shown("done"),
+                "status": status, "nodes": total, "done": shown("done"),
                 "running": shown("running"), "need_you": needs,
                 "master": picture["master"]["run"], "updated_ms": row.updated_ms,
             }));
@@ -723,7 +729,6 @@ impl Engine {
                         .unwrap_or_else(|_| ProjectId(cwd.clone()));
                     let mut card = tx.new_card(
                         &project,
-                        Stage::Build,
                         &format!("Adopted {agent}"),
                         "An agent whose run was not in the store, adopted by the user.",
                         context.now,

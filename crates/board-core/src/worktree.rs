@@ -6,8 +6,6 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Stage, Status};
-
 /// A slug is a directory and a branch name, so it is kept to `a-z`, `0-9` and `-`.
 pub fn valid_slug(slug: &str) -> bool {
     (1..=64).contains(&slug.len())
@@ -47,17 +45,6 @@ pub fn inside(worktree: &Path, name: &str) -> Option<String> {
         }
     }
     (!kept.is_empty()).then(|| kept.join("/"))
-}
-
-/// What happens to the work after a card ends: the stage of the card the engine makes.
-/// A completed Build is tested; a failed Test goes back to Build. Plan cards make theirs
-/// through `submit_plan` (M42), and a Test that completed ends the deliverable.
-pub fn follow_up(stage: Stage, status: Status) -> Option<Stage> {
-    match (stage, status) {
-        (Stage::Build, Status::Completed) => Some(Stage::Test),
-        (Stage::Test, Status::Failed) => Some(Stage::Build),
-        _ => None,
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,22 +107,6 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(inside(wt, name).as_deref(), expected, "{name:?}");
-        }
-    }
-
-    #[test]
-    fn follow_ups_by_stage_and_outcome() {
-        use Stage::*;
-        use Status::*;
-        for stage in [Plan, Build, Test] {
-            for status in Status::ALL {
-                let expected = match (stage, status) {
-                    (Build, Completed) => Some(Test),
-                    (Test, Failed) => Some(Build),
-                    _ => None,
-                };
-                assert_eq!(follow_up(stage, status), expected, "{stage:?} {status:?}");
-            }
         }
     }
 }

@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use board_core::{
     AssignOutput, AssignSource, Assignment, CardId, ORCHESTRATOR_AGENT, OrchestratorSettings,
-    PlanOutput, ProjectId, RuleOutput, Session, SessionId, Stage, schema_for,
+    PlanOutput, ProjectId, RuleOutput, Session, SessionId, schema_for,
 };
 use board_store::{CallRow, Tx};
 use serde_json::{Map, Value, json};
@@ -293,8 +293,7 @@ impl Context<'_> {
                         detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
                     }
                     let detail = truncate(detail.trim(), TEXT);
-                    let mut card =
-                        tx.new_card(&row.project, Stage::Build, &item.title, &detail, self.now)?;
+                    let mut card = tx.new_card(&row.project, &item.title, &detail, self.now)?;
                     tx.log(
                         self.now,
                         "card.created",

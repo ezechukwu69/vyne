@@ -39,10 +39,7 @@ fn rig(acp: Arc<VyneAcp>) -> (Arc<Engine>, Orchestrator<impl board_orchestrator:
 
 fn card(engine: &Engine, title: &str) -> i64 {
     let made = engine
-        .call(
-            "board.add_card",
-            json!({ "project": "/p", "stage": "build", "title": title }),
-        )
+        .call("board.add_card", json!({ "project": "/p", "title": title }))
         .unwrap();
     made["card"]["id"].as_i64().unwrap()
 }

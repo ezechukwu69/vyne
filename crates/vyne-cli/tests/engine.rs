@@ -208,7 +208,7 @@ fn an_agent_through_vyne_mcp_claims_a_card_with_no_window_and_the_tray_counts_it
     let made = engine
         .call(
             "board.add_card",
-            json!({"project": project, "stage": "build", "title": "Write it",
+            json!({"project": project, "title": "Write it",
                    "assignee": "fake-agent"}),
         )
         .unwrap();

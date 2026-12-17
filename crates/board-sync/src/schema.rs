@@ -219,10 +219,10 @@ mod tests {
             ),
             ("a rule", rule_schema(), rule(), None),
             (
-                "a rule of an unknown stage",
+                "a rule that names a stage, which a rule no longer has",
                 rule_schema(),
-                json!({"name": "n", "stage": "ship", "allow": [{"agent": "a"}], "evidence": "e"}),
-                Some("$.stage: not one of"),
+                json!({"name": "n", "stage": "build", "allow": [{"agent": "a"}], "evidence": "e"}),
+                Some("unexpected field stage"),
             ),
             (
                 "a rule that allows nobody",

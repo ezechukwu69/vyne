@@ -66,10 +66,7 @@ impl Rig {
     }
 
     fn card(&self) -> i64 {
-        let made = self.ok(
-            "board.add_card",
-            json!({ "project": "/p", "stage": "build", "title": "t" }),
-        );
+        let made = self.ok("board.add_card", json!({ "project": "/p", "title": "t" }));
         made["card"]["id"].as_i64().unwrap()
     }
 
@@ -233,7 +230,6 @@ fn a_plan_waits_for_approval_and_approving_makes_build_cards() {
     assert_eq!(cards.len(), 2);
     let first = rig.detail(cards[0].as_i64().unwrap());
     assert_eq!(first["card"]["title"], "Test it");
-    assert_eq!(first["card"]["stage"], "build");
     assert_eq!(first["card"]["status"], "queued");
     let second = rig.detail(cards[1].as_i64().unwrap());
     let detail = second["card"]["detail"].as_str().unwrap();

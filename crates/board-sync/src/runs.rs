@@ -631,10 +631,7 @@ mod tests {
     /// A node with a running run whose directory holds `exit`, or nothing.
     fn node_with_run(engine: &Engine, name: &str, exit: Option<i32>) -> (CardId, i64) {
         let made = engine
-            .call(
-                "board.add_card",
-                json!({"project": "/p", "stage": "build", "title": name}),
-            )
+            .call("board.add_card", json!({"project": "/p", "title": name}))
             .unwrap();
         let node = CardId(made["card"]["id"].as_i64().unwrap());
         let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));

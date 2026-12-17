@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use board_core::node::{self, Actor, GoalStatus, NodeAction, NodeKind, NodeStatus, Shown};
-use board_core::{AttachmentKind, Card, CardId, ProjectId, Stage};
+use board_core::{AttachmentKind, Card, CardId, ProjectId};
 use board_store::{NewMessage, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -221,7 +221,7 @@ impl Context<'_> {
                         stranger.0
                     )));
                 }
-                let mut card = tx.new_card(&project, Stage::Build, &title, &detail, self.now)?;
+                let mut card = tx.new_card(&project, &title, &detail, self.now)?;
                 card.deliverable = Some(goal.clone());
                 card.kind = kind;
                 tx.save_card(&card)?;

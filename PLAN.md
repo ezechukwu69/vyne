@@ -3660,9 +3660,19 @@ tests pass), on `Stage`, and on bringing remote work back into a goal's branch.*
 board goes back on by default, `Stage` goes, remote nodes get worktrees and are fetched, and
 there is no conversation panel (one-line messages and the agent's own terminal stay).
 
-- [ ] Remove `Stage` (L): every goal gets a master; the routing rules' stage match and the old
+- [x] Remove `Stage` (L): every goal gets a master; the routing rules' stage match and the old
       Build-to-Test flow go, with a migration for stored data (the owner is asked before any
-      data is dropped)
+      data is dropped) *Done 2026-12-17: `Stage`, `Card.stage`, `restage`/`Action::Restage`,
+      the rules' `stage` matcher (stored rules that carry it still load), `follow_up` and the
+      Build-to-Test follow-up cards, and the `cards.stage` column are gone. Migration 15 drops
+      the column and rebuilds `cards_by_project`, and drops every card of no goal, as the
+      owner chose: its events stay in the log, knowledge and import candidates keep their rows
+      without the link, and its steps, questions, needs, assignments, attachments and runs go.
+      Tried on a copy of the owner's store: version 11 to 15, its 4 cards gone, its 3,835
+      events kept. A goal with no master shows as `waiting` in the goals list, and `R` there
+      (or in the goal) starts its first master. Left: `board.add_card` with no deliverable and
+      the old orchestrator's `board.approve_plan` still make cards of no goal; no screen or
+      agent tool reaches them. Outcome stats now group by node kind*
 - [x] Remote nodes like local ones (M): a worktree and branch per node on the remote machine,
       fetched here, so a remote node is accepted and merged as a local one is *Done 2026-12-17:
       the goal's branch is pushed to the project's copy there (`board_git::push_goal`), the

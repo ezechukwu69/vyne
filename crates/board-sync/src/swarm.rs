@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use board_core::node::{self, Actor, NodeAction, NodeKind, NodeStatus};
-use board_core::{Card, CardId, ProjectId, SessionId, Stage};
+use board_core::{Card, CardId, ProjectId, SessionId};
 use board_host::Client;
 use board_store::{NewMessage, RunRow, Tx};
 use serde::Deserialize;
@@ -633,13 +633,7 @@ impl Context<'_> {
         let mut made: Vec<Card> = Vec::new();
         for item in &add {
             let detail = crate::master::with_files(&item.detail, &item.files);
-            let mut card = tx.new_card(
-                &master.project,
-                Stage::Build,
-                &item.title,
-                &detail,
-                self.now,
-            )?;
+            let mut card = tx.new_card(&master.project, &item.title, &detail, self.now)?;
             card.deliverable = Some(master.goal.clone());
             card.kind = match item.kind.as_deref() {
                 None | Some("work") => NodeKind::Work,
