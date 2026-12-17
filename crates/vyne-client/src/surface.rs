@@ -680,13 +680,12 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
     }
 }
 
+/// A line of a wrapped row of buttons: each with its width, and the line's width.
+type ButtonLine<'a> = (Vec<(&'a Node, u32)>, u32);
+
 /// A row of nothing but buttons that is wider than its room, broken into lines of as many as
 /// fit: each line's buttons and its width. None for any other row, and for one that fits.
-fn button_lines<'a>(
-    node: &'a Node,
-    across: u32,
-    measure: Measure,
-) -> Option<Vec<(Vec<(&'a Node, u32)>, u32)>> {
+fn button_lines(node: &Node, across: u32, measure: Measure) -> Option<Vec<ButtonLine<'_>>> {
     let buttons: Vec<&Node> = stacked_nodes(node).collect();
     let plain = |child: &&Node| {
         matches!(child.kind.as_str(), "button" | "link" | "toggle" | "choice")
@@ -697,7 +696,7 @@ fn button_lines<'a>(
         return None;
     }
     let gap = number(node, "gap", 0);
-    let mut lines: Vec<(Vec<(&Node, u32)>, u32)> = vec![(Vec::new(), 0)];
+    let mut lines: Vec<ButtonLine> = vec![(Vec::new(), 0)];
     for child in buttons {
         let w = natural(child, across, true, measure).0;
         let line = lines.last_mut()?;
