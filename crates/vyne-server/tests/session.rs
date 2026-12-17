@@ -30,13 +30,14 @@ fn client(server: &Server) -> TestClient {
     TestClient::declaring(server, Attach::New, capabilities).unwrap()
 }
 
+/// A window's buffer, cursor line and column, and whether it has the focus; and the
+/// divides of its splits.
+type Shown = (String, u64, u64, bool);
+type Seen = (Vec<Shown>, Vec<String>);
+
 /// Each window's buffer, cursor and whether it has the focus, and how the splits divide.
-fn layout(client: &TestClient) -> (Vec<(String, u64, u64, bool)>, Vec<String>) {
-    fn walk(
-        element: &Element,
-        windows: &mut Vec<(String, u64, u64, bool)>,
-        divides: &mut Vec<String>,
-    ) {
+fn layout(client: &TestClient) -> Seen {
+    fn walk(element: &Element, windows: &mut Vec<Shown>, divides: &mut Vec<String>) {
         match element {
             Element::Window(w) => {
                 windows.push((w.name.clone(), w.cursor.line, w.cursor.column, w.focused));
@@ -76,7 +77,7 @@ fn quit(a: &mut TestClient, server: Server) {
 }
 
 /// A first run that leaves two windows and a second workspace, and what it looked like.
-fn first_run(file: &Path, one: &str, two: &str) -> (Vec<(String, u64, u64, bool)>, Vec<String>) {
+fn first_run(file: &Path, one: &str, two: &str) -> Seen {
     let server = start(file, "ask");
     let mut a = client(&server);
     a.show(one);

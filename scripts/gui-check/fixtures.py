@@ -628,6 +628,29 @@ def nofile(base):
     return fx
 
 
+def session_kept(base):
+    """No file to open, and a session the last run left: two workspaces, the first with two windows side by side."""
+    fx = nofile(base)
+    d = Path(fx["cwd"]).resolve()  # the paths Vyne opens are the real ones, not /tmp's link
+    window = lambda n: {"window": n}
+    pane = lambda name, line, column, tabs: {"file": str(d / name), "line": line, "column": column, "top": 0,
+                                           "tabs": [str(d / t) for t in tabs]}
+    kept = {"version": 1, "workspaces": [
+        {"name": "vyne", "directory": str(d), "current": True,
+         "files": [str(d / "src" / "main.rs"), str(d / "src" / "lib.rs")],
+         "windows": {"layout": {"split": {"right": True, "share": 50, "spawned": 50, "fine": [5000, 5000],
+                                          "first": window(0), "second": window(1)}},
+                     "panes": [pane("src/main.rs", 6, 4, ["src/main.rs"]), pane("src/lib.rs", 9, 8, ["src/lib.rs"])],
+                     "focused": 0}},
+        {"name": "notes", "directory": None, "current": False, "files": [str(d / "PLAN.md")],
+         "windows": {"layout": window(0), "panes": [pane("PLAN.md", 2, 0, ["PLAN.md"])], "focused": 0}}]}
+    out = base / "state" / "workspaces"
+    out.mkdir(parents=True, exist_ok=True)
+    out.chmod(0o700)  # Vyne believes a file only if nobody but the user could have written it
+    (out / "workspaces.json").write_text(json.dumps(kept))
+    return fx
+
+
 def themed(base):
     """The project with a built-in theme that is not Vyne's own, one for each appearance."""
     fx = project(base)
@@ -663,7 +686,7 @@ def names(base):
 
 
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
-            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
+            "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "session-kept": session_kept, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
