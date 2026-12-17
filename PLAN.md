@@ -3670,7 +3670,7 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [ ] Settings commands (S): the master agent and who accepts nodes
 - [ ] Notifications on Linux (S)
 - [ ] `vyne board` with no window open opens one window, never two (S)
-- [ ] Peek follows the size of the window it is shown in, not a fixed 120×40 (S)
+- [x] Peek follows the size of the window it is shown in, not a fixed 120×40 (S) — _2026-12-17: the peek's screen and the agent's terminal follow the window of the screen that asks (`board.goal_view`, `board.agents`, `board.run_tail` take optional `cols`/`rows`); 120×40 only when none is given._
 - [ ] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like

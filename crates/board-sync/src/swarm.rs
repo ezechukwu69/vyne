@@ -1150,7 +1150,7 @@ impl Engine {
                     lines,
                 })?;
                 let run = found["run"].as_i64().unwrap_or_default();
-                let mut said = self.run_tail(run, lines.unwrap_or(40).clamp(1, 400))?;
+                let mut said = self.run_tail(run, lines.unwrap_or(40).clamp(1, 400), None)?;
                 said["node"] = json!(node.0);
                 Ok(said)
             }

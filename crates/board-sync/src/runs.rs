@@ -447,7 +447,12 @@ impl Engine {
 
     /// The last lines a run's agent printed, from its host, or from its log once the host is
     /// gone.
-    pub(crate) fn run_tail(&self, id: i64, lines: usize) -> Result<Value> {
+    pub(crate) fn run_tail(
+        &self,
+        id: i64,
+        lines: usize,
+        size: Option<(u16, u16)>,
+    ) -> Result<Value> {
         let run = self
             .lock()
             .read()
@@ -457,7 +462,7 @@ impl Engine {
         // A live run's screen as it shows, where the engine's host keeps one (Peek, M55);
         // else what it printed, escapes and all.
         if run.state.is_live()
-            && let Some(text) = self.peek.as_ref().and_then(|peek| peek(dir, lines))
+            && let Some(text) = self.peek.as_ref().and_then(|peek| peek(dir, lines, size))
         {
             return Ok(json!({ "run": id, "text": text, "screen": true }));
         }
@@ -731,7 +736,10 @@ mod tests {
         engine.vyne = Some(PathBuf::from("/usr/bin/false"));
         let p = json!(here.to_string_lossy());
         let call = |tool: &str, args: Value| engine.call(tool, args).unwrap();
-        call("board.set_setting", json!({"key": "agent_host", "value": "ssh:devbox"}));
+        call(
+            "board.set_setting",
+            json!({"key": "agent_host", "value": "ssh:devbox"}),
+        );
         call(
             "board.set_setting",
             json!({"key": "agent_program:claude-code", "value": "/usr/bin/false"}),

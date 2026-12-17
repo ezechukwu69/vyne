@@ -65,6 +65,13 @@
     (with-handler (lambda (failure) (list "error" (to-string failure)))
                   (list "ok" (%board-call tool args)))))
 
+;; Args with the size of the window the answer is shown in, for the peeks of its agents.
+(define (%board-sized cx args)
+  (define window (current-window cx))
+  (define cols (window-width cx window))
+  (define rows (window-height cx window))
+  (if (and cols rows) (hash-insert (hash-insert args "cols" cols) "rows" rows) args))
+
 (define (%board-ask! cx surface tool args then)
   (if surface
       (ui-task! cx surface tool then (%board-work tool args))
@@ -514,7 +521,7 @@
   (define of (hash-try-get %board-goal-of buffer))
   (when of
     (ui-task! cx buffer "board.goal_view" "%board-goal-read"
-              (let ([work (%board-work "board.goal_view" (hash "project" (car of) "goal" (cadr of)))])
+              (let ([work (%board-work "board.goal_view" (%board-sized cx (hash "project" (car of) "goal" (cadr of))))])
                 (lambda () (cons buffer (work)))))))
 
 (%board-command "%board-goal-read" "board"
@@ -960,7 +967,7 @@
      (lambda (buffer project goal view focus)
        (define run (and view focus (%board-run-of view focus)))
        (if run
-           (%board-ask! cx #f "board.run_tail" (hash "run" (%n run "id") "lines" 40) "%board-peek-read")
+           (%board-ask! cx #f "board.run_tail" (%board-sized cx (hash "run" (%n run "id") "lines" 40)) "%board-peek-read")
            (message! cx "No worker runs on the node in focus"))))))
 
 (%board-command "%board-peek-read" "board" "Show a run's screen as the task read it." "M-x b o a r d - p e e k - r e a d RET"
@@ -1089,7 +1096,7 @@
   (hash 'summary "reading…" 'count 0 'peek (list "SPC shows the screen of the agent at the cursor") 'peek-title "none"))
 
 (define (%board-agents-refresh! cx)
-  (%board-ask! cx %board-agents-buffer "board.agents" (hash) "%board-agents-read"))
+  (%board-ask! cx %board-agents-buffer "board.agents" (%board-sized cx (hash)) "%board-agents-read"))
 
 ;; Each row: (key kind hash), kind "run" or "orphan".
 (define (%board-agent-key row) (car row))

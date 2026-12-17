@@ -382,7 +382,13 @@ pub enum Command {
     Runs {},
     /// The last lines a run's agent printed.
     #[serde(rename = "board.run_tail")]
-    RunTail { run: i64, lines: Option<usize> },
+    RunTail {
+        run: i64,
+        lines: Option<usize>,
+        /// The size of the window the peek is shown in; 120 by 40 when not said.
+        cols: Option<u16>,
+        rows: Option<u16>,
+    },
     /// The orchestrator's tools (M42): only a session of the `orchestrator` agent may call
     /// them, and the arguments are the orchestrator's output, checked against a schema.
     #[serde(rename = "submit_plan")]
@@ -569,7 +575,7 @@ pub struct Engine {
 
 /// What reads the last `lines` rows of the screen of the run in a directory, as text: the
 /// server that hosts the engine keeps a headless emulator for each (Peek, M55).
-pub type Peek = Arc<dyn Fn(&Path, usize) -> Option<String> + Send + Sync>;
+pub type Peek = Arc<dyn Fn(&Path, usize, Option<(u16, u16)>) -> Option<String> + Send + Sync>;
 
 impl Engine {
     /// A project's root, where Vyne knows it.
@@ -707,7 +713,14 @@ impl Engine {
             }
             Command::Tick {} => return self.tick(),
             Command::Runs {} => return self.list_runs(),
-            Command::RunTail { run, lines } => return self.run_tail(*run, lines.unwrap_or(40)),
+            Command::RunTail {
+                run,
+                lines,
+                cols,
+                rows,
+            } => {
+                return self.run_tail(*run, lines.unwrap_or(40), cols.zip(*rows));
+            }
             _ => {}
         }
         let now = (self.clock)();
