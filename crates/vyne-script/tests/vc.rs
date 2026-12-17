@@ -6000,13 +6000,20 @@ fn nothing_is_pushed_while_the_hooks_of_a_repository_elsewhere_cannot_be_listed(
 
 #[test]
 fn u_in_a_diff_reverts_the_hunk_at_the_cursor_in_the_file_and_undo_brings_it_back() {
-    let r = repository("vc-diff-hunk-revert", &[("f.txt", &twenty(&[], "\n", true))]);
+    let r = repository(
+        "vc-diff-hunk-revert",
+        &[("f.txt", &twenty(&[], "\n", true))],
+    );
     let edited = twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true);
     std::fs::write(r.0.join("f.txt"), &edited).unwrap();
     // The file is open with what it holds.
     let mut s = Server::new();
     s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
-    visit(&mut s, &format!("{}/f.txt", r.0.display()), &String::from_utf8(edited.clone()).unwrap());
+    visit(
+        &mut s,
+        &format!("{}/f.txt", r.0.display()),
+        &String::from_utf8(edited.clone()).unwrap(),
+    );
     s.settle();
     s.run("C-x g");
     s.run("d u");
@@ -6034,13 +6041,20 @@ fn u_asks_first_and_no_leaves_the_file_alone() {
     shown(&mut s, "*vc-diff: unstaged*");
     s.run("n u RET");
     assert!(s.heard().contains(&"Nothing reverted".to_owned()));
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), twenty(&[(2, "TWO")], "\n", true));
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        twenty(&[(2, "TWO")], "\n", true)
+    );
 }
 
 #[test]
 fn k_capital_keeps_only_the_hunk_at_the_cursor_in_the_diff() {
     let r = repository("vc-diff-hunk-keep", &[("f.txt", &twenty(&[], "\n", true))]);
-    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    std::fs::write(
+        r.0.join("f.txt"),
+        twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true),
+    )
+    .unwrap();
     let mut s = server_in(&r, "f.txt");
     s.run("C-x g");
     s.run("d u");
@@ -6050,7 +6064,10 @@ fn k_capital_keeps_only_the_hunk_at_the_cursor_in_the_diff() {
     let (text, _) = diff_buffer(&s, "*vc-diff: unstaged*").unwrap();
     assert!(text.contains("EIGHTEEN") && !text.contains("TWO"), "{text}");
     // The file is as it was; g reads every hunk again.
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true));
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)
+    );
     s.run("g");
     let (text, _) = shown(&mut s, "*vc-diff: unstaged*");
     assert!(text.contains("TWO") && text.contains("EIGHTEEN"), "{text}");
@@ -6058,7 +6075,10 @@ fn k_capital_keeps_only_the_hunk_at_the_cursor_in_the_diff() {
 
 #[test]
 fn the_unintegrated_diff_shows_what_the_branch_has_that_main_lacks() {
-    let r = repository("vc-unintegrated", &[("f.txt", b"one\n"), ("g.txt", b"base\n")]);
+    let r = repository(
+        "vc-unintegrated",
+        &[("f.txt", b"one\n"), ("g.txt", b"base\n")],
+    );
     git(&r, &["switch", "-q", "-c", "feature"]);
     std::fs::write(r.0.join("f.txt"), "one\nbranch only\n").unwrap();
     git(&r, &["commit", "-q", "-am", "feature work"]);
@@ -6071,14 +6091,26 @@ fn the_unintegrated_diff_shows_what_the_branch_has_that_main_lacks() {
     s.run("C-x g");
     s.run("d i");
     let (text, _) = shown(&mut s, "*vc-diff: not in main*");
-    assert!(text.contains("branch only") && !text.contains("main only"), "{text}");
-    until(&mut s, |s| diff_buffer(s, "*vc-log: not in main*").is_some() || s.editor.buffers().any(|(_, b)| b.buffer().text().to_string().contains("feature work")));
+    assert!(
+        text.contains("branch only") && !text.contains("main only"),
+        "{text}"
+    );
+    until(&mut s, |s| {
+        diff_buffer(s, "*vc-log: not in main*").is_some()
+            || s.editor
+                .buffers()
+                .any(|(_, b)| b.buffer().text().to_string().contains("feature work"))
+    });
     // On main itself there is nothing to compare with.
     git(&r, &["switch", "-q", "main"]);
     s.run("C-x g");
     s.run("g");
     s.run("d i");
-    assert!(s.heard().iter().any(|said| said.contains("itself")), "{:?}", s.heard());
+    assert!(
+        s.heard().iter().any(|said| said.contains("itself")),
+        "{:?}",
+        s.heard()
+    );
 }
 
 #[test]
@@ -6089,12 +6121,19 @@ fn the_same_file_is_opened_in_a_sibling_worktree_at_the_same_line() {
     let other = place.0.join("other").display().to_string();
     git(&r, &["worktree", "add", "-q", &other, "-b", "other"]);
     let mut s = Server::new();
-    visit(&mut s, &format!("{}/a.txt", r.0.display()), "one\ntwo\nthree\n");
+    visit(
+        &mut s,
+        &format!("{}/a.txt", r.0.display()),
+        "one\ntwo\nthree\n",
+    );
     s.run("C-n C-n C-x p m");
     // Only the worktree is offered, not the one the file is in.
     let offered = found(&mut s);
     assert_eq!(offered.len(), 1, "{offered:?}");
-    assert!(offered[0].contains("other") && offered[0].contains("worktree, other"), "{offered:?}");
+    assert!(
+        offered[0].contains("other") && offered[0].contains("worktree, other"),
+        "{offered:?}"
+    );
     s.asked.clear();
     s.run("RET");
     let path = format!("{other}/a.txt");
@@ -6103,7 +6142,13 @@ fn the_same_file_is_opened_in_a_sibling_worktree_at_the_same_line() {
     s.settle();
     let state = s.editor.session(A).unwrap();
     let shown = s.editor.buffer(state.window().buffer).unwrap();
-    assert!(shown.path().is_some_and(|shown| shown.ends_with("other/a.txt")), "{:?}", shown.path());
+    assert!(
+        shown
+            .path()
+            .is_some_and(|shown| shown.ends_with("other/a.txt")),
+        "{:?}",
+        shown.path()
+    );
     // The line of the cursor was the third.
     assert_eq!(s.selection(), [(8, 8)]);
 }

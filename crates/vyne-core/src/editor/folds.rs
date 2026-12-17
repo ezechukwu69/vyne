@@ -9,12 +9,12 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{Editor, OpenBuffer, SessionId, Window};
-use crate::{BufferId, Setting};
-use crate::local::FOLD_MARKERS_SETTING;
-use crate::syntax::{fold_lines, indent_folds};
 use crate::buffer::ViewId;
+use crate::local::FOLD_MARKERS_SETTING;
 use crate::selection::{Selection, SelectionRange};
+use crate::syntax::{fold_lines, indent_folds};
 use crate::wrap::Hidden;
+use crate::{BufferId, Setting};
 
 impl Window {
     /// What this window folds away of the buffer it shows.
@@ -100,7 +100,10 @@ impl Editor {
             return Arc::default();
         }
         let version = open.buffer.version();
-        let mut kept = self.foldable.lock().unwrap_or_else(|gone| gone.into_inner());
+        let mut kept = self
+            .foldable
+            .lock()
+            .unwrap_or_else(|gone| gone.into_inner());
         if let Some((_, found)) = kept.get(&buffer).filter(|(was, _)| *was == version) {
             return Arc::clone(found);
         }

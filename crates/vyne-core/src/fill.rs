@@ -346,14 +346,39 @@ mod tests {
     #[test]
     fn sentences_get_a_line_each_and_a_paragraph_can_be_joined() {
         for (layout, comment, text, expected) in [
-            (FillLayout::Sentences, "", "One two. Three
-four! Five?", "One two.
+            (
+                FillLayout::Sentences,
+                "",
+                "One two. Three
+four! Five?",
+                "One two.
 Three four!
-Five?"),
-            (FillLayout::Sentences, "", "See e.g. this. Dr. Who said \"no.\" Then v1.2 ok.", "See e.g. this.\nDr. Who said \"no.\"\nThen v1.2 ok."),
-            (FillLayout::Sentences, "//", "// A bc. C d\n// e.", "// A bc.\n// C d e."),
-            (FillLayout::Sentences, "", "- One. Two\n  three.", "- One.\n  Two three."),
-            (FillLayout::Joined, "", "one\ntwo\n\nthree\nfour five six seven", "one two\n\nthree four five six seven"),
+Five?",
+            ),
+            (
+                FillLayout::Sentences,
+                "",
+                "See e.g. this. Dr. Who said \"no.\" Then v1.2 ok.",
+                "See e.g. this.\nDr. Who said \"no.\"\nThen v1.2 ok.",
+            ),
+            (
+                FillLayout::Sentences,
+                "//",
+                "// A bc. C d\n// e.",
+                "// A bc.\n// C d e.",
+            ),
+            (
+                FillLayout::Sentences,
+                "",
+                "- One. Two\n  three.",
+                "- One.\n  Two three.",
+            ),
+            (
+                FillLayout::Joined,
+                "",
+                "one\ntwo\n\nthree\nfour five six seven",
+                "one two\n\nthree four five six seven",
+            ),
             (FillLayout::Joined, "//", "// one\n// two", "// one two"),
         ] {
             assert_eq!(laid(layout, comment, text), expected, "{text:?}");

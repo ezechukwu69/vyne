@@ -204,7 +204,9 @@ impl KeyLog {
         self.lossage.push_back((keys.join(" "), command.to_owned()));
         self.noted += 1;
         let count = |kept: &VecDeque<(String, String)>| {
-            kept.iter().map(|(keys, _)| keys.split(' ').count()).sum::<usize>()
+            kept.iter()
+                .map(|(keys, _)| keys.split(' ').count())
+                .sum::<usize>()
         };
         while self.lossage.len() > 1 && count(&self.lossage) > LOSSAGE {
             self.lossage.pop_front();

@@ -279,7 +279,10 @@ impl Screen {
     #[must_use]
     pub fn prompt_rows(&self) -> Vec<usize> {
         let first = self.scrolled - self.scrollback.len();
-        self.prompts.iter().filter_map(|at| at.checked_sub(first)).collect()
+        self.prompts
+            .iter()
+            .filter_map(|at| at.checked_sub(first))
+            .collect()
     }
 
     /// The target of the OSC 8 link a cell names.
@@ -1238,7 +1241,10 @@ mod tests {
     fn an_osc_133_a_marks_the_row_a_prompt_began_on_and_the_marks_follow_the_scrollback() {
         let mut emulator = Basic::new(10, 3);
         let mut reply = Vec::new();
-        emulator.feed(b"\x1b]133;A\x07$ a\r\nout\r\n\x1b]133;A;k=i\x1b\\$ b\r\nx\r\ny", &mut reply);
+        emulator.feed(
+            b"\x1b]133;A\x07$ a\r\nout\r\n\x1b]133;A;k=i\x1b\\$ b\r\nx\r\ny",
+            &mut reply,
+        );
         // Two rows have gone into the scrollback; the prompts were on rows 0 and 2.
         assert_eq!(emulator.screen().prompt_rows(), [0, 2]);
         // A mark in the alternate screen is not a prompt.

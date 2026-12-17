@@ -16,12 +16,12 @@ use vyne_core::markdown::{self, Rendered};
 use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    FillLayout, Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace,
-    Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome,
-    Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId,
-    WordMotion, WorkspaceAction, as_stored, breaks_indented, prefix, enclosing_pair, enclosing_tag, find_in,
-    fold_lines, indent_folds, joined_pieces, line_found, matching_lines, occurrences, reindented, text_around,
-    word_around, word_motion,
+    FillLayout, Filling, Join, Key, Keymap, Leave, MatchStyle, Matching, Menu, MenuEntry, Offered,
+    PopupPlace, Previous, Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall,
+    ScriptOutcome, Selection, SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES,
+    WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored, breaks_indented,
+    enclosing_pair, enclosing_tag, find_in, fold_lines, indent_folds, joined_pieces, line_found,
+    matching_lines, occurrences, prefix, reindented, text_around, word_around, word_motion,
 };
 use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
@@ -734,7 +734,10 @@ impl Context {
     pub(crate) fn indent_folds(self) -> Result<Vec<Vec<usize>>, String> {
         self.with(|run| {
             let folds = indent_folds(&run.call.snapshot.text);
-            Ok(folds.into_iter().map(|(under, last)| vec![under, last]).collect())
+            Ok(folds
+                .into_iter()
+                .map(|(under, last)| vec![under, last])
+                .collect())
         })
     }
 
@@ -1104,9 +1107,11 @@ impl Context {
                 let held = text.slice(range.clone()).unwrap_or_default();
                 let spans = run.call.spans.get(&line).map_or(&[][..], Vec::as_slice);
                 let tab = tab.clamp(1, 16);
-                let lead = run.call.keep.as_deref().map_or(0, |comment| {
-                    prefix(&held, tab, comment, columns)
-                });
+                let lead = run
+                    .call
+                    .keep
+                    .as_deref()
+                    .map_or(0, |comment| prefix(&held, tab, comment, columns));
                 let after = breaks_indented(&held, columns, tab, spans, lead);
                 rows.extend(after.into_iter().map(|byte| range.start + byte));
             }
@@ -1128,7 +1133,11 @@ impl Context {
             }
             let range = text.line_range(line);
             let held = text.slice(range.clone()).unwrap_or_default();
-            let kept = run.call.keep.as_deref().filter(|_| range.len() <= WRAPPED_BYTES);
+            let kept = run
+                .call
+                .keep
+                .as_deref()
+                .filter(|_| range.len() <= WRAPPED_BYTES);
             Ok(kept.map_or(0, |comment| {
                 prefix(&held, tab.clamp(1, 16), comment, columns)
             }))
@@ -1157,7 +1166,9 @@ impl Context {
     pub(crate) fn recent_keys(self) -> Result<String, String> {
         self.with(|run| {
             let lines = run.call.keys.lossage.iter();
-            Ok(lines.map(|line| vyne_core::KeyLog::line(line) + "\n").collect())
+            Ok(lines
+                .map(|line| vyne_core::KeyLog::line(line) + "\n")
+                .collect())
         })
     }
 

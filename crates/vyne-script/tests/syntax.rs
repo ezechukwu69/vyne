@@ -584,7 +584,11 @@ fn a_file_s_grammar_is_built_when_it_is_opened() {
 #[test]
 fn yank_reindented_fits_what_was_put_to_the_code_around_it() {
     let mut s = Server::new();
-    visit(&mut s, "/a.rs", "fn a() {\n        x();\n        y();\n}\nfn b() {\n    \n}");
+    visit(
+        &mut s,
+        "/a.rs",
+        "fn a() {\n        x();\n        y();\n}\nfn b() {\n    \n}",
+    );
     // Kill the two lines, which a yank in the other function then puts back.
     s.run("C-n C-SPC C-n C-n C-w M-> C-p C-e M-x y a n k - r e i n d e n t e d RET");
     assert_eq!(text(&s), "fn a() {\n}\nfn b() {\n    x();\n    y();\n\n}");

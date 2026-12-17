@@ -22,7 +22,7 @@ mod project_search;
 mod remote;
 mod scaled;
 mod server;
-mod testing;
 mod session;
+mod testing;
 mod windows;
 mod write_file;

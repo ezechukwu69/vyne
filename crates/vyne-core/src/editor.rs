@@ -122,8 +122,8 @@ pub use windows::{
     Divide, Edge, Layout, WHOLE, WINDOWS, WindowAction, WindowId, WindowState, percent_of,
 };
 pub use workspaces::{
-    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
-    Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown,
+    StoredWorkspace, WORKSPACES, Windows, Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
 };
 
 /// One client's connection to the editor, which may outlive any one link to it.
@@ -1617,9 +1617,11 @@ fn wrap_columns(
 /// What a window's wrapped rows keep of their line's start, if they do: the buffer's
 /// `comment-string`, which leaders of comments are known by.
 fn keeps_indent<'a>(locals: &'a Locals, style: &'a Style, open: &'a OpenBuffer) -> Option<&'a str> {
-
     let own = locals.of(open).get(WRAP_KEEPS_INDENT_SETTING).copied();
-    let on = !matches!(own.or_else(|| style.setting(WRAP_KEEPS_INDENT_SETTING)), Some(Setting::Bool(false)));
+    let on = !matches!(
+        own.or_else(|| style.setting(WRAP_KEEPS_INDENT_SETTING)),
+        Some(Setting::Bool(false))
+    );
     let own = locals.of(open).get("comment-string").copied();
     let comment = match own.or_else(|| style.setting("comment-string")) {
         Some(Setting::Text(text)) => text.split("%s").next().unwrap_or(""),
@@ -6178,7 +6180,9 @@ impl Editor {
                 }
                 let typed = key.typed().is_some() && keys.len() == 1 && typing;
                 if !state.keys.replaying && !state.prompt.as_ref().is_some_and(|p| p.is_secret()) {
-                    state.keys.note(&keys, if typed { SELF_INSERT } else { "undefined" });
+                    state
+                        .keys
+                        .note(&keys, if typed { SELF_INSERT } else { "undefined" });
                 }
                 match key.typed() {
                     Some(c) if keys.len() == 1 && typing => {

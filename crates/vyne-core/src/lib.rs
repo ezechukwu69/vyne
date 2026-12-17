@@ -81,8 +81,8 @@ pub use editor::{
 pub use editor::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 pub use editor::{COMPLETION_KEYS, Completions};
 pub use editor::{
-    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
-    Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown,
+    StoredWorkspace, WORKSPACES, Windows, Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
 };
 pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};
 pub use editor::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
@@ -153,6 +153,6 @@ pub use vim::{
 /// The syntax of a text, as [`ParseJob::run`] makes it.
 pub use vyne_syntax::Tree;
 pub use wrap::{
-    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES,
-    Widths, WRAP_KEEPS_INDENT_SETTING, breaks, breaks_indented, breaks_spanned, columns, prefix,
+    FaceFont, Hidden, Rows, Span, Spans, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_KEEPS_INDENT_SETTING,
+    WRAP_SETTING, WRAPPED_BYTES, Widths, breaks, breaks_indented, breaks_spanned, columns, prefix,
 };

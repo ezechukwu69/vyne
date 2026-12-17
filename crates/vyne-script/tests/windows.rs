@@ -403,7 +403,11 @@ fn quitting_leads_out_of_two_buffers_that_replaced_each_other() {
 
 fn focus(s: &Server) -> Option<usize> {
     let state = s.editor.session(A).unwrap();
-    state.layout().windows().iter().position(|&id| id == state.window().id)
+    state
+        .layout()
+        .windows()
+        .iter()
+        .position(|&id| id == state.window().id)
 }
 
 #[test]
@@ -420,7 +424,10 @@ fn after_c_x_o_the_o_keys_repeat_until_another_key_ends_the_map() {
     let mut s = Server::new();
     s.run("C-x 3 C-x 3 C-x o");
     assert_eq!(focus(&s), Some(1));
-    assert_eq!(s.editor.session(A).unwrap().echo(), Some("Repeat with O, o"));
+    assert_eq!(
+        s.editor.session(A).unwrap().echo(),
+        Some("Repeat with O, o")
+    );
     s.run("o");
     assert_eq!(focus(&s), Some(2));
     s.run("O O");
@@ -465,7 +472,11 @@ fn undo_repeats_with_u_and_redo_with_r() {
 }
 
 fn recent(s: &Server) -> String {
-    let id = s.editor.buffers().find(|(_, open)| open.name() == "*Recent keys*").map(|(id, _)| id);
+    let id = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*Recent keys*")
+        .map(|(id, _)| id);
     let open = s.editor.buffer(id.expect("the buffer is there")).unwrap();
     open.buffer().text().to_string()
 }
@@ -477,8 +488,14 @@ fn recent_keys_lists_keys_and_commands_and_follows_new_ones() {
     s.run("C-h l");
     s.settle();
     let shown = recent(&s);
-    assert!(shown.contains("a  ") && shown.contains("self-insert-command"), "{shown}");
-    assert!(shown.contains("C-x 3") && shown.contains("split-window-right"), "{shown}");
+    assert!(
+        shown.contains("a  ") && shown.contains("self-insert-command"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("C-x 3") && shown.contains("split-window-right"),
+        "{shown}"
+    );
     assert!(shown.trim_end().ends_with("view-recent-keys"), "{shown}");
     // It follows keys as they are pressed, in the window of the list too.
     s.run("C-n");
@@ -488,7 +505,11 @@ fn recent_keys_lists_keys_and_commands_and_follows_new_ones() {
 #[test]
 fn keys_typed_into_a_password_prompt_are_not_kept() {
     let mut s = Server::new();
-    s.command("ask-secret", "C-c q", "(prompt-secret! cx \"Password: \" \"noop\")");
+    s.command(
+        "ask-secret",
+        "C-c q",
+        "(prompt-secret! cx \"Password: \" \"noop\")",
+    );
     s.run("C-c q");
     s.run("Z Z Z");
     s.run("C-g");

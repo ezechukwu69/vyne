@@ -240,7 +240,12 @@ impl CopyMode {
             }
             Motion::NextPrompt => {
                 let after = self.prompts.iter().filter(|at| **at > row);
-                to.row = after.clone().nth(n - 1).or(after.last()).copied().unwrap_or(row);
+                to.row = after
+                    .clone()
+                    .nth(n - 1)
+                    .or(after.last())
+                    .copied()
+                    .unwrap_or(row);
             }
             Motion::HalfUp => shift = -((half * n) as isize),
             Motion::HalfDown => shift = (half * n) as isize,
@@ -535,7 +540,9 @@ mod tests {
 
     #[test]
     fn prompt_motions_go_to_the_rows_prompts_began_on() {
-        let rows: Vec<Vec<char>> = (0..20).map(|n| format!("row{n}").chars().collect()).collect();
+        let rows: Vec<Vec<char>> = (0..20)
+            .map(|n| format!("row{n}").chars().collect())
+            .collect();
         let mut m = CopyMode::new(rows, 5, Pos { row: 4, col: 0 }).with_prompts(vec![3, 9, 14]);
         m.go(Motion::PrevPrompt, 0);
         assert_eq!(at(&m).0, 14);
