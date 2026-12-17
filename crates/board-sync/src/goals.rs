@@ -1,0 +1,429 @@
+//! Goals and their graphs (M52): nodes, context, messages and node actions, through the
+//! engine's calls. A goal is a deliverable; its nodes are cards with that deliverable.
+
+use std::collections::BTreeMap;
+
+use board_core::node::{self, Actor, GoalStatus, NodeAction, NodeKind, NodeStatus, Shown};
+use board_core::{AttachmentKind, Card, CardId, ProjectId, Stage};
+use board_store::{NewMessage, Tx};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{Context, Error, Result, card_json, set_needs, text};
+
+/// The most a message, a note or a context item holds.
+const LONG: usize = 64 * 1024;
+
+/// What the user's side, or the master through it, does to goals.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "tool", content = "args")]
+pub enum GoalCommand {
+    /// A goal: its status, its nodes with their shown status, its context and messages.
+    #[serde(rename = "board.goal")]
+    Goal { project: String, goal: String },
+    #[serde(rename = "board.add_node")]
+    AddNode {
+        project: String,
+        goal: String,
+        title: String,
+        #[serde(default)]
+        detail: String,
+        kind: Option<String>,
+        #[serde(default)]
+        needs: Vec<CardId>,
+    },
+    #[serde(rename = "board.add_context")]
+    AddContext {
+        project: String,
+        goal: String,
+        kind: String,
+        title: String,
+        body: String,
+    },
+    #[serde(rename = "board.remove_context")]
+    RemoveContext { id: i64 },
+    /// Something said to an agent or by one; a run of none is the user.
+    #[serde(rename = "board.message")]
+    Message {
+        project: String,
+        goal: String,
+        from_run: Option<i64>,
+        to_run: Option<i64>,
+        body: String,
+    },
+    /// The user, or the master, acts on a node. The master gives its reason as `note`.
+    #[serde(rename = "board.node_action")]
+    NodeAction {
+        node: CardId,
+        action: String,
+        by: String,
+        note: Option<String>,
+    },
+}
+
+impl GoalCommand {
+    pub(crate) const TOOLS: [&'static str; 6] = [
+        "board.goal",
+        "board.add_node",
+        "board.add_context",
+        "board.remove_context",
+        "board.message",
+        "board.node_action",
+    ];
+}
+
+fn action_named(name: &str) -> Result<NodeAction> {
+    Ok(match name {
+        "start" => NodeAction::Start,
+        "answer" => NodeAction::Answer,
+        "pause" => NodeAction::Pause,
+        "resume" => NodeAction::Resume,
+        "accept" => NodeAction::Accept,
+        "send_back" => NodeAction::SendBack,
+        "fail" => NodeAction::Fail,
+        "retry" => NodeAction::Retry,
+        "cancel" => NodeAction::Cancel,
+        other => return Err(Error::refused(format!("there is no node action {other}"))),
+    })
+}
+
+/// The nodes of a goal.
+fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<Card>> {
+    Ok(tx
+        .read()
+        .cards(Some(project))?
+        .into_iter()
+        .filter(|card| card.deliverable.as_deref() == Some(goal))
+        .collect())
+}
+
+/// Whether every node `card` needs is done.
+pub(crate) fn ready(card: &Card, all: &[Card]) -> bool {
+    let statuses: BTreeMap<CardId, NodeStatus> =
+        all.iter().map(|other| (other.id, other.node)).collect();
+    node::waiting_on(&card.needs, &statuses).is_empty()
+}
+
+/// A goal's status: done once completed, proposed while its plan node waits for review, and
+/// otherwise as its work nodes are.
+fn goal_status(completed: bool, nodes: &[Card]) -> GoalStatus {
+    let proposed = nodes
+        .iter()
+        .any(|card| card.kind == NodeKind::Plan && card.node == NodeStatus::NeedsReview);
+    let work: Vec<NodeStatus> = nodes
+        .iter()
+        .filter(|card| card.kind != NodeKind::Plan)
+        .map(|card| card.node)
+        .collect();
+    node::goal_status(completed, proposed, &work)
+}
+
+impl Context<'_> {
+    fn goal_exists(&self, tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<()> {
+        if tx
+            .read()
+            .deliverables(project)?
+            .iter()
+            .any(|row| row.slug == goal)
+        {
+            Ok(())
+        } else {
+            Err(Error::refused(format!("there is no goal {goal}")))
+        }
+    }
+
+    fn run_of_goal(&self, tx: &Tx<'_>, run: Option<i64>, goal: &str) -> Result<()> {
+        let Some(run) = run else { return Ok(()) };
+        let row = tx
+            .read()
+            .run(run)?
+            .ok_or_else(|| Error::refused(format!("there is no run {run}")))?;
+        let card = tx.read().card(row.node)?;
+        if card.and_then(|card| card.deliverable).as_deref() != Some(goal) {
+            return Err(Error::refused(format!("run {run} is not of goal {goal}")));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn goal_command(&self, tx: &Tx<'_>, command: GoalCommand) -> Result<Value> {
+        match command {
+            GoalCommand::Goal { project, goal } => {
+                let project = self.project(&project)?;
+                self.goal_exists(tx, &project, &goal)?;
+                let all = nodes(tx, &project, &goal)?;
+                let read = tx.read();
+                let completed = read.goal_completed(&project, &goal)?;
+                let shown: Vec<Value> = all
+                    .iter()
+                    .map(|card| {
+                        let mut value = card_json(card);
+                        value["shown"] = json!(Shown::of(card.node, ready(card, &all)).as_str());
+                        value
+                    })
+                    .collect();
+                let context: Vec<Value> = read
+                    .context(&project, &goal)?
+                    .into_iter()
+                    .map(|item| {
+                        json!({"id": item.id, "kind": item.kind.as_str(), "title": item.title,
+                               "body": item.body, "at_ms": item.at_ms})
+                    })
+                    .collect();
+                let messages: Vec<Value> = read
+                    .messages(&project, &goal)?
+                    .into_iter()
+                    .map(|message| {
+                        json!({"id": message.id, "from_run": message.from_run,
+                               "to_run": message.to_run, "body": message.body,
+                               "at_ms": message.at_ms, "delivered_ms": message.delivered_ms})
+                    })
+                    .collect();
+                Ok(json!({
+                    "goal": goal,
+                    "status": goal_status(completed.is_some(), &all).as_str(),
+                    "completed_ms": completed,
+                    "nodes": shown,
+                    "context": context,
+                    "messages": messages,
+                }))
+            }
+            GoalCommand::AddNode {
+                project,
+                goal,
+                title,
+                detail,
+                kind,
+                needs,
+            } => {
+                let project = self.project(&project)?;
+                self.goal_exists(tx, &project, &goal)?;
+                text("the title", &title, 200)?;
+                let kind = match kind.as_deref() {
+                    None => NodeKind::Work,
+                    Some(name) => NodeKind::parse(name)
+                        .ok_or_else(|| Error::refused(format!("there is no node kind {name}")))?,
+                };
+                let siblings = nodes(tx, &project, &goal)?;
+                if let Some(stranger) = needs
+                    .iter()
+                    .find(|need| !siblings.iter().any(|node| node.id == **need))
+                {
+                    return Err(Error::refused(format!(
+                        "node #{} is not of goal {goal}",
+                        stranger.0
+                    )));
+                }
+                let mut card = tx.new_card(&project, Stage::Build, &title, &detail, self.now)?;
+                card.deliverable = Some(goal.clone());
+                card.kind = kind;
+                tx.save_card(&card)?;
+                set_needs(tx, &card, &needs)?;
+                let card = tx
+                    .read()
+                    .card(card.id)?
+                    .ok_or_else(|| Error::refused("the node just made is gone"))?;
+                tx.log(
+                    self.now,
+                    "node.added",
+                    None,
+                    Some(card.id),
+                    &json!({"goal": goal}),
+                )?;
+                Ok(json!({ "node": card_json(&card) }))
+            }
+            GoalCommand::AddContext {
+                project,
+                goal,
+                kind,
+                title,
+                body,
+            } => {
+                let project = self.project(&project)?;
+                self.goal_exists(tx, &project, &goal)?;
+                text("the title", &title, 200)?;
+                text("the body", &body, LONG)?;
+                let kind = AttachmentKind::parse(&kind)
+                    .ok_or_else(|| Error::refused(format!("there is no context kind {kind}")))?;
+                let id = tx.add_context(&project, &goal, kind, &title, &body, self.now)?;
+                Ok(json!({ "id": id }))
+            }
+            GoalCommand::RemoveContext { id } => {
+                if !tx.remove_context(id)? {
+                    return Err(Error::refused(format!("there is no context item {id}")));
+                }
+                Ok(json!({}))
+            }
+            GoalCommand::Message {
+                project,
+                goal,
+                from_run,
+                to_run,
+                body,
+            } => {
+                let project = self.project(&project)?;
+                self.goal_exists(tx, &project, &goal)?;
+                text("the message", &body, LONG)?;
+                self.run_of_goal(tx, from_run, &goal)?;
+                self.run_of_goal(tx, to_run, &goal)?;
+                let id = tx.add_message(&NewMessage {
+                    project: project.clone(),
+                    task: goal.clone(),
+                    from_run,
+                    to_run,
+                    body,
+                    at_ms: self.now,
+                })?;
+                tx.log(
+                    self.now,
+                    node::events::MESSAGE,
+                    None,
+                    None,
+                    &json!({"goal": goal, "message": id, "from_run": from_run, "to_run": to_run}),
+                )?;
+                Ok(json!({ "id": id }))
+            }
+            GoalCommand::NodeAction {
+                node,
+                action,
+                by,
+                note,
+            } => {
+                let action = action_named(&action)?;
+                // Holding the master is M53's: until then it is never held.
+                let (actor, kind) = match by.as_str() {
+                    "user" => (Actor::User, node::events::USER_ACTION),
+                    "master" => (Actor::Master { held: false }, node::events::DECISION),
+                    other => {
+                        return Err(Error::refused(format!(
+                            "a node is acted on by the user or the master, not {other}"
+                        )));
+                    }
+                };
+                if let Some(note) = &note {
+                    text("the note", note, LONG)?;
+                }
+                if matches!(actor, Actor::Master { .. }) && note.is_none() {
+                    return Err(Error::refused("the master gives its reason as the note"));
+                }
+                let mut card = tx
+                    .read()
+                    .card(node)?
+                    .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+                let all = match &card.deliverable {
+                    Some(goal) => nodes(tx, &card.project, goal)?,
+                    None => vec![card.clone()],
+                };
+                let from = card.node;
+                card.node_go(action, actor, ready(&card, &all), self.now)
+                    .map_err(|error| Error::refused(error.to_string()))?;
+                if action == NodeAction::SendBack {
+                    card.review = note.clone();
+                }
+                tx.save_card(&card)?;
+                tx.log(
+                    self.now,
+                    kind,
+                    None,
+                    Some(card.id),
+                    &json!({"action": format!("{action:?}"), "from": from.as_str(),
+                           "to": card.node.as_str(), "note": note}),
+                )?;
+                Ok(json!({ "node": card_json(&card) }))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use board_store::Store;
+
+    use crate::{Engine, Timing};
+
+    use super::*;
+
+    fn ok(engine: &Engine, tool: &str, args: Value) -> Value {
+        engine
+            .call(tool, args)
+            .unwrap_or_else(|why| panic!("{tool}: {why}"))
+    }
+
+    #[test]
+    fn a_goal_with_context_a_graph_and_messages_is_built_through_the_engine() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        );
+        let p = json!("/p");
+        ok(
+            &engine,
+            "board.set_deliverable",
+            json!({"project": p, "deliverable": {"title": "Auth", "slug": "auth"}}),
+        );
+        ok(
+            &engine,
+            "board.add_context",
+            json!({"project": p, "goal": "auth", "kind": "text", "title": "Note",
+                   "body": "use JWT"}),
+        );
+        let node = |title: &str, needs: Value| {
+            ok(
+                &engine,
+                "board.add_node",
+                json!({"project": p, "goal": "auth", "title": title, "needs": needs}),
+            )["node"]["id"]
+                .as_i64()
+                .unwrap()
+        };
+        let a = node("Model", json!([]));
+        let b = node("Store", json!([a]));
+        let c = node("Login", json!([b]));
+        let cycle = engine
+            .call("board.set_needs", json!({"card_id": a, "needs": [c]}))
+            .unwrap_err();
+        assert!(cycle.contains("wait for itself"), "{cycle}");
+        ok(
+            &engine,
+            "board.message",
+            json!({"project": p, "goal": "auth", "body": "Keep sessions short"}),
+        );
+
+        let goal = ok(&engine, "board.goal", json!({"project": p, "goal": "auth"}));
+        assert_eq!(goal["status"], "running", "{goal}");
+        let shown: Vec<&str> = goal["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node["shown"].as_str().unwrap())
+            .collect();
+        assert_eq!(shown, ["ready", "pending", "pending"]);
+        assert_eq!(goal["context"][0]["body"], "use JWT");
+        assert_eq!(goal["messages"][0]["body"], "Keep sessions short");
+
+        // The master may not act without a reason, and a pending node cannot start.
+        let silent = engine
+            .call(
+                "board.node_action",
+                json!({"node": a, "action": "start", "by": "master"}),
+            )
+            .unwrap_err();
+        assert!(silent.contains("reason"), "{silent}");
+        let early = engine
+            .call(
+                "board.node_action",
+                json!({"node": b, "action": "start", "by": "user"}),
+            )
+            .unwrap_err();
+        assert!(early.contains("waits on"), "{early}");
+        let started = ok(
+            &engine,
+            "board.node_action",
+            json!({"node": a, "action": "start", "by": "master", "note": "first"}),
+        );
+        assert_eq!(started["node"]["node"], "running");
+    }
+}

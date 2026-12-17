@@ -3319,9 +3319,13 @@ engine that comes back, in the window or headless, reattaches to it.
       Messages and context name the goal by project and slug, as slugs are unique per project
       only. Also added: `deliverables.completed_ms` (for `complete_goal`) and, on
       `agent_runs`, the last report, hook event and output time*
-- [ ] Edges and event kinds (S). Adding an edge that would make a cycle is refused. A goal's
+- [x] Edges and event kinds (S). Adding an edge that would make a cycle is refused. A goal's
       status comes from its master and nodes. The swarm's events are `decision`, `question`,
-      `new_work`, `overlap`, `conflict`, `message` and `user_action`
+      `new_work`, `overlap`, `conflict`, `message` and `user_action`. *Done 2026-12-17: the
+      engine's calls `board.goal`, `board.add_node`, `board.add_context`,
+      `board.remove_context`, `board.message` and `board.node_action` (by the user, or by the
+      master with its reason) in `board-sync/src/goals.rs`. A goal is *proposed* while its
+      `plan` node needs review. Holding the master comes in M53*
 - [ ] The live state of agents (M): `report_status`, Claude Code's hook events, and how long the
       output has been quiet, giving starting, working, thinking, waiting for permission, asked,
       paused, quiet and exited

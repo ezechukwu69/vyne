@@ -35,6 +35,7 @@ use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod goals;
 mod import;
 mod orchestrator;
 mod polish;
@@ -731,6 +732,19 @@ impl Engine {
     /// Runs a tool or command given as the socket gives it.
     pub fn call(&self, tool: &str, args: Value) -> std::result::Result<Value, String> {
         let args = if args.is_null() { json!({}) } else { args };
+        if goals::GoalCommand::TOOLS.contains(&tool) {
+            let command: goals::GoalCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            let context = self.context();
+            return self
+                .lock()
+                .transaction(|tx| {
+                    context.expire_leases(tx)?;
+                    context.goal_command(tx, command)
+                })
+                .map_err(|error| error.to_string());
+        }
         let command: Command = serde_json::from_value(json!({ "tool": tool, "args": args }))
             .map_err(|error| bad_call(tool, &error))?;
         self.run(command).map_err(|error| error.to_string())
@@ -925,22 +939,18 @@ pub(crate) fn set_needs(tx: &Tx<'_>, card: &Card, needs: &[CardId]) -> Result<()
             )));
         }
     }
-    // Walks what the needed cards need, in turn: reaching `card` would be a cycle.
-    let mut seen: Vec<CardId> = Vec::new();
-    let mut next: Vec<CardId> = needs.to_vec();
-    while let Some(id) = next.pop() {
-        if id == card.id {
-            return Err(Error::refused(
-                "that would make the card wait for itself, through the cards it needs",
-            ));
-        }
-        if seen.contains(&id) {
-            continue;
-        }
-        seen.push(id);
-        if let Some(other) = cards.iter().find(|other| other.id == id) {
-            next.extend(&other.needs);
-        }
+    let edges: std::collections::BTreeMap<CardId, Vec<CardId>> = cards
+        .iter()
+        .filter(|other| other.id != card.id)
+        .map(|other| (other.id, other.needs.clone()))
+        .collect();
+    if needs
+        .iter()
+        .any(|need| board_core::node::would_cycle(&edges, card.id, *need))
+    {
+        return Err(Error::refused(
+            "that would make the card wait for itself, through the cards it needs",
+        ));
     }
     Ok(tx.set_needs(card.id, needs)?)
 }
