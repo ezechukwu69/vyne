@@ -23,14 +23,14 @@
     20  }
     21
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-▸ ▣ open-link                    browser: Ask whether to open the web address under the cursor, else th C-c RET
-  ▣ open-link-clicked            browser: Ask where to open the web address a click in a read-only buffer landed
+▸ ▣ open-link                    browser: Ask whether to open the web address under the cursor, else t… C-c RET
+  ▣ open-link-clicked            browser: Ask where to open the web address a click in a read-only buffer lande…
   ▣ open-link-run                browser: Open the link open-link asked about, where it was told.
-  ▣ open-rectangle               killing: Put blanks in the columns between the mark and the cursor on  C-x r o
+  ▣ open-rectangle               killing: Put blanks in the columns between the mark and the cursor on… C-x r o
   ▣ opencl-mode                  modes: Edit this buffer as Opencl.
   ▣ openscad-mode                modes: Edit this buffer as Openscad.
-  ▣ agenda-open                  notes: Open the heading of the item the cursor is on in its file, in another wi
-  ▣ agent-session-open           agents: Open the panel of the agent session of the row the cursor is on; for an
+  ▣ agenda-open                  notes: Open the heading of the item the cursor is on in its file, in another w…
+  ▣ agent-session-open           agents: Open the panel of the agent session of the row the cursor is on; for a…
   ▣ board-open                   start: Open the Vyne Board window, the same as running vyne board.       C-c v
   ▣ bookmark-list-open           bookmarks: Go to the place of the bookmark on this line of the list.
  1/43 M-x ope

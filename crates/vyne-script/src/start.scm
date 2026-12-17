@@ -47,13 +47,14 @@
 ;; A recent project: a flat row, the project's name and where it is at the left, and at the
 ;; right a control of its own, the keys that open its board.
 (define (%start-project-row number root)
-  (define name (project-name root))
-  ;; The columns of the name, with the gap after it, and those left for the path beside the
-  ;; icon, the row's own edges and the board's control.
-  (define named (max 14 (+ 2 (string-length name))))
+  (define whole (project-name root))
+  ;; The name has a column of its own, so that the paths stand in one column; a longer one ends in …
+  (define named 20)
+  (define name (if (<= (string-length whole) (- named 2)) whole (string-append (substring whole 0 (- named 3)) "…")))
+  ;; The columns left for the path beside the icon, the row's own edges and the board's control.
   (define room (max 2 (min 34 (- %start-width named (if %board? 26 6)))))
   (apply row (cons (list 'gap 1) (cons
-       (%ui-flat name
+       (%ui-flat whole
                  (list (list "▭  " "ui-muted" "directory")
                        (list name "ui-text")
                        (list (make-string (- named (string-length name)) #\space) "ui-text")
@@ -61,7 +62,7 @@
                  (list)
                  'key (string-append "project:" root) 'on-activate "start-activate")
        (if %board?
-           (list (%ui-flat (string-append "Board of " name)
+           (list (%ui-flat (string-append "Board of " whole)
                      (append (list (list "▦  " "ui-muted" "board") (list "board " "ui-muted")) (%ui-keycaps (string-append "b " (number->string number))))
                      (list)
                      'fit #t 'key (string-append "board:" root) 'on-activate "start-activate"))

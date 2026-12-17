@@ -107,10 +107,60 @@ pub enum Paint {
     },
 }
 
+/// `text` cut to `width` characters, ending in `…` where it was cut.
+#[must_use]
+pub fn cut(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(width.saturating_sub(1)).collect();
+    if width > 0 {
+        out.push('…');
+    }
+    out
+}
+
+/// `text` broken into lines of at most `room` columns, at the spaces between words; a word
+/// longer than a line is broken where the line ends.
+#[must_use]
+pub fn wrapped(text: &str, room: usize, measure: Measure) -> Vec<String> {
+    let room = room.max(1);
+    let (mut lines, mut line) = (Vec::new(), String::new());
+    for word in text.split_inclusive(' ') {
+        let bare = word.trim_end_matches(' ');
+        if !line.is_empty() && measure(&line) + measure(bare) > room {
+            lines.push(line.trim_end().to_owned());
+            line.clear();
+        }
+        for c in word.chars() {
+            let mut one = [0; 4];
+            let one = c.encode_utf8(&mut one);
+            if measure(&line) + measure(one) > room {
+                if one == " " {
+                    continue;
+                }
+                lines.push(line.trim_end().to_owned());
+                line.clear();
+            }
+            line.push_str(one);
+        }
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line.trim_end().to_owned());
+    }
+    lines
+}
+
 /// The widths of a table's columns in a box `width` wide: each as wide as its name and
-/// the cells of the rows there, shrunk from the last until all fit, a gap of two between.
+/// the cells of the rows there, the widest shrunk, but none below its name, until all fit,
+/// a gap of two between. When even the names do not fit, the columns at the right are left out,
+/// so there may be fewer widths than columns.
 #[must_use]
 pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize> {
+    let names: Vec<usize> = columns
+        .iter()
+        .map(|name| name.chars().count().max(1))
+        .collect();
     let mut widths: Vec<usize> = columns
         .iter()
         .enumerate()
@@ -128,12 +178,27 @@ pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize>
             widest.max(name.chars().count() + 2).max(1)
         })
         .collect();
+    let needs = |keep: usize| names[..keep].iter().sum::<usize>() + 2 * keep.saturating_sub(1);
+    let mut keep = widths.len();
+    while keep > 1 && needs(keep) > width {
+        keep -= 1;
+    }
+    widths.truncate(keep);
     let gaps = 2 * widths.len().saturating_sub(1);
     let mut over = (widths.iter().sum::<usize>() + gaps).saturating_sub(width);
-    for one in widths.iter_mut().rev() {
-        let cut = over.min(one.saturating_sub(1));
-        *one -= cut;
-        over -= cut;
+    // The widest give way first, the last of equals before the others, so that the long texts share
+    // the loss and a short column is kept whole.
+    while over > 0 {
+        let wide = (0..widths.len())
+            .filter(|&n| widths[n] > names[n])
+            .max_by_key(|&n| (widths[n], n));
+        let Some(at) = wide else { break };
+        widths[at] -= 1;
+        over -= 1;
+    }
+    // A lone column that is wider than the box is cut to it.
+    if let [only] = widths.as_mut_slice() {
+        *only = (*only).min(width.max(1));
     }
     widths
 }
@@ -162,13 +227,7 @@ pub fn line(cells: &[&str], widths: &[usize]) -> String {
         .iter()
         .enumerate()
         .map(|(n, &width)| {
-            let text: String = cells
-                .get(n)
-                .copied()
-                .unwrap_or("")
-                .chars()
-                .take(width)
-                .collect();
+            let text = cut(cells.get(n).copied().unwrap_or(""), width);
             format!("{text:<width$}")
         })
         .collect();
@@ -212,7 +271,8 @@ pub fn runs<'a>(cells: &'a [vyne_protocol::Cell], widths: &[usize]) -> Vec<(Stri
             let mut left = width;
             let mut pieces: Vec<(String, &str)> = Vec::new();
             for (text, face) in spans {
-                let text: String = text.chars().take(left).collect();
+                // The span that does not fit ends in the ellipsis, and nothing follows it.
+                let text = cut(text, left);
                 left -= text.chars().count();
                 pieces.push((text, if face.is_empty() { row } else { face }));
             }
@@ -276,13 +336,18 @@ fn control_text(node: &Node) -> String {
         "field" => {
             let room = number(node, "width", 20).max(1) as usize;
             let value = text_of(node, "value").unwrap_or_default();
-            // The end is what is being typed.
-            let skip = value.chars().count().saturating_sub(room);
-            let shown: String = value.chars().skip(skip).collect();
+            // The end is what is being typed, so a longer value shows its end after an ellipsis.
+            let size = value.chars().count();
+            let shown: String = if size > room {
+                let tail: String = value.chars().skip(size - room.saturating_sub(1)).collect();
+                format!("…{tail}")
+            } else {
+                value.to_owned()
+            };
             match text_of(node, "placeholder") {
                 Some(hint) if !hint.is_empty() => {
                     let shown = if shown.is_empty() {
-                        hint.chars().take(room).collect()
+                        cut(hint, room)
                     } else {
                         shown
                     };
@@ -511,7 +576,9 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             let width = u32::try_from(width).unwrap_or(u32::MAX);
             if wraps(node) {
                 let room = across.max(1);
-                (width.min(room), width.div_ceil(room).max(1))
+                let all: String = spans(node).iter().map(|span| span.text.as_str()).collect();
+                let rows = wrapped(&all, room as usize, measure).len();
+                (width.min(room), u32::try_from(rows).unwrap_or(u32::MAX))
             } else {
                 // A line of a larger face is told its rows.
                 let rows = number(node, "rows", 1).max(1);
@@ -588,7 +655,13 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             }
         }
         "column" => stacked(node, across, false, measure),
-        "row" => stacked(node, across, true, measure),
+        "row" => match button_lines(node, across, measure) {
+            Some(lines) => (
+                lines.iter().map(|line| line.1).max().unwrap_or(0),
+                u32::try_from(lines.len()).unwrap_or(1),
+            ),
+            None => stacked(node, across, true, measure),
+        },
         "box" => {
             let edge = edge(node);
             let told = number(node, "width", 0);
@@ -605,6 +678,38 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         // A kind this does not know is drawn as its name in brackets.
         other => (measure(other) as u32 + 2, 1),
     }
+}
+
+/// A row of nothing but buttons that is wider than its room, broken into lines of as many as
+/// fit: each line's buttons and its width. None for any other row, and for one that fits.
+fn button_lines<'a>(
+    node: &'a Node,
+    across: u32,
+    measure: Measure,
+) -> Option<Vec<(Vec<(&'a Node, u32)>, u32)>> {
+    let buttons: Vec<&Node> = stacked_nodes(node).collect();
+    let plain = |child: &&Node| {
+        matches!(child.kind.as_str(), "button" | "link" | "toggle" | "choice")
+            && !stretching_flat(child)
+            && !grows(child)
+    };
+    if buttons.len() < 2 || !buttons.iter().all(plain) {
+        return None;
+    }
+    let gap = number(node, "gap", 0);
+    let mut lines: Vec<(Vec<(&Node, u32)>, u32)> = vec![(Vec::new(), 0)];
+    for child in buttons {
+        let w = natural(child, across, true, measure).0;
+        let line = lines.last_mut()?;
+        let more = if line.0.is_empty() { w } else { gap + w };
+        if !line.0.is_empty() && line.1 + more > across {
+            lines.push((vec![(child, w)], w));
+        } else {
+            line.0.push((child, w));
+            line.1 += more;
+        }
+    }
+    (lines.len() > 1).then_some(lines)
 }
 
 fn stacked(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u32) {
@@ -814,6 +919,17 @@ fn place(
                 face: "ui-progress".into(),
                 icon: None,
             }]));
+        }
+        "row" if button_lines(node, width, measure).is_some() => {
+            let gap = number(node, "gap", 0);
+            let lines = button_lines(node, width, measure).unwrap_or_default();
+            for (n, (line, _)) in lines.iter().enumerate() {
+                let mut at = x;
+                for &(child, w) in line {
+                    place(child, (at, y + n as u32, w.min(width), 1), measure, out);
+                    at += w + gap;
+                }
+            }
         }
         "row" => {
             let gap = number(node, "gap", 0);
@@ -1493,7 +1609,7 @@ mod hug_tests {
             runs(&cells, &[6]),
             [
                 ("RET".to_owned(), "vc-keycap"),
-                (" op".to_owned(), "ui-muted"),
+                (" o…".to_owned(), "ui-muted"),
                 (String::new(), ""),
             ]
         );
@@ -1535,5 +1651,57 @@ mod hug_tests {
                 (" ".to_owned(), "")
             ]
         );
+    }
+
+    #[test]
+    fn cut_text_ends_in_an_ellipsis_and_wrapping_keeps_words_whole() {
+        assert_eq!(cut("holds events", 8), "holds e…");
+        assert_eq!(cut("holds", 8), "holds");
+        assert_eq!(
+            wrapped("changes proposed on a file are dropped", 14, count),
+            ["changes", "proposed on a", "file are", "dropped"]
+        );
+        assert_eq!(wrapped("abcdefgh", 3, count), ["abc", "def", "gh"]);
+    }
+
+    #[test]
+    fn a_narrow_table_leaves_out_its_last_columns_and_never_cuts_a_name() {
+        let names: Vec<String> = ["State", "Agent", "Kind", "Project"]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let rows = [ModelRow {
+            key: String::new(),
+            depth: 0,
+            children: false,
+            open: false,
+            icon: String::new(),
+            cells: ["idle now", "fake agent", "ACP v1", "vyne"]
+                .iter()
+                .map(|text| vyne_protocol::Cell {
+                    text: (*text).into(),
+                    face: String::new(),
+                    spans: Vec::new(),
+                })
+                .collect(),
+        }];
+        assert_eq!(widths(&names, &rows, 80), [8, 10, 6, 9]);
+        // Each keeps its name's width, the widest giving way first.
+        assert_eq!(widths(&names, &rows, 30), [6, 6, 5, 7]);
+        // Where the names do not fit, the columns at the right go.
+        assert_eq!(widths(&names, &rows, 20), [6, 5, 5]);
+    }
+
+    #[test]
+    fn a_row_of_buttons_that_does_not_fit_goes_on_a_second_line() {
+        let button = |label: &str| node("button", &[("label", Value::Text(label.into()))], vec![]);
+        let row = node(
+            "row",
+            &[("gap", Value::Integer(1))],
+            vec![button("one"), button("two"), button("three")],
+        );
+        // "[ one ]" is 7 wide, "[ two ]" 7, "[ three ]" 9.
+        assert_eq!(natural(&row, 40, false, count), (25, 1));
+        assert_eq!(natural(&row, 16, false, count), (15, 2));
     }
 }

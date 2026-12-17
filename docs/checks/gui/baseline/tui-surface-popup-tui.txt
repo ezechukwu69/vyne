@@ -5,14 +5,14 @@
      2
      3  use std::collections::HashMap;
      4  use vyne_core::Editor;
-     5    ▫ editor
-     6    ▫ edits
-     7    ƒ editing
-     8
-     9
-    10
-    11      run(editor);
-    12  }
+     5  ╭──────────────────────────────────────────────────────────╮
+     6  │  ▫ editor                                                │
+     7  │▸ ▫ edits                                                 │
+     8  │  ƒ editing                                               │
+     9  │                                                          │
+    10  │                                                          │
+    11  │                                                          │
+    12  ╰──────────────────────────────────────────────────────────╯
     13
     14  fn run(editor: Editor) {
     15      let mut seen: HashMap<String, usize> = HashMap::new();

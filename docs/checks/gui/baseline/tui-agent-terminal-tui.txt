@@ -33,4 +33,4 @@
 
  ↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting
 
- Started Claude Code in *Claude Code*; it reports to the Board
+ Started Claude Code in *Claude Code*; C-] then a key leaves it; it reports to the Board

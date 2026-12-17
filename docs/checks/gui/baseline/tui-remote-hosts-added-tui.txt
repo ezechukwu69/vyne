@@ -1,36 +1,36 @@
-‹ main.rs ×       │ RO  *remote hosts* (Remote hosts)                                                       1:0
-──────────────────│
- RW  main.rs      │ Remote hosts                                                     TAB   next     RET   press
-     1  //! The vy│ Hosts
-     2            │   ● web               ssh · deploy@192.0.2.30                                    remote:web
-     3  use std::c│   +  New host
-     4  use vyne_c│
-     5            │ Host web
-     6  /// Where │ Name       [web                                     ]
-     7  fn main() │ Transport: ‹ ssh ›
-     8      let ed│ Host       [192.0.2.30                              ]
-     9      editor│ User       [deploy                                  ]
-    10      // the│ Port       [22                                      ]
-    11      run(ed│ Key file   [optional: ~/.ssh/id_ed25519; asked for i]
-    12  }         │ No password or passphrase is kept: ssh-agent or the prompt asks for them.
-    13            │
-    14  fn run(edi│ Save this host                                                                        RET
-    15      let mu│ Save it and connect, as remote:NAME does
-    16      for li│ Remove this host
-    17          *s│ Leave; what is saved stays
-    18      }     │ Saved; remote:web connects to it
-    19      printl│
-    20  }         │
-    21            │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
-                  │
+ *scratch* ×   main.rs ×     │ RO  *remote hosts* (Remote hosts)                                            1:0
+─────────────────────────────│
+ RW  main.rs (Rust, …    1:0 │ Remote hosts                                          TAB   next     RET   press
+     1  //! The vyne editor. │ Hosts
+     2                       │▸  ● web               ssh · deploy@192.0.2.30                         remote:web
+     3  use std::collections:│   +  New host
+     4  use vyne_core::Editor│
+     5                       │ Host web
+     6  /// Where it starts. │ Name       [web                                     ]
+     7  fn main() {          │ Transport: ‹ ssh ›
+     8      let editor = Edit│ Host       [192.0.2.30                              ]
+     9      editor.open("PLAN│ User       [deploy                                  ]
+    10      // the server kee│ Port       [22                                      ]
+    11      run(editor);     │ Key file   [optional: ~/.ssh/id_ed25519; asked for …]
+    12  }                    │ No password or passphrase is kept: ssh-agent or the prompt asks for them.
+    13                       │
+    14  fn run(editor: Editor│ Save this host                                                             RET
+    15      let mut seen: Has│ Save it and connect, as remote:NAME does
+    16      for line in edito│ Remove this host
+    17          *seen.entry(l│ Leave; what is saved stays
+    18      }                │ Saved; remote:web connects to it
+    19      println!("{} dist│
+    20  }                    │
+    21                       │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
 

@@ -5,22 +5,22 @@
  Agent sessions   1 idle                  │ Plan  1 done · 1 in progress · 1 to go
                                           │ Plan progress ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 33%
  ╭──────────────────────────────────────╮ │ ✓ Read it
- │State     Agent    K  P  F  R  W     A│ │ ◐ Change it
- │ ○ idle   fake     A  v  0  1         │ │ ○ Test it
+ │State   Agent   Kind    Project  Files│ │ ◐ Change it
+ │ ○ id…  fake    ACP v1  vyne     0    │ │ ○ Test it
  ╰──────────────────────────────────────╯ │ ╭─────────────────────────────────────────────────────────────────╮
                                           │ │NOW                                                              │
  ╭──────────────────────────────────────╮ │ │planned Nothing here needs your approval.                        │
  │SELECTED · fake, vyne                 │ │ ╰─────────────────────────────────────────────────────────────────╯
  │○ idle.                               │ │ [ C-c C-k  Stop ] [ C-c a p  Pause after step ]
  │ RET  open its panel                  │ │ [ C-c a e  Edit plan ]
- ╰──────────────────────────────────────╯ │ Stop interrupts this turn. Edits already accepted stay; proposed on
-                                          │ es are dropped.
+ ╰──────────────────────────────────────╯ │ Stop interrupts this turn. Edits already accepted stay; proposed
+                                          │ ones are dropped.
  ╭──────────────────────────────────────╮ │
  │Mode line shows it from any buffer:   n…│
  ╰──────────────────────────────────────╯ │ YOU
                                           │ plan
- [ Open (RET) ] [ Start another (s) ] [ S…│
-                                          │ FAKE
+ [ Open (RET) ] [ Start another (s) ]     │
+ [ Stop (k) ] [ Close (x) ]               │ FAKE
                                           │ planned
                                           │
                                           │ ╭─────────────────────────────────────────────────────────────────╮

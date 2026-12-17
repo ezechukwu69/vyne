@@ -5,8 +5,8 @@
  Agent sessions   1 needs you             │
                                           │ YOU
  ╭──────────────────────────────────────╮ │ ask
- │State          Ag  K  P  F  R  W     A│ │ ▸ run cargo test    ⏸ waiting for you
- │ ⏸ needs you   fa  A  v  0  1  R      │ │
+ │State   Agent   Kind    Project  Files│ │ ▸ run cargo test    ⏸ waiting for you
+ │ ⏸ ne…  fake    ACP v1  vyne     0    │ │
  ╰──────────────────────────────────────╯ │ FAKE wants to run a command
                                           │ ╭─────────────────────────────────────────────────────────────────╮
  ╭──────────────────────────────────────╮ │ │run shell command                                ▲ changes files │
@@ -17,10 +17,10 @@
                                           │ │                                                                 │
  ╭──────────────────────────────────────╮ │ │[ y  Allow once ] [ a  Always allow in vyne ] [ n  Deny ]        │
  │Mode line shows it from any buffer:   ⏸…│ │“Always allow” covers cargo in this project. The agent keeps that│
- ╰──────────────────────────────────────╯ │ │ rule; take it back in the agent's own settings.                 │
+ ╰──────────────────────────────────────╯ │ │rule; take it back in the agent's own settings.                  │
                                           │ ╰─────────────────────────────────────────────────────────────────╯
- [ Open (RET) ] [ Start another (s) ] [ S…│
-                                          │ ╭─────────────────────────────────────────────────────────────────╮
+ [ Open (RET) ] [ Start another (s) ]     │
+ [ Stop (k) ] [ Close (x) ]               │ ╭─────────────────────────────────────────────────────────────────╮
                                           │ │[Tell fake something…                    ]                       │
                                           │ │Mode: ‹ Ask ›                                                    │
                                           │ │ @  mention    RET  send    S-RET  newline    TAB  fold          │
