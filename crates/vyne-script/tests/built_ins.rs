@@ -555,6 +555,11 @@ fn run_example(command: &Command) {
             "notes-backlinks" => Some("This buffer is not a note in the notes folder"),
             "notes-backlink-open" => Some("No note is chosen"),
             "notes-follow" => Some("No note link here"),
+            // The example's file has no copy kept, and is in no project.
+            "local-history" => {
+                Some("Local history has no copy of this file yet: one is kept at each save")
+            }
+            "local-history-project" => Some("This buffer is not in a project"),
             // The example's notes folder is empty.
             "notes-rebuild-index" => Some("Notes indexed: 0"),
             // Nothing was trusted where the example runs.

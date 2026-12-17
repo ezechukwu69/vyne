@@ -725,6 +725,16 @@ command llvm-mir-mode
 command llvm-mir-yaml-mode
 command llvm-mode
 command load-theme
+command local-history
+command local-history-apply
+command local-history-diff
+command local-history-mode
+command local-history-next
+command local-history-previous
+command local-history-project
+command local-history-restore
+command local-history-show
+command local-history-view-mode
 command location-list-mode
 command log-mode
 command lpf-mode
@@ -2004,6 +2014,10 @@ function (listing-entries number)
 function (listing-entry number index)
 function (load-grammar! name library queries . symbol)
 function (loaded-packages)
+function (local-history-list path)
+function (local-history-read path stamp)
+function (local-history-recent)
+function (local-history-record! path text limit max-size at)
 function (major-mode cx)
 function (mark cx)
 function (mark-active? cx)
@@ -2600,6 +2614,8 @@ mode less-mode major
 mode llvm-mir-mode major
 mode llvm-mir-yaml-mode major
 mode llvm-mode major
+mode local-history-mode major
+mode local-history-view-mode major
 mode location-list-mode major
 mode log-mode major
 mode lpf-mode major
@@ -2873,6 +2889,9 @@ setting line-height integer
 setting line-numbers string
 setting lint-on-idle boolean
 setting lint-on-save boolean
+setting local-history boolean
+setting local-history-limit integer
+setting local-history-max-file-size integer
 setting margin-width integer
 setting markdown-live boolean
 setting matching-style string

@@ -334,6 +334,23 @@ are.
 | `remote-hosts-mode` |  | Keep the machines remote:NAME reaches: TAB moves between the hosts, the fields and the actions, RET presses one. |
 | `remote-key-ask` |  | Ask for the key file of a machine whose ssh login was refused for want of one, keep its path for that machine, and open again what was being opened. Vyne runs it when a login is refused so. |
 
+### Local history
+
+[Local history](local-history.md) keeps a copy of a file at each save.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `local-history` | `C-x v H` | Show the copies local history kept of this file, one at each save and newest first, with the time and the change in size. n and p move, RET shows a copy, d shows how it differs from the buffer, r puts it back in the buffer after asking, which one undo takes away, and q leaves. |
+| `local-history-apply` |  | Replace the text of this buffer with the copy local-history-restore asked for. |
+| `local-history-diff` | `d` | Show how the copy the cursor is on differs from the buffer of the file now: lines the buffer has that the copy has not are added, the others removed. |
+| `local-history-mode` |  | Browse the copies local history kept of a file, newest first: n and p move, RET shows the copy, d shows how it differs from the buffer, r puts it back in the buffer after asking, and q leaves. |
+| `local-history-next` | `n` | Move to the next copy in the list, an older one. |
+| `local-history-previous` | `p` | Move to the previous copy in the list, a newer one. |
+| `local-history-project` |  | List the files of this project saved lately, newest save first, with how many copies each has; RET shows a file's copies. |
+| `local-history-restore` | `r` | Put the copy the cursor is on back into the buffer of the file, after asking. It is one edit, which undo takes away; nothing is saved. |
+| `local-history-show` | `RET` | Show the copy the cursor is on, or in the list of files, the copies of the file. |
+| `local-history-view-mode` |  | A copy of a file, or how it differs from the buffer. q leaves. |
+
 ## Directories
 
 [Directory listings](dired.md) have keys of their own, which apply only in them.

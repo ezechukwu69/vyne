@@ -685,6 +685,18 @@ helpers! {
     crate::acp::acp_start => "acp-start!", "agents", "name folder",
         "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
         "(acp-start! \"Claude\" \"/home/ada/work\")";
+    crate::local_history::local_history_record => "local-history-record!", "files", "path text limit max-size at",
+        "Keep text as the newest snapshot of the file at a whole path in local history, in the state directory, apart from Git. Nothing is kept for a file on another machine, for text the newest snapshot already is, or for text longer than max-size bytes; the oldest snapshots beyond limit are dropped. at is the time in milliseconds since 1970, or 0 for now. Return whether a snapshot was kept.",
+        "(local-history-record! \"/home/ada/notes.txt\" \"text\" 50 1048576 0)";
+    crate::local_history::local_history_list => "local-history-list", "files", "path",
+        "Return the snapshots of the file at a whole path, newest first, each as its stamp (the time it was taken, in milliseconds since 1970, as text), its size in bytes and its time as UTC text.",
+        "(map car (local-history-list \"/home/ada/notes.txt\"))";
+    crate::local_history::local_history_read => "local-history-read", "files", "path stamp",
+        "Return the text of the snapshot of the file at a whole path that has a stamp, as local-history-list gives it, or an error if there is none.",
+        "(local-history-read \"/home/ada/notes.txt\" \"1795176000000\")";
+    crate::local_history::local_history_recent => "local-history-recent", "files", "",
+        "Return the files that have snapshots, the one saved last first, each as its whole path, the stamp, size and time of its newest snapshot, and how many snapshots it has.",
+        "(map car (local-history-recent))";
     crate::remote_hosts::remote_target => "remote-target", "files", "text",
         "Return the remote name that a place typed stands for: ssh:user@host, with :port or :path after it (a port given nowhere is the one remembered for that user and host); remote:NAME, a host kept, with :path after it if wanted; or /ssh:user@host as a file prompt makes it, with no path yet. Each is the home there unless a path is given. Return #f for any other text, which is a name already; an error if it names no machine or a host not kept. Nothing is connected.",
         "(remote-target \"ssh:root@192.0.2.7:2222\")";

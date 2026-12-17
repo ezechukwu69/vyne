@@ -32,7 +32,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 42] = [
+const SOURCES: [(&str, &str); 43] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -65,6 +65,7 @@ const SOURCES: [(&str, &str); 42] = [
     ("formatting.scm", include_str!("formatting.scm")),
     ("spelling.scm", include_str!("spelling.scm")),
     ("notes.scm", include_str!("notes.scm")),
+    ("local-history.scm", include_str!("local-history.scm")),
     ("agenda.scm", include_str!("agenda.scm")),
     ("rectangles.scm", include_str!("rectangles.scm")),
     ("registers.scm", include_str!("registers.scm")),

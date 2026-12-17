@@ -31,6 +31,7 @@ mod keymap;
 mod kill;
 mod language;
 mod local;
+pub mod local_history;
 pub mod markdown;
 pub mod markdown_live;
 mod modes;

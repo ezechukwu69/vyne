@@ -142,6 +142,62 @@ Example:
 (listing-entry (car (list-directory "/")) 0)
 ```
 
+## `local-history-list`
+
+```scheme
+(local-history-list path)
+```
+
+Return the snapshots of the file at a whole path, newest first, each as its stamp (the time it was taken, in milliseconds since 1970, as text), its size in bytes and its time as UTC text.
+
+Example:
+
+```scheme
+(map car (local-history-list "/home/ada/notes.txt"))
+```
+
+## `local-history-read`
+
+```scheme
+(local-history-read path stamp)
+```
+
+Return the text of the snapshot of the file at a whole path that has a stamp, as local-history-list gives it, or an error if there is none.
+
+Example:
+
+```scheme
+(local-history-read "/home/ada/notes.txt" "1795176000000")
+```
+
+## `local-history-recent`
+
+```scheme
+(local-history-recent)
+```
+
+Return the files that have snapshots, the one saved last first, each as its whole path, the stamp, size and time of its newest snapshot, and how many snapshots it has.
+
+Example:
+
+```scheme
+(map car (local-history-recent))
+```
+
+## `local-history-record!`
+
+```scheme
+(local-history-record! path text limit max-size at)
+```
+
+Keep text as the newest snapshot of the file at a whole path in local history, in the state directory, apart from Git. Nothing is kept for a file on another machine, for text the newest snapshot already is, or for text longer than max-size bytes; the oldest snapshots beyond limit are dropped. at is the time in milliseconds since 1970, or 0 for now. Return whether a snapshot was kept.
+
+Example:
+
+```scheme
+(local-history-record! "/home/ada/notes.txt" "text" 50 1048576 0)
+```
+
 ## `open-file!`
 
 ```scheme
