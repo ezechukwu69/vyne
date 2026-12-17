@@ -108,3 +108,26 @@
     (define shown (setting "workspace-line"))
     (set-setting! 'workspace-line (not shown))
     (message! cx (if shown "Workspace bar off" "Workspace bar on"))))
+
+;; The session: what Vyne had open when it last stopped, kept as the workspaces are. The
+;; setting session-restore says whether it is brought back as Vyne starts (docs/site/sessions.md).
+(define-command "session-save" "workspaces"
+  "Keep the workspaces, with their windows, files, cursors and tabs, as the session to restore, now. Vyne keeps them as it stops and after you pause; this does it at once."
+  "C-x t S"
+  (lambda (cx)
+    (cond
+      [(setting 'save-workspaces) (session-save! cx) (message! cx "Session saved")]
+      [else (message! cx "Not saved: the setting save-workspaces is off")])))
+(bind-key "C-x t S" "session-save")
+
+(define-command "session-restore" "workspaces"
+  "Bring back the session of the last run: its workspaces, windows, files, cursors and tabs. What this window shows stays in front."
+  "C-x t R"
+  (lambda (cx) (session-restore! cx)))
+(bind-key "C-x t R" "session-restore")
+
+(define-command "session-forget" "workspaces"
+  "Forget the session of the last run, so that the start screen does not offer it."
+  "C-x t F"
+  (lambda (cx) (session-forget! cx)))
+(bind-key "C-x t F" "session-forget")

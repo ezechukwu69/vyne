@@ -877,6 +877,18 @@ helpers! {
     Context::new_workspace => "new-workspace!", "workspaces", "cx name directory",
         "After the command ends, make a workspace after yours and go to it. It begins with what the window shows. An empty name stands for the last part of the directory, or without one a number; a name that is taken gets <2> and so on. An empty directory gives it none. What the command opens is opened there.",
         "(new-workspace! cx \"notes\" \"\")";
+    Context::session_kept => "session-kept?", "workspaces", "cx",
+        "Return #t if the session of an earlier run is kept to be restored: Vyne started with the setting session-restore not always and the session had files, and it has not been restored, forgotten or saved over since.",
+        "(session-kept? cx)";
+    Context::restore_session => "session-restore!", "workspaces", "cx",
+        "After the command ends, bring back the session of an earlier run that is kept: its workspaces, windows, files, cursors and tabs, those that are there still. What your window shows stays in front. With none kept there is a message.",
+        "(session-restore! cx)";
+    Context::forget_session => "session-forget!", "workspaces", "cx",
+        "Forget the session of an earlier run that is kept, so that the start screen does not offer it. The file that keeps it is written over with the next save.",
+        "(session-forget! cx)";
+    Context::save_session => "session-save!", "workspaces", "cx",
+        "After the command ends, write the workspaces as they are now to the file that keeps them, at once, in place of the earlier session.",
+        "(session-save! cx)";
     Context::switch_workspace => "switch-workspace!", "workspaces", "cx name",
         "After the command ends, go to the workspace of a name: your windows become as it was last left, and panels stay. If there is none, there is a message. What the command shows or opens is shown there.",
         "(switch-workspace! cx \"main\")";

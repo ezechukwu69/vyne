@@ -22,5 +22,6 @@ mod project_search;
 mod remote;
 mod scaled;
 mod server;
+mod session;
 mod windows;
 mod write_file;

@@ -120,7 +120,7 @@ pub use windows::{
     Divide, Edge, Layout, WHOLE, WINDOWS, WindowAction, WindowId, WindowState, percent_of,
 };
 pub use workspaces::{
-    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, SESSION_RESTORE_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
     Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
 };
 
@@ -852,6 +852,9 @@ pub enum Effect {
     },
     /// Show text in a session's message area.
     Message { session: SessionId, text: String },
+    /// Write the workspaces to their file now, whether or not they have changed since
+    /// they were last written.
+    KeepWorkspaces,
     /// An [`Event::Edit`] changed nothing.
     EditRejected { buffer: BufferId, error: ApplyError },
     /// The themes or settings are different: see [`Editor::style`].
@@ -2071,6 +2074,9 @@ pub struct Editor {
     reads: BTreeMap<RequestId, Read>,
     /// Those of `reads` asked for to restore the workspaces of an earlier run.
     restoring: Vec<RequestId>,
+    /// The session of an earlier run, kept to be restored by a command (the setting
+    /// `session-restore` is not `always`) until it is restored, forgotten or saved over.
+    previous_session: Vec<StoredWorkspace>,
     /// The files being read to revert buffers.
     reverting: BTreeMap<RequestId, revert::Reverting>,
     writes: BTreeMap<RequestId, Write>,
@@ -2150,6 +2156,7 @@ impl Editor {
             reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
             restoring: Vec::new(),
+            previous_session: Vec::new(),
             writes: BTreeMap::new(),
             scratch: BufferId(0),
             messages: BufferId(0),
@@ -6404,6 +6411,7 @@ impl Editor {
                     folds: window.folds_of(open),
                     locals: owned(self.locals.of(open)),
                     workspaces: spaces,
+                    session_kept: !self.previous_session.is_empty(),
                     folder: state.folder.clone(),
                     diagnostics: self
                         .diagnostics(buffer_id)

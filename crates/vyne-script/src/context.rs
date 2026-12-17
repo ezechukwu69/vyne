@@ -2135,6 +2135,22 @@ impl Context {
         }))
     }
 
+    pub(crate) fn restore_session(self) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::RestoreSession))
+    }
+
+    pub(crate) fn forget_session(self) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::ForgetSession))
+    }
+
+    pub(crate) fn save_session(self) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::SaveSession))
+    }
+
+    pub(crate) fn session_kept(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.session_kept))
+    }
+
     pub(crate) fn switch_workspace(self, name: String) -> Result<(), String> {
         self.act(Action::Workspace(WorkspaceAction::Switch(name)))
     }

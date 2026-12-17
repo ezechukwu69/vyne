@@ -1,7 +1,9 @@
 # The start screen
 
 When Vyne opens with no file, the window shows the start screen: four tiles, and the
-projects you used last. `M-x start-screen` (`C-c s`) shows it again at any time. It is a
+projects you used last. If the last run left a [session](sessions.md) and the setting
+`session-restore` is `'ask`, a fifth tile, **Restore last session** (`C-x t R`), comes first
+and has the keyboard, so that `RET` takes it. `M-x start-screen` (`C-c s`) shows it again at any time. It is a
 [panel made from Scheme](plugin-ui.md), so it looks and works alike in the window and
 in the terminal, from the keyboard and, in the window, with the mouse.
 

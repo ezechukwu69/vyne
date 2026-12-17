@@ -18,6 +18,7 @@
 - [Windows](windows.md)
 - [Tabs](tabs.md)
 - [Workspaces](workspaces.md)
+- [Sessions](sessions.md)
 - [The status line](status-line.md)
 - [Killing and saving buffers](buffers.md)
 - [Searching](search.md)

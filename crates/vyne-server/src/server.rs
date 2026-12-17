@@ -846,7 +846,7 @@ impl Core {
             if pause.is_some_and(|at| Instant::now() >= at) && !self.stopping {
                 pause = None;
                 self.handle(Event::Paused);
-                self.keep_workspaces();
+                self.keep_workspaces(false);
             }
             let due_now = |at| Instant::now() >= at;
             if !self.looking && self.look.is_some_and(due_now) && !self.stopping {
@@ -2163,6 +2163,7 @@ impl Core {
                         .push(ServerMessage::Message { text });
                 }
             }
+            Effect::KeepWorkspaces => self.keep_workspaces(true),
             Effect::Restyled => {
                 let style = style(&self.editor);
                 for connection in self.connections.values() {
@@ -2740,14 +2741,14 @@ impl Core {
     }
 
     /// Writes the workspaces to their file, if they are not what it holds.
-    fn keep_workspaces(&mut self) {
+    fn keep_workspaces(&mut self, forced: bool) {
         let Some(file) = self.workspaces.clone() else {
             return;
         };
         let Some(now) = self.editor.stored_workspaces() else {
             return;
         };
-        if now == self.kept {
+        if now == self.kept && !forced {
             return;
         }
         self.kept.clone_from(&now);
@@ -2803,7 +2804,7 @@ impl Core {
             self.last_copies(inputs);
         }
         // As the sessions left them.
-        self.keep_workspaces();
+        self.keep_workspaces(false);
         self.languages.shutdown();
         // Whether copying was given up on, in which case its thread is not waited for.
         let stuck = self.editor.is_writing();

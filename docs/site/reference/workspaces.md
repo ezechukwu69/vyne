@@ -72,6 +72,62 @@ Example:
 (rename-workspace! cx "scratchpad")
 ```
 
+## `session-forget!`
+
+```scheme
+(session-forget! cx)
+```
+
+Forget the session of an earlier run that is kept, so that the start screen does not offer it. The file that keeps it is written over with the next save.
+
+Example:
+
+```scheme
+(session-forget! cx)
+```
+
+## `session-kept?`
+
+```scheme
+(session-kept? cx)
+```
+
+Return #t if the session of an earlier run is kept to be restored: Vyne started with the setting session-restore not always and the session had files, and it has not been restored, forgotten or saved over since.
+
+Example:
+
+```scheme
+(session-kept? cx)
+```
+
+## `session-restore!`
+
+```scheme
+(session-restore! cx)
+```
+
+After the command ends, bring back the session of an earlier run that is kept: its workspaces, windows, files, cursors and tabs, those that are there still. What your window shows stays in front. With none kept there is a message.
+
+Example:
+
+```scheme
+(session-restore! cx)
+```
+
+## `session-save!`
+
+```scheme
+(session-save! cx)
+```
+
+After the command ends, write the workspaces as they are now to the file that keeps them, at once, in place of the earlier session.
+
+Example:
+
+```scheme
+(session-save! cx)
+```
+
 ## `step-workspace!`
 
 ```scheme
