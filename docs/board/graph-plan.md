@@ -163,7 +163,7 @@ particular. Otherwise every claim looks stale and running nodes are queued twice
 | Nothing alive (a reboot, or a host killed with `kill -9`) | **Lost**: set the row to `lost` and the node back to *ready*, with its attempt raised and its worktree kept. The next start resumes the agent (`claude --resume <id>`) if the adapter supports that. **(chosen)** After 3 lost attempts, the node goes to *blocked* instead |
 | `starting` and older than 30 s, with no host | The host never started: *failed*, with the reason |
 
-The pid check compares start times, so a recycled pid is never taken for the agent. Run
+The pid check compares start times, so a recycled pid is never taken for the agent. **(built in M51)** The start time is read with `LC_ALL=C ps -o lstart=`, the same on macOS and Linux and with no `unsafe`, and kept as text; so `agent_started` is `TEXT`, not `INTEGER`, and an `exit_signal` column holds the signal. The migration of M51 adds only `agent_runs`: the other columns and `messages` come with M52. The host forks by running `vyne agent-host --detached` from `vyne agent-host`, since `fork` needs `unsafe`. Run
 directories with no row (the store was restored from a backup) are listed in the Agents screen as
 **orphans**, with *kill* and *adopt*. Adopting one binds it to a node the user picks.
 

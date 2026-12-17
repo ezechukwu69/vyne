@@ -770,6 +770,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-host"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "board-import"
 version = "0.1.0"
 dependencies = [
@@ -840,6 +851,7 @@ dependencies = [
  "board-core",
  "board-exec",
  "board-git",
+ "board-host",
  "board-import",
  "board-ipc",
  "board-store",
@@ -7854,6 +7866,7 @@ version = "0.1.0"
 dependencies = [
  "board-core",
  "board-exec",
+ "board-host",
  "board-integrations",
  "board-ipc",
  "board-mcp",

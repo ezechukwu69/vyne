@@ -272,6 +272,48 @@ fn a_card_of_another_project_is_not_touched_by_a_session() {
 }
 
 #[test]
+fn a_claim_whose_agent_runs_under_a_host_does_not_lapse() {
+    let rig = Rig::new();
+    let session = rig.session("claude");
+    let card = rig.card(Some("claude"));
+    rig.ok("claim", json!({ "session_id": session, "card_id": card }));
+    let run = rig
+        .engine
+        .lock()
+        .transaction(|tx| {
+            tx.new_run(&board_store::NewRun {
+                node: CardId(card),
+                role: "worker".to_owned(),
+                agent: "claude".to_owned(),
+                model: None,
+                dir: "/runs/1".to_owned(),
+                worktree: "/p".to_owned(),
+                started_ms: 1_000,
+            })
+        })
+        .unwrap();
+    rig.advance(5_000);
+    assert_eq!(
+        rig.status(card),
+        "claimed",
+        "the host's life holds the claim"
+    );
+
+    rig.engine
+        .lock()
+        .transaction(|tx| {
+            tx.set_run_state(run, board_store::RunState::Lost, 6_000, None)
+                .map(drop)
+        })
+        .unwrap();
+    assert_eq!(
+        rig.status(card),
+        "assigned",
+        "with the run gone, the lease lapses"
+    );
+}
+
+#[test]
 fn a_silent_holder_loses_its_card_and_a_heartbeat_keeps_it() {
     let rig = Rig::new();
     let session = rig.session("claude");

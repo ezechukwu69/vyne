@@ -1,0 +1,19 @@
+[package]
+name = "board-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# One agent's host (M51): `vyne agent-host <run-dir>` owns the agent's PTY in a session of its
+# own, so killing Vyne leaves the agent running. Also the host's protocol and its client, which
+# the engine uses. No Vyne types come in here, and no store, Scheme or GPUI.
+[dependencies]
+base64 = "0.23"
+rustix = { version = "1.1", features = ["process", "pty", "termios", "fs"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2"
+
+[lints]
+workspace = true

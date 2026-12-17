@@ -1,0 +1,405 @@
+//! Agent runs (M51): starting an agent under a host that outlives Vyne, and the reconciler,
+//! which finds every run again when the engine starts.
+//!
+//! The order of writes makes recovery safe: the row (`starting`) and `run.json` first, then
+//! the host, which writes its pids. The reconciler runs when the engine opens, before any
+//! command and so before lease expiry, and again whenever the runs are asked for.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+
+use board_core::CardId;
+use board_host::{Client, Exit, Proc};
+use board_store::{NewRun, RunRow, RunState};
+use serde_json::{Value, json};
+
+use crate::{Engine, Error, Result};
+
+/// A run still `starting` this long after it began, with no host, never got one.
+pub const START_GRACE_MS: u64 = 30_000;
+
+/// What the run directory shows of a live run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observed {
+    pub state: RunState,
+    /// From `exit.json`, or from the host's own answer.
+    pub exit: Option<Exit>,
+    /// The host answered on its socket that the agent runs.
+    pub answers: bool,
+    /// The agent's pid is alive and started when the agent did.
+    pub agent_alive: bool,
+    /// The host wrote `host.pid`.
+    pub host_started: bool,
+    pub age_ms: u64,
+}
+
+/// What the reconciler does with a live run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// The host is up: the run is (still) running.
+    Reattach,
+    /// The agent ended: record how.
+    RecordExit(Exit),
+    /// The host is gone but the agent lives with no terminal: kill its group; the run is lost.
+    Orphan,
+    /// Nothing is left.
+    Lost,
+    /// The host never started.
+    Failed,
+    /// Starting, and too soon to tell.
+    Wait,
+}
+
+/// The reconciler's decision, from what was observed alone.
+pub fn decide(seen: &Observed) -> Action {
+    if let Some(exit) = &seen.exit {
+        Action::RecordExit(exit.clone())
+    } else if seen.answers {
+        Action::Reattach
+    } else if seen.agent_alive {
+        Action::Orphan
+    } else if seen.state == RunState::Starting && seen.age_ms < START_GRACE_MS {
+        Action::Wait
+    } else if seen.state == RunState::Starting && !seen.host_started {
+        Action::Failed
+    } else {
+        Action::Lost
+    }
+}
+
+/// Looks at a run's directory and its host.
+fn observe(run: &RunRow, now: u64) -> (Observed, Option<Proc>, Option<Proc>) {
+    let dir = Path::new(&run.dir);
+    let host: Option<Proc> = board_host::read_json(&dir.join(board_host::HOST_PID));
+    let agent: Option<Proc> = board_host::read_json(&dir.join(board_host::AGENT_PID));
+    let mut exit: Option<Exit> = board_host::read_json(&dir.join(board_host::EXIT));
+    let mut answers = false;
+    if exit.is_none()
+        && let Ok((running, said)) = Client::connect(dir).and_then(|mut host| host.status())
+    {
+        answers = running;
+        exit = said;
+    }
+    // The pid the row holds is the one to trust if the file is gone.
+    let agent = agent.or_else(|| {
+        run.agent_pid.map(|pid| Proc {
+            pid,
+            started: run.agent_started.clone(),
+        })
+    });
+    let seen = Observed {
+        state: run.state,
+        agent_alive: !answers && exit.is_none() && agent.as_ref().is_some_and(Proc::alive),
+        exit,
+        answers,
+        host_started: host.is_some(),
+        age_ms: now.saturating_sub(run.started_ms),
+    };
+    (seen, host, agent)
+}
+
+impl Engine {
+    pub(crate) fn runs_dir(&self) -> Option<&Path> {
+        self.runs.as_deref()
+    }
+
+    /// Finds every live run again: reattaches, records exits, kills orphans and marks the
+    /// lost. Returns the run directories that have no row.
+    pub fn reconcile(&self) -> Result<Vec<PathBuf>> {
+        let live = self.lock().read().live_runs()?;
+        let now = (self.clock)();
+        let mut decided = Vec::new();
+        for run in live {
+            let (seen, host, agent) = observe(&run, now);
+            let action = decide(&seen);
+            if action == Action::Orphan
+                && let Some(agent) = &agent
+            {
+                agent.kill_group();
+            }
+            decided.push((run, action, host, agent));
+        }
+        self.lock().transaction(|tx| {
+            for (run, action, host, agent) in &decided {
+                if host.is_some() || agent.is_some() {
+                    tx.set_run_pids(
+                        run.id,
+                        host.as_ref().map(|host| host.pid),
+                        agent.as_ref().map(|agent| agent.pid),
+                        agent.as_ref().and_then(|agent| agent.started.as_deref()),
+                    )?;
+                }
+                let (state, kind, exit) = match action {
+                    Action::Wait => continue,
+                    Action::Reattach if run.state == RunState::Running => continue,
+                    Action::Reattach => (RunState::Running, "run.running", None),
+                    Action::RecordExit(exit) => (
+                        RunState::Exited,
+                        "run.exited",
+                        Some((exit.code, exit.signal)),
+                    ),
+                    Action::Orphan => (RunState::Lost, "run.orphan_killed", None),
+                    Action::Lost => (RunState::Lost, "run.lost", None),
+                    Action::Failed => (RunState::Failed, "run.failed", None),
+                };
+                // Another reconcile got there first: no second event.
+                if !tx.set_run_state(run.id, state, now, exit)? {
+                    continue;
+                }
+                let why = fs::read_to_string(Path::new(&run.dir).join(board_host::FAILED)).ok();
+                tx.log(
+                    now,
+                    kind,
+                    None,
+                    Some(run.node),
+                    &json!({ "run": run.id, "exit": exit, "why": why }),
+                )?;
+            }
+            Ok::<_, Error>(())
+        })?;
+        self.strays()
+    }
+
+    /// Run directories with no row: the store was restored from an older copy.
+    fn strays(&self) -> Result<Vec<PathBuf>> {
+        let Some(runs) = self.runs_dir() else {
+            return Ok(Vec::new());
+        };
+        let known: BTreeSet<String> = self
+            .lock()
+            .read()
+            .runs()?
+            .into_iter()
+            .map(|run| run.dir)
+            .collect();
+        let Ok(entries) = fs::read_dir(runs) else {
+            return Ok(Vec::new());
+        };
+        let mut strays: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir() && !known.contains(&path.to_string_lossy().into_owned()))
+            .collect();
+        strays.sort();
+        Ok(strays)
+    }
+
+    /// Starts an agent on a node under a host of its own. The row and `run.json` are written
+    /// before the host starts.
+    pub(crate) fn start_run(&self, start: &RunStart) -> Result<Value> {
+        let (Some(runs), Some(vyne)) = (self.runs_dir(), self.vyne.as_deref()) else {
+            return Err(Error::refused(
+                "this engine has no place for runs: it was not opened over a store file",
+            ));
+        };
+        if start.program.is_empty() {
+            return Err(Error::refused("the run needs a program"));
+        }
+        let cwd = PathBuf::from(&start.cwd);
+        if !cwd.is_dir() {
+            return Err(Error::refused(format!("{} is not a directory", start.cwd)));
+        }
+        let now = (self.clock)();
+        let node = CardId(start.node);
+        let (id, dir) = self.lock().transaction(|tx| {
+            if tx.read().card(node)?.is_none() {
+                return Err(Error::refused(format!("there is no node {}", start.node)));
+            }
+            let id = tx.new_run(&NewRun {
+                node,
+                role: start.role.clone().unwrap_or_else(|| "worker".to_owned()),
+                agent: start.agent.clone().unwrap_or_else(|| "custom".to_owned()),
+                model: None,
+                dir: String::new(),
+                worktree: start.cwd.clone(),
+                started_ms: now,
+            })?;
+            let dir = runs.join(id.to_string());
+            tx.set_run_dir(id, &dir.to_string_lossy())?;
+            tx.log(now, "run.starting", None, Some(node), &json!({ "run": id }))?;
+            Ok((id, dir))
+        })?;
+        let mut env = start.env.clone();
+        env.insert("VYNE_BOARD_RUN".to_owned(), id.to_string());
+        let run = board_host::Run {
+            program: start.program.clone(),
+            args: start.args.clone(),
+            cwd,
+            env,
+            cols: 120,
+            rows: 40,
+        };
+        let started = fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .and_then(|()| board_host::write_json(&dir.join(board_host::RUN), &run))
+            .and_then(|()| board_host::spawn(vyne, &dir));
+        if let Err(error) = started {
+            self.lock().transaction(|tx| {
+                if !tx.set_run_state(id, RunState::Failed, now, None)? {
+                    return Ok(());
+                }
+                tx.log(
+                    now,
+                    "run.failed",
+                    None,
+                    Some(node),
+                    &json!({ "run": id, "why": error.to_string() }),
+                )
+            })?;
+            return Err(Error::refused(format!("the agent did not start: {error}")));
+        }
+        Ok(json!({ "run": id, "dir": dir }))
+    }
+
+    /// Every run, after reconciling, and the run directories with no row.
+    pub(crate) fn list_runs(&self) -> Result<Value> {
+        let strays = self.reconcile()?;
+        let runs: Vec<Value> = self
+            .lock()
+            .read()
+            .runs()?
+            .into_iter()
+            .map(|run| {
+                json!({
+                    "id": run.id, "node": run.node.0, "role": run.role, "agent": run.agent,
+                    "dir": run.dir, "state": run.state.as_str(), "host_pid": run.host_pid,
+                    "agent_pid": run.agent_pid, "exit_code": run.exit_code,
+                    "exit_signal": run.exit_signal, "started_ms": run.started_ms,
+                    "ended_ms": run.ended_ms,
+                })
+            })
+            .collect();
+        Ok(json!({ "runs": runs, "strays": strays }))
+    }
+
+    /// The last lines a run's agent printed, from its host, or from its log once the host is
+    /// gone.
+    pub(crate) fn run_tail(&self, id: i64, lines: usize) -> Result<Value> {
+        let run = self
+            .lock()
+            .read()
+            .run(id)?
+            .ok_or_else(|| Error::refused(format!("there is no run {id}")))?;
+        let dir = Path::new(&run.dir);
+        let text = Client::connect(dir)
+            .and_then(|mut host| host.tail(lines))
+            .unwrap_or_else(|_| {
+                let log = fs::read(dir.join(board_host::LOG)).unwrap_or_default();
+                let log = String::from_utf8_lossy(&log);
+                let all: Vec<&str> = log.lines().collect();
+                all[all.len().saturating_sub(lines)..].join("\n")
+            });
+        Ok(json!({ "run": id, "text": text }))
+    }
+}
+
+/// The arguments of `board.run_start`.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct RunStart {
+    pub node: i64,
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub cwd: String,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    pub role: Option<String>,
+    pub agent: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(state: RunState) -> Observed {
+        Observed {
+            state,
+            exit: None,
+            answers: false,
+            agent_alive: false,
+            host_started: false,
+            age_ms: START_GRACE_MS,
+        }
+    }
+
+    #[test]
+    fn every_case_of_the_reconciler_is_decided() {
+        let exit = Exit {
+            code: Some(0),
+            signal: None,
+            at_ms: 1,
+        };
+        let cases: Vec<(&str, Observed, Action)> = vec![
+            (
+                "an exit wins over a host still answering",
+                Observed {
+                    exit: Some(exit.clone()),
+                    answers: true,
+                    ..seen(RunState::Running)
+                },
+                Action::RecordExit(exit),
+            ),
+            (
+                "a host that answers is reattached",
+                Observed {
+                    answers: true,
+                    ..seen(RunState::Running)
+                },
+                Action::Reattach,
+            ),
+            (
+                "a starting run whose host answers is running",
+                Observed {
+                    answers: true,
+                    age_ms: 1,
+                    ..seen(RunState::Starting)
+                },
+                Action::Reattach,
+            ),
+            (
+                "an agent alive with no host is an orphan",
+                Observed {
+                    agent_alive: true,
+                    host_started: true,
+                    ..seen(RunState::Running)
+                },
+                Action::Orphan,
+            ),
+            (
+                "a young starting run waits",
+                Observed {
+                    age_ms: START_GRACE_MS - 1,
+                    ..seen(RunState::Starting)
+                },
+                Action::Wait,
+            ),
+            (
+                "an old starting run with no host failed",
+                seen(RunState::Starting),
+                Action::Failed,
+            ),
+            (
+                "an old starting run whose host died is lost",
+                Observed {
+                    host_started: true,
+                    ..seen(RunState::Starting)
+                },
+                Action::Lost,
+            ),
+            (
+                "a running run with nothing left is lost",
+                Observed {
+                    host_started: true,
+                    ..seen(RunState::Running)
+                },
+                Action::Lost,
+            ),
+        ];
+        for (name, observed, wanted) in cases {
+            assert_eq!(decide(&observed), wanted, "{name}");
+        }
+    }
+}

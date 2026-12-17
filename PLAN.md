@@ -3268,19 +3268,31 @@ agent keeps running when Vyne is killed. The plan is
 [docs/design/board-graph.md](docs/design/board-graph.md). Depends on M22 and M37. This comes
 first because it is the riskiest part.
 
-- [ ] `vyne agent-host <run-dir>`, a hidden subcommand (L). It double-forks, calls `setsid`,
+- [x] `vyne agent-host <run-dir>`, a hidden subcommand (L). It double-forks, calls `setsid`,
       owns one PTY and starts the agent on it. It logs the output (8 MiB, rotated once), keeps
       the last 256 KiB in memory, and serves `host.sock`: attach, input, resize, tail, status,
       signal and detach. It writes `exit.json` when the agent ends, and touches no store, Scheme
-      or GPUI. On Linux it leaves the desktop's systemd scope if that is needed
-- [ ] `agent_runs` in a new migration, and the order of writes: the row and `run.json` first,
-      then the host, then the pids (S)
-- [ ] The reconciler, which runs when the engine starts and before lease expiry (M). It
+      or GPUI. On Linux it leaves the desktop's systemd scope if that is needed. *Done
+      2026-12-17, in the new `board-host` crate with its client. It forks by running `vyne`
+      again, as `unsafe` is forbidden, and reads start times from `ps -o lstart`. The Linux
+      scope path (`systemd-run --user --scope`) is written but not yet tried on a Linux desktop*
+- [x] `agent_runs` in a new migration, and the order of writes: the row and `run.json` first,
+      then the host, then the pids (S). *Done 2026-12-17. The migration adds only `agent_runs`;
+      `cards.kind`, `review`, `handoff`, `messages` and `attachments.task` come in M52's.
+      `agent_started` is text, as `ps` gives it, and an `exit_signal` column was added*
+- [x] The reconciler, which runs when the engine starts and before lease expiry (M). It
       reattaches live hosts, records exits, kills orphaned agents (checking each pid's start
-      time), marks lost runs, and lists run directories that have no row
-- [ ] A test with real processes (M): start a fake agent under a host, `kill -9` the server, find
+      time), marks lost runs, and lists run directories that have no row. *Done 2026-12-17 in
+      `board-sync/src/runs.rs`: `Engine::open` runs it, the server runs it every 10 s, and a
+      node with a live run keeps its claim. Commands `board.run_start`, `board.runs` and
+      `board.run_tail`. A lost run only marks its row: moving the node back to ready, with 3
+      attempts before blocked, needs M52's statuses*
+- [x] A test with real processes (M): start a fake agent under a host, `kill -9` the server, find
       the agent still running, start the server again, and see the run reattached with its output
-      continuing. The same test runs with the host killed instead, and ends in *lost*
+      continuing. The same test runs with the host killed instead, and ends in *lost*. *Done
+      2026-12-17: `crates/vyne-cli/tests/agent_host.rs`, headless (`--no-default-features
+      --features board`). The engine that comes back was tested in `vyne server`; `vyne engine
+      --background` opens the engine the same way*
 
 **Done when:** an agent started by the engine survives `kill -9` of `vyne server`, and the
 engine that comes back, in the window or headless, reattaches to it.
