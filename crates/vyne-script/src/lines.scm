@@ -58,20 +58,38 @@
         (list (max (car found) (line-at cx (car (car around))))
               (min (cadr found) (line-at cx (cadr (car around)))))])]))
 
+(define (%fill-paragraphs! cx fill!)
+  (define region
+    (and (pair? (filter %chosen? (map %in-order (selections cx))))
+         (%region-lines cx)))
+  (define paragraphs (map (lambda (head) (%prose-lines cx (line-at cx head))) (%heads cx)))
+  (define chosen (or region (%merged-lines (filter (lambda (one) one) paragraphs))))
+  (if (null? chosen)
+      (message! cx "No text to fill here: select the lines to fill code")
+      (for-each (lambda (lines) (fill! (car lines) (cadr lines))) chosen))
+  (%end-selecting! cx))
+
+(define (%lay-out! cx layout)
+  (%fill-paragraphs! cx
+                     (lambda (first last)
+                       (fill-lines-as! cx first last layout (buffer-setting cx 'tab-width)
+                                       (%comment-mark cx first)))))
+
 (define-command "fill-paragraph" "editing"
   "Break the lines of the paragraph at each cursor, or of those of the region, anew, so that none goes past the column fill-column says. Comment marks, quotation marks and the indentation of lists are kept. In code only comments, and strings over several lines, are filled, unless a region says which lines."
   "o n e RET t w o M-q"
-  (lambda (cx)
-    (define region
-      (and (pair? (filter %chosen? (map %in-order (selections cx))))
-           (%region-lines cx)))
-    (define paragraphs (map (lambda (head) (%prose-lines cx (line-at cx head))) (%heads cx)))
-    (define chosen (or region (%merged-lines (filter (lambda (one) one) paragraphs))))
-    (if (null? chosen)
-        (message! cx "No text to fill here: select the lines to fill code")
-        (for-each (lambda (lines) (%fill-lines! cx (car lines) (cadr lines))) chosen))
-    (%end-selecting! cx)))
+  (lambda (cx) (%fill-paragraphs! cx (lambda (first last) (%fill-lines! cx first last)))))
 (bind-key "M-q" "fill-paragraph")
+
+(define-command "fill-paragraph-sentences" "editing"
+  "Put each sentence of the paragraph at each cursor, or of those of the region, on a line of its own, whatever the width, keeping comment marks, quotation marks and the indentation of lists. A sentence ends in a full stop, ! or ? before a word that does not begin in a small letter, but not after an initial or an abbreviation such as e.g. or Dr."
+  "M-x f i l l - p a r a g r a p h - s e n t e n c e s RET"
+  (lambda (cx) (%lay-out! cx "sentences")))
+
+(define-command "unfill-paragraph" "editing"
+  "Join the lines of the paragraph at each cursor, or of those of the region, into one, keeping comment marks, quotation marks and the indentation of lists."
+  "M-x u n f i l l - p a r a g r a p h RET"
+  (lambda (cx) (%lay-out! cx "joined")))
 
 (define-command "sort-lines" "editing"
   "Put the lines of the region in order, by their characters; after C-u, in the opposite order."
@@ -94,6 +112,36 @@
        ;; They take as much room as before, so every place is still there.
        (%select-at cx (%heads cx))
        (%end-selecting! cx)])))
+
+(define-command "delete-duplicate-lines" "editing"
+  "Remove from the lines of the region, or of the buffer if there is no region, each that an earlier one repeats, keeping the first of each, in order."
+  "M-x d e l e t e - d u p l i c a t e - l i n e s RET"
+  (lambda (cx)
+    (define count (line-count cx))
+    ;; The empty line after the last line break is no line to repeat.
+    (define whole
+      (list (list 0 (if (and (> count 1) (= (line-start cx (- count 1)) (buffer-size cx)))
+                        (- count 2)
+                        (- count 1)))))
+    (define removed 0)
+    (for-each
+     (lambda (lines)
+       (define from (line-start cx (car lines)))
+       (define to (line-end cx (cadr lines)))
+       (define before (split-many (buffer-substring cx from to) "\n"))
+       (define after
+         (let loop ([left before] [seen (hash)] [kept (list)])
+           (cond
+             [(null? left) (reverse kept)]
+             [(hash-contains? seen (car left)) (loop (cdr left) seen kept)]
+             [else (loop (cdr left) (hash-insert seen (car left) #t) (cons (car left) kept))])))
+       (unless (= (length before) (length after))
+         (set! removed (+ removed (- (length before) (length after))))
+         (replace! cx from to (string-join after "\n"))))
+     ;; From the end, so that the lines of the ranges before keep their numbers.
+     (reverse (or (%region-lines cx) whole)))
+    (%end-selecting! cx)
+    (message! cx (string-append "Removed " (number->string removed) " duplicate lines"))))
 
 ;;; Lines that match, laid out as the results of a project search are.
 

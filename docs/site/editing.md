@@ -132,6 +132,20 @@ filled; to fill other lines, select them.
 
 `(set-setting-for! (list 'mode 'git-commit-mode) 'fill-column 72)` gives one mode its own.
 
+`M-x fill-paragraph-sentences` does not look at the width: it puts each sentence of the
+paragraph on a line of its own, which keeps changes to one sentence from moving the rest
+(Emacs 31's `fill-paragraph-semlf`). A sentence ends in a full stop, `!` or `?` before a word
+that does not begin in a small letter; initials and abbreviations such as `e.g.` and `Dr.`
+do not end one. `M-x unfill-paragraph` is the other way: it joins the paragraph into one line.
+Both keep comment marks and lists as `M-q` does, and work on the region or on the paragraph at
+each cursor.
+
+## Removing repeated lines
+
+`M-x delete-duplicate-lines` removes the lines of the region, or of the whole buffer when
+nothing is selected, that an earlier line repeats, keeping the first of each in order. One
+undo brings them back.
+
 ## Sorting lines
 
 `M-x sort-lines` puts the lines of the region in order, by their characters; `C-u` first

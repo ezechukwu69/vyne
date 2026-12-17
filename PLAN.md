@@ -4195,7 +4195,7 @@ terminal.
       or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
 - [ ] Editable reference lists: edit the language server's references in their list and
       apply them to the files, as project search results do (from Emacs 31's xref) (M)
-- [ ] `fold-cycle`: one key cycles all folded, one level, all open (from Emacs 31's
+- [x] `fold-cycle`: one key cycles all folded, one level, all open (from Emacs 31's
       `hs-cycle`) (XS)
 - [ ] A start for newcomers: choose Emacs or Evil keys and a theme on the start screen;
       finishes M26's selectable presets (from Emacs 31's newcomer presets; no Helix
@@ -4203,11 +4203,11 @@ terminal.
 
 Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 
-- [ ] Fill a paragraph one sentence per line, and `unfill-paragraph` (Emacs 31) (XS)
-- [ ] Paste reindented to fit the code around it (Neovim `:iput`, Emacs
+- [x] Fill a paragraph one sentence per line, and `unfill-paragraph` (Emacs 31) (XS)
+- [x] Paste reindented to fit the code around it (Neovim `:iput`, Emacs
       `electric-indent-actions`) (S)
-- [ ] Delete duplicate lines in the region or buffer (Neovim `:uniq`) (XS)
-- [ ] `C-w` with no region kills the word before the cursor (Emacs `kill-region-dwim`) (XS)
+- [x] Delete duplicate lines in the region or buffer (Neovim `:uniq`) (XS)
+- [x] `C-w` with no region kills the word before the cursor (Emacs `kill-region-dwim`) (XS)
 - [ ] `other-window-backward` on `C-x O` (Emacs 31) (XS)
 - [ ] Split and merge tabs: move a window into a new tab, merge two tabs (Emacs 31
       `split-tab`, `merge-tabs`) (S)

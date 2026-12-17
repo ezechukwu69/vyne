@@ -1211,14 +1211,19 @@
     (select! cx (list (list (buffer-size cx) 0)) 0)))
 (bind-key "C-x h" "mark-whole-buffer")
 
+(define-setting 'kill-region-dwim #t)
+(document-setting! 'kill-region-dwim
+  "When true, kill-region, on C-w, with no region removes the word before each cursor, as backward-kill-word does, in place of saying the mark is not set.")
+
 (define-command "kill-region" "killing"
-  "Remove the region, keeping it to be yanked."
+  "Remove the region, keeping it to be yanked. With no region, remove the word before each cursor, unless the setting kill-region-dwim is false."
   "C-x h C-w"
   (lambda (cx)
     (define region (%region cx))
-    (if region
-        (%kill cx region (if (%backward? cx) "before" "after"))
-        (%no-region cx))))
+    (cond
+      [region (%kill cx region (if (%backward? cx) "before" "after"))]
+      [(buffer-setting cx 'kill-region-dwim) (%kill-words cx -1)]
+      [else (%no-region cx)])))
 (bind-key "C-w" "kill-region")
 
 (define-command "kill-ring-save" "killing"
@@ -1335,11 +1340,55 @@
     [pieces (%put-pieces! cx pieces) (yanked! cx back)]
     [else (message! cx "The kill ring is empty")]))
 
+(define-setting 'yank-reindent #f)
+(document-setting! 'yank-reindent
+  "When true, yank reindents what it inserts to fit the code around it, as yank-reindented does, in buffers whose syntax has rules to indent by.")
+
 (define-command "yank" "killing"
-  "Insert the latest kill at every cursor, replacing selections, and mark where it begins."
+  "Insert the latest kill at every cursor, replacing selections, and mark where it begins. With the setting yank-reindent true, the lines are reindented to fit the code around them."
   "a C-a C-k C-y"
-  (lambda (cx) (%yank-kill cx 0)))
+  (lambda (cx)
+    (%yank-kill cx 0)
+    (when (buffer-setting cx 'yank-reindent) (run-command! cx "reindent-yanked"))))
 (bind-key "C-y" "yank")
+
+(define-command "yank-reindented" "killing"
+  "Insert the latest kill as yank does, and then give its lines the indentation that the syntax gives them there, so that it fits the code around it. The first line is left as it is if text comes before it on its line."
+  "M-x y a n k - r e i n d e n t e d RET"
+  (lambda (cx)
+    (%yank-kill cx 0)
+    (run-command! cx "reindent-yanked")))
+
+(define-command "reindent-yanked" "killing"
+  "Give the lines of what was just yanked, from the mark to the cursor, the indentation the syntax gives them. Yank-reindented runs it after the yank."
+  "M-x r e i n d e n t - y a n k e d RET"
+  (lambda (cx)
+    (define marks (mark cx))
+    (define pairs (if marks (%paired cx marks) (list)))
+    ;; The lines wholly made of what was put: one with text before the put keeps its
+    ;; own, and one the put ends at the start of has nothing of it.
+    (define (lines-of pair)
+      (define from (apply min pair))
+      (define to (apply max pair))
+      (define first (line-at cx from))
+      (define last (line-at cx to))
+      (define head
+        (if (equal? (trim (buffer-substring cx (line-start cx first) from)) "") first (+ first 1)))
+      (define tail (if (and (> last first) (= to (line-start cx last))) (- last 1) last))
+      (list head tail))
+    (define found
+      (for-each
+       (lambda (lines)
+         (when (<= (car lines) (cadr lines))
+           (define changes
+             (syntax-indentation cx (car lines) (cadr lines) (buffer-setting cx 'indent-unit)))
+           (if changes
+               (for-each (lambda (change)
+                           (replace! cx (car change) (cadr change) (list-ref change 2)))
+                         changes)
+               (message! cx "This buffer has no syntax to reindent by"))))
+       (map lines-of pairs)))
+    (if (null? pairs) (message! cx "Nothing was yanked to reindent") found)))
 
 (define-command "yank-pop" "killing"
   "Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does."

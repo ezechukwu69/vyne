@@ -91,7 +91,7 @@ pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
     keep_state_in, size_text, state_directory,
 };
-pub use fill::Filling;
+pub use fill::{FillLayout, Filling};
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_groups, regexp_lines};
 pub use format::{
     AskedFormat, Charset, DecodeError, FileFormat, LineEnding, decode, decode_as, encode,

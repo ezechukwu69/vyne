@@ -275,6 +275,7 @@ Folding shows a part's first line, with `⋯` after it, in place of all of them.
 | `C-c @ C-c` | `toggle-fold`: open the fold under the cursor's line, or else fold the part that starts on it, or the smallest that holds it |
 | `C-c @ C-M-h` | `fold-all`: fold every outermost part |
 | `C-c @ C-M-s` | `unfold-all`: show everything again |
+| `C-c @ C-M-c` | `fold-cycle`: fold every outermost part, then only those one level down, then show everything; one key goes round (`z A` in Evil) |
 
 - In a buffer without a grammar the [language server](language-servers.md) names the
   parts, if it can.

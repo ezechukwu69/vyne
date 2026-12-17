@@ -611,6 +611,28 @@
   (lambda (cx) (set-folds! cx (list))))
 (bind-key "C-c @ C-M-s" "unfold-all")
 
+;; Folds in the order of their first lines, as a set to compare.
+(define (%fold-set folds)
+  (sort folds (lambda (a b) (if (= (car a) (car b)) (< (cadr a) (cadr b)) (< (car a) (car b))))))
+
+(define-command "fold-cycle" "syntax"
+  "Go through three states, one after another: every outermost part of the syntax folded away, then those inside them, one level down, folded so that the outer ones show, then everything shown. From any other state, fold every outermost part."
+  "C-c @ C-M-c"
+  (lambda (cx)
+    (%with-folds
+     cx "fold-cycle"
+     (lambda (parts)
+       (define outer (%outermost parts))
+       (define inner (%outermost (filter (lambda (part) (not (member part outer))) parts)))
+       (define now (%fold-set (folds cx)))
+       (cond
+         [(null? parts) (message! cx "Nothing to fold here")]
+         [(equal? now (%fold-set outer))
+          (set-folds! cx (if (null? inner) (list) inner))]
+         [(and (pair? now) (equal? now (%fold-set inner))) (set-folds! cx (list))]
+         [else (set-folds! cx outer)])))))
+(bind-key "C-c @ C-M-c" "fold-cycle")
+
 ;; Where a pattern is found in this buffer, from a position on.
 (define (%found-from cx pattern from)
   (define id (buffer-id cx (buffer-name cx)))

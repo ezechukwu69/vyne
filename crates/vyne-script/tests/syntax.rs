@@ -420,6 +420,27 @@ fn parts_are_folded_and_opened() {
 }
 
 #[test]
+fn fold_cycle_goes_from_all_folded_to_one_level_to_all_open() {
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        "/a.rs",
+        "fn a() {\n    if x {\n        y();\n    }\n}\n\nfn b() {\n    c();\n}",
+    );
+    s.run("C-c @ C-M-c");
+    assert_eq!(hidden(&s), [1, 2, 3, 7]);
+    s.run("C-c @ C-M-c");
+    assert_eq!(hidden(&s), [2]);
+    s.run("C-c @ C-M-c");
+    assert_eq!(hidden(&s), [] as [usize; 0]);
+    // From a state of its own, everything is folded first.
+    s.run("M-> C-p C-c @ C-c");
+    assert_eq!(hidden(&s), [7]);
+    s.run("C-c @ C-M-c");
+    assert_eq!(hidden(&s), [1, 2, 3, 7]);
+}
+
+#[test]
 fn a_diff_is_folded_to_its_headings() {
     let mut s = Server::new();
     // Two files, the first with two changed parts.
@@ -558,4 +579,13 @@ fn a_file_s_grammar_is_built_when_it_is_opened() {
     s.settle();
     assert_eq!(grammar(&s), Some("gleam"));
     std::fs::remove_dir_all(under).unwrap();
+}
+
+#[test]
+fn yank_reindented_fits_what_was_put_to_the_code_around_it() {
+    let mut s = Server::new();
+    visit(&mut s, "/a.rs", "fn a() {\n        x();\n        y();\n}\nfn b() {\n    \n}");
+    // Kill the two lines, which a yank in the other function then puts back.
+    s.run("C-n C-SPC C-n C-n C-w M-> C-p C-e M-x y a n k - r e i n d e n t e d RET");
+    assert_eq!(text(&s), "fn a() {\n}\nfn b() {\n    x();\n    y();\n\n}");
 }

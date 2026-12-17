@@ -346,6 +346,7 @@ the text registers. Recording and
 | `[a` `]a` `[A` `]A` | Files of the argument list: before, after, first, last |
 | `[c` `]c` | [Changed lines](git.md#going-between-changes), or changed parts of a diff |
 | `za` `zo` `zc` `zR` `zM` | Fold and unfold |
+| `zA` | `fold-cycle`: all folded, one level, all open |
 | `[s` `]s` | [Misspelled words](spelling.md): before, after |
 | `z=` `zg` `zG` | Correct the word at the cursor; keep it in your dictionary; ignore it until Vyne stops |
 

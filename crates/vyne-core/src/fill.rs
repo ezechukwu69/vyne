@@ -6,8 +6,37 @@ use std::ops::Range;
 use crate::change::Edit;
 use crate::text::Text;
 
+/// Where a filled paragraph breaks its lines.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum FillLayout {
+    /// At the width, as far as words allow.
+    #[default]
+    Width,
+    /// After each sentence, so that every sentence has a line of its own.
+    Sentences,
+    /// Nowhere: the paragraph is one line.
+    Joined,
+}
+
+/// Whether a word ends a sentence: it ends in a full stop, `!` or `?`, perhaps with closing
+/// quotes or brackets after, and is no initial or abbreviation such as `e.g.` or `Dr.`.
+// shortcut: a short list of titles, not a dictionary of abbreviations; add words as they turn up.
+fn ends_sentence(word: &str, next: &str) -> bool {
+    let word = word.trim_end_matches(['"', '\'', ')', ']', '}', '”', '’']);
+    let Some(stem) = word.strip_suffix(['.', '!', '?']) else {
+        return false;
+    };
+    let starts = next.chars().find(|c| !"\"'([{“‘".contains(*c));
+    let abbreviation = word.ends_with('.')
+        && (stem.chars().count() < 2
+            || stem.contains('.')
+            || ["Mr", "Mrs", "Ms", "Dr", "Prof", "St", "vs", "etc", "cf"].contains(&stem));
+    !abbreviation && starts.is_some_and(|c| !c.is_lowercase())
+}
+
 /// How text is filled.
 pub struct Filling<'a> {
+    pub layout: FillLayout,
     /// What begins each line of a comment, such as `//`; `/*` for one whose lines may
     /// begin with a star; or nothing.
     pub comment: &'a str,
@@ -181,11 +210,16 @@ impl Filling<'_> {
             return;
         };
         let mut column = wide(&first.text[..first.lead + first.item]) + wide(word);
-        let mut end = start + word.len();
+        let (mut end, mut last) = (start + word.len(), word);
         for (start, word, number) in words {
             // A word that would make a list of the line it begins stays on the line before.
-            let breaks =
-                column + 1 + wide(word) > self.width && list_mark(&format!("{word} ")) == 0;
+            let breaks = match self.layout {
+                FillLayout::Width => {
+                    column + 1 + wide(word) > self.width && list_mark(&format!("{word} ")) == 0
+                }
+                FillLayout::Sentences => ends_sentence(last, word),
+                FillLayout::Joined => false,
+            };
             let gap = if breaks {
                 format!("\n{lead}")
             } else {
@@ -204,7 +238,7 @@ impl Filling<'_> {
                 edits.push(Edit::new(end..start, gap));
             }
             column = if breaks { wide(&lead) } else { column + 1 } + wide(word);
-            (end, on) = (start + word.len(), number);
+            (end, on, last) = (start + word.len(), number, word);
         }
     }
 }
@@ -216,6 +250,7 @@ mod tests {
 
     fn filled(comment: &str, text: &str) -> String {
         let filling = Filling {
+            layout: FillLayout::Width,
             comment,
             width: 20,
             tab: 4,
@@ -295,9 +330,40 @@ mod tests {
         }
     }
 
+    fn laid(layout: FillLayout, comment: &str, text: &str) -> String {
+        let filling = Filling {
+            layout,
+            comment,
+            width: 20,
+            tab: 4,
+        };
+        let mut text = Text::from(text);
+        let edits = filling.edits(&text, 0..text.line_count());
+        ChangeSet::new(edits).unwrap().apply(&mut text).unwrap();
+        text.to_string()
+    }
+
+    #[test]
+    fn sentences_get_a_line_each_and_a_paragraph_can_be_joined() {
+        for (layout, comment, text, expected) in [
+            (FillLayout::Sentences, "", "One two. Three
+four! Five?", "One two.
+Three four!
+Five?"),
+            (FillLayout::Sentences, "", "See e.g. this. Dr. Who said \"no.\" Then v1.2 ok.", "See e.g. this.\nDr. Who said \"no.\"\nThen v1.2 ok."),
+            (FillLayout::Sentences, "//", "// A bc. C d\n// e.", "// A bc.\n// C d e."),
+            (FillLayout::Sentences, "", "- One. Two\n  three.", "- One.\n  Two three."),
+            (FillLayout::Joined, "", "one\ntwo\n\nthree\nfour five six seven", "one two\n\nthree four five six seven"),
+            (FillLayout::Joined, "//", "// one\n// two", "// one two"),
+        ] {
+            assert_eq!(laid(layout, comment, text), expected, "{text:?}");
+        }
+    }
+
     #[test]
     fn a_paragraph_is_found_from_any_line_of_it() {
         let filling = Filling {
+            layout: FillLayout::Width,
             comment: "//",
             width: 80,
             tab: 4,
