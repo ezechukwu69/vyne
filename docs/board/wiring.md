@@ -738,8 +738,9 @@ engine; `board-sync` checks it. It knows the engine only as a `Sink` (a closure 
   an `override`); in an import grouping every fingerprint must be pending (else nothing
   changes) and a confidence can be lowered, never raised, so it cannot push an item past
   auto-accept.
-- **Effects.** A plan is stored `proposed`; `board.approve_plan {plan_id, items?}` makes
-  Build cards (queued), `board.reject_plan` makes none. An assignment at or above
+- **Effects.** A plan is stored `proposed`; `board.reject_plan` sets it aside. (Since M58
+  there is no `board.approve_plan`, which made cards of no goal: a goal's plan is its
+  master's, and `board.add_card` names a goal, made waiting for its master if it is not there.) An assignment at or above
   `confidence_threshold` (setting, 70) assigns; below it the card is escalated to Needs You
   with a question, and the user's pick answers it. The reason, confidence and alternatives
   are stored per card (`assignments`) and returned as `assignment` by `board.card`. A rule is

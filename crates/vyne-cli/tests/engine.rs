@@ -159,6 +159,29 @@ fn an_agent_through_vyne_mcp_claims_a_card_with_no_window_and_the_tray_counts_it
     let place = Place::new("claim");
     let project = place.directory.join("work");
     fs::create_dir_all(&project).unwrap();
+    // A card is of a goal, whose worktree is made in the project's repository (M58).
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    ] {
+        let made = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
     // As the relay is told which project, and Vyne's known projects say what it is.
     let project = fs::canonicalize(&project).unwrap();
     let project = project.to_str().unwrap().to_owned();
@@ -208,7 +231,7 @@ fn an_agent_through_vyne_mcp_claims_a_card_with_no_window_and_the_tray_counts_it
     let made = engine
         .call(
             "board.add_card",
-            json!({"project": project, "title": "Write it",
+            json!({"deliverable": "g", "project": project, "title": "Write it",
                    "assignee": "fake-agent"}),
         )
         .unwrap();

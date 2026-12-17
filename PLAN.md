@@ -3672,7 +3672,7 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       events kept. A goal with no master shows as `waiting` in the goals list, and `R` there
       (or in the goal) starts its first master. Left: `board.add_card` with no deliverable and
       the old orchestrator's `board.approve_plan` still make cards of no goal; no screen or
-      agent tool reaches them. Outcome stats now group by node kind*
+      agent tool reaches them (since fixed, below). Outcome stats now group by node kind*
 - [x] Remote nodes like local ones (M): a worktree and branch per node on the remote machine,
       fetched here, so a remote node is accepted and merged as a local one is *Done 2026-12-17:
       the goal's branch is pushed to the project's copy there (`board_git::push_goal`), the
@@ -3688,7 +3688,7 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       socket is forwarded here with `ssh -L` (`board_exec::Tunnel::bring`), so peek, `o`,
       messages and stop reach it as a run here. The goal view's runs now carry `dir`, which
       `o` and its peeks needed even for local runs. Tested with a stand-in ssh, never a real
-      host; a forward lasts until its ssh or the server ends*
+      host; a forward lasts until its ssh or the server ends (since fixed: it ends with its run)*
 - [x] Settings commands (S): the master agent and who accepts nodes *Done 2026-12-17:
       `M-x board-master-agent` (the `master_agent` setting, which the New goal form starts
       with) and `M-x board-who-accepts` (with the paths kept for "the master, but not
@@ -3698,12 +3698,24 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       with the `vyne://` link; a missing `notify-send` is ignored. Not tried on a real Linux desktop,
       and not compiled for Linux (no Linux target here): CI's Linux job builds it.*
 - [x] `vyne board` with no window open opens one window, never two (S) *(2026-12-17: the retry after starting a window could be forwarded to a window process as a request for a new window beside the one it opens itself; it now asks for the board in an open window only, which the server refuses until one shows it. Not tried by hand: tests use a stand-in window.)*
-- [x] Peek follows the size of the window it is shown in, not a fixed 120×40 (S) — _2026-12-17: the peek's screen and the agent's terminal follow the window of the screen that asks (`board.goal_view`, `board.agents`, `board.run_tail` take optional `cols`/`rows`); 120×40 only when none is given. A peek and the agent's terminal open in another window take turns at its size._
+- [x] Peek follows the size of the window it is shown in, not a fixed 120×40 (S) — _2026-12-17: the peek's screen and the agent's terminal follow the window of the screen that asks (`board.goal_view`, `board.agents`, `board.run_tail` take optional `cols`/`rows`); 120×40 only when none is given. A peek and the agent's terminal open in another window took turns at its size (since fixed: the terminal owns it while open)._
 - [x] `board` back in `vyne-cli`'s default features (S), and whatever breaks with it on fixed
       *Done 2026-12-17: `default = ["gui", "board"]`; vyne-cli's engine, agent_host, remote and
       board tests pass with it; the start-screen GUI scenario moves one more button, past the
       Open Board tile (not run here: it opens a real window). CI's clients job now runs the
       board's CLI tests too*
+- [x] The three leftovers (S), at the owner's word *Done 2026-12-17:*
+      - *No card outside a goal: `board.approve_plan` (the old orchestrator's, which nothing of
+        the master or workers used) is gone with its tests, and `board.add_card` refuses a
+        card that names no goal, and makes the goal it names when it is not there, waiting for
+        its master. The tests' cards name one; the `/w` stand-in registry has a repository as
+        its root, as a goal's card gets a worktree there.*
+      - *A remote run's socket forward ends with the run: reconcile tells `Remotes::let_go` of
+        each remote run it finds ended (exited, lost, failed or killed), which drops the
+        tunnel (killing its ssh) and its folder; one still being made is dropped once made.*
+      - *The agent's size has one owner: its own terminal while one is open
+        (`peek::Owner`, held by the attached terminal), which tells the host its size; a peek
+        then takes that size without asking for its own. With none open, the peek owns it.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

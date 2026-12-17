@@ -106,6 +106,8 @@ enum Backend {
     #[cfg(feature = "board")]
     Host {
         socket: Arc<Mutex<std::os::unix::net::UnixStream>>,
+        /// While it is open it owns the agent's size, which a peek follows (M58).
+        size: crate::peek::Owner,
     },
 }
 
@@ -344,7 +346,7 @@ impl Terminal {
                 let _ = kill_process_group(*group, signal);
             }
             #[cfg(feature = "board")]
-            Backend::Host { socket } => {
+            Backend::Host { socket, .. } => {
                 let name = match signal {
                     Signal::INT => "INT",
                     Signal::KILL => "KILL",
@@ -378,8 +380,9 @@ impl Terminal {
                 let _ = tcsetwinsize(master, size);
             }
             #[cfg(feature = "board")]
-            Backend::Host { socket } => {
+            Backend::Host { socket, size } => {
                 tell_host(socket, &board_host::Request::Resize { cols, rows });
+                size.resize((cols, rows));
             }
         }
         // The emulator's thread makes it, before it reads more.
@@ -391,7 +394,7 @@ impl Terminal {
         match &self.backend {
             Backend::Pty { .. } => self.ask_to_end(),
             #[cfg(feature = "board")]
-            Backend::Host { socket } => {
+            Backend::Host { socket, .. } => {
                 tell_host(socket, &board_host::Request::Detach);
                 let _ = locked_socket(socket).shutdown(std::net::Shutdown::Both);
             }
@@ -658,6 +661,7 @@ fn attach(
     let for_replies = input.clone();
     let (theirs, told_by, over_by, notify) =
         (shared.clone(), told.clone(), over.clone(), notify.clone());
+    let dir_kept = dir.to_path_buf();
     let dir = dir.to_path_buf();
     thread::Builder::new()
         .name("vyne-agent-host-screen".to_owned())
@@ -694,7 +698,10 @@ fn attach(
     Ok(Terminal {
         shared,
         told,
-        backend: Backend::Host { socket },
+        backend: Backend::Host {
+            socket,
+            size: crate::peek::Owner::new(&dir_kept, (cols, rows)),
+        },
         input,
         over,
         held: Vec::new(),

@@ -94,6 +94,8 @@ pub trait Remotes: Send + Sync {
     fn here(&self, _host: &str, _dir: &str) -> Option<PathBuf> {
         None
     }
+    /// Closes what `here` opened for the run directory `dir` on `host`: its run has ended.
+    fn let_go(&self, _host: &str, _dir: &str) {}
 }
 
 /// Where the host of `run` is reached from here: its directory, or for a live run on another
@@ -288,6 +290,12 @@ impl Engine {
             }
             decided.push((run, action, host, agent, output_ms));
         }
+        // The runs on other machines that end here: what reaches them from here is closed.
+        let ended: Vec<(String, String)> = decided
+            .iter()
+            .filter(|(_, action, ..)| !matches!(action, Action::Wait | Action::Reattach))
+            .filter_map(|(run, ..)| Some((run.host.clone()?, run.dir.clone())))
+            .collect();
         self.lock().transaction(|tx| {
             for (run, action, host, agent, output_ms) in &decided {
                 // The poll that finds the run also says when its agent last printed.
@@ -359,6 +367,11 @@ impl Engine {
             }
             Ok::<_, Error>(())
         })?;
+        if let Some(remotes) = &self.remotes {
+            for (host, dir) in &ended {
+                remotes.let_go(host, dir);
+            }
+        }
         self.strays()
     }
 
@@ -631,7 +644,10 @@ mod tests {
     /// A node with a running run whose directory holds `exit`, or nothing.
     fn node_with_run(engine: &Engine, name: &str, exit: Option<i32>) -> (CardId, i64) {
         let made = engine
-            .call("board.add_card", json!({"project": "/p", "title": name}))
+            .call(
+                "board.add_card",
+                json!({"deliverable": "g", "project": "/p", "title": name}),
+            )
             .unwrap();
         let node = CardId(made["card"]["id"].as_i64().unwrap());
         let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
@@ -685,6 +701,7 @@ mod tests {
         started: std::sync::Mutex<Vec<(String, String, i64, String)>>,
         seen: std::sync::Mutex<Option<RemoteSeen>>,
         forgotten: std::sync::Mutex<Vec<String>>,
+        let_go: std::sync::Mutex<Vec<String>>,
     }
 
     /// Runs git in `dir` as a test's user.
@@ -763,6 +780,10 @@ mod tests {
 
         fn here(&self, host: &str, dir: &str) -> Option<PathBuf> {
             Some(PathBuf::from(format!("/near/{host}{dir}")))
+        }
+
+        fn let_go(&self, _host: &str, dir: &str) {
+            self.let_go.lock().unwrap().push(dir.to_owned());
         }
 
         fn observe(&self, _host: &str, _dir: &str) -> std::result::Result<RemoteSeen, String> {
@@ -988,11 +1009,14 @@ mod tests {
             std::sync::atomic::Ordering::SeqCst,
         );
         assert_eq!(lost(&engine), 0);
+        assert!(elsewhere.let_go.lock().unwrap().is_empty());
         clock.store(
             2_000 + REMOTE_SILENCE_MS,
             std::sync::atomic::Ordering::SeqCst,
         );
         assert_eq!(lost(&engine), 2);
+        // Lost, their forwards here are closed.
+        assert_eq!(elsewhere.let_go.lock().unwrap().len(), 2);
         let _ = fs::remove_dir_all(&here);
     }
 

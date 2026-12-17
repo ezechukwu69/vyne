@@ -283,7 +283,8 @@ pub enum Command {
         #[serde(default)]
         detail: String,
         assignee: Option<String>,
-        /// The slug of the deliverable the card works on, which has a worktree.
+        /// The slug of the goal the card is a node of (M58: every card is of a goal). A goal
+        /// not there yet is made, waiting for its master.
         deliverable: Option<String>,
         /// Made as a draft: nothing routes or offers it until the user promotes it.
         #[serde(default)]
@@ -413,12 +414,6 @@ pub enum Command {
     },
     #[serde(rename = "board.plans")]
     Plans { project: String },
-    /// Makes Build cards of the plan's items: all of them, or those at these positions.
-    #[serde(rename = "board.approve_plan")]
-    ApprovePlan {
-        plan_id: i64,
-        items: Option<Vec<usize>>,
-    },
     #[serde(rename = "board.reject_plan")]
     RejectPlan { plan_id: i64 },
     #[serde(rename = "board.deliverables")]
@@ -505,7 +500,6 @@ impl Command {
                 | Command::Runs {}
                 | Command::RunTail { .. }
                 | Command::Plans { .. }
-                | Command::ApprovePlan { .. }
                 | Command::RejectPlan { .. }
                 | Command::Deliverables { .. }
                 | Command::SetDeliverable { .. }
@@ -1494,7 +1488,6 @@ impl Context<'_> {
             | Command::OrchestratorAssign { .. }
             | Command::ProposeRule { .. }
             | Command::Plans { .. }
-            | Command::ApprovePlan { .. }
             | Command::RejectPlan { .. }
             | Command::OrchestratorSettings {}
             | Command::SetOrchestratorSettings { .. }
@@ -2042,20 +2035,44 @@ impl Context<'_> {
                 if !detail.is_empty() {
                     text("detail", &detail, TEXT)?;
                 }
-                if let Some(slug) = &deliverable
-                    && !valid_slug(slug)
-                {
+                let Some(slug) = deliverable else {
+                    return Err(Error::refused(
+                        "a card is a node of a goal: name its goal (deliverable)",
+                    ));
+                };
+                if !valid_slug(&slug) {
                     return Err(Error::refused(format!(
                         "{slug:?} is not a deliverable slug: use a-z, 0-9 and -"
                     )));
                 }
                 let project = self.project(&project)?;
-                let mut card = tx.new_card(&project, &title, &detail, self.now)?;
-                if deliverable.is_some() || host.as_ref().is_some_and(|h| !h.is_empty()) {
-                    card.deliverable = deliverable;
-                    card.host = host.filter(|h| !h.is_empty());
-                    tx.save_card(&card)?;
+                // A goal not there yet is made, so that no card is of none (M58).
+                if !tx
+                    .read()
+                    .deliverables(&project)?
+                    .iter()
+                    .any(|row| row.slug == slug)
+                {
+                    let goal = board_core::Deliverable {
+                        slug: slug.clone(),
+                        title: slug.clone(),
+                        ..board_core::Deliverable::default()
+                    };
+                    let data = serde_json::to_string(&goal)
+                        .map_err(|error| Error::refused(error.to_string()))?;
+                    tx.put_deliverable(&project, &slug, &data, self.now)?;
+                    tx.log(
+                        self.now,
+                        "deliverable.created",
+                        None,
+                        None,
+                        &json!({ "project": project.0, "slug": slug }),
+                    )?;
                 }
+                let mut card = tx.new_card(&project, &title, &detail, self.now)?;
+                card.deliverable = Some(slug);
+                card.host = host.filter(|h| !h.is_empty());
+                tx.save_card(&card)?;
                 tx.log(
                     self.now,
                     "card.created",

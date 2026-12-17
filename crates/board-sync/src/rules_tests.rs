@@ -41,7 +41,10 @@ impl Rig {
     }
 
     fn card(&self, title: &str) -> i64 {
-        self.ok("board.add_card", json!({ "project": "/p", "title": title }))["card"]["id"]
+        self.ok(
+            "board.add_card",
+            json!({"deliverable": "g",  "project": "/p", "title": title }),
+        )["card"]["id"]
             .as_i64()
             .unwrap()
     }
@@ -258,40 +261,6 @@ fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
 }
 
 #[test]
-fn an_approved_plans_cards_are_routed_by_their_tags_and_files() {
-    let rig = Rig::new();
-    let orchestrator = rig.ok(
-        "sync_start",
-        json!({ "agent": "orchestrator", "cwd": "/p", "project": "/p", "origin": "vyne_acp" }),
-    )["session_id"]
-        .as_i64()
-        .unwrap();
-    rig.session("codex");
-    rig.rule(
-        "/p",
-        json!({ "name": "ui", "tags": ["ui"], "files": ["src/ui/**"], "allow": [{ "agent": "codex" }] }),
-    );
-    let plan = rig.ok(
-        "submit_plan",
-        json!({
-            "session_id": orchestrator, "title": "Screen",
-            "items": [
-                { "title": "Draw", "tags": ["ui"], "files": ["src/ui/a.rs"] },
-                { "title": "Store", "tags": ["db"] },
-            ],
-        }),
-    )["plan_id"]
-        .as_i64()
-        .unwrap();
-    let cards = rig.ok("board.approve_plan", json!({ "plan_id": plan }))["cards"]
-        .as_array()
-        .unwrap()
-        .clone();
-    assert_eq!(rig.status(cards[0].as_i64().unwrap()), "assigned");
-    assert_eq!(rig.status(cards[1].as_i64().unwrap()), "queued");
-}
-
-#[test]
 fn a_vyne_terminal_session_keeps_its_tab_and_other_origins_do_not() {
     let rig = Rig::new();
     let start = |agent: &str, origin: &str| {
@@ -327,7 +296,7 @@ impl Rig {
     fn draft(&self, project: &str, title: &str) -> i64 {
         self.ok(
             "board.add_card",
-            json!({ "project": project, "title": title, "draft": true }),
+            json!({"deliverable": "g",  "project": project, "title": title, "draft": true }),
         )["card"]["id"]
             .as_i64()
             .unwrap()
@@ -357,7 +326,7 @@ fn projects_see_and_touch_only_their_own_cards() {
     let a_card = rig.card("in p");
     let other = rig.ok(
         "board.add_card",
-        json!({ "project": "/q", "title": "in q", "assignee": "codex" }),
+        json!({"deliverable": "g",  "project": "/q", "title": "in q", "assignee": "codex" }),
     )["card"]["id"]
         .as_i64()
         .unwrap();

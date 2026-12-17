@@ -37,6 +37,83 @@ fn screens() -> &'static Screens {
     SCREENS.get_or_init(Screens::default)
 }
 
+/// The size of each run's terminal while the agent's own terminal is open in the editor, by
+/// its run directory, with how many are open (M58): that terminal owns the size, and a peek
+/// follows it; with none open the peek owns it.
+type Owned = Mutex<BTreeMap<PathBuf, (usize, (u16, u16))>>;
+
+fn owned() -> &'static Owned {
+    static OWNED: OnceLock<Owned> = OnceLock::new();
+    OWNED.get_or_init(Owned::default)
+}
+
+fn owned_size(dir: &Path) -> Option<(u16, u16)> {
+    owned()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(dir)
+        .map(|(_, size)| *size)
+}
+
+/// A peek's screen takes the size the agent's terminal gave its host, without telling it.
+fn follow(dir: &Path, size: (u16, u16)) {
+    let found = screens()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(dir)
+        .cloned();
+    if let Some(screen) = found {
+        let mut held = screen.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.size != size {
+            held.size = size;
+            held.resize = Some(size);
+        }
+    }
+}
+
+/// The agent's own terminal, open on a run: while it is, it owns the size of the agent's
+/// terminal (it tells the host), and a peek follows it.
+pub struct Owner(PathBuf);
+
+impl Owner {
+    pub fn new(dir: &Path, size: (u16, u16)) -> Self {
+        owned()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(dir.to_path_buf())
+            .and_modify(|(open, held)| {
+                *open += 1;
+                *held = size;
+            })
+            .or_insert((1, size));
+        follow(dir, size);
+        Self(dir.to_path_buf())
+    }
+
+    pub fn resize(&self, size: (u16, u16)) {
+        if let Some((_, held)) = owned()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&self.0)
+        {
+            *held = size;
+        }
+        follow(&self.0, size);
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        let mut all = owned().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((open, _)) = all.get_mut(&self.0) {
+            *open -= 1;
+            if *open == 0 {
+                all.remove(&self.0);
+            }
+        }
+    }
+}
+
 /// The size a window asked for, kept to what a terminal can be.
 fn clamped((cols, rows): (u16, u16)) -> (u16, u16) {
     (cols.clamp(20, 500), rows.clamp(5, 200))
@@ -52,6 +129,20 @@ fn send(stream: &mut UnixStream, request: &board_host::Request) -> Option<()> {
 /// cannot be reached or nothing is on the screen yet. `size` is the window it is shown in: the
 /// screen, and the agent's terminal with it, take that size (120 by 40 when it is `None`).
 pub fn peek(dir: &Path, lines: usize, size: Option<(u16, u16)>) -> Option<String> {
+    // The agent's own terminal, when open, has the say.
+    if let Some(theirs) = owned_size(dir) {
+        let screen = match screens()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(dir)
+            .cloned()
+        {
+            Some(screen) => screen,
+            None => watch(dir, None)?,
+        };
+        follow(dir, theirs);
+        return text(&screen, lines);
+    }
     let size = size.map(clamped);
     let found = screens()
         .lock()
@@ -203,5 +294,40 @@ mod tests {
             &said[..n],
             b"{\"type\":\"resize\",\"cols\":80,\"rows\":24}\n"
         );
+    }
+
+    #[test]
+    fn the_agents_own_terminal_owns_its_size_and_a_peek_follows_until_it_closes() {
+        use std::io::Read;
+        let (host, mut far) = UnixStream::pair().unwrap();
+        far.set_nonblocking(true).unwrap();
+        let dir = PathBuf::from("/peek-owner-test");
+        let held = Arc::new(Mutex::new(Screen {
+            host,
+            ..screen(&["x"]).into_inner().unwrap()
+        }));
+        screens().lock().unwrap().insert(dir.clone(), held.clone());
+        let said = |far: &mut UnixStream| {
+            let mut bytes = [0; 256];
+            let n = far.read(&mut bytes).unwrap_or(0);
+            String::from_utf8_lossy(&bytes[..n]).into_owned()
+        };
+        let terminal = Owner::new(&dir, (100, 30));
+        // The peek's window says nothing to the host, and the screen takes the terminal's size.
+        assert_eq!(peek(&dir, 1, Some((60, 20))).as_deref(), Some("x"));
+        assert_eq!(held.lock().unwrap().size, (100, 30));
+        terminal.resize((90, 25));
+        assert_eq!(held.lock().unwrap().size, (90, 25));
+        assert_eq!(said(&mut far), "");
+        // Closed, the peek owns the size again.
+        drop(terminal);
+        peek(&dir, 1, Some((60, 20)));
+        assert_eq!(held.lock().unwrap().size, (60, 20));
+        assert_eq!(
+            said(&mut far),
+            "{\"type\":\"resize\",\"cols\":60,\"rows\":20}\n"
+        );
+        drop(held);
+        screens().lock().unwrap().remove(&dir);
     }
 }
