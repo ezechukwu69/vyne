@@ -313,7 +313,7 @@ its first leftover is built.
 | M10 | External commands and AI agents | L | M2, M7 | C (overlaps M37 and M41) | 5 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
 | M31 | LSP touch-ups | M | M5, M26 (M16), M28 | C | 5 |
-| M50 | Chosen features and toolkit | L | M20, M28 | C | 5 |
+| M50 | Chosen features and toolkit | XL | M20, M28 | C | 5 |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
@@ -4186,6 +4186,50 @@ terminal.
 - [ ] UI toolkit: public components and faces, full keyboard use with a focus ring, mouse
       parity in the terminal, free-form drawing and charts, and composing one's own
       components
+- [ ] Window layouts: rotate, flip and transpose the windows of a frame, and swap two
+      windows, keeping each window's buffer (from Emacs 31) (S)
+- [ ] Repeat maps: after a command in one, its next keys work alone, such as `o` after
+      `C-x o`, for moving between and resizing windows and undo; maps defined in Scheme
+      (from `repeat-mode`) (S–M)
+- [ ] Wrapped lines keep their indentation: with wrapping on, the rest of an indented line
+      or list item starts at its indent (from Emacs 30's `visual-wrap-prefix-mode`) (S)
+- [ ] Editable reference lists: edit the language server's references in their list and
+      apply them to the files, as project search results do (from Emacs 31's xref) (M)
+- [ ] `fold-cycle`: one key cycles all folded, one level, all open (from Emacs 31's
+      `hs-cycle`) (XS)
+- [ ] A start for newcomers: choose Emacs or Evil keys and a theme on the start screen;
+      finishes M26's selectable presets (from Emacs 31's newcomer presets; no Helix
+      preset) (M)
+
+Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
+
+- [ ] Fill a paragraph one sentence per line, and `unfill-paragraph` (Emacs 31) (XS)
+- [ ] Paste reindented to fit the code around it (Neovim `:iput`, Emacs
+      `electric-indent-actions`) (S)
+- [ ] Delete duplicate lines in the region or buffer (Neovim `:uniq`) (XS)
+- [ ] `C-w` with no region kills the word before the cursor (Emacs `kill-region-dwim`) (XS)
+- [ ] `other-window-backward` on `C-x O` (Emacs 31) (XS)
+- [ ] Split and merge tabs: move a window into a new tab, merge two tabs (Emacs 31
+      `split-tab`, `merge-tabs`) (S)
+- [ ] Recent keys: a buffer of the last keys and the commands they ran, updating as keys
+      are pressed (Emacs `view-lossage`) (XS)
+- [ ] The same file in a sibling worktree or project (Emacs 31
+      `project-find-matching-buffer`) (S)
+- [ ] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
+      `virtual_lines`, Flymake `fancy`) (M)
+- [ ] Diagnostics of the whole project from language servers, into the diagnostics list
+      (Neovim `workspace_diagnostics`) (M)
+- [ ] Fold markers in the gutter, the count of hidden lines, and folding by indentation
+      where there is no grammar (Emacs 31 hideshow) (M)
+- [ ] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
+- [ ] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)
+      (S)
+- [ ] Revert the diff hunk at the cursor, or keep only it (Emacs 31
+      `diff-revert-and-kill-hunk`, `diff-delete-other-hunks`) (S)
+- [ ] What this branch has that its upstream or main lacks (Emacs 31
+      `vc-diff-unintegrated`) (S)
+- [ ] "Process exited" with the exit code in a terminal's buffer and status line when its
+      program ends (Neovim 0.12) (XS)
 
 **Done when:** each item above is built, or the owner has dropped it.
 
