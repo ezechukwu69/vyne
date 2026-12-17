@@ -393,6 +393,34 @@ def debugging(base):
     return fx
 
 
+def testing(base):
+    """A fake test run that prints what cargo prints, with two failures in src/main.rs."""
+    fx = project(base)
+    cwd = fx["cwd"]
+    write(cwd / "Fake.toml", "")
+    write(cwd / "fake.sh",
+          "echo 'running 5 tests'\n"
+          "echo 'test parser::tests::reads_numbers ... ok'\n"
+          "echo 'test parser::tests::reads_strings ... ok'\n"
+          "echo 'test parser::tests::rejects_empty ... FAILED'\n"
+          "echo 'test eval::tests::adds ... ok'\n"
+          "echo 'test eval::tests::divides_by_zero ... FAILED'\n"
+          "echo; echo 'failures:'; echo\n"
+          "echo '---- parser::tests::rejects_empty stdout ----'\n"
+          "echo \"thread 'parser::tests::rejects_empty' panicked at src/main.rs:2:5:\"\n"
+          "echo 'assertion `left == right` failed'; echo '  left: Ok(())'; echo ' right: Err(Empty)'; echo\n"
+          "echo '---- eval::tests::divides_by_zero stdout ----'\n"
+          "echo \"thread 'eval::tests::divides_by_zero' panicked at src/main.rs:4:9:\"\n"
+          "echo 'attempt to divide by zero'; echo\n"
+          "echo 'failures:'; echo '    eval::tests::divides_by_zero'; echo '    parser::tests::rejects_empty'; echo\n"
+          "echo 'test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s'\n"
+          "exit 101\n")
+    fx["init"] = fx.get("init", "") + (
+        "(define-test-runner! \"fake\" 'markers (list \"Fake.toml\")\n"
+        "  'project (lambda (root) \"sh fake.sh\")\n  'parse %test-cargo-parse)\n")
+    return fx
+
+
 def png(path, w=64, h=32):
     """A small gradient picture, written with the standard library."""
     import struct
@@ -665,7 +693,7 @@ def names(base):
 FIXTURES = {"names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "nofile": nofile, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "board-hosts": board_hosts, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
-            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
+            "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
             "git-worktrees": git_worktrees, "git-pushing": git_pushing}

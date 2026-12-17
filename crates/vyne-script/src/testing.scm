@@ -554,17 +554,21 @@
   "Keys of the results of tests: RET goes to a failure, TAB shows or hides what it printed, n and p go to the next and previous failure, r runs again, R runs the failures again, o shows the output, q leaves."
   (list "*test results*"))
 
-(display-rule! 'test-panel (list 'pattern "^\\*test results\\*$") (list 'panel-bottom) (list 'lines 14) #t)
+(display-rule! 'test-panel (list 'pattern "^\\*test results\\*$") (list 'panel-right) 46 #t)
 (display-rule! 'test-output (list 'pattern "^\\*test compilation\\*$") (list "popup-bottom") 30 #t)
 
 (define-component "test-results"
   (lambda (state)
-    (column (list 'gap 0 'cursor-on-focus #t)
+    ;; TAB is every surface's, to move between controls, unless the root names a key for it.
+    (column (list 'gap 0 'cursor-on-focus #t 'tab-key "tab")
       (text (hash-ref state 'title) 'face 'ui-heading)
       (text (hash-ref state 'summary) 'face 'ui-muted)
       (separator)
       (ui-tree "results" 'label "Tests" 'rows 1000 'on-activate "test-go")))
-  #f
+  (lambda (state event)
+    (when (and (equal? (ui-event-name event) "activate") (equal? (ui-event-key event) "tab"))
+      (%test-toggle! (ui-event-context)))
+    state)
   (hash 'title "Tests" 'summary ""))
 
 (define (%test-row-key index) (number->string index))
@@ -631,6 +635,12 @@
   (define results (or (%test-get "results") (list)))
   (and index (< index (length results)) (list-ref results index)))
 
+;; Shows the output of the last run, if there was one.
+(define (%test-show-output cx)
+  (if (buffer-id cx %test-buffer)
+      (display-buffer cx %test-buffer)
+      (message! cx "No tests have been run yet")))
+
 (define-command "test-go" "testing"
   "In the results of tests, go to the place a failure names, or else show the output of the run."
   "M-x t e s t - g o RET"
@@ -644,7 +654,7 @@
              (begin (open-file-beside! cx path)
                     (show-at-line! cx (string->number (cadddr one))))
              (message! cx (string-append "No file " path))))]
-      [else (display-buffer cx %test-buffer)])))
+      [else (%test-show-output cx)])))
 
 (define (%test-failed-indexes)
   (let loop ([rest (or (%test-get "results") (list))] [index 0] [found (list)])
@@ -673,24 +683,26 @@
   "M-x t e s t - p r e v i o u s - f a i l u r e RET"
   (lambda (cx) (%test-step cx #f)))
 
+(define (%test-toggle! cx)
+  (define key (ui-model-cursor cx %test-surface "results"))
+  (define index (and (not (equal? key "")) (%test-key-index key)))
+  (define chosen (and index (number->string index)))
+  (when (and chosen (%test-result-at chosen) (equal? (cadr (%test-result-at chosen)) "fail"))
+    (set! %test-open
+          (if (member chosen %test-open)
+              (filter (lambda (one) (not (equal? one chosen))) %test-open)
+              (cons chosen %test-open)))
+    (ui-model-view! cx %test-surface "results" chosen %test-open)))
+
 (define-command "test-toggle-output" "testing"
-  "In the results of tests, show what a failure printed, or hide it again."
+  "In the results of tests, show what a failure printed, or hide it again. TAB does it in the results."
   "M-x t e s t - t o g g l e - o u t p u t RET"
-  (lambda (cx)
-    (define key (ui-model-cursor cx %test-surface "results"))
-    (define index (and (not (equal? key "")) (%test-key-index key)))
-    (define chosen (and index (number->string index)))
-    (when (and chosen (%test-result-at chosen) (equal? (cadr (%test-result-at chosen)) "fail"))
-      (set! %test-open
-            (if (member chosen %test-open)
-                (filter (lambda (one) (not (equal? one chosen))) %test-open)
-                (cons chosen %test-open)))
-      (ui-model-view! cx %test-surface "results" chosen %test-open))))
+  (lambda (cx) (%test-toggle! cx)))
 
 (define-command "test-output" "testing"
   "Show the output of the last run of tests, whose places next-error goes to."
   "M-x t e s t - o u t p u t RET"
-  (lambda (cx) (display-buffer cx %test-buffer)))
+  (lambda (cx) (%test-show-output cx)))
 
 (for-each (lambda (pair) (bind-key (car pair) (cadr pair)))
           (list (list "C-c t t" "test-at-point") (list "C-c t f" "test-file")
@@ -699,7 +711,7 @@
 
 (for-each (lambda (pair) (bind-key-in "test-panel-mode" (car pair) (cadr pair)))
           (list (list "n" "test-next-failure") (list "p" "test-previous-failure")
-                (list "TAB" "test-toggle-output") (list "r" "test-rerun")
+                (list "r" "test-rerun")
                 (list "R" "test-rerun-failed") (list "o" "test-output")
                 (list "q" "quit-window")))
 

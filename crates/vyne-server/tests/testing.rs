@@ -45,8 +45,7 @@ fn client(d: &Directory) -> TestClient {
         ..Capabilities::default()
     };
     // The server outlives the client in these tests, as it does in debug's.
-    let a = TestClient::declaring(Box::leak(Box::new(server)), Attach::New, surfaces).unwrap();
-    a
+    TestClient::declaring(Box::leak(Box::new(server)), Attach::New, surfaces).unwrap()
 }
 
 /// The text of the rows of the results tree, and which the cursor is on.
@@ -71,7 +70,12 @@ fn rows(client: &TestClient) -> Vec<String> {
         .find_map(|surface| {
             let id = tree(&surface.root)?;
             let page = surface.pages.iter().find(|page| page.element == id)?;
-            Some(page.rows.iter().map(|row| row.cells[0].text.clone()).collect())
+            Some(
+                page.rows
+                    .iter()
+                    .map(|row| row.cells[0].text.clone())
+                    .collect(),
+            )
         })
         .unwrap_or_default()
 }
@@ -104,13 +108,23 @@ fn a_run_is_parsed_shown_jumped_from_and_rerun() {
     a.run("C-c t p");
     a.hear("Tests failed: ✓ 1 passed   ✗ 1 failed   ○ 0 ignored");
     a.run("C-c t v");
-    a.until(|client| rows(client).iter().any(|row| row.contains("✗ tests::b  src/lib.rs:3")));
+    a.until(|client| {
+        rows(client)
+            .iter()
+            .any(|row| row.contains("✗ tests::b  src/lib.rs:3"))
+    });
     assert!(rows(&a).iter().any(|row| row.starts_with("✓ tests::a")));
 
     // n goes to the failure and RET to its place, which is opened beside the panel.
     a.run("n RET");
     a.until(|client| window_of(client, "lib.rs").is_some_and(|code| code.cursor.line == 2));
-    assert_eq!(fs::read_to_string(d.0.join("runs")).unwrap().matches("run\n").count(), 1);
+    assert_eq!(
+        fs::read_to_string(d.0.join("runs"))
+            .unwrap()
+            .matches("run\n")
+            .count(),
+        1
+    );
 
     // r in the panel runs it again; R runs what failed alone.
     a.run("C-c t r");
@@ -137,8 +151,21 @@ fn the_test_at_the_cursor_is_found_from_the_syntax_and_its_modules() {
     a.hear("(\"a::b\" \"pass\"");
     // Inside the test, the command is the cargo run of that test alone.
     a.run(&"C-n ".repeat(7));
-    a.run("C-c y p");
-    a.hear("-- --exact 'tests::adds'");
+    // The syntax is parsed beside typing: ask until it has been.
+    let mut found = false;
+    for _ in 0..100 {
+        a.run("C-c y p");
+        found = a
+            .said
+            .iter()
+            .any(|said| said.contains("-- --exact 'tests::adds'"));
+        if found {
+            break;
+        }
+        a.said.clear();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(found, "{:?}", a.said);
     // Not in a test, and in a function that is none.
     a.run(&"C-n ".repeat(3));
     a.run("C-c y p");
