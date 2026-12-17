@@ -309,6 +309,13 @@ its first leftover is built.
 | M47 | Board 11: remotes | L | M37 | B | 4 |
 | M48 | Board 12: polish | M | M42 to M47 | B | 4 |
 | M49 | Windows | XL | M32 to M36, after M48 | B, later (owner, 2026-12-02) | 4 |
+| M51 | Board graph 1: agent hosts that outlive Vyne | L | M22, M37 | B (owner, 2026-12-17) | 4 |
+| M52 | Board graph 2: the goal graph model | M | M51 | B | 4 |
+| M53 | Board graph 3: the master | L | M52 | B | 4 |
+| M54 | Board graph 4: workers and coordination | L | M53, M45 | B | 4 |
+| M55 | Board graph 5: agent terminals and peek | M | M51, M22 | B | 4 |
+| M56 | Board graph 6: the board's screens in Scheme | L | M54, M55, the toolkit item of M50 | B | 4 |
+| M57 | Board graph 7: cut over | M | M56 | B | 4 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 | C | 5 |
 | M10 | External commands and AI agents | L | M2, M7 | C (overlaps M37 and M41) | 5 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
@@ -357,6 +364,15 @@ Vyne's M1 to M12.
 **The Board is switched off pending review (2026-12-09):** `board` is out of `vyne-cli`'s default
 features, so the installed app has none of it; `--features board` builds it, and nothing is deleted.
 See [docs/board/wiring.md](docs/board/wiring.md). The effort goes to the ACP agent panel.
+
+**The kanban is to be replaced (asked for by the owner on 2026-12-17):** the main goal is "a swarm
+of agents to achieve a common goal, by having a single master to control everything and know what's
+happening". A goal becomes a graph of subtasks: one master agent plans, dispatches, watches and
+re-plans, and worker agents work on the nodes. Every agent survives Vyne being killed. M39's lanes and
+`board-ui` are superseded by [M51 to M57](#m51--board-graph-1-agent-hosts-that-outlive-vyne),
+whose plan is [docs/board/graph-plan.md](docs/board/graph-plan.md). They come in step 4, after M49 and
+before the step 5 milestones, and M56 needs only M50's toolkit item, built ahead of the rest of M50.
+The finished milestones below are left as they were built.
 
 Each status below was checked against the commit that landed it, not only against its
 tick here. Shas are on `main`.
@@ -3241,6 +3257,181 @@ Built on branch `claude/m47-remotes` ([how it is wired](docs/board/wiring.md#rem
 - [ ] The server, sockets and processes on Windows; named pipes for `board-ipc` (XL)
 - [ ] The installer and the "Vyne Board" Start-menu entry with its own AppUserModelID (M)
 
+### M51 — Board graph 1: agent hosts that outlive Vyne
+
+**Bucket B, step 4.** This begins the rewrite of the Board that the owner asked for on
+2026-12-17. In the owner's words, the main goal is "a swarm of agents to achieve a common goal, by
+having a single master to control everything and know what's happening". The kanban gives way to
+goals. Each goal has a master agent and a graph of nodes that worker agents work on, and every
+agent keeps running when Vyne is killed. The plan is
+[docs/board/graph-plan.md](docs/board/graph-plan.md), and the screens are in
+[docs/design/board-graph.md](docs/design/board-graph.md). Depends on M22 and M37. This comes
+first because it is the riskiest part.
+
+- [ ] `vyne agent-host <run-dir>`, a hidden subcommand (L). It double-forks, calls `setsid`,
+      owns one PTY and starts the agent on it. It logs the output (8 MiB, rotated once), keeps
+      the last 256 KiB in memory, and serves `host.sock`: attach, input, resize, tail, status,
+      signal and detach. It writes `exit.json` when the agent ends, and touches no store, Scheme
+      or GPUI. On Linux it leaves the desktop's systemd scope if that is needed
+- [ ] `agent_runs` in a new migration, and the order of writes: the row and `run.json` first,
+      then the host, then the pids (S)
+- [ ] The reconciler, which runs when the engine starts and before lease expiry (M). It
+      reattaches live hosts, records exits, kills orphaned agents (checking each pid's start
+      time), marks lost runs, and lists run directories that have no row
+- [ ] A test with real processes (M): start a fake agent under a host, `kill -9` the server, find
+      the agent still running, start the server again, and see the run reattached with its output
+      continuing. The same test runs with the host killed instead, and ends in *lost*
+
+**Done when:** an agent started by the engine survives `kill -9` of `vyne server`, and the
+engine that comes back, in the window or headless, reattaches to it.
+
+### M52 — Board graph 2: the goal graph model
+
+**Bucket B, step 4.** Depends on M51. It reuses deliverables as goals, cards as nodes,
+`card_needs` as edges, attachments as context and the event log as the master's feed.
+
+- [ ] Node statuses in `board-core` (M). Pending and ready come from the edges; running, blocked,
+      needs review, done and failed are stored. `node::next` follows the plan's table, and
+      table-driven tests also cover who may act: the master or the user, and the master while it
+      is held. `Stage` and the lanes leave the state machine
+- [ ] A migration (S) that adds `attachments.task`, `cards.kind`, `cards.review`, `cards.handoff`,
+      `agent_runs.cursor` and `messages`, and maps the old card statuses onto the new ones
+- [ ] Edges and event kinds (S). Adding an edge that would make a cycle is refused. A goal's
+      status comes from its master and nodes. The swarm's events are `decision`, `question`,
+      `new_work`, `overlap`, `conflict`, `message` and `user_action`
+- [ ] The live state of agents (M): `report_status`, Claude Code's hook events, and how long the
+      output has been quiet, giving starting, working, thinking, waiting for permission, asked,
+      paused, quiet and exited
+- [ ] `VYNE_BOARD_RUN` (S): `sync_start` binds the session to its run, node and role. A live host
+      holds the claim without heartbeats
+
+**Done when:** a goal with context, a graph of nodes and messages can be built through the
+engine's calls, and every transition in the plan's table is tested.
+
+### M53 — Board graph 3: the master
+
+**Bucket B, step 4.** Depends on M52. This is the owner's main goal: one master owns the goal
+and knows everything.
+
+- [ ] The master run (M). Making a goal starts the master, a terminal agent of the role `master`,
+      in a read-only checkout of the goal branch. It plans with `submit_plan`, and the plan
+      carries a worker agent for each node. The engine validates the plan, which then waits for
+      approval. If no terminal agent is set up, `board_orchestrator::plan` is the fallback
+- [ ] What the master knows (M): `swarm_state` (every node, run, live state, file touched,
+      question and message), `worker_output`, and `wait_events`, a long poll over the event log
+      from the master's stored cursor, so nothing is missed across a restart
+- [ ] What the master does (M): `assign_node`, `revise_graph`, `accept_node`, `send_back`,
+      `answer_worker`, `escalate`, `message_worker`, `pause_worker`, `resume_worker`,
+      `stop_worker` and `complete_goal`. Each takes a reason, is logged as a decision, and is
+      validated by the engine. A change to a done or running node waits for the user. The setting
+      *Who accepts nodes* (you, the master, or the master except for listed paths) applies
+- [ ] Hold, replace and restart (S): `H` holds the master; `R` replaces it with a new run that
+      rebuilds what it knows from `swarm_state` and the log; a lost master is started again with
+      its session resumed, up to 3 times. Workers go on in every case
+- [ ] A test with a fake master and fake workers (M): plan, dispatch, a failure that is
+      re-planned, a question answered by the master, one passed on to the user, and a `kill -9`
+      in the middle, after which the master reads the events it missed
+
+**Done when:** a goal given to a fake master is planned, worked, re-planned and finished,
+across a kill of Vyne, with every decision in the log and its reason.
+
+### M54 — Board graph 4: workers and coordination
+
+**Bucket B, step 4.** Depends on M53 and M45.
+
+- [ ] Dispatch (S). The engine starts workers on ready nodes, using the agent the master chose,
+      up to *Agents at once*. External agents can still take nodes with `next_work`
+- [ ] Isolation and merging (M). Each goal gets the branch `task/<slug>`, and each node a worktree
+      made from it when the node becomes ready. Accepting a node merges it with `board_git::merge`
+      (new). `update_from_goal` brings sibling work into a running node. A conflict becomes an
+      event, and the master starts a fixer
+- [ ] Handoffs and new work (S). `complete_card` takes a handoff, which dependents get in
+      `get_context`. `report_new_work` goes to the master
+- [ ] Overlaps (S). Sibling nodes that list the same files are flagged at plan time. While they
+      run, the files each worktree changes are compared every 10 s, and an overlap is an event
+- [ ] Messages, pause and stop (S). A message is kept and typed into the agent's terminal by its
+      host. Pause and resume send `SIGSTOP` and `SIGCONT` to the agent's process group. Stop asks
+      the agent to quit and keeps its worktree. A worker's question goes to the master
+- [ ] The exit rules (S): what `complete_card`, `fail_card`, a silent exit and an exit code
+      each lead to
+
+**Done when:** several fake workers run at the same time on one goal, pass results down
+edges, hit an overlap and a merge conflict that the master resolves, and the goal's branch ends
+up holding every node's work.
+
+### M55 — Board graph 5: agent terminals and peek
+
+**Bucket B, step 4.** Depends on M51 and M22.
+
+- [ ] A Vyne terminal backed by an agent host (M). Opening it attaches, replays the buffer and
+      sends a resize so the agent redraws. Keys go to the host. Killing the buffer only detaches,
+      and stopping the agent asks first. It works in the window and the terminal client
+- [ ] Peek (S): a headless emulator for each live run, in the engine's process, giving the last
+      rows of the screen as text, for the board and for the master's `worker_output`
+
+**Done when:** the master's and every worker's terminal can be opened, typed to, left and
+reopened across a restart of Vyne, and their last lines show without opening them.
+
+### M56 — Board graph 6: the board's screens in Scheme
+
+**Bucket B, step 4.** Depends on M54, M55 and M50's last item, the UI toolkit, which is built
+ahead of the rest of M50 for this. This replaces the GPUI screens of M39. Following the owner's
+preference, the screens are Scheme over Rust functions, built with the toolkit's `ui-card`,
+`ui-chip`, `ui-keycaps` and `ui-row-button`. Every element follows
+[the design](docs/design/board-graph.md) and works from the keyboard, in the window and in the
+terminal.
+
+- [ ] The layout of the graph in Rust, in `board-core` (M): layers by longest path, the order
+      within a layer by barycentre, and the routes of the edges on a grid. It is tested, and
+      Scheme only draws it
+- [ ] Rust functions in `vyne-script` (S): goals, a goal's graph and layout, the master's state
+      and timeline, nodes, runs, peeks, messages, and the actions on them
+- [ ] New goal (S): title, description, context (files, the selection, links and notes), and the
+      master agent; `C-c C-c` creates the goal and starts the master
+- [ ] The Goal screen (L): the master panel with its timeline of what it knows and decides, the
+      graph, and the swarm of workers with live peeks. It has the keys in
+      [the plan](docs/board/graph-plan.md#keys), including `m` to message the master or a worker,
+      and an outline view on `v`
+- [ ] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
+      pause, stop (which asks first), restart and adopt
+- [ ] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
+      Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
+      in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
+      like; with `C-u`, in another window) and can be split, switched to with `C-x b` and killed
+      like any buffer. `vyne board`, `vyne://board` links and the launcher entry open the buffer in
+      the running editor's main window, starting it first if it is not running
+- [ ] The keyboard always works (S), asked for by the owner on 2026-12-02 and again on
+      2026-12-17. Every element can be reached and used from the keyboard at any time, with
+      visible focus that is never lost, no modal dialogs, `C-g` always cancelling, and live
+      updates that never take focus. The global keys stay available, and every key is shown as a
+      keycap and listed by which-key
+- [ ] A keyboard-only test of every screen (S), in the window and the terminal client, with no
+      pointer events: make a goal, approve its plan, move through the graph, message the master
+      and a worker, accept, send back, pause and stop
+- [ ] The mode-line chip `● master + N workers · N need you`, and `C-c b m` to message the master
+      of the goal you are in (S)
+
+**Done when:** the screens are built as designed, as buffers in the editor's own window and with
+no window of their own, they pass the keyboard-only test in the window and the terminal, and the
+owner has seen them.
+
+### M57 — Board graph 7: cut over
+
+**Bucket B, step 4.** Depends on M56.
+
+- [ ] Delete the kanban (M): the `board-ui` crate, the Board window and `WindowKind::Board`, the
+      Plan, Build and Test lanes, `Stage`, and card positions. The import review screen goes with
+      them
+- [ ] Docs (S): rewrite [the spec](docs/board/CLAUDE.md), including its rule against a chat
+      surface as the owner decides, and its Board window, which becomes buffers in the editor, [the wiring](docs/board/wiring.md),
+      [the design](docs/design/board.md) and a site page for the Board
+- [ ] Agents on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and the
+      engine reaches its socket through the SSH tunnel
+- [ ] Put `board` back into `vyne-cli`'s default features, if the owner agrees (S)
+
+**Done when:** the kanban is gone, the docs describe the master and the swarm, and the owner has
+decided whether the board is turned on.
+
 ### M23 — Remote files over SSH
 
 **Goal:** open, edit and save files on other machines by name, such as
@@ -4294,6 +4485,7 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 | Editing files over SSH, as TRAMP does (added) | M23 |
 | UI built from the owner's design (added) | Section 1.10; every milestone with an interface |
 | Vyne Board: agent sync and a kanban in the one binary (added and approved 2026-12-02) | M32 to M49; [spec](docs/board/CLAUDE.md) |
+| Vyne Board rewritten: a master agent and a swarm of workers on a goal graph, all outliving Vyne (asked for 2026-12-17) | M51 to M57; [plan](docs/board/graph-plan.md) |
 
 ## 5. Main risks
 
