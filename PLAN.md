@@ -4215,13 +4215,17 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
       are pressed (Emacs `view-lossage`) (XS)
 - [ ] The same file in a sibling worktree or project (Emacs 31
       `project-find-matching-buffer`) (S)
-- [ ] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
-      `virtual_lines`, Flymake `fancy`) (M)
-- [ ] Diagnostics of the whole project from language servers, into the diagnostics list
-      (Neovim `workspace_diagnostics`) (M)
+- [x] Diagnostics drawn on their own line under the code, pointing at the column (Neovim
+      `virtual_lines`, Flymake `fancy`) (M) (done 2026-12-17, see
+      [Diagnostics](docs/site/language-servers.md#diagnostics); wide characters and wrapped
+      rows are not exact in the column)
+- [x] Diagnostics of the whole project from language servers, into the diagnostics list
+      (Neovim `workspace_diagnostics`) (M) (done 2026-12-17, see
+      [Everything wrong](docs/site/formatting.md#everything-wrong))
 - [ ] Fold markers in the gutter, the count of hidden lines, and folding by indentation
       where there is no grammar (Emacs 31 hideshow) (M)
-- [ ] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
+- [x] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
+      (done 2026-12-17, see [Other uses of a name](docs/site/language-servers.md#other-uses-of-a-name))
 - [ ] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)
       (S)
 - [ ] Revert the diff hunk at the cursor, or keep only it (Emacs 31

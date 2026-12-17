@@ -197,12 +197,23 @@
 (bind-key "M-g p" "previous-diagnostic")
 
 (define-command "toggle-inline-diagnostics" "languages"
-  "Write what language servers say in this buffer's text, or stop. Margin symbols and underlines stay."
+  "Change how what language servers say is written in this buffer's text: at the end of lines, then on rows of their own under the lines pointing at their columns, then not at all. Margin symbols and underlines stay."
   "M-x t o g g l e - i n l i n e - d i a g n o s t i c s RET"
   (lambda (cx)
+    (define where (list 'buffer (buffer-name cx)))
     (define shown (buffer-setting cx 'inline-diagnostics))
-    (set-setting-for! (list 'buffer (buffer-name cx)) 'inline-diagnostics (not shown))
-    (message! cx (if shown "Inline diagnostics off" "Inline diagnostics on"))))
+    (define style (buffer-setting cx 'inline-diagnostics-style))
+    (cond
+      ((and shown (not (equal? style 'under)))
+       (set-setting-for! where 'inline-diagnostics-style 'under)
+       (message! cx "Inline diagnostics under the lines"))
+      (shown
+       (set-setting-for! where 'inline-diagnostics #f)
+       (message! cx "Inline diagnostics off"))
+      (else
+       (set-setting-for! where 'inline-diagnostics-style 'end)
+       (set-setting-for! where 'inline-diagnostics #t)
+       (message! cx "Inline diagnostics on")))))
 
 (define (%run-lens cx lens)
   (message! cx (string-append "Asked for: " (list-ref lens 1)))

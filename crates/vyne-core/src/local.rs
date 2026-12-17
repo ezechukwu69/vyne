@@ -15,7 +15,7 @@ pub const LOCAL_SETTINGS: usize = 2000;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 31] = [
+pub const LOCAL_NAMES: [&str; 32] = [
     AUTO_PAIRS_SETTING,
     CODE_LENSES_SETTING,
     SELF_INSERT_SETTING,
@@ -37,6 +37,7 @@ pub const LOCAL_NAMES: [&str; 31] = [
     INLAY_HINTS_SETTING,
     INLINE_DIAGNOSTICS_SETTING,
     INLINE_DIAGNOSTICS_LINES_SETTING,
+    INLINE_DIAGNOSTICS_STYLE_SETTING,
     LANGUAGE_SERVERS_SETTING,
     "line-numbers",
     crate::markdown_live::LIVE_SETTING,
@@ -62,6 +63,10 @@ pub const INLINE_DIAGNOSTICS_SETTING: &str = "inline-diagnostics";
 
 /// Which lines have it written: `all`, or `current` for the cursor's only.
 pub const INLINE_DIAGNOSTICS_LINES_SETTING: &str = "inline-diagnostics-lines";
+
+/// Where they are written: `end` of their lines, or `under` them on rows of their own that point
+/// at the column.
+pub const INLINE_DIAGNOSTICS_STYLE_SETTING: &str = "inline-diagnostics-style";
 
 /// Whether what language servers offer beside lines is shown.
 pub const CODE_LENSES_SETTING: &str = "code-lenses";

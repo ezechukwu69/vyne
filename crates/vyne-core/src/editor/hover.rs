@@ -12,6 +12,9 @@ const DOCUMENTATION: &str = "*documentation*";
 /// The setting that has the other uses of what is at the cursor marked.
 pub(super) const HIGHLIGHT_SETTING: &str = "symbol-highlights";
 
+/// The command that asks for a new name, whose prompt has every place of the name marked.
+const RENAME_COMMAND: &str = "rename-symbol";
+
 /// A place in a buffer's text of a version.
 type Place = (BufferId, Version, usize);
 
@@ -113,7 +116,8 @@ impl Editor {
     pub(super) fn ask_highlights(&mut self, effects: &mut Vec<Effect>) {
         let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
         for session in sessions {
-            let Some(place) = self.cursor_place(session) else {
+            let place = self.cursor_place(session);
+            let Some(place) = place.or_else(|| self.renaming_place(session)) else {
                 continue;
             };
             let wanted = self.setting_in(place.0, HIGHLIGHT_SETTING);
@@ -167,6 +171,38 @@ impl Editor {
         };
         state.hover.marked = Some((place, ranges));
         true
+    }
+
+    /// Where the cursor is of a session that is asked for the new name of what is there.
+    fn renaming_place(&self, session: SessionId) -> Option<Place> {
+        let state = self.sessions.get(&session)?;
+        let asking = state
+            .prompt
+            .as_ref()
+            .is_some_and(|ask| ask.command == RENAME_COMMAND);
+        let open = self.buffers.get(&state.window.buffer)?;
+        let selection = open.buffer.selection(state.window.view)?;
+        let head = selection.primary().head;
+        asking.then_some((state.window.buffer, open.buffer.version(), head))
+    }
+
+    /// Every place of what is being renamed in a buffer, for any window that shows it, from
+    /// the first question asked as the new name is asked for until the answer or the end of
+    /// the question.
+    pub fn renaming_highlights(&self, buffer: BufferId) -> &[Range<usize>] {
+        let found = || {
+            self.sessions.iter().find_map(|(&session, state)| {
+                let (of, version, head) = self.renaming_place(session)?;
+                let ((marked, at, _), ranges) = state.hover.marked.as_ref()?;
+                let current = (*marked, *at) == (of, version) && of == buffer;
+                let wanted = self.setting_in(of, HIGHLIGHT_SETTING) != Some(&Setting::Bool(false));
+                let on = ranges
+                    .iter()
+                    .any(|range| range.start <= head && head <= range.end);
+                (current && on && wanted).then_some(&ranges[..])
+            })
+        };
+        found().unwrap_or_default()
     }
 
     /// The uses to be marked for a session: those last answered, while the text is

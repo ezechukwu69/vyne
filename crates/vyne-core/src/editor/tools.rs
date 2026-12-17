@@ -157,7 +157,8 @@ impl Editor {
         then: &str,
         effects: &mut Vec<Effect>,
     ) {
-        let mut data = vec!["diagnostics".to_owned()];
+        // One file's after another, by name and then by place in it.
+        let mut all: Vec<(String, usize, usize, [String; 3])> = Vec::new();
         for (&id, open) in &self.buffers {
             let name = open
                 .path()
@@ -165,28 +166,37 @@ impl Editor {
             let text = open.buffer.text();
             for one in self.languages.diagnostics(id, &open.buffer) {
                 let line = text.line_of(one.range.start);
-                data.extend([
-                    name.clone(),
-                    (line + 1).to_string(),
-                    (one.range.start - text.line_range(line).start).to_string(),
+                let column = one.range.start - text.line_range(line).start;
+                let rest = [
                     severity_name(one.severity).to_owned(),
                     one.message.clone(),
                     one.source.clone(),
-                ]);
+                ];
+                all.push((name.clone(), line, column, rest));
             }
         }
         for ((path, _), found) in &self.languages.unopened {
             let name = path.display().to_string();
             for one in found {
-                data.extend([
-                    name.clone(),
-                    (one.line + 1).to_string(),
-                    one.column.to_string(),
+                let rest = [
                     severity_name(one.severity).to_owned(),
                     one.message.clone(),
                     one.source.clone(),
-                ]);
+                ];
+                all.push((name.clone(), one.line, one.column, rest));
             }
+        }
+        all.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
+        let mut data = vec!["diagnostics".to_owned()];
+        for (name, line, column, [severity, message, source]) in all {
+            data.extend([
+                name,
+                (line + 1).to_string(),
+                column.to_string(),
+                severity,
+                message,
+                source,
+            ]);
         }
         self.run(session, then, Asked::About(&data), effects);
     }

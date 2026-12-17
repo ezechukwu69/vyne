@@ -343,6 +343,8 @@ pub enum Action {
     Project(crate::project_search::ProjectAction),
     /// Stop the language servers of the buffer, and start them again.
     RestartServers,
+    /// Ask the servers of the buffer for what is wrong in the whole project.
+    ProjectDiagnostics,
     /// Start, ask, focus or stop a debug session, or set breakpoints.
     Debug(crate::editor::DebugAction),
     /// Ask for the signature of what is being called at the cursor, and show it.

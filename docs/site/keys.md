@@ -1043,7 +1043,8 @@ list that `C-x r l` shows.
 | `code-actions` | `C-c c a`, `SPC c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
 | `toggle-code-lenses` | `C-c c L` | Show what language servers offer beside this buffer's lines, or stop. |
 | `toggle-inlay-hints` | `C-c c h` | Write what the language server would say of this buffer's code at the ends of its lines, such as the types of names, or stop. |
-| `toggle-inline-diagnostics` | `C-c c e` | Write what language servers say in this buffer's text, or stop. Margin symbols and underlines stay. |
+| `list-project-diagnostics` | `P` | Ask the language servers for what is wrong in the whole project, not only in the files open, and list it with the rest, a file after another. A server that cannot give it says so; the list fills as the others answer. |
+| `toggle-inline-diagnostics` | `C-c c e` | Change how what language servers say is written in this buffer's text: at the end of lines, then on rows of their own under the lines pointing at their columns, then not at all. Margin symbols and underlines stay. |
 | `go-to-definition` | `M-.` | Go to where what is at the cursor is defined, as the language server says, choosing if there are several. go-back returns. |
 | `find-references` | `M-?`, `g r r` | List the places the language server finds what is at the cursor used, and go to the one chosen. go-back returns. |
 | `go-to-declaration` | `C-c c d` | Go to where what is at the cursor is declared, as the language server says. |

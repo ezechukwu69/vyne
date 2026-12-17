@@ -599,6 +599,10 @@ pub enum DocumentJob {
     },
     /// Stop the servers of this document, and start them again.
     Restart { buffer: BufferId },
+    /// Ask the servers of this document what is wrong in their whole project. What they
+    /// say comes as [`crate::Event::Diagnostics`] and [`crate::Event::UnopenedDiagnostics`];
+    /// one that cannot is said so, for everyone to read.
+    WorkspaceDiagnostics { buffer: BufferId },
     /// Ask a server about a place in a document, in the text of this version. The
     /// answer is an [`crate::Event::ServerAnswered`] of this request.
     Ask {

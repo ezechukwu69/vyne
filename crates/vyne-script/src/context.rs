@@ -2069,6 +2069,10 @@ impl Context {
         self.act(Action::Project(ProjectAction::End { id }))
     }
 
+    pub(crate) fn ask_project_diagnostics(self) -> Result<(), String> {
+        self.act(Action::ProjectDiagnostics)
+    }
+
     pub(crate) fn restart_language_servers(self) -> Result<(), String> {
         self.act(Action::RestartServers)
     }

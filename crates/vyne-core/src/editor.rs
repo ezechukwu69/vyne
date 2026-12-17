@@ -4163,6 +4163,11 @@ impl Editor {
                     effects.push(Effect::Document(Box::new(job)));
                     continue;
                 }
+                Action::ProjectDiagnostics => {
+                    let job = DocumentJob::WorkspaceDiagnostics { buffer: buffer_id };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
                 Action::Matched(rules) => {
                     matched = rules;
                     continue;
@@ -4448,6 +4453,7 @@ impl Editor {
                 | Action::Tab(_)
                 | Action::Workspace(_)
                 | Action::RestartServers
+                | Action::ProjectDiagnostics
                 | Action::Debug(_)
                 | Action::FilesChanged(_)
                 | Action::Project(_)

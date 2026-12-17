@@ -856,6 +856,9 @@ helpers! {
     Context::project_replace_undo => "project-replace-undo!", "searching", "cx id command",
         "After the command ends, undo every change the replacements of a project search made, in all the buffers, as one step, and run the command. If any of those buffers has been changed since, nothing is undone. The command's command-data is \"undone\", the number and how many buffers, or \"not-undone\", the number and why.",
         "(project-replace-undo! cx 1 \"show-undone\")";
+    Context::ask_project_diagnostics => "ask-project-diagnostics!", "languages", "cx",
+        "After the command ends, ask the language servers of this buffer for what is wrong in their whole project, not only in the open files. What they say is added to what ask-all-diagnostics! lists, and the diagnostics-changed-hook runs as it comes; a server that cannot say it is named in a message.",
+        "(ask-project-diagnostics! cx)";
     Context::restart_language_servers => "restart-language-servers!", "languages", "cx",
         "After the command ends, stop the language servers of this buffer and start them again.",
         "(restart-language-servers! cx)";

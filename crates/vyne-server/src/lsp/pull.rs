@@ -75,6 +75,73 @@ impl Client {
         }
     }
 
+    /// Asks for what is wrong in the whole project, and says what came of asking, which for
+    /// a server that does not give it is that.
+    pub(super) fn ask_workspace_diagnostics(&mut self, id: u64) -> Out {
+        let name = self.server.name.clone();
+        let Some(abilities) = self.abilities else {
+            return Out::Say(format!("{name} has not started yet"));
+        };
+        let offered = abilities.workspace_pulls && !self.spared("pull-diagnostics");
+        let identifier = self.offers["diagnosticProvider"]["identifier"].clone();
+        let (true, Some(link)) = (offered, &mut self.link) else {
+            return Out::Say(format!(
+                "{name} does not give the diagnostics of a whole project"
+            ));
+        };
+        let mut params = json!({ "previousResultIds": [] });
+        if identifier.is_string() {
+            params["identifier"] = identifier;
+        }
+        let method = "workspace/diagnostic";
+        link.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        self.workspacing.insert(id);
+        Out::Say(format!("Asked {name} for the diagnostics of the project"))
+    }
+
+    /// Takes in what a server says is wrong across its project: the open documents' as it
+    /// takes an answer for one, and those of other files as it takes what it sends of them.
+    pub(super) fn workspace_pulled(
+        &mut self,
+        message: &Value,
+        documents: &BTreeMap<BufferId, Document>,
+    ) -> Vec<Out> {
+        let name = self.server.name.clone();
+        let Some(items) = message["result"]["items"].as_array() else {
+            let why = message["error"]["message"]
+                .as_str()
+                .unwrap_or("it said nothing");
+            return vec![Out::Say(format!(
+                "{name} cannot give the diagnostics of the project: {why}"
+            ))];
+        };
+        let (mut files, mut found) = (0, 0);
+        let mut out = Vec::new();
+        for item in items {
+            // Of one that is unchanged nothing is said, as no earlier answer is named.
+            let (Some(said), Some(path)) = (
+                item["items"].as_array(),
+                item["uri"].as_str().and_then(text::path),
+            ) else {
+                continue;
+            };
+            files += usize::from(!said.is_empty());
+            found += said.len();
+            let open = documents.values().any(|document| document.path == path);
+            if open {
+                let params =
+                    json!({ "uri": item["uri"], "version": item["version"], "diagnostics": said });
+                out.extend(self.diagnosed(&params, documents, true));
+            } else {
+                out.extend(self.keep(path, said));
+            }
+        }
+        out.push(Out::Say(format!(
+            "{name}: {found} diagnostics in {files} files"
+        )));
+        out
+    }
+
     /// Takes a server's answer about the document of a buffer, in the text of a
     /// number.
     pub(super) fn pulled(

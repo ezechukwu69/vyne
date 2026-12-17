@@ -80,7 +80,12 @@ A tool is ended after `tool-seconds` (20).
 open buffers and of [files that are not open](language-servers.md#diagnostics), with its
 source. It follows what they say while it is open. `RET` goes to a place, `n` and `p` move, `f` goes there
 and formats, `.` goes there and offers the server's quick fixes, `g` reads the list
-again and `q` closes it. The switches at the top hide errors, warnings or notes.
+again and `q` closes it. The switches at the top hide errors, warnings or notes. Files are
+grouped, with their lines in order.
+
+`P` (or `M-x list-project-diagnostics`) asks the language servers for the diagnostics of the
+**whole project** (LSP `workspace/diagnostic`), which arrive in the list as the servers
+answer. A server that does not give them says so in the echo area.
 
 ## Limits
 

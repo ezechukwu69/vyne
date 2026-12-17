@@ -1837,6 +1837,7 @@ function (apply-file-changes number changes)
 function (apply-formatted! cx id version text save command)
 function (ask-all-diagnostics! cx command)
 function (ask-language-server! cx question command)
+function (ask-project-diagnostics! cx)
 function (ask-language-server-question! cx)
 function (ask-servers-before-files! cx changes command data)
 function (balance-windows! cx)
@@ -2915,6 +2916,7 @@ setting indent-unit string
 setting inlay-hints boolean
 setting inline-diagnostics boolean
 setting inline-diagnostics-lines string
+setting inline-diagnostics-style string
 setting insert-final-newline boolean
 setting interface-font-family string
 setting interface-font-size integer
