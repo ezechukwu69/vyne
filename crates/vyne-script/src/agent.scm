@@ -1176,7 +1176,7 @@
                   (list (cond [remote "Runs on that machine; its terminal is here"]
                               [(not found) ""]
                               [acp? "Vyne's panel: plan, diffs and approvals inline"]
-                              [else "Its own interface, inside a Vyne terminal window"])
+                              [else "Its own interface, in a Vyne terminal"])
                         "ui-muted"))
             (cond [remote (list (list "checked there" "ui-muted"))]
                   [(not found) (list (list "▲ not found on PATH" "warning"))]

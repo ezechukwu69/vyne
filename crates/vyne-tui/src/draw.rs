@@ -150,7 +150,11 @@ pub fn paint(
 /// The lines under the text: the buffer's keys, and above them a message when there is one.
 fn bottom_lines(frame: &Frame<'_>) -> usize {
     let keys = vyne_client::status::key_grid(frame.keys.len()).1;
-    let said = frame.prompt.is_none() && frame.messages.as_deref().is_some_and(|words| !words.is_empty());
+    let said = frame.prompt.is_none()
+        && frame
+            .messages
+            .as_deref()
+            .is_some_and(|words| !words.is_empty());
     (keys + usize::from(said && keys > 0)).max(1)
 }
 

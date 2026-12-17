@@ -561,6 +561,13 @@ fn run_example(command: &Command) {
             "project-revoke-trust" => Some("/ was not trusted"),
             // No agent panel is open where the example runs.
             "agent-newline" => Some("Open an agent panel first (C-c a a)"),
+            // Nor is the remote hosts panel.
+            "remote-hosts-save"
+            | "remote-hosts-connect"
+            | "remote-hosts-remove"
+            | "remote-hosts-close" => {
+                Some("Open the remote hosts panel first (M-x remote-hosts-edit)")
+            }
             // The Board is off in the default build; its commands say so.
             name if name.starts_with("board-") || name.starts_with("start-board-") => {
                 Some("The Board is off in this build")

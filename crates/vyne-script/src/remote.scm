@@ -225,10 +225,16 @@
           (%prompt-keep! cx (list (car wanted)))]
          [else (message! cx "No login is waiting for a key file")])])))
 
-;; The buttons' keys, which work from a field too.
+;; The buttons' keys, which work from a field too. A command is documented by how M-x types it.
+(define (%remote-spell name)
+  (string-join (map (lambda (c) (list->string (list c))) (string->list name)) " "))
+
 (define (%remote-key! command what doc key)
-  (define-command command "files" doc key
-    (lambda (cx) (ui-update! cx %remote-surface (lambda (state) (%remote-do cx state what)))))
+  (define-command command "files" doc (string-append "M-x " (%remote-spell command) " RET")
+    (lambda (cx)
+      (if (ui-state %remote-surface)
+          (ui-update! cx %remote-surface (lambda (state) (%remote-do cx state what)))
+          (message! cx "Open the remote hosts panel first (M-x remote-hosts-edit)"))))
   (bind-key-in "remote-hosts-mode" key command))
 
 (%remote-key! "remote-hosts-save" "save" "Keep the host of the form in the remote hosts panel." "C-c C-s")
