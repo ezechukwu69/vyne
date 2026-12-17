@@ -802,6 +802,9 @@ helpers! {
     crate::terminals::agent_cards => "%agent-cards", "internal", "",
         "Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.",
         "(%agent-cards)";
+    crate::terminals::agent_runs => "%agent-runs", "internal", "",
+        "Return the board's agent runs, live ones first, as rows of the run's label, its directory and its state (starting, running, exited, lost or failed). Empty where no board is hosted. It asks the board's engine: call it in a task.",
+        "(%agent-runs)";
     crate::terminals::agent_terminals => "agent-terminals", "agents", "",
         "Return the terminals started for agents as rows of the buffer's name, its state (running, exited or gone) and the host it runs on (\"\" for this machine).",
         "(agent-terminals)";

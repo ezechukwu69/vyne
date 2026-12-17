@@ -165,6 +165,9 @@ const COPY_HELP: &str = "Copy mode: hjkl w b e 0 ^ $ gg G H M L C-u C-d move, v 
 pub const TERMINAL_SIZE: (u16, u16) = (80, 24);
 /// The key that makes the next one an editor key, in a terminal.
 pub const TERMINAL_ESCAPE: &str = "C-]";
+/// The first word of a terminal's command that attaches to a board agent's host (M55), as
+/// `board_host::ATTACH` says; the server makes such a terminal, and `C-] k` there asks first.
+pub const AGENT_RUN: &str = "@agent-run";
 
 /// How a process ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -652,6 +655,19 @@ impl Editor {
                     let text = COPY_HELP.to_owned();
                     effects.push(Effect::Message { session, text });
                 }
+                // An agent's terminal (M55) asks before its agent is stopped.
+                "k" if self.processes[&buffer]
+                    .rerun
+                    .as_ref()
+                    .is_some_and(|program| {
+                        program
+                            .command
+                            .first()
+                            .is_some_and(|word| word == AGENT_RUN)
+                    }) =>
+                {
+                    self.run(session, "agent-run-stop", Asked::Nothing, effects);
+                }
                 "k" => effects.push(Effect::Terminal(TerminalJob::Kill { buffer })),
                 "p" | "n" => effects.push(Effect::Terminal(TerminalJob::Prompt {
                     buffer,
@@ -738,7 +754,11 @@ impl Editor {
                     None
                 }
                 "[" | "]" if bracket.is_some_and(|one| one.to_string() == name) => {
-                    go(if name == "[" { Motion::PrevPrompt } else { Motion::NextPrompt })
+                    go(if name == "[" {
+                        Motion::PrevPrompt
+                    } else {
+                        Motion::NextPrompt
+                    })
                 }
                 "[" | "]" => {
                     keys.bracket = name.chars().next();

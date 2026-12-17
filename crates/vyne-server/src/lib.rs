@@ -16,6 +16,8 @@ mod launch;
 mod lsp;
 mod outbox;
 mod outside;
+#[cfg(feature = "board")]
+mod peek;
 mod pool;
 mod processes;
 mod terminals;

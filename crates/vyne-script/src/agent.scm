@@ -2299,6 +2299,63 @@
     (when (pair? started)
       (message! cx (string-append "The Board started an agent in " (car (reverse started)) " for a waiting card; C-c a o shows it")))))
 
+;; The terminals of the board's agent runs (M55): each attaches to the run's host, which the
+;; agent outlives the editor in. Killing the buffer only leaves the agent; C-] k asks first.
+(define %agent-runs-read (list))
+(define %agent-run-stopping #f)
+
+(define (%agent-run-label row) (string-append (car row) "  " (list-ref row 2)))
+
+(define-command "agent-run-open" "agents"
+  "Open the terminal of one of the board's running agents, a goal's master or a worker: what it shows is replayed, and keys go to it. Leaving or killing the buffer leaves the agent running; C-] k stops it, after asking."
+  "C-c a g"
+  (lambda (cx)
+    (start-task! cx "agent runs" "agent-run-open-read"
+                 (lambda ()
+                   (map (lambda (row) (string-join row "\t"))
+                        (with-handler (lambda (failure) (list)) (%agent-runs)))))))
+
+(define-command "agent-run-open-read" "agents"
+  "Offer the board's running agents to open, as the task that asks the board read them."
+  "M-x a g e n t - r u n - o p e n - r e a d RET"
+  (lambda (cx)
+    (define rows (filter (lambda (row) (member (list-ref row 2) (list "starting" "running")))
+                         (map (lambda (line) (split-many line "\t")) (command-data cx))))
+    (set! %agent-runs-read rows)
+    (if (null? rows)
+        (message! cx "No agent of the board is running")
+        (prompt! cx "Agent to open: " "agent-run-open-chosen" (map %agent-run-label rows)))))
+
+(define-command "agent-run-open-chosen" "agents"
+  "Open the terminal of the agent run the user chose."
+  "M-x a g e n t - r u n - o p e n - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define found (filter (lambda (row) (equal? (%agent-run-label row) answer)) %agent-runs-read))
+    (when (pair? found)
+      (define row (car found))
+      (define name (string-append "*agent " (car row) "*"))
+      (unless (and (member name (buffer-names cx)) (process-running? cx name))
+        (start-terminal! cx name (list "@agent-run" (list-ref row 1)) (list-ref row 1) ""))
+      (display-buffer cx name)
+      (message! cx "C-] then a key is an editor key; killing this buffer leaves the agent running; C-] k stops it"))))
+
+(define-command "agent-run-stop" "agents"
+  "Stop the board agent whose terminal this is, after asking: it is asked to quit, and its worktree is kept."
+  "C-] k"
+  (lambda (cx)
+    (set! %agent-run-stopping (buffer-name cx))
+    (prompt! cx "Stop this agent? " "agent-run-stop-chosen" (list "Keep it running" "Stop it"))))
+
+(define-command "agent-run-stop-chosen" "agents"
+  "Stop the agent if the user said so."
+  "M-x a g e n t - r u n - s t o p - c h o s e n RET"
+  (lambda (cx)
+    (when (and %agent-run-stopping (equal? (prompt-answer cx) "Stop it"))
+      (signal-process! cx %agent-run-stopping "TERM")
+      (message! cx "Asked the agent to quit; the board records how it ends"))
+    (set! %agent-run-stopping #f)))
+
 (define-command "agent-terminal-wake" "agents"
   "Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt."
   "M-x a g e n t - t e r m i n a l - w a k e RET"
@@ -2393,6 +2450,7 @@
 (bind-key "C-c a a" "agent-panel")
 (bind-key "C-c a s" "agent-start")
 (bind-key "C-c a t" "agent-terminal")
+(bind-key "C-c a g" "agent-run-open")
 (bind-key "C-c a @" "agent-mention")
 (bind-key "C-c a y" "agent-yes")
 (bind-key "C-c a n" "agent-no")

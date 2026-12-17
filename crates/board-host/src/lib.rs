@@ -46,6 +46,9 @@ use serde::{Deserialize, Serialize};
 
 /// The subcommand of `vyne` that is the host.
 pub const SUBCOMMAND: &str = "agent-host";
+/// The first word of a terminal's command that attaches to a run's host instead of starting
+/// a program (M55): `[ATTACH, <run dir>]`.
+pub const ATTACH: &str = "@agent-run";
 pub const RUN: &str = "run.json";
 pub const HOST_PID: &str = "host.pid";
 pub const AGENT_PID: &str = "agent.pid";
@@ -743,6 +746,11 @@ impl Client {
         })
         .map(drop)
     }
+}
+
+/// Bytes as an `Input` request's data.
+pub fn encode(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
 }
 
 /// The bytes of an `Output` reply's data.

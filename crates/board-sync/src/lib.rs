@@ -555,7 +555,13 @@ pub struct Engine {
     overlaps: Mutex<std::collections::BTreeSet<String>>,
     /// Held through a beat (`board.tick`), so two never dispatch at once.
     beat: Mutex<()>,
+    /// The last rows of a live run's screen (M55), from the process that hosts the engine.
+    peek: Option<Peek>,
 }
+
+/// What reads the last `lines` rows of the screen of the run in a directory, as text: the
+/// server that hosts the engine keeps a headless emulator for each (Peek, M55).
+pub type Peek = Arc<dyn Fn(&Path, usize) -> Option<String> + Send + Sync>;
 
 impl Engine {
     /// A project's root, where Vyne knows it.
@@ -592,12 +598,19 @@ impl Engine {
             server_socket: None,
             overlaps: Mutex::new(std::collections::BTreeSet::new()),
             beat: Mutex::new(()),
+            peek: None,
         }
     }
 
     /// Reaches remote hosts with `program` in place of `ssh`.
     /// Tells the engine the socket of the server it is in, so that the agents it starts reach
     /// it with `vyne mcp --socket`.
+    /// Reads a live run's screen with `peek`, over the raw tail of its output (M55).
+    pub fn with_peek(mut self, peek: Peek) -> Self {
+        self.peek = Some(peek);
+        self
+    }
+
     pub fn with_server_socket(mut self, socket: impl Into<PathBuf>) -> Self {
         self.server_socket = Some(socket.into());
         self
