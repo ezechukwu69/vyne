@@ -14,7 +14,7 @@ use board_core::node::{NodeKind, NodeStatus};
 use board_core::{
     Attachment, AttachmentId, AttachmentKind, Card, CardId, Claim, Knowledge, KnowledgeId,
     KnowledgeKind, KnowledgeStatus, Origin, ProjectId, Question, QuestionId, Session, SessionId,
-    Stage, Status, Step, StepId, StepKind, StepStatus,
+    Status, Step, StepId, StepKind, StepStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
@@ -300,7 +300,107 @@ CREATE INDEX messages_task ON messages(project, task);
 ALTER TABLE agent_runs ADD COLUMN paused_ms INTEGER;
 ALTER TABLE deliverables ADD COLUMN held_ms INTEGER;
 ",
+    // Cards have no stage (M58): every goal gets a master. The column and the index that held
+    // it go; `goals_for_orphans` then runs once, in this migration's transaction, and makes
+    // a goal of each card that was of none.
+    "
+DROP INDEX cards_by_project;
+ALTER TABLE cards DROP COLUMN stage;
+CREATE INDEX cards_by_project ON cards(project, status);
+",
 ];
+
+/// The migration after which [`goals_for_orphans`] runs.
+const GOALS_FOR_ORPHANS: usize = 14;
+
+/// Makes a goal of every card with no deliverable: the card becomes its plan node, and the
+/// goal waits for the user to start its master (the beat starts none, as it restarts only a
+/// master that was lost). A completed card makes a completed goal, for the history; any other
+/// is put back among the drafts, which no rule or agent sees, so that nothing is taken up
+/// before the user says. Nothing is deleted: the card keeps its title, detail, steps and files.
+fn goals_for_orphans(conn: &Connection) -> Result<()> {
+    type Orphan = (i64, String, String, String, String, i64, i64);
+    let orphans: Vec<Orphan> = conn
+        .prepare(
+            "SELECT id, project, status, title, detail, created_ms, updated_ms FROM cards \
+             WHERE deliverable IS NULL ORDER BY id",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut taken: std::collections::HashSet<(String, String)> = conn
+        .prepare(
+            "SELECT project, slug FROM deliverables \
+             UNION SELECT project, deliverable FROM cards WHERE deliverable IS NOT NULL",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, project, status, title, detail, created, updated) in orphans {
+        let base = match board_core::slug_of(&title) {
+            slug if slug.is_empty() => "goal".to_owned(),
+            slug => slug,
+        };
+        let mut slug = base.clone();
+        for n in 2.. {
+            if !taken.contains(&(project.clone(), slug.clone())) {
+                break;
+            }
+            let tail = format!("-{n}");
+            let kept: String = base.chars().take(64 - tail.len()).collect();
+            slug = format!("{}{tail}", kept.trim_end_matches('-'));
+        }
+        taken.insert((project.clone(), slug.clone()));
+        let done = status == "completed";
+        let goal = board_core::Deliverable {
+            slug: slug.clone(),
+            title: match title.trim() {
+                "" => "Untitled".to_owned(),
+                title => title.chars().take(200).collect(),
+            },
+            // The card keeps the whole detail; a goal's description is held to 16 KiB.
+            description: detail
+                .char_indices()
+                .take_while(|(at, c)| at + c.len_utf8() <= 16 * 1024)
+                .map(|(_, c)| c)
+                .collect(),
+            ..board_core::Deliverable::default()
+        };
+        let data = serde_json::to_string(&goal).map_err(|e| Error::Corrupt(e.to_string()))?;
+        conn.execute(
+            "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms, completed_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                project,
+                slug,
+                data,
+                created,
+                updated,
+                done.then_some(updated)
+            ],
+        )?;
+        conn.execute(
+            "UPDATE cards SET deliverable = ?2, kind = 'plan' WHERE id = ?1",
+            params![id, slug],
+        )?;
+        if !done {
+            conn.execute(
+                "UPDATE cards SET status = 'draft', node_status = 'open', assignee = NULL, \
+                 claim_session = NULL, claim_until = NULL WHERE id = ?1",
+                [id],
+            )?;
+        }
+    }
+    Ok(())
+}
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,6 +488,9 @@ impl Store {
         for (number, sql) in MIGRATIONS.iter().enumerate().skip(found) {
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
+            if number == GOALS_FOR_ORPHANS {
+                goals_for_orphans(&tx)?;
+            }
             tx.pragma_update(
                 None,
                 "user_version",
@@ -439,15 +542,14 @@ fn stored(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
+const CARD: &str = "SELECT id, project, status, title, detail, assignee, claim_session, \
     claim_until, files, attempt, created_ms, updated_ms, deliverable, \
     (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id), host, \
     node_status, kind, review, handoff FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
-    let stage: String = row.get(2)?;
-    let status: String = row.get(3)?;
-    let claim = match (row.get::<_, Option<i64>>(7)?, row.get::<_, Option<i64>>(8)?) {
+    let status: String = row.get(2)?;
+    let claim = match (row.get::<_, Option<i64>>(6)?, row.get::<_, Option<i64>>(7)?) {
         (Some(session), Some(until)) => Some(Claim {
             session: SessionId(session),
             until_ms: number(until),
@@ -457,29 +559,28 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     Ok(Card {
         id: CardId(row.get(0)?),
         project: ProjectId(row.get(1)?),
-        stage: Stage::parse(&stage).ok_or_else(|| corrupt("stage", &stage))?,
         status: Status::parse(&status).ok_or_else(|| corrupt("status", &status))?,
-        title: row.get(4)?,
-        detail: row.get(5)?,
-        assignee: row.get(6)?,
+        title: row.get(3)?,
+        detail: row.get(4)?,
+        assignee: row.get(5)?,
         claim,
-        files: files(&row.get::<_, String>(9)?)?,
-        attempt: row.get(10)?,
-        created_ms: number(row.get(11)?),
-        updated_ms: number(row.get(12)?),
-        deliverable: row.get(13)?,
-        needs: needs(row.get::<_, Option<String>>(14)?.as_deref())?,
-        host: row.get(15)?,
+        files: files(&row.get::<_, String>(8)?)?,
+        attempt: row.get(9)?,
+        created_ms: number(row.get(10)?),
+        updated_ms: number(row.get(11)?),
+        deliverable: row.get(12)?,
+        needs: needs(row.get::<_, Option<String>>(13)?.as_deref())?,
+        host: row.get(14)?,
         node: {
-            let node: String = row.get(16)?;
+            let node: String = row.get(15)?;
             NodeStatus::parse(&node).ok_or_else(|| corrupt("node status", &node))?
         },
         kind: {
-            let kind: String = row.get(17)?;
+            let kind: String = row.get(16)?;
             NodeKind::parse(&kind).ok_or_else(|| corrupt("kind", &kind))?
         },
-        review: row.get(18)?,
-        handoff: row.get(19)?,
+        review: row.get(17)?,
+        handoff: row.get(18)?,
     })
 }
 
@@ -1130,16 +1231,15 @@ impl Tx<'_> {
     pub fn new_card(
         &self,
         project: &ProjectId,
-        stage: Stage,
         title: &str,
         detail: &str,
         now: u64,
     ) -> Result<Card> {
         self.0.execute(
-            "INSERT INTO cards (project, stage, status, title, detail, created_ms, updated_ms, position) \
-             VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?5, \
+            "INSERT INTO cards (project, status, title, detail, created_ms, updated_ms, position) \
+             VALUES (?1, 'queued', ?2, ?3, ?4, ?4, \
              (SELECT COALESCE(MAX(position), 0) + 1 FROM cards))",
-            params![project.0, stage.as_str(), title, detail, stored(now)],
+            params![project.0, title, detail, stored(now)],
         )?;
         let id = CardId(self.0.last_insert_rowid());
         self.read()
@@ -1151,12 +1251,11 @@ impl Tx<'_> {
     pub fn save_card(&self, card: &Card) -> Result<()> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
-            "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
-             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12, host = ?13, \
-             node_status = ?14, kind = ?15, review = ?16, handoff = ?17 WHERE id = ?1",
+            "UPDATE cards SET status = ?2, title = ?3, detail = ?4, assignee = ?5, \
+             claim_session = ?6, claim_until = ?7, files = ?8, attempt = ?9, updated_ms = ?10, deliverable = ?11, host = ?12, \
+             node_status = ?13, kind = ?14, review = ?15, handoff = ?16 WHERE id = ?1",
             params![
                 card.id.0,
-                card.stage.as_str(),
                 card.status.as_str(),
                 card.title,
                 card.detail,
@@ -1564,7 +1663,7 @@ mod tests {
         drop(Store::open(&path).unwrap());
         let mut store = Store::open(&path).unwrap();
         store
-            .transaction(|tx| tx.new_card(&project(), Stage::Plan, "t", "d", 1).map(drop))
+            .transaction(|tx| tx.new_card(&project(), "t", "d", 1).map(drop))
             .unwrap();
         drop(store);
         let again = Store::open(&path).unwrap();
@@ -1585,7 +1684,7 @@ mod tests {
         let card = store
             .transaction(|tx| {
                 let session = tx.new_session("claude", Origin::External, None, "/p", None, 1)?;
-                let mut card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                let mut card = tx.new_card(&project(), "t", "d", 1)?;
                 card.assign("claude", 2).unwrap();
                 card.claim(session.id, "claude", vec!["a.rs".into()], 3, 100)
                     .unwrap();
@@ -1603,9 +1702,9 @@ mod tests {
         store
             .transaction(|tx| {
                 for title in ["a", "b", "c"] {
-                    tx.new_card(&project(), Stage::Build, title, "", 1)?;
+                    tx.new_card(&project(), title, "", 1)?;
                 }
-                tx.new_card(&ProjectId("/q".to_owned()), Stage::Build, "elsewhere", "", 1)?;
+                tx.new_card(&ProjectId("/q".to_owned()), "elsewhere", "", 1)?;
                 Ok::<_, Error>(())
             })
             .unwrap();
@@ -1618,7 +1717,7 @@ mod tests {
     fn a_failed_transaction_writes_nothing() {
         let mut store = Store::in_memory().unwrap();
         let failed = store.transaction(|tx| {
-            tx.new_card(&project(), Stage::Plan, "t", "d", 1)?;
+            tx.new_card(&project(), "t", "d", 1)?;
             Err::<(), _>(Error::Corrupt("no".to_owned()))
         });
         assert!(failed.is_err());
@@ -1663,7 +1762,7 @@ mod tests {
         let mut store = Store::in_memory().unwrap();
         let (a, b, c) = store
             .transaction(|tx| {
-                let card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                let card = tx.new_card(&project(), "t", "d", 1)?;
                 let files = ["src/a.rs".to_owned(), "src/b.rs".to_owned()];
                 let a = tx.add_knowledge(
                     &project(),
@@ -1769,8 +1868,8 @@ mod tests {
         conn.pragma_update(None, "user_version", 4).unwrap();
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
-        assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 14);
+        assert_eq!(card.deliverable.as_deref(), Some("t"));
+        assert_eq!(MIGRATIONS.len(), 15);
     }
 
     #[test]
@@ -1803,10 +1902,91 @@ mod tests {
             .iter()
             .map(|card| card.node.as_str())
             .collect();
+        assert_eq!(nodes, ["open", "open", "open", "open", "done", "open"]);
+    }
+
+    #[test]
+    fn removing_stage_makes_a_goal_of_every_card_that_had_none_and_starts_no_master() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..14] {
+            conn.execute_batch(sql).unwrap();
+        }
+        // The owner's store: two completed plans, a build draft and a failed plan.
+        for (stage, status, title) in [
+            ("plan", "completed", "Add a new locale"),
+            (
+                "plan",
+                "completed",
+                "Document how to create a new admin user...",
+            ),
+            ("build", "draft", "List the environment variables..."),
+            ("plan", "failed", "Overpayement of a loan..."),
+            // The same title again, in the same project, and a title no slug comes from.
+            ("build", "queued", "Add a new locale"),
+            ("build", "claimed", "???"),
+        ] {
+            conn.execute(
+                "INSERT INTO cards (project, stage, status, title, detail, attempt, created_ms, \
+                 updated_ms, node_status) VALUES ('/p', ?1, ?2, ?3, 'the detail', 1, 5, 7, 'open')",
+                [stage, status, title],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) \
+             VALUES ('/p', 'add-a-new-locale', '{}', 1, 1)",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 14).unwrap();
+        let mut store = Store::migrated(conn).unwrap();
+        let read = store.read();
+        let cards = read.cards(None).unwrap();
+        assert_eq!(cards.len(), 6, "no card is lost");
+        let goals: Vec<_> = cards
+            .iter()
+            .map(|c| c.deliverable.clone().unwrap())
+            .collect();
         assert_eq!(
-            nodes,
-            ["open", "open", "running", "blocked", "done", "failed"]
+            goals,
+            [
+                "add-a-new-locale-2",
+                "document-how-to-create-a-new-admin-user",
+                "list-the-environment-variables",
+                "overpayement-of-a-loan",
+                "add-a-new-locale-3",
+                "goal",
+            ]
         );
+        for card in &cards {
+            assert_eq!(card.kind, NodeKind::Plan);
+            assert_eq!(card.detail, "the detail");
+            assert!(valid(card.deliverable.as_deref().unwrap()));
+            let done = read
+                .goal_completed(&card.project, card.deliverable.as_deref().unwrap())
+                .unwrap();
+            let finished = card.status == Status::Completed;
+            assert_eq!(done.is_some(), finished, "{}", card.title);
+            if !finished {
+                assert_eq!((card.status, card.node), (Status::Draft, NodeStatus::Open));
+                assert!(card.assignee.is_none() && card.claim.is_none());
+            }
+        }
+        // A goal for each of the six, and the one that was there already.
+        assert_eq!(read.deliverables(&project()).unwrap().len(), 7);
+        assert!(read.runs().unwrap().is_empty(), "no master was started");
+        assert!(read.live_runs().unwrap().is_empty());
+        // The column is gone, and a card made now has no stage to give.
+        store
+            .transaction(|tx| {
+                tx.new_card(&ProjectId("/p".to_owned()), "n", "d", 9)
+                    .map(drop)
+            })
+            .unwrap();
+    }
+
+    fn valid(slug: &str) -> bool {
+        board_core::valid_slug(slug)
     }
 
     #[test]
@@ -1844,7 +2024,7 @@ mod tests {
         let (session, question) = store
             .transaction(|tx| {
                 let session = tx.new_session("claude", Origin::External, None, "/p", None, 1)?;
-                let card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                let card = tx.new_card(&project(), "t", "d", 1)?;
                 let question = tx.add_question(card.id, session.id, "which?", 2)?;
                 assert!(tx.answer_question(card.id, "this one", 3)?);
                 assert!(!tx.answer_question(card.id, "again", 4)?);

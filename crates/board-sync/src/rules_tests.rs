@@ -40,11 +40,8 @@ impl Rig {
             .unwrap()
     }
 
-    fn card(&self, stage: &str, title: &str) -> i64 {
-        self.ok(
-            "board.add_card",
-            json!({ "project": "/p", "stage": stage, "title": title }),
-        )["card"]["id"]
+    fn card(&self, title: &str) -> i64 {
+        self.ok("board.add_card", json!({ "project": "/p", "title": title }))["card"]["id"]
             .as_i64()
             .unwrap()
     }
@@ -76,7 +73,7 @@ impl Rig {
 }
 
 fn build_to(agent: &str) -> Value {
-    json!({ "name": format!("build to {agent}"), "stage": "build", "allow": [{ "agent": agent }] })
+    json!({ "name": format!("build to {agent}"), "allow": [{ "agent": agent }] })
 }
 
 #[test]
@@ -84,7 +81,7 @@ fn an_active_rule_gives_a_card_its_agent_with_the_reason_before_the_orchestrator
     let rig = Rig::new();
     rig.session("codex");
     let id = rig.rule("/p", build_to("codex"));
-    let card = rig.card("build", "Parse flags");
+    let card = rig.card("Parse flags");
     let detail = rig.detail(card);
     assert_eq!(detail["card"]["status"], "assigned");
     assert_eq!(detail["card"]["assignee"], "codex");
@@ -95,9 +92,6 @@ fn an_active_rule_gives_a_card_its_agent_with_the_reason_before_the_orchestrator
             .unwrap()
             .contains("build to codex")
     );
-    // Another stage is no rule's: it stays queued for the orchestrator.
-    let plan = rig.card("plan", "Think");
-    assert_eq!(rig.status(plan), "queued");
 }
 
 #[test]
@@ -105,7 +99,7 @@ fn a_card_waits_for_an_agent_until_a_session_of_it_appears() {
     let rig = Rig::new();
     let card = {
         rig.rule("/p", build_to("codex"));
-        rig.card("build", "t")
+        rig.card("t")
     };
     assert_eq!(rig.status(card), "waiting_for_agent");
     assert_eq!(rig.detail(card)["card"]["assignee"], "codex");
@@ -118,7 +112,7 @@ fn a_card_waits_for_an_agent_until_a_session_of_it_appears() {
 #[test]
 fn a_user_assignment_to_an_agent_that_is_not_there_waits_too() {
     let rig = Rig::new();
-    let card = rig.card("build", "t");
+    let card = rig.card("t");
     rig.ok("board.assign", json!({ "card_id": card, "agent": "goose" }));
     assert_eq!(rig.status(card), "waiting_for_agent");
     let session = rig.session("goose");
@@ -133,7 +127,7 @@ fn project_rules_beat_global_rules_and_fallback_passes_on() {
     rig.session("claude-code");
     rig.rule(GLOBAL, build_to("codex"));
     rig.rule("/p", build_to("claude-code"));
-    let card = rig.card("build", "t");
+    let card = rig.card("t");
     assert_eq!(rig.detail(card)["card"]["assignee"], "claude-code");
 
     let rig = Rig::new();
@@ -142,7 +136,7 @@ fn project_rules_beat_global_rules_and_fallback_passes_on() {
     absent["fallback"] = json!(true);
     rig.rule("/p", absent);
     rig.rule(GLOBAL, build_to("codex"));
-    let card = rig.card("build", "t");
+    let card = rig.card("t");
     assert_eq!(rig.detail(card)["card"]["assignee"], "codex");
     assert_eq!(rig.status(card), "assigned");
 }
@@ -159,7 +153,7 @@ fn the_deliverables_agent_is_a_card_override_that_beats_rules() {
     );
     let card = rig.ok(
         "board.add_card",
-        json!({ "project": "/p", "stage": "build", "title": "t", "deliverable": "d" }),
+        json!({ "project": "/p", "title": "t", "deliverable": "d" }),
     )["card"]["id"]
         .as_i64()
         .unwrap();
@@ -174,7 +168,7 @@ fn a_rule_that_requires_approval_asks_and_the_users_pick_is_the_approval() {
     let mut careful = build_to("codex");
     careful["require_approval"] = json!(true);
     rig.rule("/p", careful);
-    let card = rig.card("build", "t");
+    let card = rig.card("t");
     let detail = rig.detail(card);
     assert_eq!(detail["card"]["status"], "needs_you");
     assert_eq!(detail["card"]["assignee"], Value::Null);
@@ -192,11 +186,11 @@ fn max_concurrent_and_escalate_on_retry_pick_the_agent() {
         "max_concurrent": 1,
     });
     rig.rule("/p", capped.take());
-    let first = rig.card("build", "one");
-    let second = rig.card("build", "two");
+    let first = rig.card("one");
+    let second = rig.card("two");
     assert_eq!(rig.detail(first)["card"]["assignee"], "codex");
     assert_eq!(rig.detail(second)["card"]["assignee"], "claude-code");
-    let third = rig.card("build", "three");
+    let third = rig.card("three");
     assert_eq!(rig.status(third), "waiting_for_agent");
     let _ = (a, b);
 
@@ -209,7 +203,7 @@ fn max_concurrent_and_escalate_on_retry_pick_the_agent() {
             "escalate_on_retry": true,
         }),
     );
-    let card = rig.card("build", "t");
+    let card = rig.card("t");
     assert_eq!(rig.detail(card)["card"]["assignee"], "codex");
     rig.ok("claim", json!({ "session_id": a, "card_id": card }));
     rig.ok(
@@ -247,7 +241,7 @@ fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
     );
     rig.ok(
         "board.add_card",
-        json!({ "project": "/p", "stage": "build", "title": "t", "deliverable": "export" }),
+        json!({ "project": "/p", "title": "t", "deliverable": "export" }),
     );
     let listed = rig.ok("board.deliverables", json!({ "project": "/p" }));
     assert_eq!(listed["deliverables"][0]["title"], "Export 2");
@@ -330,10 +324,10 @@ fn a_vyne_terminal_session_keeps_its_tab_and_other_origins_do_not() {
 // ---- drafts and project isolation ----
 
 impl Rig {
-    fn draft(&self, project: &str, stage: &str, title: &str) -> i64 {
+    fn draft(&self, project: &str, title: &str) -> i64 {
         self.ok(
             "board.add_card",
-            json!({ "project": project, "stage": stage, "title": title, "draft": true }),
+            json!({ "project": project, "title": title, "draft": true }),
         )["card"]["id"]
             .as_i64()
             .unwrap()
@@ -345,7 +339,7 @@ fn a_draft_is_never_routed_offered_or_claimed() {
     let rig = Rig::new();
     let session = rig.session("codex");
     rig.rule("/p", build_to("codex"));
-    let card = rig.draft("/p", "build", "Not yet");
+    let card = rig.draft("/p", "Not yet");
     assert_eq!(rig.status(card), "draft");
     assert!(rig.detail(card)["card"]["assignee"].is_null());
     let work = rig.ok("next_work", json!({ "session_id": session }));
@@ -360,10 +354,10 @@ fn a_draft_is_never_routed_offered_or_claimed() {
 #[test]
 fn projects_see_and_touch_only_their_own_cards() {
     let rig = Rig::new();
-    let a_card = rig.card("build", "in p");
+    let a_card = rig.card("in p");
     let other = rig.ok(
         "board.add_card",
-        json!({ "project": "/q", "stage": "build", "title": "in q", "assignee": "codex" }),
+        json!({ "project": "/q", "title": "in q", "assignee": "codex" }),
     )["card"]["id"]
         .as_i64()
         .unwrap();
@@ -416,7 +410,7 @@ fn projects_see_and_touch_only_their_own_cards() {
 #[test]
 fn a_card_whose_agent_is_not_there_has_it_started_with_the_model_chosen() {
     let rig = Rig::new();
-    let card = rig.card("build", "For codex");
+    let card = rig.card("For codex");
     rig.ok(
         "board.assign",
         json!({ "card_id": card, "agent": "codex", "model": "gpt-5" }),

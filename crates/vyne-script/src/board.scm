@@ -39,6 +39,7 @@
         (list "done" "✓" "done" "chip-success" "success")
         (list "failed" "✖" "failed" "chip-error" "error")
         (list "planning" "◌" "planning" "chip-muted" "subtle")
+        (list "waiting" "◌" "waiting for you" "chip-warning" "warning")
         (list "proposed" "◆" "plan proposed" "chip-warning" "keyword")
         (list "needs_you" "⏸" "needs you" "chip-warning" "warning")))
 
@@ -271,6 +272,18 @@
                              (hash "node" (%n plan "id") "action" "accept" "by" "user")
                              "Approved the plan: the swarm starts on its ready nodes")])))
 
+;; A goal with no master (made of an old card, or whose master did not start) is waiting for
+;; the user: R starts its master, which plans it.
+(%board-command "board-goals-start" "board"
+  "Start the master of the goal at the cursor, which plans it: for a goal that waits for one."
+  "R"
+  (lambda (cx)
+    (define goal (%board-goal-at cx))
+    (if goal
+        (%board-act! cx "board.replace_master" (hash "project" (%s goal "project") "goal" (%s goal "goal"))
+                     (string-append "Started the master of " (%s goal "title")))
+        (message! cx "No goal here"))))
+
 (define %board-dropping #f)
 (%board-command "board-goals-drop" "board"
   "Drop the goal at the cursor, after asking: it and its context go; its branches are kept."
@@ -298,12 +311,12 @@
   (lambda (cx) (%board-refresh-all! cx)))
 
 (define-major-mode "board-goals-mode" "Goals"
-  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, D drops a goal, a the agents, g refreshes."
+  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes."
   (list %board-goals-buffer))
 (for-each (lambda (binding) (bind-key-in "board-goals-mode" (car binding) (cadr binding)))
           (list (list "j" "board-goals-next") (list "k" "board-goals-previous")
                 (list "n" "board-new-goal") (list "A" "board-goals-approve")
-                (list "D" "board-goals-drop") (list "a" "board-agents") (list "g" "board-refresh")))
+                (list "D" "board-goals-drop") (list "R" "board-goals-start") (list "a" "board-agents") (list "g" "board-refresh")))
 
 ;;; A new goal (`C-c b n`): a form, and context taken from where you came from.
 
@@ -757,7 +770,7 @@
               (%board-master-panel view)
               (framed (list 'border 'rounded 'title (if (hash-ref state 'outline) "OUTLINE" "GRAPH") 'grow #t)
                       (if (null? (%l (%g view "layout") "order"))
-                          (text "No nodes yet: the master is planning" 'face 'ui-muted)
+                          (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)
                           (apply column (list 'gap 0)
                                  (map (lambda (spans) (text spans))
                                       (if (hash-ref state 'outline)

@@ -88,7 +88,7 @@ Also:
 | **Goal** | A deliverable with a master: its plan node, its graph, its branch `task/<goal>`. |
 | **Node** | A card in a goal's graph: its kind (plan, work, check), its needs, and a node status (open, running, blocked, needs review, done, failed). |
 | **Run** | One agent under `vyne agent-host`: master or worker, its node, its host (this machine or another), its run directory and its exit. |
-| **Card** | A plan, plan item or test scenario, with a stage, status, assignment, claim and steps. Nodes are cards. |
+| **Card** | A plan, plan item or test scenario, with a status, assignment, claim and steps. Nodes are cards. |
 | **Assignment** | `{agent, model}`, a source (`Override` / `Rule(id)` / `Orchestrator`), the reason, confidence and alternatives. |
 | **Rule** | A routing rule with an author (`User` / `Orchestrator`) and a status (`Active` / `Suggested` / `Rejected` / `Disabled`). |
 | **Claim** | A session's lease on a card, kept alive by heartbeats. Overlapping files are flagged. |
@@ -107,7 +107,7 @@ Assigned → WaitingForAgent   (no live session matches the assignment)
 Queued → NeedsYou            (orchestrator unsure: user picks)
 ```
 
-The stages are **Plan → Build → Test**. They no longer show as lanes (the kanban was removed in M57), and in a goal with a master they do nothing: its checks are nodes the master planned. They stay for deliverables without a master, where an approved plan creates Build cards, a completed Build creates Test cards, and a failed Test can send its card back to Build; stored routing rules match on them. Build cards show what's being built and the steps taken. Test cards show every step, with screenshots on visual steps.
+Cards have no stage (removed in M58); what a card is in a goal comes from its node kind (plan, work, check). Every goal gets a master: a goal without one waits for the user, who starts it with `R` in the goals list. A completed card makes no card after it; the master plans checks as nodes.
 
 ---
 
@@ -145,7 +145,7 @@ When a project is first connected, and whenever the user clicks **Re-scan**, the
 | **Planning docs** | `ROADMAP*`, `TODO*`, `PLAN*`, `BACKLOG*`, `docs/**/*.md`, the CHANGELOG "Unreleased" section, and task sections in `CLAUDE.md`/`AGENTS.md`. Headings plus `- [ ]` / `- [x]` checklists. | Open items → deliverables/plan items. Ticked items → `ImplementedFeature` |
 | **Agent plan files** | Plan and todo files that agents leave in the repo. Check each tool's current location rather than assuming; `.vyne/`, `.claude/` and similar are candidates. | Deliverables with their plan items |
 | **Code markers** | `TODO`, `FIXME`, `HACK`, `XXX`, `todo!()`, `unimplemented!()`, with `file:line` and surrounding context | Plan items, grouped by module, or `KnownIssue` |
-| **Skipped tests** | `#[ignore]`, `.skip`, `xit`, `@pytest.mark.skip`, and similar | `KnownIssue` or Test-stage cards |
+| **Skipped tests** | `#[ignore]`, `.skip`, `xit`, `@pytest.mark.skip`, and similar | `KnownIssue` or check nodes |
 | **Git branches/worktrees** | Unmerged branches and existing worktrees, with their commits ahead of the default branch | In-progress deliverables (Build · Ongoing, unclaimed) |
 | **Git history** | Merged branches and recent commits (conventional-commit aware), up to a configurable depth | `ImplementedFeature` entries and `Decision` entries (from messages like "switch to…" or "use X instead of Y") |
 | **Issue trackers** *(optional, later)* | GitHub/GitLab issues through an authenticated CLI or token | Deliverables, linked to the issue |
@@ -155,7 +155,7 @@ When a project is first connected, and whenever the user clicks **Re-scan**, the
 1. **Scan** (deterministic Rust, no model). Respect `.gitignore` and size limits, and run in the background with progress shown. For remote projects, `vyne relay` runs the scan on the remote host. Every item becomes an `ImportCandidate` with its **provenance** (file:line, heading path, commit or branch) and a stable **fingerprint**.
 2. **Group and classify.** The orchestrator clusters candidates into deliverables and plan items, removes duplicates across sources (for example, a TODO comment and a roadmap line describing the same thing), classifies each item as todo, in progress or done, and suggests tags and a kind. Without an orchestrator, a heuristic fallback groups by document heading or module path instead.
 3. **Review.** The **Import review** screen is a tree of proposed deliverables, then plan items, then their sources. The user can accept, edit, merge, split or reject items, and can accept everything above a confidence threshold in bulk. Nothing reaches the board without review, unless the user turns on "auto-accept above threshold".
-4. **Commit.** Accepted items become cards in the right stage and status. Done items become knowledge entries. Every card keeps links to its sources, shown in the detail panel as clickable `file:line` links that open in Vyne.
+4. **Commit.** Accepted items become cards in the right status. Done items become knowledge entries. Every card keeps links to its sources, shown in the detail panel as clickable `file:line` links that open in Vyne.
 
 ### Rules for importing
 
@@ -185,7 +185,7 @@ When a project is first connected, and whenever the user clicks **Re-scan**, the
 
 **Precedence:** card override > active project rules > active global rules > orchestrator.
 
-- **Match on:** stage, tags, file globs, kind, project, attempt.
+- **Match on:** tags, file globs, kind, project, attempt.
 - **Allow:** an ordered list of `{agent, model}` pairs.
 - **Options:** fallback, escalate on retry, max concurrent, require approval.
 - **Rules screen:** tabs for Active / Suggested / Rejected. Drag to reorder, with a form editor and a preview ("which rule wins, or what the orchestrator would pick"). Also a coverage view, a "Turn into rule" action on cards, and JSON import/export.

@@ -326,8 +326,8 @@ mod tests {
         let run = store
             .transaction(|tx| {
                 tx.0.execute(
-                    "INSERT INTO cards (project, stage, status, title, detail, attempt, \
-                     created_ms, updated_ms) VALUES ('/p', 'build', 'queued', 'T', 'd', 0, 1, 1)",
+                    "INSERT INTO cards (project, status, title, detail, attempt, \
+                     created_ms, updated_ms) VALUES ('/p', 'queued', 'T', 'd', 0, 1, 1)",
                     [],
                 )?;
                 let id = tx.new_run(&NewRun {

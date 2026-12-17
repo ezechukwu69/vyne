@@ -17,30 +17,6 @@ use crate::{CardId, ProjectId, SessionId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Stage {
-    Plan,
-    Build,
-    Test,
-}
-
-impl Stage {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Stage::Plan => "plan",
-            Stage::Build => "build",
-            Stage::Test => "test",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        [Stage::Plan, Stage::Build, Stage::Test]
-            .into_iter()
-            .find(|stage| stage.as_str() == text)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Status {
     /// Not ready yet: no rule, orchestrator or agent sees it until the user promotes it.
     Draft,
@@ -113,12 +89,10 @@ pub enum Action {
     Shelve,
     /// The user says a draft is ready: it joins the queue.
     Promote,
-    /// The user moves the card to another stage: it is queued again, for the rules to route.
-    Restage,
 }
 
 impl Action {
-    pub const ALL: [Action; 17] = [
+    pub const ALL: [Action; 16] = [
         Action::Assign,
         Action::NoAgent,
         Action::AgentAppeared,
@@ -135,7 +109,6 @@ impl Action {
         Action::Cancel,
         Action::Shelve,
         Action::Promote,
-        Action::Restage,
     ];
 }
 
@@ -159,8 +132,6 @@ pub fn next(status: Status, action: Action) -> Option<Status> {
         (Queued | Assigned | WaitingForAgent | Claimed | NeedsYou, Cancel) => Failed,
         (Queued | Assigned | WaitingForAgent | Failed, Shelve) => Draft,
         (Draft, Promote) => Queued,
-        (Draft, Restage) => Draft,
-        (Queued | Assigned | WaitingForAgent | Failed, Restage) => Queued,
         _ => return None,
     })
 }
@@ -187,12 +158,11 @@ pub enum CardError {
     NotHolder,
 }
 
-/// A card of the board. Its stage and status change only through the methods here.
+/// A card of the board. Its status changes only through the methods here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Card {
     pub id: CardId,
     pub project: ProjectId,
-    pub stage: Stage,
     pub status: Status,
     pub title: String,
     pub detail: String,
@@ -236,18 +206,10 @@ fn work() -> NodeKind {
 }
 
 impl Card {
-    pub fn new(
-        id: CardId,
-        project: ProjectId,
-        stage: Stage,
-        title: &str,
-        detail: &str,
-        now: u64,
-    ) -> Self {
+    pub fn new(id: CardId, project: ProjectId, title: &str, detail: &str, now: u64) -> Self {
         Self {
             id,
             project,
-            stage,
             status: Status::Queued,
             title: title.to_owned(),
             detail: detail.to_owned(),
@@ -476,21 +438,6 @@ impl Card {
         Ok(())
     }
 
-    /// Moves the card to `stage`. A draft stays a draft; any other card is queued again
-    /// with no agent, as the rules that chose its agent match on the stage.
-    pub fn restage(&mut self, stage: Stage, now: u64) -> Result<(), CardError> {
-        if stage == self.stage {
-            return Ok(());
-        }
-        self.unheld(Action::Restage)?;
-        self.go(Action::Restage, now)?;
-        if self.status == Status::Queued {
-            self.assignee = None;
-        }
-        self.stage = stage;
-        Ok(())
-    }
-
     fn unheld(&self, action: Action) -> Result<(), CardError> {
         match self.claim {
             Some(_) => Err(CardError::Illegal {
@@ -592,11 +539,6 @@ mod tests {
             (WaitingForAgent, Shelve, Draft),
             (Failed, Shelve, Draft),
             (Draft, Promote, Queued),
-            (Draft, Restage, Draft),
-            (Queued, Restage, Queued),
-            (Assigned, Restage, Queued),
-            (WaitingForAgent, Restage, Queued),
-            (Failed, Restage, Queued),
             (NeedsYou, Cancel, Failed),
         ];
         for status in Status::ALL {
@@ -616,7 +558,7 @@ mod tests {
     }
 
     fn card() -> Card {
-        Card::new(CardId(1), ProjectId("p".into()), Stage::Build, "t", "d", 0)
+        Card::new(CardId(1), ProjectId("p".into()), "t", "d", 0)
     }
 
     fn assigned() -> Card {
@@ -802,24 +744,14 @@ mod tests {
     }
 
     #[test]
-    fn drafts_and_stage_moves_leave_held_cards_alone() {
-        let mut card = Card::new(CardId(1), ProjectId("/p".into()), Stage::Plan, "t", "", 0);
-        card.assign("claude", 1).unwrap();
-        card.restage(Stage::Build, 2).unwrap();
-        assert_eq!(
-            (card.stage, card.status, card.assignee.as_deref()),
-            (Stage::Build, Queued, None)
-        );
+    fn drafts_leave_held_cards_alone() {
+        let mut card = Card::new(CardId(1), ProjectId("/p".into()), "t", "", 0);
         card.assign("claude", 3).unwrap();
         card.shelve(4).unwrap();
         assert_eq!((card.status, card.assignee.as_deref()), (Draft, None));
-        card.restage(Stage::Test, 5).unwrap();
-        assert_eq!((card.stage, card.status), (Stage::Test, Draft));
         card.promote(6).unwrap();
         card.assign("claude", 7).unwrap();
         card.claim(SessionId(1), "claude", vec![], 8, 10).unwrap();
         assert!(card.shelve(9).is_err());
-        assert!(card.restage(Stage::Plan, 9).is_err());
-        assert_eq!(card.stage, Stage::Test);
     }
 }

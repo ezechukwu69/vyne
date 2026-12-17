@@ -89,7 +89,7 @@ impl Place {
         let made = engine
             .call(
                 "board.add_card",
-                json!({"project": project, "stage": "build", "title": "Count"}),
+                json!({"project": project, "title": "Count"}),
             )
             .unwrap();
         let node = made["card"]["id"].as_i64().unwrap();

@@ -107,7 +107,7 @@ impl Rig {
     fn card(&self) -> i64 {
         let made = self.ok(
             "board.add_card",
-            json!({ "project": "/p", "stage": "build", "title": "Add the export command" }),
+            json!({ "project": "/p", "title": "Add the export command" }),
         );
         made["card"]["id"].as_i64().unwrap()
     }
@@ -493,7 +493,7 @@ fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
     );
     let covered = rig.ok(
         "board.add_card",
-        json!({ "project": "/p", "stage": "plan", "title": "covered" }),
+        json!({ "project": "/p", "title": "covered" }),
     )["card"]["id"]
         .clone();
     rig.ok(

@@ -26,8 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
     Attachment, AttachmentId, AttachmentKind, Card, CardError, CardId, Knowledge, KnowledgeId,
-    KnowledgeKind, Origin, ProjectId, ProjectRegistry, Remote, Session, SessionId, Stage, Status,
-    StepKind, StepStatus, follow_up, inside, overlapping, takeable, valid_slug, waiting_on,
+    KnowledgeKind, Origin, ProjectId, ProjectRegistry, Remote, Session, SessionId, Status,
+    StepKind, StepStatus, inside, overlapping, takeable, valid_slug, waiting_on,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -279,7 +279,6 @@ pub enum Command {
     #[serde(rename = "board.add_card")]
     AddCard {
         project: String,
-        stage: Stage,
         title: String,
         #[serde(default)]
         detail: String,
@@ -1978,10 +1977,9 @@ impl Context<'_> {
                     )?;
                 }
                 self.save(tx, &card, "card.completed", Some(session.id))?;
-                let next = self.follow(tx, &card, &summary)?;
                 // A card less for its agent: another that waited for room may go.
                 self.wake(tx, Some(&card.project))?;
-                Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
+                Ok(json!({ "card": card_json(&card) }))
             }
             Command::FailCard {
                 session_id,
@@ -2003,9 +2001,8 @@ impl Context<'_> {
                     self.now,
                 )?;
                 self.save(tx, &card, "card.failed", Some(session.id))?;
-                let next = self.follow(tx, &card, &reason)?;
                 self.wake(tx, Some(&card.project))?;
-                Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
+                Ok(json!({ "card": card_json(&card) }))
             }
             Command::ReportNewWork {
                 session_id,
@@ -2031,7 +2028,6 @@ impl Context<'_> {
             }
             Command::AddCard {
                 project,
-                stage,
                 title,
                 detail,
                 assignee,
@@ -2054,7 +2050,7 @@ impl Context<'_> {
                     )));
                 }
                 let project = self.project(&project)?;
-                let mut card = tx.new_card(&project, stage, &title, &detail, self.now)?;
+                let mut card = tx.new_card(&project, &title, &detail, self.now)?;
                 if deliverable.is_some() || host.as_ref().is_some_and(|h| !h.is_empty()) {
                     card.deliverable = deliverable;
                     card.host = host.filter(|h| !h.is_empty());
@@ -2451,46 +2447,6 @@ impl Context<'_> {
                     })
             })
             .collect()
-    }
-
-    /// The card that the end of `card` makes (a completed Build is tested; a failed Test
-    /// goes back to Build), in the same deliverable. `why` is what the holder said.
-    fn follow(&self, tx: &Tx<'_>, card: &Card, why: &str) -> Result<Option<Card>> {
-        let Some(stage) = follow_up(card.stage, card.status) else {
-            return Ok(None);
-        };
-        // A goal with a master has its graph: its checks are nodes the master planned (M54).
-        if workers::mastered(tx, card)?.is_some() {
-            return Ok(None);
-        }
-        let plain = card
-            .title
-            .trim_start_matches("Test: ")
-            .trim_start_matches("Fix: ");
-        let (title, detail) = match stage {
-            Stage::Test => (
-                format!("Test: {plain}"),
-                format!("{}\n\nBuilt: {why}", card.detail),
-            ),
-            _ => (
-                format!("Fix: {plain}"),
-                format!("The test failed: {why}\n\n{}", card.detail),
-            ),
-        };
-        let title: String = title.chars().take(TITLE).collect();
-        let detail: String = detail.trim().chars().take(TEXT).collect();
-        let mut next = tx.new_card(&card.project, stage, &title, &detail, self.now)?;
-        next.deliverable.clone_from(&card.deliverable);
-        tx.save_card(&next)?;
-        tx.log(
-            self.now,
-            "card.created",
-            None,
-            Some(next.id),
-            &json!({ "title": next.title, "after": card.id }),
-        )?;
-        self.route(tx, &mut next)?;
-        Ok(Some(next))
     }
 
     /// Checks a screenshot and, where the project's root is known, keeps a copy of it in

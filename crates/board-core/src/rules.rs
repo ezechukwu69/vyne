@@ -2,7 +2,7 @@
 //! clock. Precedence is card override > active project rules > active global rules > the
 //! orchestrator (docs/board/CLAUDE.md, "Routing rules").
 //!
-//! A [`Rule`] matches on stage, tags, file globs, kind, project and attempt, and allows an
+//! A [`Rule`] matches on tags, file globs, kind, project and attempt, and allows an
 //! ordered list of `{agent, model}`. [`resolve`] walks the active rules in order and takes
 //! the first match that names an agent with a live session. When a rule matches and none of
 //! its agents is live (or all are at `max_concurrent`) the card waits for an agent, unless
@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Allow, Stage};
+use crate::Allow;
 
 /// Whose rule it is: a project's own, or the user's global one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -60,7 +60,6 @@ impl RuleStatus {
 #[serde(default)]
 pub struct Rule {
     pub name: String,
-    pub stage: Option<Stage>,
     /// All of these must be among the card's tags (case ignored).
     pub tags: Vec<String>,
     /// Globs: one of them must match one of the card's files. `*` stays inside a path
@@ -141,18 +140,16 @@ impl Rule {
 
     /// Whether the rule's conditions hold for `subject`.
     pub fn matches(&self, subject: &Subject) -> bool {
-        self.stage.is_none_or(|stage| stage == subject.stage)
-            && self.tags.iter().all(|tag| {
-                subject
-                    .tags
-                    .iter()
-                    .any(|have| have.eq_ignore_ascii_case(tag))
-            })
-            && (self.files.is_empty()
-                || self
-                    .files
-                    .iter()
-                    .any(|glob| subject.files.iter().any(|file| glob_match(glob, file))))
+        self.tags.iter().all(|tag| {
+            subject
+                .tags
+                .iter()
+                .any(|have| have.eq_ignore_ascii_case(tag))
+        }) && (self.files.is_empty()
+            || self
+                .files
+                .iter()
+                .any(|glob| subject.files.iter().any(|file| glob_match(glob, file))))
             && self
                 .kind
                 .as_deref()
@@ -172,7 +169,6 @@ impl Rule {
 pub struct Subject {
     /// The names the card's project goes by: its id, its name.
     pub project_names: Vec<String>,
-    pub stage: Stage,
     pub tags: Vec<String>,
     pub files: Vec<String>,
     pub kind: Option<String>,
@@ -383,7 +379,6 @@ mod tests {
     fn subject() -> Subject {
         Subject {
             project_names: vec!["/p".into(), "p".into()],
-            stage: Stage::Build,
             tags: vec!["ui".into()],
             files: vec!["crates/board-ui/src/state.rs".into()],
             kind: Some("feature".into()),
@@ -597,14 +592,6 @@ mod tests {
                 Want::Rule(1, "claude-code"),
             ),
             (
-                "another stage does not match",
-                None,
-                one(Scope::Project, with(&|r| r.stage = Some(Stage::Test))),
-                live.clone(),
-                subject(),
-                Want::Orchestrator,
-            ),
-            (
                 "tags match with case ignored",
                 None,
                 one(Scope::Project, with(&|r| r.tags = vec!["UI".into()])),
@@ -763,10 +750,9 @@ mod tests {
             broken(&|r| r.max_concurrent = Some(0)),
             Err(RuleError::Concurrent)
         );
-        let suggestion = r#"{"name":"n","stage":"test","tags":["a"],"files":[],"kind":null,
+        let suggestion = r#"{"name":"n","tags":["a"],"files":[],"kind":null,
             "allow":[{"agent":"codex"}],"evidence":"seen"}"#;
         let read: Rule = serde_json::from_str(suggestion).unwrap();
-        assert_eq!(read.stage, Some(Stage::Test));
         assert!(!read.fallback && read.max_concurrent.is_none());
     }
 }

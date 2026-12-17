@@ -631,19 +631,12 @@ pub(crate) fn log_planned_overlaps(tx: &Tx<'_>, now: u64, goal: &str, all: &[Car
 
 #[cfg(test)]
 mod tests {
-    use board_core::{ProjectId, Stage};
+    use board_core::ProjectId;
 
     use super::*;
 
     fn node(id: i64, needs: &[i64], files: &[&str]) -> Card {
-        let mut card = Card::new(
-            CardId(id),
-            ProjectId("/p".to_owned()),
-            Stage::Build,
-            "n",
-            "",
-            1,
-        );
+        let mut card = Card::new(CardId(id), ProjectId("/p".to_owned()), "n", "", 1);
         card.needs = needs.iter().copied().map(CardId).collect();
         card.detail =
             crate::master::with_files("", &files.iter().map(|f| f.to_string()).collect::<Vec<_>>());

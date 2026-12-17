@@ -16,9 +16,7 @@ mod terminal;
 mod worktree;
 
 pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, VyneAcpAgent};
-pub use card::{
-    Action, Card, CardError, Claim, Stage, Status, next, overlapping, takeable, waiting_on,
-};
+pub use card::{Action, Card, CardError, Claim, Status, next, overlapping, takeable, waiting_on};
 pub use deliverable::{Deliverable, DeliverableError, slug_of, valid_host};
 pub use model::{
     Attachment, AttachmentId, AttachmentKind, CardId, Knowledge, KnowledgeId, KnowledgeKind,
@@ -34,9 +32,7 @@ pub use rules::{
 pub use terminal::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
 };
-pub use worktree::{
-    Changes, Commit, DIFF_MAX, branch_of, follow_up, inside, valid_slug, worktree_dir,
-};
+pub use worktree::{Changes, Commit, DIFF_MAX, branch_of, inside, valid_slug, worktree_dir};
 
 /// Names a project, as the board and `vyne board --project` say it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

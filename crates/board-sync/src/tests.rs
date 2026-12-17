@@ -54,7 +54,7 @@ impl Rig {
     fn card(&self, assignee: Option<&str>) -> i64 {
         let made = self.ok(
             "board.add_card",
-            json!({ "project": "/p", "stage": "build", "title": "t", "assignee": assignee }),
+            json!({ "project": "/p", "title": "t", "assignee": assignee }),
         );
         made["card"]["id"].as_i64().unwrap()
     }
@@ -262,7 +262,7 @@ fn a_card_of_another_project_is_not_touched_by_a_session() {
     let session = rig.session("claude");
     let made = rig.ok(
         "board.add_card",
-        json!({ "project": "/q", "stage": "build", "title": "t", "assignee": "claude" }),
+        json!({ "project": "/q", "title": "t", "assignee": "claude" }),
     );
     let card = made["card"]["id"].as_i64().unwrap();
     let said = rig
@@ -537,8 +537,7 @@ fn every_change_of_state_is_in_the_event_log() {
             "card.created",
             "card.assigned",
             "card.claimed",
-            "card.completed",
-            "card.created"
+            "card.completed"
         ]
     );
 }
@@ -723,7 +722,7 @@ fn deliverable_rig(name: &str) -> (Rig, Arc<Repo>, i64, i64) {
     let session = started["session_id"].as_i64().unwrap();
     let made = rig.ok(
         "board.add_card",
-        json!({ "project": repo.id(), "stage": "build", "title": "Login", "assignee": "claude", "deliverable": "login" }),
+        json!({ "project": repo.id(), "title": "Login", "assignee": "claude", "deliverable": "login" }),
     );
     (rig, repo, session, made["card"]["id"].as_i64().unwrap())
 }
@@ -779,62 +778,38 @@ fn a_claim_makes_the_worktree_and_names_only_files_inside_it() {
 }
 
 #[test]
-fn a_completed_build_makes_a_test_card_and_a_failed_test_goes_back_to_build() {
+fn a_completed_or_failed_card_makes_no_card_after_it() {
     let (rig, repo, session, build) = deliverable_rig("flow");
     rig.ok("claim", json!({"session_id": session, "card_id": build}));
     let done = rig.ok(
         "complete_card",
         json!({"session_id": session, "card_id": build, "summary": "login form"}),
     );
-    let test = &done["follow_up"];
-    assert_eq!(
-        (test["stage"].as_str(), test["status"].as_str()),
-        (Some("test"), Some("queued"))
-    );
-    assert_eq!(test["deliverable"], "login");
-    assert_eq!(test["title"], "Test: Login");
-    // Cancelling and releasing make nothing.
+    assert!(done.get("follow_up").is_none());
     let cards = |rig: &Rig| {
         rig.ok("board.cards", json!({}))["cards"]
             .as_array()
             .unwrap()
             .len()
     };
-    assert_eq!(cards(&rig), 2);
-    // The test card is assigned, held and fails: a Build card comes back.
-    let test = test["id"].as_i64().unwrap();
-    rig.ok("board.assign", json!({"card_id": test, "agent": "claude"}));
-    // A session that finished a card may take another.
-    rig.ok("claim", json!({"session_id": session, "card_id": test}));
-    rig.ok("release", json!({"session_id": session, "card_id": test}));
-    let tester = rig.ok("sync_start", json!({ "agent": "claude", "cwd": repo.id() }))["session_id"]
+    assert_eq!(cards(&rig), 1);
+    let more = rig.ok(
+        "board.add_card",
+        json!({"project": repo.id(), "title": "More", "assignee": "claude", "deliverable": "login"}),
+    )["card"]["id"]
         .as_i64()
         .unwrap();
-    rig.ok("claim", json!({"session_id": tester, "card_id": test}));
+    let other = rig.ok("sync_start", json!({ "agent": "claude", "cwd": repo.id() }))["session_id"]
+        .as_i64()
+        .unwrap();
+    rig.ok("claim", json!({"session_id": other, "card_id": more}));
     let failed = rig.ok(
         "fail_card",
-        json!({"session_id": tester, "card_id": test, "reason": "the button is blue"}),
+        json!({"session_id": other, "card_id": more, "reason": "the button is blue"}),
     );
-    let back = &failed["follow_up"];
-    assert_eq!(
-        (back["stage"].as_str(), back["title"].as_str()),
-        (Some("build"), Some("Fix: Login"))
-    );
-    assert_eq!(back["deliverable"], "login");
-    assert!(
-        back["detail"]
-            .as_str()
-            .unwrap()
-            .contains("the button is blue")
-    );
-    assert_eq!(rig.status(test), "failed");
-    // A failed Build, or a cancelled Test, makes nothing.
-    let again = rig.ok(
-        "board.add_card",
-        json!({"project": repo.id(), "stage": "test", "title": "t"}),
-    );
-    rig.ok("board.cancel", json!({"card_id": again["card"]["id"]}));
-    assert_eq!(cards(&rig), 4);
+    assert!(failed.get("follow_up").is_none());
+    assert_eq!(rig.status(more), "failed");
+    assert_eq!(cards(&rig), 2);
 }
 
 #[test]
@@ -1062,7 +1037,7 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     *later.0.lock().unwrap() = true;
     rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Not yet", "draft": true}),
+        json!({"project": "/w", "title": "Not yet", "draft": true}),
     );
     let hook = |event: &str| {
         rig.ok(
@@ -1074,7 +1049,7 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     assert_eq!(hook("UserPromptSubmit"), json!({}));
     let card = rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+        json!({"project": "/w", "title": "Add a locale"}),
     )["card"]["id"]
         .as_i64()
         .unwrap();
@@ -1103,10 +1078,7 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
         "board.set_orchestrator_settings",
         json!({ "settings": settings }),
     );
-    let other = rig.ok(
-        "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Later"}),
-    )["card"]["id"]
+    let other = rig.ok("board.add_card", json!({"project": "/w", "title": "Later"}))["card"]["id"]
         .as_i64()
         .unwrap();
     let work = rig.ok("next_work", json!({"session_id": session}));
@@ -1132,10 +1104,7 @@ fn a_session_takes_more_cards_and_agents_at_once_caps_how_many_hold_them() {
     };
     let (a, b) = (start("*A*"), start("*B*"));
     let card = |title: &str| {
-        rig.ok(
-            "board.add_card",
-            json!({"project": "/w", "stage": "build", "title": title}),
-        )["card"]["id"]
+        rig.ok("board.add_card", json!({"project": "/w", "title": title}))["card"]["id"]
             .as_i64()
             .unwrap()
     };
@@ -1186,10 +1155,7 @@ fn a_session_takes_more_cards_and_agents_at_once_caps_how_many_hold_them() {
 fn a_card_waits_for_the_cards_it_needs() {
     let rig = Rig::new();
     let card = |title: &str| {
-        rig.ok(
-            "board.add_card",
-            json!({"project": "/p", "stage": "build", "title": title}),
-        )["card"]["id"]
+        rig.ok("board.add_card", json!({"project": "/p", "title": title}))["card"]["id"]
             .as_i64()
             .unwrap()
     };
@@ -1265,7 +1231,7 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
     assert_eq!(wake(&["*A*", "*B*"]), json!([]));
     let card = rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+        json!({"project": "/w", "title": "Add a locale"}),
     )["card"]["id"]
         .as_i64()
         .unwrap();
@@ -1290,7 +1256,7 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
     );
     rig.ok(
         "board.add_card",
-        json!({"project": "/w", "stage": "build", "title": "Another"}),
+        json!({"project": "/w", "title": "Another"}),
     );
     assert_eq!(wake(&["*A*", "*B*"]), json!([]));
     rig.ok(
@@ -1309,7 +1275,7 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
 /// A session of `agent` in tab `*A*` that did a card of `/w` and waits at its prompt.
 fn an_idle_agent_that_did_a_card(rig: &Rig, agent: &str) -> i64 {
     let card = |title: &str| {
-        let add = json!({"project": "/w", "stage": "build", "title": title});
+        let add = json!({"project": "/w", "title": title});
         rig.ok("board.add_card", add)["card"]["id"]
             .as_i64()
             .unwrap()
@@ -1335,7 +1301,7 @@ fn an_idle_agent_that_did_a_card(rig: &Rig, agent: &str) -> i64 {
 fn an_idle_codex_that_finished_a_card_is_reused_and_no_other_is_started() {
     let rig = Rig::new();
     an_idle_agent_that_did_a_card(&rig, "codex");
-    let add = json!({"project": "/w", "stage": "build", "title": "second", "assignee": "codex"});
+    let add = json!({"project": "/w", "title": "second", "assignee": "codex"});
     rig.ok("board.add_card", add);
     let answer = rig.ok("board.wake", json!({"tabs": ["*A*"]}));
     assert_eq!(answer["wakes"][0]["tab"], "*A*", "{answer}");
@@ -1347,7 +1313,7 @@ fn an_idle_agent_that_finished_a_card_is_reused_and_no_other_is_started() {
     let rig = Rig::new();
     let session = an_idle_agent_that_did_a_card(&rig, "claude-code");
     let add = |title: &str| {
-        let add = json!({"project": "/w", "stage": "build", "title": title});
+        let add = json!({"project": "/w", "title": title});
         rig.ok("board.add_card", add)["card"]["id"]
             .as_i64()
             .unwrap()
@@ -1384,7 +1350,7 @@ fn a_card_with_another_model_starts_a_new_agent_and_not_the_idle_one() {
             rig.ok("board.cancel", json!({"card_id": card["id"]}));
         }
     }
-    let add = json!({"project": "/w", "stage": "build", "title": "big"});
+    let add = json!({"project": "/w", "title": "big"});
     let big = rig.ok("board.add_card", add)["card"]["id"].clone();
     rig.ok(
         "board.assign",
@@ -1405,7 +1371,7 @@ fn the_board_starts_an_agent_for_a_waiting_card_one_to_a_project_and_under_the_l
     let card = |project: &str, title: &str| {
         rig.ok(
             "board.add_card",
-            json!({"project": project, "stage": "build", "title": title}),
+            json!({"project": project, "title": title}),
         )["card"]["id"]
             .as_i64()
             .unwrap()
@@ -1444,7 +1410,7 @@ fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings
     let card = |project: &str| {
         rig.ok(
             "board.add_card",
-            json!({"project": project, "stage": "build", "title": "work"}),
+            json!({"project": project, "title": "work"}),
         )["card"]["id"]
             .as_i64()
             .unwrap()
@@ -1524,7 +1490,7 @@ fn an_agent_starts_on_its_cards_host_else_its_deliverables_else_the_setting() {
             "slug": "d", "title": "D", "host": "tailscale:box" } }),
     );
     let card = |project: &str, extra: Value| {
-        let mut args = json!({"project": project, "stage": "build", "title": "work"});
+        let mut args = json!({"project": project, "title": "work"});
         args.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());

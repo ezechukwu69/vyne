@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use board_core::AcpModel;
 use serde_json::{Value, json};
 
-/// How an agent's cards ended in one stage.
+/// How an agent's cards ended in one kind of node (plan, work or check).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
-    pub stage: String,
+    pub kind: String,
     pub completed: u32,
     pub failed: u32,
 }
@@ -94,9 +94,9 @@ impl Catalogue {
             }
         }
         for card in cards {
-            let (Some(agent), Some(stage), Some(status)) = (
+            let (Some(agent), Some(kind), Some(status)) = (
                 card["assignee"].as_str(),
-                card["stage"].as_str(),
+                card["kind"].as_str(),
                 card["status"].as_str(),
             ) else {
                 continue;
@@ -105,11 +105,11 @@ impl Catalogue {
                 continue;
             }
             let found = entry(&mut by, agent);
-            let at = match found.outcomes.iter().position(|o| o.stage == stage) {
+            let at = match found.outcomes.iter().position(|o| o.kind == kind) {
                 Some(at) => at,
                 None => {
                     found.outcomes.push(Outcome {
-                        stage: stage.to_owned(),
+                        kind: kind.to_owned(),
                         ..Outcome::default()
                     });
                     found.outcomes.len() - 1
@@ -122,7 +122,7 @@ impl Catalogue {
             }
         }
         for found in by.values_mut() {
-            found.outcomes.sort_by(|a, b| a.stage.cmp(&b.stage));
+            found.outcomes.sort_by(|a, b| a.kind.cmp(&b.kind));
         }
         Self {
             entries: by.into_values().collect(),
@@ -146,7 +146,7 @@ impl Catalogue {
                         "live_sessions": e.live,
                         "strengths": e.strengths,
                         "outcomes": e.outcomes.iter().map(|o| json!({
-                            "stage": o.stage,
+                            "kind": o.kind,
                             "completed": o.completed,
                             "failed": o.failed,
                             "success_percent": o.success_percent(),
@@ -178,13 +178,13 @@ mod tests {
             json!({ "agent": "orchestrator", "origin": "vyne_acp" }),
         ];
         let cards = [
-            json!({ "assignee": "claude-code", "stage": "build", "status": "completed" }),
-            json!({ "assignee": "claude-code", "stage": "build", "status": "completed" }),
-            json!({ "assignee": "claude-code", "stage": "build", "status": "failed" }),
-            json!({ "assignee": "claude-code", "stage": "test", "status": "completed" }),
-            json!({ "assignee": "claude-code", "stage": "build", "status": "claimed" }),
-            json!({ "assignee": "gone", "stage": "build", "status": "failed" }),
-            json!({ "assignee": null, "stage": "build", "status": "completed" }),
+            json!({ "assignee": "claude-code", "kind": "work", "status": "completed" }),
+            json!({ "assignee": "claude-code", "kind": "work", "status": "completed" }),
+            json!({ "assignee": "claude-code", "kind": "work", "status": "failed" }),
+            json!({ "assignee": "claude-code", "kind": "check", "status": "completed" }),
+            json!({ "assignee": "claude-code", "kind": "work", "status": "claimed" }),
+            json!({ "assignee": "gone", "kind": "work", "status": "failed" }),
+            json!({ "assignee": null, "kind": "work", "status": "completed" }),
         ];
         let strengths = BTreeMap::from([(
             "codex".to_owned(),
@@ -215,18 +215,18 @@ mod tests {
             claude.outcomes,
             [
                 Outcome {
-                    stage: "build".into(),
-                    completed: 2,
-                    failed: 1
-                },
-                Outcome {
-                    stage: "test".into(),
+                    kind: "check".into(),
                     completed: 1,
                     failed: 0
                 },
+                Outcome {
+                    kind: "work".into(),
+                    completed: 2,
+                    failed: 1
+                },
             ]
         );
-        assert_eq!(claude.outcomes[0].success_percent(), Some(66));
+        assert_eq!(claude.outcomes[1].success_percent(), Some(66));
 
         let codex = found.agent("codex").unwrap();
         assert_eq!(
@@ -243,7 +243,7 @@ mod tests {
                 vec!["vyne_acp".to_owned()]
             )
         );
-        assert_eq!(found.to_json()[0]["outcomes"][0]["success_percent"], 66);
+        assert_eq!(found.to_json()[0]["outcomes"][1]["success_percent"], 66);
     }
 
     #[test]

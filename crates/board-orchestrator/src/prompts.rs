@@ -57,7 +57,7 @@ pub fn assign(card: &Value, catalogue: &Catalogue, threshold: u8) -> String {
     let shown = json!({
         "title": cut(card["title"].as_str().unwrap_or(""), 200),
         "detail": cut(card["detail"].as_str().unwrap_or(""), TEXT),
-        "stage": card["stage"],
+        "kind": card["kind"],
         "attempt": card["attempt"],
         "files": card["files"],
     });
@@ -76,7 +76,7 @@ pub fn assign(card: &Value, catalogue: &Catalogue, threshold: u8) -> String {
     format!(
         "{RULES}\n\nvyne-board orchestrator task: assign\ncard_id: {id}\n{retry}\
          Choose the agent that should take this card, from the agents below only. Weigh what \
-         each is good at, whether it is live now, and how its past cards of this stage ended. \
+         each is good at, whether it is live now, and how its past cards of this kind ended. \
          Give your reason in a sentence, your confidence in percent, and up to five \
          alternatives. Be honest about confidence: below {threshold}% the card goes to the \
          user to decide.\n\n{}{}",
@@ -93,7 +93,7 @@ pub fn rules(catalogue: &Catalogue, cards: &[Value]) -> String {
         .map(|c| {
             json!({
                 "title": cut(c["title"].as_str().unwrap_or(""), 120),
-                "stage": c["stage"], "status": c["status"], "assignee": c["assignee"],
+                "kind": c["kind"], "status": c["status"], "assignee": c["assignee"],
                 "attempt": c["attempt"], "files": c["files"],
             })
         })
