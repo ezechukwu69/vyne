@@ -2157,7 +2157,7 @@ Example:
 (%http-environments file)
 ```
 
-Return the names of the environments in an http-client.env.json file, without $shared, or an empty list.
+Return the names of the environments in an http-client.env.json file, without $shared, and of the .env.NAME files beside it but for templates such as .env.example; or an empty list.
 
 Example:
 

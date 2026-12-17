@@ -34,12 +34,37 @@ Content-Type: application/json
   environment.
 - `{{$timestamp}}` (Unix seconds), `{{$uuid}}` and `{{$randomInt}}` (0 to 1000, or
   `{{$randomInt 5 10}}`) are made fresh for each send.
+- `{{$processEnv TOKEN}}` (as VS Code writes it) and `{{$env.TOKEN}}` (as JetBrains does)
+  are the variable `TOKEN` of Vyne's own environment: the terminal's it was started from,
+  or the one your login shell sets when it was opened from the Finder (see
+  [The programs Vyne finds](running.md#the-programs-vyne-finds)). They keep secrets out of
+  the files beside the `.http` file. One that is not set is an error that names it.
+  The `%name` form of VS Code, which names the variable through another, is not read.
 - A variable with no value is an error that names it, and nothing is sent.
 
 ### Environments
 
-A file `http-client.env.json` beside the `.http` file holds named environments. The
-variables of `$shared` are in all of them:
+Environments can live in `.env` files beside the `.http` file, which most projects already
+leave out of Git (check that yours does: `.env` and `.env.*` in `.gitignore`):
+
+```sh
+# .env: in every environment
+host=http://127.0.0.1:8080
+
+# .env.dev: the environment dev
+token=dev-token-123
+
+# .env.prod: the environment prod
+token=prod-token-456
+host=https://api.example.com
+```
+
+A line is `NAME=value`, perhaps after `export`. `#` begins a comment, and a value in quotes
+keeps what is inside them, ` #` included. `.env.example`, `.env.sample`, `.env.template`
+and `.env.dist` are templates and are not environments.
+
+A file `http-client.env.json` beside the `.http` file, as VS Code and JetBrains read it,
+holds named environments too. The variables of `$shared` are in all of them:
 
 ```json
 {
@@ -48,6 +73,10 @@ variables of `$shared` are in all of them:
   "prod": { "token": "prod-token-456", "host": "https://api.example.com" }
 }
 ```
+
+Both may be there. The environments to choose from are those of both, and the more
+particular value wins: `$shared`, then `.env`, then the environment in the JSON, then
+`.env.NAME`.
 
 `M-x http-environment` (`C-c C-e`) chooses one for the file; it is kept until Vyne stops.
 The private variant of JetBrains (`http-client.private.env.json`) is not read.
@@ -99,8 +128,8 @@ shown at the foot of the panel.
 
 - The panel shows the request as it is written in the file, `{{token}}`, not as it was
   sent. The values of `Authorization`, `Proxy-Authorization` and `Cookie` headers, those of
-  response headers of the same names and `Set-Cookie`, and every value of the environment of
-  four characters or more, are shown as `••••` wherever they appear in the headers and the
+  response headers of the same names and `Set-Cookie`, and every value of the environment, of the `.env` files or of
+  `$processEnv` and `$env.` of four characters or more, are shown as `••••` wherever they appear in the headers and the
   body of the panel. `v` shows them.
 - `c` and `http-copy-as-curl` copy the request with its values, to the clipboard you
   asked for.

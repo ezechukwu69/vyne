@@ -105,13 +105,20 @@ fn read(text: &str) -> (Vec<Request>, BTreeMap<String, String>) {
             cursor += 1;
         }
         let Some(at) = start else { continue };
-        let mut words = lines[at].split_whitespace();
-        let first_word = words.next().unwrap_or("");
-        let (method, mut url) = if METHODS.contains(&first_word) {
-            (first_word.to_owned(), words.next().unwrap_or("").to_owned())
+        // The URL is the rest of the line but for an `HTTP/1.1` at its end, so that a
+        // `{{$processEnv NAME}}` or `{{$randomInt 1 9}}` in it keeps its space.
+        let line = lines[at].trim();
+        let first_word = line.split_whitespace().next().unwrap_or("");
+        let (method, rest) = if METHODS.contains(&first_word) {
+            (first_word.to_owned(), line[first_word.len()..].trim_start())
         } else {
-            ("GET".to_owned(), first_word.to_owned())
+            ("GET".to_owned(), line)
         };
+        let rest = match rest.rsplit_once(char::is_whitespace) {
+            Some((url, version)) if version.starts_with("HTTP/") => url.trim_end(),
+            _ => rest,
+        };
+        let mut url = rest.to_owned();
         let mut cursor = at + 1;
         // A query carried over on lines that begin with a space and a ? or &.
         while cursor < end {
@@ -151,30 +158,71 @@ fn read(text: &str) -> (Vec<Request>, BTreeMap<String, String>) {
     (found, variables)
 }
 
-/// The environments of a file next to the text: its names, and the variables of one.
+/// The variables of a dotenv file: `NAME=value` lines, perhaps after `export`, with `#`
+/// comments; a value in quotes keeps what is inside them, one without ends at ` #`.
+fn dotenv(text: &str) -> BTreeMap<String, String> {
+    let mut variables = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() || name.starts_with('#') || name.contains(char::is_whitespace) {
+            continue;
+        }
+        let value = value.trim();
+        let quoted = ['"', '\''].into_iter().find_map(|quote| {
+            let inner = value.strip_prefix(quote)?;
+            Some(&inner[..inner.find(quote)?])
+        });
+        let value = quoted.unwrap_or_else(|| value.split(" #").next().unwrap_or("").trim_end());
+        variables.insert(name.to_owned(), value.to_owned());
+    }
+    variables
+}
+
+/// The `.env` files beside the JSON file of a path: `.env`, which every environment has,
+/// and `.env.NAME`, the environment `NAME`.
+fn dotenv_path(path: &str, name: &str) -> Option<std::path::PathBuf> {
+    let directory = Path::new(path).parent()?;
+    Some(directory.join(if name.is_empty() {
+        ".env".to_owned()
+    } else {
+        format!(".env.{name}")
+    }))
+}
+
+/// Templates of a project's `.env`, which hold no values to send.
+const DOTENV_TEMPLATES: [&str; 4] = ["example", "sample", "template", "dist"];
+
+/// The environments of a file next to the text: its names, and the variables of one. The
+/// more particular wins: `$shared` of `http-client.env.json`, then `.env`, then the
+/// environment in the JSON, then `.env.NAME`.
 fn environment(path: &str, name: &str) -> Result<BTreeMap<String, String>, String> {
     let mut variables = BTreeMap::new();
     if path.is_empty() {
         return Ok(variables);
     }
-    if name.is_empty() && !Path::new(path).exists() {
-        return Ok(variables);
+    if !name.is_empty() && !environment_names(path).iter().any(|known| known == name) {
+        return Err(format!(
+            "the environment {name} is not in http-client.env.json or a .env.{name} beside it"
+        ));
     }
-    let text = std::fs::read_to_string(path).map_err(|_| format!("{path} cannot be read"))?;
-    let value: Value =
-        serde_json::from_str(&text).map_err(|error| format!("{path} is not JSON: {error}"))?;
-    let object = value
-        .as_object()
-        .ok_or("the environment file is not an object")?;
-    for key in ["$shared", name] {
-        if key.is_empty() {
-            continue;
-        }
+    let mut object = serde_json::Map::new();
+    if Path::new(path).exists() {
+        let text = std::fs::read_to_string(path).map_err(|_| format!("{path} cannot be read"))?;
+        let value: Value =
+            serde_json::from_str(&text).map_err(|error| format!("{path} is not JSON: {error}"))?;
+        let Value::Object(read) = value else {
+            return Err("the environment file is not an object".to_owned());
+        };
+        object = read;
+    }
+    let json = |key: &str, variables: &mut BTreeMap<String, String>| {
         let Some(Value::Object(chosen)) = object.get(key) else {
-            if key == name && key != "$shared" {
-                return Err(format!("the environment {name} is not in {path}"));
-            }
-            continue;
+            return;
         };
         for (variable, value) in chosen {
             match value {
@@ -184,22 +232,52 @@ fn environment(path: &str, name: &str) -> Result<BTreeMap<String, String>, Strin
                 _ => None,
             };
         }
+    };
+    let file = |name: &str, variables: &mut BTreeMap<String, String>| {
+        if let Some(text) =
+            dotenv_path(path, name).and_then(|file| std::fs::read_to_string(file).ok())
+        {
+            variables.extend(dotenv(&text));
+        }
+    };
+    json("$shared", &mut variables);
+    file("", &mut variables);
+    if !name.is_empty() {
+        json(name, &mut variables);
+        file(name, &mut variables);
     }
     Ok(variables)
 }
 
+/// The environments that can be chosen: those of `http-client.env.json` and of each
+/// `.env.NAME` beside it, but for templates such as `.env.example`.
 fn environment_names(path: &str) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(object)) => object
-            .keys()
-            .filter(|key| key.as_str() != "$shared")
-            .cloned()
-            .collect(),
-        _ => Vec::new(),
+    let mut names = BTreeSet::new();
+    if let Ok(Value::Object(object)) = std::fs::read_to_string(path)
+        .map_err(|_| ())
+        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|_| ()))
+    {
+        names.extend(
+            object
+                .keys()
+                .filter(|key| key.as_str() != "$shared")
+                .cloned(),
+        );
     }
+    if let Some(entries) = Path::new(path)
+        .parent()
+        .and_then(|directory| std::fs::read_dir(directory).ok())
+    {
+        for entry in entries.flatten() {
+            let file = entry.file_name();
+            if let Some(name) = file.to_str().and_then(|file| file.strip_prefix(".env.")) {
+                if !name.is_empty() && !DOTENV_TEMPLATES.contains(&name) {
+                    names.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    names.into_iter().collect()
 }
 
 fn random() -> u64 {
@@ -250,6 +328,16 @@ fn dynamic(words: &str) -> Option<String> {
     }
 }
 
+/// The name of a variable of Vyne's own environment that `{{$processEnv NAME}}` (VS Code)
+/// or `{{$env.NAME}}` (JetBrains) asks for.
+fn process_variable(words: &str) -> Option<&str> {
+    let name = match words.strip_prefix("$env.") {
+        Some(name) => name,
+        None => words.strip_prefix("$processEnv")?.trim(),
+    };
+    (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
+}
+
 struct Scope<'a> {
     file: &'a BTreeMap<String, String>,
     environment: &'a BTreeMap<String, String>,
@@ -273,7 +361,15 @@ impl Scope<'_> {
             };
             out.push_str(&rest[..open]);
             let name = rest[open + 2..open + 2 + length].trim();
-            let value = if let Some(made) = dynamic(name) {
+            let value = if let Some(variable) = process_variable(name) {
+                // shortcut: no `$processEnv %name` indirection; add it if someone asks.
+                let value = std::env::var(variable)
+                    .map_err(|_| format!("the environment variable {variable} is not set"))?;
+                if value.chars().count() >= MASKED_FROM {
+                    secrets.insert(value.clone());
+                }
+                value
+            } else if let Some(made) = dynamic(name) {
                 made
             } else if let Some(value) = self.file.get(name) {
                 self.fill(value, secrets, depth + 1)?
@@ -710,6 +806,77 @@ mod tests {
             "http://127.0.0.1:1/users?page=7"
         );
         assert!(resolve(FILE, 99, "", "").is_err());
+    }
+
+    #[test]
+    fn dotenv_files_are_environments_and_win_over_the_json() {
+        assert_eq!(
+            dotenv(
+                "# c\nexport A=1\nB = \"two # not a comment\"\nC='x'\nD=four # comment\nbad line\n"
+            ),
+            BTreeMap::from([
+                ("A".to_owned(), "1".to_owned()),
+                ("B".to_owned(), "two # not a comment".to_owned()),
+                ("C".to_owned(), "x".to_owned()),
+                ("D".to_owned(), "four".to_owned()),
+            ])
+        );
+        let directory =
+            std::env::temp_dir().join(format!("vyne-http-dotenv-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(
+            directory.join(".env"),
+            "token=shared-token\nhost=http://127.0.0.1:1\n",
+        )
+        .unwrap();
+        std::fs::write(directory.join(".env.dev"), "token=dev-token\n").unwrap();
+        std::fs::write(directory.join(".env.example"), "token=\n").unwrap();
+        // No JSON file at all: the .env files alone are the environments.
+        let path = directory.join("http-client.env.json");
+        let path = path.to_str().unwrap();
+        assert_eq!(environment_names(path), vec!["dev"]);
+        let file = "GET {{host}}/\nAuthorization: Bearer {{token}}\n";
+        assert_eq!(
+            resolve(file, 0, path, "").unwrap()[1][1],
+            "Bearer shared-token"
+        );
+        let rows = resolve(file, 0, path, "dev").unwrap();
+        assert_eq!(rows[1][1], "Bearer dev-token");
+        assert!(rows[2].contains(&"dev-token".to_owned()));
+        assert!(resolve(file, 0, path, "example").is_err());
+        // With a JSON file, its environments are offered too, and the more particular wins.
+        std::fs::write(
+            &path,
+            r#"{"prod": {"token": "json-prod"}, "dev": {"token": "json-dev"}}"#,
+        )
+        .unwrap();
+        assert_eq!(environment_names(path), vec!["dev", "prod"]);
+        assert_eq!(
+            resolve(file, 0, path, "dev").unwrap()[1][1],
+            "Bearer dev-token"
+        );
+        assert_eq!(
+            resolve(file, 0, path, "prod").unwrap()[1][1],
+            "Bearer json-prod"
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn variables_of_the_process_are_filled_in_masked_and_named_when_missing() {
+        assert_eq!(process_variable("$processEnv TOKEN"), Some("TOKEN"));
+        assert_eq!(process_variable("$env.TOKEN"), Some("TOKEN"));
+        assert_eq!(process_variable("$processEnv"), None);
+        assert_eq!(process_variable("$uuid"), None);
+        let path = std::env::var("PATH").unwrap();
+        let file = "GET https://example.com/{{$processEnv PATH}}\nX-Path: {{$env.PATH}}\n";
+        let rows = resolve(file, 0, "", "").unwrap();
+        assert_eq!(rows[0][2], format!("https://example.com/{path}"));
+        assert_eq!(rows[1], vec!["X-Path".to_owned(), path.clone()]);
+        assert!(rows[2].contains(&path));
+        let missing = "GET https://example.com/{{$env.VYNE_NO_SUCH_VARIABLE}}\n";
+        let error = resolve(missing, 0, "", "").unwrap_err();
+        assert!(error.contains("VYNE_NO_SUCH_VARIABLE"), "{error}");
     }
 
     #[test]

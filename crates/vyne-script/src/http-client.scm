@@ -21,7 +21,7 @@
 (%document! "%http-environments"
             "internal"
             "file"
-            "Return the names of the environments in an http-client.env.json file, without $shared, or an empty list."
+            "Return the names of the environments in an http-client.env.json file, without $shared, and of the .env.NAME files beside it but for templates such as .env.example; or an empty list."
             "(%http-environments \"/tmp/http-client.env.json\")")
 (%document! "%http-send"
             "internal"
@@ -416,12 +416,12 @@
     (when request (%http-copy-curl! cx (%http-context cx request line)))))
 
 (define-command "http-environment" "http"
-  "Choose the environment of this .http file: one of those in the http-client.env.json beside it, whose variables fill {{name}} (those of $shared are always there). Variables the file defines with @name = value win over the environment's."
+  "Choose the environment of this .http file: one of those in the http-client.env.json beside it, or a .env.NAME file beside it, whose variables fill {{name}} (those of $shared and of .env are always there, and the .env files win over the JSON). Variables the file defines with @name = value win over the environment's."
   "M-x h t t p - e n v i r o n m e n t RET"
   (lambda (cx)
     (define names (%http-environments (%http-environment-file cx)))
     (if (null? names)
-        (message! cx "No http-client.env.json beside this file")
+        (message! cx "No http-client.env.json or .env.NAME file beside this file")
         (prompt! cx "Environment: " "%http-environment-set" names))))
 
 (define-command "%http-environment-set" "http" "Use the environment that was chosen for this .http file."
