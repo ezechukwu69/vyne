@@ -608,6 +608,20 @@ Example:
 (%blank? "  ")
 ```
 
+## `%board-call`
+
+```scheme
+(%board-call tool args)
+```
+
+Call one of the user's board tools (a name starting board.) with a hash of its arguments, and return its answer: a hash with string keys for an object, a list for an array, and #f for null. It waits on the board's engine, so it is an error outside a task; with no board in this editor it is an error too.
+
+Example:
+
+```scheme
+(%board-call "board.goals" (hash))
+```
+
 ## `%bookmark-context`
 
 ```scheme

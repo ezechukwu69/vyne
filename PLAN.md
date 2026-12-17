@@ -3522,8 +3522,12 @@ terminal.
       path with a dummy per crossed layer, orders by four barycentre sweeps, and draws text spans
       on a grid of box-drawing cells (solid from done nodes, dashed else), with each node's
       neighbours for `h l j k`
-- [ ] Rust functions in `vyne-script` (S): goals, a goal's graph and layout, the master's state
-      and timeline, nodes, runs, peeks, messages, and the actions on them
+- [x] Rust functions in `vyne-script` (S): goals, a goal's graph and layout, the master's state
+      and timeline, nodes, runs, peeks, messages, and the actions on them. Done 2026-12-17: one internal
+      `%board-call` sends a hash to the engine's user tools (`board.` only, in a task) and gives
+      back Scheme hashes and lists; the engine's new `board.goals`, `board.goal_view` (graph
+      laid out, timeline with decisions, peeks), `board.new_goal`, `board.say`,
+      `board.run_action`, `board.agents` and `board.orphan` serve the screens
 - [ ] New goal (S): title, description, context (files, the selection, links and notes), and the
       master agent; `C-c C-c` creates the goal and starts the master
 - [ ] The Goal screen (L): the master panel with its timeline of what it knows and decides, the

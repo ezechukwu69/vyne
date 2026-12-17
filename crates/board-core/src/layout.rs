@@ -143,9 +143,14 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
             }
             let solid = done[need];
             let mut at_slot = slot_of(&slots[from_layer], *need);
-            for step in from_layer + 1..to_layer {
-                slots[step].push(Slot { id: None });
-                let next = slots[step].len() - 1;
+            for (step, crossed) in slots
+                .iter_mut()
+                .enumerate()
+                .take(to_layer)
+                .skip(from_layer + 1)
+            {
+                crossed.push(Slot { id: None });
+                let next = crossed.len() - 1;
                 links.push((step - 1, at_slot, next, solid));
                 at_slot = next;
             }

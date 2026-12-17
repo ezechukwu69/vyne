@@ -110,8 +110,11 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     #[cfg(feature = "board")]
     if let Some(engine) = engine.clone() {
         let runs = engine.clone();
+        let screens = engine.clone();
         vyne_script::set_card_lookup(move || crate::board::held_cards(&engine));
         vyne_script::set_run_lookup(move || crate::board::agent_runs(&runs));
+        // The board's screens ask for the user's tools only; `%board-call` refuses the rest.
+        vyne_script::set_board_call(move |tool, args| screens.call(tool, args));
     }
     #[cfg(feature = "board")]
     let (_engine, _host) = {

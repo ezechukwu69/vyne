@@ -802,6 +802,9 @@ helpers! {
     crate::terminals::agent_cards => "%agent-cards", "internal", "",
         "Return the board cards that agents hold, as rows of the agent's folder, its terminal's tab (empty for an agent panel) and the card's label. Empty where no board is hosted. It asks the board's engine: call it in a task.",
         "(%agent-cards)";
+    crate::board::board_call => "%board-call", "internal", "tool args",
+        "Call one of the user's board tools (a name starting board.) with a hash of its arguments, and return its answer: a hash with string keys for an object, a list for an array, and #f for null. It waits on the board's engine, so it is an error outside a task; with no board in this editor it is an error too.",
+        "(%board-call \"board.goals\" (hash))";
     crate::terminals::agent_runs => "%agent-runs", "internal", "",
         "Return the board's agent runs, live ones first, as rows of the run's label, its directory and its state (starting, running, exited, lost or failed). Empty where no board is hosted. It asks the board's engine: call it in a task.",
         "(%agent-runs)";

@@ -554,6 +554,24 @@ impl Context<'_> {
             Some(card.id),
             &json!({"goal": goal, "run": run.id, "title": plan.title, "nodes": plan.items.len()}),
         )?;
+        // A goal made to start at once (M56) has its plan approved as it is proposed, for the
+        // user, who chose so in the New goal form.
+        let at_once = format!("{}{}:{goal}", crate::screens::AT_ONCE, card.project.0);
+        if tx.read().setting(&at_once)?.is_some() {
+            card.node_go(NodeAction::Accept, Actor::User, true, self.now)
+                .map_err(|error| Error::refused(format!("the plan cannot be approved: {error}")))?;
+            tx.save_card(&card)?;
+            let made = self.make_graph(tx, &card)?;
+            tx.log(
+                self.now,
+                board_core::node::events::USER_ACTION,
+                None,
+                Some(card.id),
+                &json!({"action": "Accept", "goal": goal, "at_once": true, "from": "needs_review",
+                        "to": card.node.as_str()}),
+            )?;
+            return Ok(json!({"goal": goal, "status": "approved", "nodes": made.len()}));
+        }
         Ok(json!({"goal": goal, "status": "proposed", "nodes": plan.items.len()}))
     }
 
@@ -697,6 +715,29 @@ mod tests {
         engine
             .call("board.goal", json!({"project": "/p", "goal": "auth"}))
             .unwrap()
+    }
+
+    #[test]
+    fn a_goal_made_to_start_at_once_has_its_plan_approved_as_it_is_proposed() {
+        let (engine, _, session) = with_master();
+        engine
+            .lock()
+            .transaction(|tx| tx.set_setting("at_once:/p:auth", "1"))
+            .unwrap();
+        let said = submit(
+            &engine,
+            session,
+            json!([{"title": "Schema"}, {"title": "Login", "after": [0]}]),
+        )
+        .unwrap();
+        assert_eq!(said["status"], "approved", "{said}");
+        let goal = goal(&engine);
+        assert_eq!(goal["status"], "running", "{goal}");
+        assert_eq!(
+            goal["nodes"].as_array().unwrap().len(),
+            3,
+            "the plan node and two"
+        );
     }
 
     fn act(engine: &Engine, node: CardId, action: &str, note: Option<&str>) -> Value {

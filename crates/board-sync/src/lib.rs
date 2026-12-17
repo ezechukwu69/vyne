@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 
 mod goals;
 mod master;
+mod screens;
 mod swarm;
 mod workers;
 pub use master::{MASTER, MasterStart};
@@ -661,6 +662,12 @@ impl Engine {
                     context.goal_command(tx, command)
                 })
                 .map_err(|error| error.to_string());
+        }
+        if screens::ScreenCommand::TOOLS.contains(&tool) {
+            let command: screens::ScreenCommand =
+                serde_json::from_value(json!({ "tool": tool, "args": args }))
+                    .map_err(|error| bad_call(tool, &error))?;
+            return self.screen(command).map_err(|error| error.to_string());
         }
         if swarm::SwarmCommand::TOOLS.contains(&tool) {
             let command: swarm::SwarmCommand =
