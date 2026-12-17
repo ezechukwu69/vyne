@@ -309,6 +309,26 @@ impl Renderer for Painter<'_> {
     }
 }
 
+/// Sets the rows of each list or table of a tree that has fewer rows than it asks for to as
+/// many as it has.
+fn short_lists(node: &mut vyne_protocol::Node, pages: &[vyne_protocol::ModelPage]) {
+    use vyne_protocol::Value;
+    if let Some(Value::Integer(id)) = node.attributes.get("id")
+        && let Some(page) = pages.iter().find(|page| page.element == *id as u64)
+        && let Some(Value::Integer(wanted)) = node.attributes.get("rows")
+        && *wanted > page.total as i64
+    {
+        let fewer = (page.total as i64).max(1);
+        node.attributes
+            .insert("rows".to_owned(), Value::Integer(fewer));
+    }
+    for child in &mut node.children {
+        if let vyne_protocol::Element::Node(child) = child {
+            short_lists(child, pages);
+        }
+    }
+}
+
 impl Painter<'_> {
     /// Where a pointer takes hold of a division to drag it.
     fn grip(&self, drag: Drag) -> Div {
@@ -731,20 +751,29 @@ impl Painter<'_> {
         let drawing = &self.drawing;
         let columns = (width / drawing.cell.as_f32().max(1.)) as u32;
         let columns = columns.saturating_sub(2).clamp(4, 60);
+        // A list is no taller than its rows, so that the box fits what it holds.
+        let mut fitted = shown.clone();
+        short_lists(&mut fitted.root, &shown.pages);
         let rows =
-            vyne_client::surface::used_rows(&shown.root, columns, 10, |text| text.chars().count());
+            vyne_client::surface::used_rows(&fitted.root, columns, 10, |text| text.chars().count());
         let clicks = super::surface::Clicks {
             editor: &self.editor,
             window: window.id,
         };
+        // As the popup of the text is drawn: its border, its corners and its colours.
         let drawn = div()
             .bg(rgb(drawing.palette.either_background("menu", "raised")))
-            .border(px(drawing.metrics.border))
+            .rounded(px(drawing
+                .metrics
+                .popup_radius
+                .min(drawing.metrics.line_height / 4.)))
+            .overflow_hidden()
+            .border(px(drawing.metrics.border.max(1.)))
             .border_color(rgb(drawing
                 .palette
                 .either_foreground("popup-border", "subtle")))
             .child(super::surface::draw(
-                drawing, self.pages, shown, columns, rows, clicks,
+                drawing, self.pages, &fitted, columns, rows, clicks,
             ));
         let Some(at) = self.cursor.filter(|_| window.focused) else {
             let foot = div()
@@ -1217,7 +1246,7 @@ impl Drawing<'_> {
         let more = (grid.hidden > 0).then(|| {
             self.row()
                 .text_color(rgb(palette.foreground("subtle")))
-                .child(format!("{} more", grid.hidden))
+                .child(format!("{} more: C-h lists them all", grid.hidden))
         });
         let typed = typed.filter(|typed| !typed.is_empty()).map(|typed| {
             self.row()

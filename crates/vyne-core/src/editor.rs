@@ -6103,6 +6103,12 @@ impl Editor {
                         let text = c.encode_utf8(&mut buffer);
                         self.run(session, SELF_INSERT, Asked::Typed(text), effects);
                     }
+                    // After a prefix, C-h lists the keys, as the list of what can follow says.
+                    _ if keys.len() > 1
+                        && keys.last() == Some(&Key::new(KeyCode::Char('h')).control()) =>
+                    {
+                        self.run(session, "describe-bindings", Asked::Nothing, effects);
+                    }
                     _ => {
                         state.typing = None;
                         state.window.goal = None;

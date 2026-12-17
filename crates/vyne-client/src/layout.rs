@@ -70,6 +70,13 @@ pub struct Origin {
 }
 
 impl Row {
+    /// Where the text a note wrote after the line's own begins in the row's text, if the row
+    /// has any: what a client cuts at its edge with a mark, so that it is not taken for the end.
+    pub fn trailing(&self) -> Option<usize> {
+        let origin = self.origin.as_ref()?;
+        (origin.end < self.text.len()).then_some(origin.end)
+    }
+
     /// The column in the buffer's line, in bytes, of the character shown at a byte of
     /// the row's text. A place past the end of the text is the end of what was sent.
     /// None for a row of a note.

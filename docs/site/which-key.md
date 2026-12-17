@@ -10,7 +10,8 @@ Press one of the keys to run its command, or `C-g` to give up.
 
 The list shows what the keys would do where you are, including keys of your own. Pressed
 inside a [prompt](prompts.md) it is not shown. In a small window, the last line says how
-many keys there was no room for.
+many keys there was no room for, and that `C-h` after the prefix lists them all (the keys in
+effect, as `C-h b` does).
 
 ## Naming a prefix
 

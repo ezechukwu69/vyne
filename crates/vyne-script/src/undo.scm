@@ -54,7 +54,7 @@
          'ui-muted)
    ;; Before the change, which is what a narrow window may cut short.
    (list (string-append (if (equal? reach "") "other branch" reach)
-                        (if (equal? (list-ref one 3) "1") "  saved" ""))
+                        (if (equal? (list-ref one 3) "1") " · saved" ""))
          (if here 'ui-text 'ui-muted))
    (cond
      [(equal? (list-ref one 1) "") (list "the text as it was" 'ui-muted)]
@@ -86,15 +86,16 @@
       (list (text (%ui-keycaps key)) (text label 'face 'ui-muted)))
     (framed
      (list 'border 'none 'full #t)
-     (framed (list 'border 'none 'padding 1)
-             (row (list 'gap 2)
-                  (text " Undo history" 'face 'ui-heading)
-                  (text (string-append (car %undo-of) "  ·  " (%undo-count)) 'face 'ui-muted)))
+     ;; A cell in from the edge, as the other panels are.
+     (row (list 'gap 0)
+          (spacer 1)
+          (text "Undo history" 'face 'ui-heading)
+          (spacer 2)
+          (text (string-append (car %undo-of) "  ·  " (%undo-count)) 'face 'ui-muted))
      (ui-split
       'row (hash-ref state 'divide)
       (framed (list 'border 'none 'padding 1 'grow #t)
               (row (list 'grow #t)
-                   (spacer 1)
                    (ui-table %undo-model (list "" "" "" "")
                              'label "Undo history"
                              'rows 1
@@ -104,7 +105,6 @@
                              'focus #t)))
       (framed (list 'border 'none 'padding 1 'background 'agenda-panel)
               (row (list 'gap 0)
-                   (spacer 1)
                    (apply column (cons (list 'gap 0) (%undo-pane (hash-ref state 'lines)))))))
      (framed (list 'border 'none 'background 'agenda-panel)
              (separator)
@@ -113,10 +113,7 @@
                      (list (list 'gap 1) (spacer 1))
                      (cap "RET" "take")
                      (cap "g" "read again")
-                     (cap "q" "leave as it was")
-                     (list (%ui-grow)
-                           (text (string-append " " (%undo-count) " ") 'face 'chip-muted)
-                           (text "Undo history " 'face 'ui-muted)))))))
+                     (cap "q" "leave as it was"))))))
   (lambda (state event) state)
   (hash 'lines (list) 'divide 88))
 

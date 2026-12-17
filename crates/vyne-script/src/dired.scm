@@ -340,7 +340,8 @@
   (when line (show-at-line! cx (+ line 1))))
 
 (define (%dired-go! cx line)
-  (define to (max 0 (min line (- (line-count cx) 1))))
+  ;; The text ends with a line break, and the empty line after it is no place to rest.
+  (define to (max 0 (min line (- (line-count cx) 2))))
   (define start (line-start cx to))
   (define state (hash-try-get %dired (buffer-name cx)))
   (define at

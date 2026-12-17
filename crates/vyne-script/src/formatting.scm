@@ -383,7 +383,7 @@
 (define (%diagnostic-mark severity)
   (cond [(equal? severity "error") (list "✖" "error")]
         [(equal? severity "warning") (list "▲" "warning")]
-        [else (list "ℹ" "muted")]))
+        [else (list "●" "muted")]))
 
 ;; "name:line", the name by its last part.
 (define (%diagnostic-where one)
@@ -459,8 +459,8 @@
     (define hidden (hash-ref state 'hidden))
     (define (filtering kind)
       (ui-toggle kind (not (member kind hidden)) 'key kind))
-    (column
-     (list 'gap 0)
+    (framed
+     (list 'border 'none 'padding 1)
      (row (list 'gap 3)
           (text "Diagnostics" 'face 'ui-heading)
           (text (string-append (number->string (length rows)) " in the project") 'face 'ui-muted)

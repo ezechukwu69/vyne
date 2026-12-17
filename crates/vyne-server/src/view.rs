@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
 use vyne_core::USUAL_STYLE;
-use vyne_core::ui::UiData;
 use vyne_core::change_mark;
 use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
+use vyne_core::ui::UiData;
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
     MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, STYLE_SETTING, SearchStatus,
