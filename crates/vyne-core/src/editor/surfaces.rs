@@ -514,6 +514,36 @@ impl Editor {
                 code: KeyCode::Backspace,
                 ..
             } if typing => Move::Backspace,
+            // A field also has its line break (S-RET when the surface has no `newline-key`,
+            // and C-j), the key that takes the next character, and the line's ends.
+            Key {
+                code: KeyCode::ShiftEnter,
+                ..
+            } if typing => Move::Type('\n'),
+            Key {
+                code: KeyCode::Delete,
+                ..
+            } if typing => Move::Delete,
+            Key {
+                code: KeyCode::Char('d'),
+                control: true,
+                meta: false,
+            } if typing => Move::Delete,
+            Key {
+                code: KeyCode::Char('j'),
+                control: true,
+                meta: false,
+            } if typing => Move::Type('\n'),
+            Key {
+                code: KeyCode::Char('a'),
+                control: true,
+                meta: false,
+            } if typing => Move::First,
+            Key {
+                code: KeyCode::Char('e'),
+                control: true,
+                meta: false,
+            } if typing => Move::Last,
             Key {
                 code: KeyCode::Tab,
                 control: false,
