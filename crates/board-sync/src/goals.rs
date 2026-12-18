@@ -120,6 +120,48 @@ fn goal_status(completed: bool, nodes: &[Card]) -> GoalStatus {
 }
 
 impl Context<'_> {
+    /// Drops a goal: its master and workers are stopped, its nodes cancelled and let go of the
+    /// goal (so a new goal of the same name starts empty), its context, messages and row
+    /// removed. Its branches and worktrees are kept. Says how many agents and nodes went.
+    pub(crate) fn drop_goal(
+        &self,
+        tx: &Tx<'_>,
+        project: &str,
+        goal: &str,
+    ) -> Result<(Value, Vec<Effect>)> {
+        let project = self.project(project)?;
+        if !tx.delete_deliverable(&project, goal)? {
+            return Err(Error::refused(format!("there is no goal {goal}")));
+        }
+        let cards = nodes(tx, &project, goal)?;
+        let mut effects = Vec::new();
+        for run in tx.read().live_runs()? {
+            // Stopped as `K` stops it: the reconciler records its end.
+            if cards.iter().any(|card| card.id == run.node) {
+                tx.set_run_paused(run.id, None)?;
+                effects.push(Effect::Stop { dir: run.dir });
+            }
+        }
+        for mut card in cards.clone() {
+            // A done node stays done; any other is removed.
+            let _ = card.node_go(NodeAction::Cancel, Actor::User, true, self.now);
+            card.deliverable = None;
+            tx.withdraw_questions(card.id)?;
+            tx.save_card(&card)?;
+        }
+        tx.forget_goal(&project, goal)?;
+        // A new goal of the same name is not approved at once unless it is made so.
+        tx.delete_setting(&format!("{}{}:{goal}", crate::screens::AT_ONCE, project.0))?;
+        // The plan node is not work: the goals list counts the others, and so does this.
+        let work = cards
+            .iter()
+            .filter(|card| card.kind != NodeKind::Plan && card.node != NodeStatus::Removed)
+            .count();
+        let said = json!({"goal": goal, "agents": effects.len(), "nodes": work});
+        tx.log(self.now, "deliverable.removed", None, None, &said)?;
+        Ok((said, effects))
+    }
+
     pub(crate) fn goal_exists(&self, tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<()> {
         if tx
             .read()

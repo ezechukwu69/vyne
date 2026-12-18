@@ -3562,6 +3562,9 @@ terminal.
 - [x] Goals and Agents (S): the list of goals; runs and orphans, with attach, peek, message,
       pause, stop (which asks first), restart and adopt. Done 2026-12-17: tables whose rows a
       task refreshes every 5 s; `D` drops a goal after asking, `x` dismisses an ended run
+      Fixed 2026-12-18: `D` refused any goal with nodes; it now says how many agents stop and
+      nodes go, and `board.remove_deliverable` stops the goal's runs, removes its nodes (let go
+      of the goal), context and messages in one transaction; branches and worktrees are kept
 - [x] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the

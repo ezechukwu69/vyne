@@ -221,7 +221,7 @@ fn max_concurrent_and_escalate_on_retry_pick_the_agent() {
 }
 
 #[test]
-fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
+fn deliverables_are_kept_counted_and_dropped_with_their_cards_and_agents() {
     let rig = Rig::new();
     let made = rig.ok(
         "board.set_deliverable",
@@ -242,20 +242,82 @@ fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
             )
             .is_err()
     );
-    rig.ok(
+    let card = rig.ok(
         "board.add_card",
         json!({ "project": "/p", "title": "t", "deliverable": "export" }),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    rig.ok(
+        "board.add_context",
+        json!({ "project": "/p", "goal": "export", "kind": "text", "title": "n", "body": "b" }),
     );
     let listed = rig.ok("board.deliverables", json!({ "project": "/p" }));
     assert_eq!(listed["deliverables"][0]["title"], "Export 2");
     assert_eq!(listed["deliverables"][0]["cards"], 1);
+    let run = rig
+        .engine
+        .lock()
+        .transaction(|tx| {
+            tx.new_run(&board_store::NewRun {
+                node: CardId(card),
+                role: "worker".to_owned(),
+                agent: "claude".to_owned(),
+                model: None,
+                dir: "/runs/1".to_owned(),
+                worktree: "/p".to_owned(),
+                started_ms: 1_000,
+                host: None,
+            })
+        })
+        .unwrap();
+
+    rig.engine
+        .lock()
+        .transaction(|tx| tx.set_setting("at_once:/p:export", "1"))
+        .unwrap();
+
+    // Dropping a goal with nodes and a running agent works: it all goes in one transaction,
+    // and its agent is stopped through its host after it, as `K` stops one.
+    let context = rig.engine.context();
+    let (dropped, effects) = rig
+        .engine
+        .lock()
+        .transaction(|tx| context.drop_goal(tx, "/p", "export"))
+        .unwrap();
+    assert_eq!(
+        (dropped["agents"].as_u64(), dropped["nodes"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(
+        effects,
+        vec![crate::swarm::Effect::Stop {
+            dir: "/runs/1".into()
+        }]
+    );
+    {
+        let store = rig.engine.lock();
+        let read = store.read();
+        let p = ProjectId("/p".to_owned());
+        assert_eq!(read.run(run).unwrap().unwrap().node, CardId(card));
+        let node = read.card(CardId(card)).unwrap().unwrap();
+        assert_eq!(node.node, board_core::node::NodeStatus::Removed);
+        assert_eq!(
+            node.deliverable, None,
+            "a new goal of that name starts empty"
+        );
+        assert!(read.deliverables(&p).unwrap().is_empty());
+        assert!(read.context(&p, "export").unwrap().is_empty());
+        assert_eq!(read.setting("at_once:/p:export").unwrap(), None);
+    }
     assert!(
         rig.engine
             .call(
                 "board.remove_deliverable",
                 json!({ "project": "/p", "slug": "export" })
             )
-            .is_err()
+            .is_err(),
+        "a goal is dropped once"
     );
     rig.time.store(5_000, Ordering::SeqCst);
 }

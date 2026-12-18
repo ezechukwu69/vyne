@@ -423,6 +423,7 @@ pub enum Command {
         project: String,
         deliverable: board_core::Deliverable,
     },
+    /// Drops a goal with its nodes, context and agents; its branches are kept.
     #[serde(rename = "board.remove_deliverable")]
     RemoveDeliverable { project: String, slug: String },
     #[serde(rename = "board.orchestrator_settings")]
@@ -713,6 +714,15 @@ impl Engine {
             }
             Command::Tick {} => return self.tick(),
             Command::Runs {} => return self.list_runs(),
+            // Drops a goal; its agents are stopped through their hosts after the commit.
+            Command::RemoveDeliverable { project, slug } => {
+                let context = self.context();
+                let (said, effects) = self.lock().transaction(|tx| {
+                    context.expire_leases(tx)?;
+                    context.drop_goal(tx, project, slug)
+                })?;
+                return Ok(self.applied(said, effects));
+            }
             Command::RunTail {
                 run,
                 lines,
@@ -1499,15 +1509,16 @@ impl Context<'_> {
             command @ (Command::RecordCommit { .. }
             | Command::KnowledgeExport { .. }
             | Command::OrchestratorBlocked { .. }) => self.polish_command(tx, command),
-            command @ (Command::Deliverables { .. }
-            | Command::SetDeliverable { .. }
-            | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
+            command @ (Command::Deliverables { .. } | Command::SetDeliverable { .. }) => {
+                self.rules_command(tx, command)
+            }
             Command::RunStart(_)
             | Command::StartMaster(_)
             | Command::ReplaceMaster { .. }
             | Command::Tick {}
             | Command::Runs {}
-            | Command::RunTail { .. } => {
+            | Command::RunTail { .. }
+            | Command::RemoveDeliverable { .. } => {
                 Err(Error::refused("this command does not run in a transaction"))
             }
             Command::SyncStart {

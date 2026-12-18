@@ -166,6 +166,17 @@ impl Tx<'_> {
         Ok(gone > 0)
     }
 
+    /// Forgets a dropped goal's context and messages.
+    pub fn forget_goal(&self, project: &ProjectId, task: &str) -> Result<()> {
+        for table in ["task_context", "messages"] {
+            self.0.execute(
+                &format!("DELETE FROM {table} WHERE project = ?1 AND task = ?2"),
+                params![project.0, task],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn add_message(&self, message: &NewMessage) -> Result<i64> {
         self.0.execute(
             "INSERT INTO messages (project, task, from_run, to_run, body, at_ms) \
