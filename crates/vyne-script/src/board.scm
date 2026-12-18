@@ -919,6 +919,8 @@
   (or (equal? (%s view "status") "proposed")
       (equal? (%s (%g view "plan") "status") "needs_review")))
 
+(define %board-master-width 44)
+
 (define (%board-master-panel view)
   (define master (%g view "master"))
   (define run (%board-master-run view))
@@ -929,24 +931,24 @@
   (define need (+ (length (%l view "questions"))
                   (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))))
   (ui-card (list 'title (string-append "◉ MASTER " (if run (%s run "agent") (if master (%s master "agent") "none")))
-                 'face (if held "warning" "accent"))
+                 'face (if held "warning" "accent") 'width %board-master-width)
            (text (cond [held "held: workers go on, nothing new starts"]
-                       [run (string-append (%s run "live") " · up " (%board-age (%n run "up_s")))]
+                       [run (%board-cut (string-append (%s run "live") " · up " (%board-age (%n run "up_s"))) (- %board-master-width 4))]
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
            (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
-           (text "TIMELINE (newest first)" 'face 'ui-muted)
+           (text "TIMELINE (newest first) · t in full" 'face 'ui-muted)
            ;; Lines, not a list: a list would take RET, which shows the node in focus.
            (apply column (list 'gap 0)
                   (let ([rows (%board-timeline-rows view)])
                     (if (null? rows)
                         (list (text "Nothing yet" 'face 'ui-muted))
                         (map (lambda (row) (text (list (list (string-append (list-ref row 3) " ") (list-ref row 5))
-                                                       (list (list-ref row 2) "ui-text"))))
+                                                       (list (%board-cut (list-ref row 2) (- %board-master-width 6)) "ui-text"))))
                              (take rows (min 14 (length rows)))))))
-           (text (%board-keys (list (list "M" "message the master") (list "H" "hold") (list "R" "replace"))))))
+           (text (%board-keys (list (list "M" "message") (list "H" "hold") (list "R" "replace"))))))
 
 (define (%board-swarm view focus)
   (define runs (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
@@ -1012,7 +1014,7 @@
   (hash 'buffer "" 'focus #f 'outline #f 'rev 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: h and l follow edges, j and k move in a layer, RET shows the node, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: h and l follow edges, j and k move in a layer, RET shows the node, t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -1237,6 +1239,17 @@
     (when answer
       (%board-text! cx "*board: peek*" (cons (string-append "Run " (%s answer "run") " · its screen, last rows") (split-many (%s answer "text") "\n"))))))
 
+(%board-command "board-goal-timeline" "board" "Show the goal's whole timeline, each event in full." "t"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (if view
+           (%board-text! cx "*board: timeline*"
+                         (map (lambda (row) (string-append (list-ref row 3) " " (list-ref row 2)))
+                              (%board-timeline-rows view)))
+           (message! cx "Reading the goal…"))))))
+(set-setting-for! (list 'buffer "*board: timeline*") 'wrap #t)
+
 (%board-command "board-goal-detail" "board" "Show the node in focus: its detail, handoff, review note and changes." "RET"
   (lambda (cx)
     (%board-in-goal cx
@@ -1324,7 +1337,7 @@
                 (list "H" "board-goal-hold") (list "R" "board-goal-replace") (list "m" "board-goal-message")
                 (list "M" "board-goal-message-master") (list "P" "board-goal-replan") (list "F" "board-goal-fix")
                 (list "p" "board-goal-pause") (list "K" "board-goal-stop") (list "o" "board-goal-terminal")
-                (list "SPC" "board-goal-peek") (list "RET" "board-goal-detail") (list "e" "board-goal-edit")
+                (list "SPC" "board-goal-peek") (list "RET" "board-goal-detail") (list "t" "board-goal-timeline") (list "e" "board-goal-edit")
                 (list "+" "board-goal-add-node") (list "=" "board-goal-add-edge") (list "-" "board-goal-remove-edge")
                 (list "g" "board-refresh")))
 

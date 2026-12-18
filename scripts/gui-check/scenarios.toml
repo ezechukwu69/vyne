@@ -1272,3 +1272,18 @@ about = "A goal under way, drawn as the window paints its graph: rounded cards o
 fixture = "board-approved"
 appearances = ["dark", "light"]
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
+
+[[scenario]]
+name = "board-goal-long-decision"
+design = "BoardGraph.dc.html"
+about = "A decision of the master hundreds of characters long: the master card keeps its width, the row is cut with an ellipsis, and the graph keeps its room"
+fixture = "board-long-decision"
+appearances = ["dark"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
+
+[[scenario]]
+name = "board-goal-timeline-full"
+about = "t on the goal shows the whole timeline, a long decision wrapped in full"
+fixture = "board-long-decision"
+appearances = ["dark"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 t wait:1500"
