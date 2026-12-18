@@ -118,7 +118,7 @@ impl ScreenCommand {
 pub(crate) fn master_prompt(goal: &str) -> String {
     format!(
         "You are the master agent of the goal {goal}. Call sync_start, then get_context: it holds \
-         the goal, its description and its context. Plan the work as a graph of nodes with \
+         the goal, its description, its context and the user's messages under `master`. Plan the work as a graph of nodes with \
          submit_plan, small enough for one worker each, with what each needs. Once the user \
          approves it, the board starts workers on ready nodes; follow them with wait_events and \
          swarm_state, answer and steer them, accept or send back their work, revise the graph \

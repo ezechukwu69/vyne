@@ -42,6 +42,27 @@ pub(crate) fn mastered(tx: &Tx<'_>, card: &Card) -> Result<Option<String>> {
     Ok(plan_node(tx, &card.project, goal)?.map(|_| goal.to_owned()))
 }
 
+/// A goal as agents are told of it (slug, title, description, criteria), and its context.
+fn goal_about(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<(Value, Vec<Value>)> {
+    let read = tx.read();
+    let about: Value = read
+        .deliverables(project)?
+        .into_iter()
+        .find(|row| row.slug == goal)
+        .and_then(|row| serde_json::from_str(&row.data).ok())
+        .unwrap_or(Value::Null);
+    let context = read
+        .context(project, goal)?
+        .into_iter()
+        .map(|item| json!({"kind": item.kind.as_str(), "title": item.title, "body": item.body}))
+        .collect();
+    Ok((
+        json!({"slug": goal, "title": about["title"], "description": about["description"],
+               "criteria": about["criteria"]}),
+        context,
+    ))
+}
+
 /// The agent and model chosen for a node: the master's (or the user's) pick, else Claude Code.
 pub(crate) fn chosen(tx: &Tx<'_>, card: &Card) -> Result<(String, Option<String>)> {
     let Some(data) = tx.read().assignment(card.id)? else {
@@ -297,17 +318,7 @@ impl Context<'_> {
             return Ok(None);
         };
         let read = tx.read();
-        let about: Value = read
-            .deliverables(&card.project)?
-            .into_iter()
-            .find(|row| row.slug == goal)
-            .and_then(|row| serde_json::from_str(&row.data).ok())
-            .unwrap_or(Value::Null);
-        let context: Vec<Value> = read
-            .context(&card.project, &goal)?
-            .into_iter()
-            .map(|item| json!({"kind": item.kind.as_str(), "title": item.title, "body": item.body}))
-            .collect();
+        let (about, context) = goal_about(tx, &card.project, &goal)?;
         let mut needs = Vec::new();
         for need in &card.needs {
             if let Some(done) = read.card(*need)? {
@@ -331,13 +342,48 @@ impl Context<'_> {
             "node": card.id.0,
             "title": card.title,
             "detail": card.detail,
-            "goal": {"slug": goal, "title": about["title"], "description": about["description"],
-                     "criteria": about["criteria"]},
+            "goal": about,
             "goal_context": context,
             "needs": needs,
             "review": card.review,
             "messages": messages,
             "branch": board_git::node_branch(&goal, card.id.0),
+        })))
+    }
+
+    /// What a master on its goal's plan node `card` is told by `get_context`: the goal, its
+    /// context, the plan's review note and the user's messages to the goal or its masters.
+    pub(crate) fn master_context(&self, tx: &Tx<'_>, card: &Card) -> Result<Option<Value>> {
+        let Some(goal) = card
+            .deliverable
+            .as_deref()
+            .filter(|_| card.kind == NodeKind::Plan)
+        else {
+            return Ok(None);
+        };
+        let (about, context) = goal_about(tx, &card.project, goal)?;
+        let read = tx.read();
+        let masters: BTreeSet<i64> = read
+            .runs()?
+            .into_iter()
+            .filter(|run| run.node == card.id)
+            .map(|run| run.id)
+            .collect();
+        let messages: Vec<Value> = read
+            .messages(&card.project, goal)?
+            .into_iter()
+            .filter(|message| {
+                message.from_run.is_none()
+                    && message.to_run.is_none_or(|run| masters.contains(&run))
+            })
+            .map(|message| json!({"body": message.body, "at_ms": message.at_ms}))
+            .collect();
+        Ok(Some(json!({
+            "plan_node": card.id.0,
+            "goal": about,
+            "goal_context": context,
+            "review": card.review,
+            "messages": messages,
         })))
     }
 

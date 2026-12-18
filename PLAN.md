@@ -3451,6 +3451,9 @@ across a kill of Vyne, with every decision in the log and its reason.
       nodes needed, the review note and the master's messages. `report_new_work` is a
       `new_work` event in the master's feed. A goal's nodes no longer get the old Test/Fix
       follow-up cards)*
+      *(2026-12-18: a master's `get_context` gains `master`: its goal's slug, title,
+      description and criteria, the goal's context, the plan's review note and the user's
+      messages. Before, the master's plan node was left out, so it never saw the description)*
 - [x] Overlaps (S). Sibling nodes that list the same files are flagged at plan time. While they
       run, the files each worktree changes are compared every 10 s, and an overlap is an event
       *(2026-12-17: only nodes that may run side by side (neither needs the other) are

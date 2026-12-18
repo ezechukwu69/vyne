@@ -745,6 +745,42 @@ mod tests {
     }
 
     #[test]
+    fn a_master_gets_its_goal_description_and_context() {
+        let (engine, plan, session) = with_master();
+        engine
+            .call(
+                "board.set_deliverable",
+                json!({"project": "/p", "deliverable": {"title": "Auth", "slug": "auth",
+                       "description": "Log users in with passkeys"}}),
+            )
+            .unwrap();
+        engine
+            .call(
+                "board.add_context",
+                json!({"project": "/p", "goal": "auth", "kind": "text", "title": "Note",
+                       "body": "use JWT"}),
+            )
+            .unwrap();
+        engine
+            .call(
+                "board.message",
+                json!({"project": "/p", "goal": "auth", "body": "Keep it small"}),
+            )
+            .unwrap();
+        let context = engine
+            .call("get_context", json!({"session_id": session}))
+            .unwrap();
+        let master = &context["master"];
+        assert_eq!(master["plan_node"], plan.0, "{context}");
+        assert_eq!(master["goal"]["slug"], "auth");
+        assert_eq!(master["goal"]["description"], "Log users in with passkeys");
+        assert_eq!(master["goal_context"][0]["body"], "use JWT");
+        assert_eq!(master["messages"][0]["body"], "Keep it small");
+        // Workers' nodes are unchanged: the plan node is not one of them.
+        assert_eq!(context["nodes"], json!([]));
+    }
+
+    #[test]
     fn a_proposed_plan_is_laid_out_before_it_has_nodes() {
         let (engine, plan, session) = with_master();
         submit(
