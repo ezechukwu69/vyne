@@ -77,6 +77,9 @@ pub enum Request {
     TerminalKey { key: String, shift: bool, event: u8 },
     /// Text entered as a whole, by an input method or a paste.
     Text { text: String },
+    /// An image pasted: its bytes, in the format its file extension names (`png`, `jpg`).
+    /// Sent only to a server whose welcome `accepts` names `image`.
+    Image { bytes: Vec<u8>, extension: String },
     /// Runs a command by name.
     Command { name: String },
     /// Shows a file. The path must be absolute.

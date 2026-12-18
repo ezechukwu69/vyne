@@ -117,3 +117,18 @@ fn the_list_of_kills_begins_with_what_was_copied_elsewhere() {
     a.until(|a| a.text() == "outside");
     server.stop().unwrap();
 }
+
+#[test]
+fn a_server_takes_pasted_images_and_refuses_what_is_not_a_picture() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    // A client sends a picture only to a server that says it takes one.
+    assert!(a.client.accepts().iter().any(|name| name == "image"));
+    // A picture would be kept in ~/.vyne/pasted, which a test leaves alone (see
+    // `keep_image`'s own test); what is not a picture is refused before that.
+    a.send(Request::Image {
+        bytes: vec![1],
+        extension: "sh".to_owned(),
+    });
+    a.hear("not a picture to paste: sh");
+}

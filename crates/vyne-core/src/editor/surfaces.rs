@@ -506,6 +506,19 @@ impl Editor {
             };
             return self.surface_pressed(session, id, pressed, effects);
         }
+        // C-y in a field yanks into it, whatever a mode makes of C-y (Evil scrolls with it).
+        if typing
+            && key
+                == (Key {
+                    code: KeyCode::Char('y'),
+                    control: true,
+                    meta: false,
+                })
+            && self.registry.get("yank").is_some()
+        {
+            self.run(session, "yank", Asked::Nothing, effects);
+            return true;
+        }
         let movement = match key {
             // A field takes what is typed, so that no key that means more elsewhere
             // is lost to it but the plain ones.
@@ -652,6 +665,67 @@ impl Editor {
             effects.push(Effect::Message { session, text });
         }
         self.surface_pressed(session, id, pressed, effects)
+    }
+
+    /// Puts pasted text in the focused field of the surface the session's window shows,
+    /// and says whether there was one to take it. A prompt open takes its own paste.
+    pub(super) fn surface_paste(
+        &mut self,
+        session: SessionId,
+        text: &str,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let Some(buffer) = self
+            .sessions
+            .get(&session)
+            .filter(|state| state.prompt.is_none())
+            .map(|state| state.window.buffer)
+        else {
+            return false;
+        };
+        let Some(surface) = self.surfaces.of_buffer(buffer).map(|surface| surface.id) else {
+            return false;
+        };
+        let Some(pressed) = self.surfaces.get_mut(surface).map(|s| s.paste(text)) else {
+            return false;
+        };
+        pressed.taken && self.surface_pressed(session, surface, pressed, effects)
+    }
+
+    /// Gives a pasted image to the surface the session's window shows, when its root names
+    /// a command `on-paste-image`: that command runs with the image's path for the value.
+    pub(super) fn surface_image(
+        &mut self,
+        session: SessionId,
+        path: String,
+        effects: &mut Vec<Effect>,
+    ) {
+        let surface = self
+            .sessions
+            .get(&session)
+            .filter(|state| state.prompt.is_none())
+            .and_then(|state| self.surfaces.of_buffer(state.window.buffer));
+        let taker = surface.and_then(|surface| match surface.tree.attributes.get("id") {
+            Some(UiData::Integer(root)) => {
+                let root = u64::try_from(*root).ok()?;
+                surface
+                    .handler_of(root, "paste-image")
+                    .map(|_| (surface.id, root))
+            }
+            _ => None,
+        });
+        let Some((id, root)) = taker else {
+            let text = "Nothing here takes a pasted image".to_owned();
+            effects.push(Effect::Message { session, text });
+            return;
+        };
+        let happened = Happened {
+            element: root,
+            event: "paste-image".to_owned(),
+            key: String::new(),
+            value: path,
+        };
+        self.surface_happened(session, id, happened, effects);
     }
 
     /// What the zoom keys do to a picture: `+` and `-` take the next size, `0` fits the window

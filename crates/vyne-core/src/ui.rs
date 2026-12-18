@@ -1467,6 +1467,61 @@ impl Surface {
         }
     }
 
+    /// Puts text in the focused field at its caret, as typing it would: a field of one row
+    /// takes its lines joined by spaces, as it takes no line break. Says nothing taken when
+    /// the focus is on no field.
+    pub fn paste(&mut self, text: &str) -> Pressed {
+        let Some((id, ..)) = self.focused().filter(|(_, kind, _)| kind == "field") else {
+            return Pressed::default();
+        };
+        let one_row = !matches!(self.attr(id, "rows"), Some(UiData::Integer(rows)) if *rows > 1);
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = if one_row {
+            text.split('\n')
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            text
+        };
+        let value = match self.attr(id, "value") {
+            Some(UiData::Text(value)) => value.clone(),
+            _ => String::new(),
+        };
+        let mut chars: Vec<char> = value.chars().collect();
+        let caret = match self.attr(id, "caret") {
+            Some(UiData::Integer(at)) => usize::try_from(*at).unwrap_or(0),
+            _ => chars.len(),
+        }
+        .min(chars.len());
+        let pasted: Vec<char> = text.chars().collect();
+        let to = caret + pasted.len();
+        chars.splice(caret..caret, pasted);
+        let value: String = chars.into_iter().collect();
+        if text.is_empty() || value.len() > MAX_FIELD {
+            return Pressed {
+                taken: true,
+                ..Pressed::default()
+            };
+        }
+        let key = match self.attr(id, "key") {
+            Some(UiData::Text(key)) => key.clone(),
+            _ => String::new(),
+        };
+        self.set_attr(id, "caret", UiData::Integer(to as i64));
+        self.set_attr(id, "value", UiData::Text(value.clone()));
+        Pressed {
+            taken: true,
+            changed: true,
+            happened: Some(Happened {
+                element: id,
+                event: "input".to_owned(),
+                key,
+                value,
+            }),
+        }
+    }
+
     fn find(&self, id: u64) -> Option<&UiNode> {
         fn find(node: &UiNode, id: u64) -> Option<&UiNode> {
             if node.attributes.get("id") == Some(&UiData::Integer(id as i64)) {
@@ -2101,6 +2156,24 @@ mod tests {
             (submitted.event.as_str(), submitted.value.as_str()),
             ("submit", "go")
         );
+    }
+
+    #[test]
+    fn a_paste_goes_in_at_the_caret_with_its_lines_in_a_field_of_rows() {
+        let mut surfaces = field_surface(3, "ad");
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::Collapse);
+        let pasted = s.paste("b\r\nc");
+        assert_eq!(pasted.happened.unwrap().value, "ab\ncd");
+        assert_eq!(field_of(&surfaces), ("ab\ncd".into(), 4));
+    }
+
+    #[test]
+    fn a_field_of_one_row_takes_a_paste_of_lines_joined() {
+        let mut surfaces = field_surface(1, "x");
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.paste("one\ntwo\n");
+        assert_eq!(field_of(&surfaces), ("xone two".into(), 8));
     }
 
     #[test]

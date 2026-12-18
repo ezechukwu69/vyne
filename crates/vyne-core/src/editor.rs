@@ -220,6 +220,11 @@ pub enum Event {
         session: SessionId,
         text: String,
     },
+    /// An image pasted, kept at this absolute path.
+    Image {
+        session: SessionId,
+        path: String,
+    },
     /// Runs a command by name.
     Invoke {
         session: SessionId,
@@ -1304,6 +1309,8 @@ pub(crate) enum Input {
     /// A key a script has typed again.
     Fed(Key),
     Text(String),
+    /// The path of a pasted image, kept by the server.
+    Image(String),
     Invoke(String),
     /// The command a script asked to be run after it, with the argument it gets.
     Next(String, Option<Argument>),
@@ -2648,6 +2655,7 @@ impl Editor {
             Event::Text { session, text } => {
                 self.input(session, Input::Text(text), effects);
             }
+            Event::Image { session, path } => self.input(session, Input::Image(path), effects),
             Event::Invoke { session, command } => {
                 self.input(session, Input::Invoke(command), effects);
             }
@@ -3460,7 +3468,8 @@ impl Editor {
             | Input::Lens(..)
             | Input::Click(..)
             | Input::Ui(..)
-            | Input::Choose(..) => false,
+            | Input::Choose(..)
+            | Input::Image(_) => false,
         };
         if !kept {
             state.echo = None;
@@ -3502,7 +3511,8 @@ impl Editor {
                 | Input::Lens(..)
                 | Input::Click(..)
                 | Input::Ui(..)
-                | Input::Choose(..) => {
+                | Input::Choose(..)
+                | Input::Image(_) => {
                     self.finish_search(session, effects);
                 }
             }
@@ -3594,6 +3604,7 @@ impl Editor {
                 self.close_prompt(session, effects);
                 self.switch_workspace(session, id, effects);
             }
+            Input::Image(path) => self.surface_image(session, path, effects),
             Input::Choose(number, text) => {
                 // Against the input as it is, which may have changed while this
                 // waited.
@@ -3623,6 +3634,13 @@ impl Editor {
                 state.menu = None;
                 state.pending.clear();
                 state.reading = None;
+                // Text pasted or entered as a whole goes in a focused field of a form.
+                if state.search.is_none() && self.surface_paste(session, &text, effects) {
+                    return;
+                }
+                let Some(state) = self.sessions.get_mut(&session) else {
+                    return;
+                };
                 // Text an input method made, for the program of a terminal.
                 if state.prompt.is_none() && state.search.is_none() {
                     let buffer = state.window.buffer;
@@ -6301,6 +6319,19 @@ impl Editor {
 
     fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
         if self.wait_for_clipboard(session, name, &asked, effects) {
+            return;
+        }
+        // A paste command (yank, Evil's p and P) puts the latest kill in a focused field,
+        // not in the read-only buffer that holds its form.
+        if matches!(asked, Asked::Nothing)
+            && self.pasting.contains(name)
+            && let Some(text) = self
+                .sessions
+                .get(&session)
+                .and_then(|state| state.kills.get(0))
+                .map(|kill| crate::kill::joined_pieces(kill))
+            && self.surface_paste(session, &text, effects)
+        {
             return;
         }
         // What is taken is what is on show now. A command that is not one of
