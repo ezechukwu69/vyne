@@ -1072,6 +1072,88 @@ mod tests {
     }
 
     #[test]
+    fn retrying_a_node_whose_worker_is_still_there_stops_it_and_readies_the_node() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| START_GRACE_MS * 10),
+            Timing::default(),
+        );
+        // The owner's node #2: its worker asked, then sat idle, its run still running.
+        let (asked, run) = node_with_run(&engine, "asked", None);
+        let (running, other) = node_with_run(&engine, "idle", None);
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(asked)?.unwrap();
+                card.node_go(NodeAction::Ask, Actor::Agent, true, 2)
+                    .unwrap();
+                tx.save_card(&card)
+            })
+            .unwrap();
+        let retry = |node: CardId| {
+            engine
+                .call(
+                    "board.node_action",
+                    json!({"node": node.0, "action": "retry", "by": "user"}),
+                )
+                .unwrap()
+        };
+        for (node, run) in [(asked, run), (running, other)] {
+            let said = retry(node);
+            // There is no host here to stop: that it was asked to is the proof.
+            assert!(said["host"].is_string(), "{said}");
+            assert_eq!(said["node"]["node"], "open", "{said}");
+            assert_eq!(node_of(&engine, node), (NodeStatus::Open, 0));
+            let events = engine.lock().read().events(0, 100).unwrap();
+            assert!(
+                events
+                    .iter()
+                    .any(|(_, _, kind, data)| kind == "user_action" && data["stopped"] == run),
+                "{events:?}"
+            );
+        }
+        // A node accepted while its worker waits (Claude Code does not exit after
+        // complete_card): the worker is stopped too, so it holds no slot of *Agents at once*.
+        let (finished, _) = node_with_run(&engine, "finished", None);
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(finished)?.unwrap();
+                card.node_go(NodeAction::Complete, Actor::Agent, true, 2)
+                    .unwrap();
+                tx.save_card(&card)
+            })
+            .unwrap();
+        let said = engine
+            .call(
+                "board.node_action",
+                json!({"node": finished.0, "action": "accept", "by": "user"}),
+            )
+            .unwrap();
+        assert_eq!(said["node"]["node"], "done", "{said}");
+        assert!(
+            said["host"].is_string(),
+            "its worker was asked to stop: {said}"
+        );
+        // Its host says it exited: the node stays ready, for the dispatcher to start anew.
+        let dir = std::env::temp_dir().join(format!("vrun-{}-asked", std::process::id()));
+        let exit = Exit {
+            code: Some(0),
+            signal: None,
+            at_ms: 3,
+        };
+        board_host::write_json(&dir.join(board_host::EXIT), &exit).unwrap();
+        engine.reconcile().unwrap();
+        assert_eq!(node_of(&engine, asked), (NodeStatus::Open, 0));
+        assert!(!engine.lock().read().has_live_run(asked).unwrap());
+        for name in ["asked", "idle", "finished"] {
+            let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
     fn a_node_whose_runs_keep_getting_lost_is_blocked_after_the_limit() {
         let engine = Engine::new(
             Store::in_memory().unwrap(),

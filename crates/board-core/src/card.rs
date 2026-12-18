@@ -457,14 +457,17 @@ impl Card {
 }
 
 /// The cards `card` needs that are not completed yet, of `all`. A card that is not there
-/// any more holds nothing up.
+/// any more, or a node the master removed, holds nothing up.
 pub fn waiting_on(card: &Card, all: &[Card]) -> Vec<CardId> {
     card.needs
         .iter()
         .copied()
         .filter(|need| {
-            all.iter()
-                .any(|other| other.id == *need && other.status != Status::Completed)
+            all.iter().any(|other| {
+                other.id == *need
+                    && other.status != Status::Completed
+                    && other.node != crate::node::NodeStatus::Removed
+            })
         })
         .collect()
 }

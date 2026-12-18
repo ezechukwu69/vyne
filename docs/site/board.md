@@ -102,7 +102,9 @@ or right of what shows and how many rows are above or below. Under the graph, th
 focus is written out whole: its title, its status and its worker. In a short window the
 swarm is one line and the keys one row, with `C-h m` for all of them.
 
-A node's status is one of: pending, ready, running, blocked, needs review, done, failed.
+A node's status is one of: pending, ready, running, blocked, needs review, done, failed,
+removed. A node the master takes out of the graph is removed: it is not drawn, holds up no
+other node and does not count toward the goal's status; the timeline says why it went.
 A goal is also planning, plan proposed, or needs you.
 
 | Key | Does |
@@ -172,10 +174,13 @@ There is no conversation view, by design: a message is one line, and the agent's
 
 When a worker is done, its node is **needs review**. You then:
 
-- `a` **accept**: its work is merged into the goal's branch. If the merge conflicts, the
+- `a` **accept**: its work is merged into the goal's branch, and its worker, if it is
+  still open, is stopped. If the merge conflicts, the
   node is blocked. `F` asks the master to have a worker fix it.
 - `b` **send back**, with a note: the node goes to its worker again with your note.
-- `r` **retry** a failed or blocked node.
+- `r` **retry** a failed or blocked node. If its worker is still running (one that asked
+  something and then sat idle, for one), `r` stops that worker first, as `K` does, and its
+  worktree is kept. A new worker then starts on the node.
 - `K` **stop** a worker. Its node fails; `r` retries it.
 
 Agents run under their own host process, so they go on if you quit Vyne. When you come

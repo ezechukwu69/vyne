@@ -208,6 +208,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     s.run("C-c b n");
     until(&mut s, |s| showing(s) == "*board: new goal*");
     assert!(screen(&s, "*board: new goal*").contains("CONTEXT · 0"));
+    // C-c b n again on a form left at its description starts at the title (a live test,
+    // 2026-12-18: the title went into the description).
+    s.run("TAB");
+    type_in(&mut s, "stray");
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
     type_in(&mut s, "Session restore");
     s.run("C-c n");
     answer(&mut s, "folders only");
@@ -267,9 +273,17 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     let boxes: Vec<_> = items.iter().filter(|(kind, _)| kind == "box").collect();
     assert_eq!(boxes.len(), 3);
     assert_eq!(boxes.iter().filter(|(_, face)| face == "accent").count(), 1);
-    let edges: Vec<_> = items.iter().filter(|(kind, _)| kind == "dashed" || kind == "line").collect();
+    let edges: Vec<_> = items
+        .iter()
+        .filter(|(kind, _)| kind == "dashed" || kind == "line")
+        .collect();
     assert_eq!(edges.len(), 2);
-    assert!(edges.iter().all(|(kind, face)| kind == "dashed" && face == "accent"), "{edges:?}");
+    assert!(
+        edges
+            .iter()
+            .all(|(kind, face)| kind == "dashed" && face == "accent"),
+        "{edges:?}"
+    );
     s.run("v");
     assert!(graph_canvas(&s, goal).is_none(), "the outline is lines");
     until(&mut s, |s| screen(s, goal).contains("after: 1"));
@@ -617,4 +631,118 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     });
     s.run("g");
     until(&mut s, |s| screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them"));
+}
+
+/// The owner's goal (2026-12-18): the master replaced a node, and a worker asked, then sat idle
+/// with its run still running. The replaced node does not turn the goal red and is not drawn;
+/// `r` on the blocked node stops its worker and readies the node.
+#[test]
+fn a_removed_node_counts_for_nothing_and_r_stops_a_worker_still_there() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-retry", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loan origin"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let reproduce = add("Reproduce");
+    let fix = add("Fix the root cause");
+    engine
+        .call(
+            "board.node_action",
+            json!({"node": fix, "action": "cancel", "by": "user"}),
+        )
+        .unwrap();
+    let mut worker = 0;
+    seed(&store, |tx| {
+        go(
+            tx,
+            reproduce,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Ask, Actor::Agent),
+            ],
+        );
+        worker = running(tx, reproduce, "worker");
+    });
+    assert_eq!(
+        node_of(&engine, &project, &slug, "Fix the root cause")["shown"],
+        "removed"
+    );
+    let listed = engine.call("board.goals", json!({})).unwrap();
+    assert_ne!(listed["goals"][0]["status"], "failed", "{listed}");
+    assert_eq!(listed["goals"][0]["nodes"], 1, "{listed}");
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    // The goals list does not show it failed; RET opens it.
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loan origin"))
+    });
+    let listed = rows(&s, "*board: goals*", "table", "goals");
+    assert!(!listed[0].contains("failed"), "{listed:?}");
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| screen(s, &goal).contains("1 removed"));
+    let shown = screen(&s, &goal);
+    assert!(shown.contains("1 nodes: 0 done"), "{shown}");
+    assert!(
+        !shown.contains("Fix the root cause"),
+        "a removed node is not drawn: {shown}"
+    );
+    assert!(shown.contains(" ⏸ needs you "), "the goal's chip: {shown}");
+    assert!(
+        shown.contains("1 nodes  1 workers"),
+        "the master's panel: {shown}"
+    );
+    until(&mut s, |s| focus(s, &goal) == Some(reproduce));
+    s.run("r");
+    until(&mut s, |_| {
+        node_of(&engine, &project, &slug, "Reproduce")["node"] == "open"
+    });
+    // Its worker was asked to stop, as K stops one; the beat starts the node anew once it has.
+    let events = Store::open(&store).unwrap().read().events(0, 500).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|(_, _, kind, data)| kind == "user_action" && data["stopped"] == worker),
+        "{events:?}"
+    );
 }

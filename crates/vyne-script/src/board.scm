@@ -467,12 +467,18 @@
                     (list (string-append (%board-folder where) ":" (number->string (+ 1 (line-at cx start)))
                                          "–" (number->string (+ 1 (line-at cx end))))
                           (buffer-substring cx start end)))))
-       (define project (with-handler (lambda (failure) "") (or (current-project cx) "")))
+       (define found (with-handler (lambda (failure) "") (or (current-project cx) "")))
+       ;; From the form itself (no file, so no project), the form's own project stays.
+       (define kept (let ([state (and (member %board-new-buffer (buffer-names cx)) (ui-state %board-new-buffer))])
+                      (if (hash? state) (hash-try-get state 'project) #f)))
+       (define project (if (and (equal? found "") (string? kept)) kept found))
        (%board-show! cx "board-new-goal" %board-new-buffer)
        (ui-set-state! cx %board-new-buffer
                       (hash 'project project 'title "" 'description "" 'context (list) 'agent 0 'start 0
                             'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
        (ui-model-set! cx %board-new-buffer "context" (list))
+       ;; A form left open keeps its focus: a new goal starts at its title.
+       (ui-focus! cx %board-new-buffer "title")
        (%board-ask! cx #f "board.settings" (hash) "%board-new-goal-master")])))
 
 ;; The master agent the board-master-agent setting names, chosen in the new goal's form.
@@ -1168,16 +1174,20 @@
          (cons body (cons (text (%board-legend))
                           (map (lambda (spans) (text spans)) (%board-detail-lines view focus width (hash-ref geo 'tight)))))))
 
+;; Removed nodes are left out of the count: the master took them out of the graph.
 (define (%board-goal-header view)
-  (define nodes (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
+  (define all (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
+  (define nodes (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) all))
   (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
   ;; The title and the counts come first: the branch, last, is what is cut when the row is narrow.
+  (define removed (- (length all) (length nodes)))
   (row (list 'gap 2)
        (text (%board-goal-title view) 'face 'ui-heading)
        (text (list (%board-chip (%s view "status"))))
        (text (string-append (number->string (length nodes)) " nodes: " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
-                            (number->string (count "blocked")) " blocked")
+                            (number->string (count "blocked")) " blocked"
+                            (if (> removed 0) (string-append ", " (number->string removed) " removed") ""))
              'face 'ui-muted)
        (ui-fill)
        (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))
@@ -1220,7 +1230,7 @@
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
-           (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
+           (text (string-append (number->string (length (filter (lambda (n) (not (member (%s n "kind") (list "plan")))) (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) (%l view "nodes"))))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
            (text (if (or more? (= (+ top below) 0))
                      (string-append "TIMELINE (newest first)" (if keyed " · j k" ""))
