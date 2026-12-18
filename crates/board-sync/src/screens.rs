@@ -133,6 +133,7 @@ impl Context<'_> {
         let read = tx.read();
         let mut goals = Vec::new();
         let mut need_you = 0;
+        let live = read.live_runs()?;
         for row in read.all_deliverables()? {
             let picture = self.goal_command(
                 tx,
@@ -172,14 +173,27 @@ impl Context<'_> {
             } else {
                 picture["status"].clone()
             };
+            // Its live runs, for the engine to peek outside the lock (an agent at a dialog).
+            let cards = nodes(tx, &row.project, &row.slug)?;
+            let runs: Vec<Value> = live
+                .iter()
+                .filter_map(|run| {
+                    let card = cards.iter().find(|card| card.id == run.node)?;
+                    Some(json!({
+                        "state": run.state.as_str(),
+                        "dir": crate::runs::near(self.remotes, run),
+                        "live": crate::runs::live_of(run, Some(card.node), self.now).as_str(),
+                    }))
+                })
+                .collect();
             goals.push(json!({
                 "project": row.project.0, "goal": row.slug, "title": title,
                 "status": status, "nodes": total, "done": work("done"),
                 "running": work("running"), "need_you": needs,
                 "master": picture["master"]["run"], "updated_ms": row.updated_ms,
+                "runs": runs,
             }));
         }
-        let live = read.live_runs()?;
         let masters = live.iter().filter(|run| run.role == MASTER).count();
         Ok(json!({
             "goals": goals, "masters": masters, "workers": live.len() - masters,
@@ -489,7 +503,11 @@ impl Engine {
     pub(crate) fn screen(&self, command: ScreenCommand) -> Result<Value> {
         let context = self.context_at((self.clock)());
         match command {
-            ScreenCommand::Goals {} => self.lock().transaction(|tx| context.goals(tx)),
+            ScreenCommand::Goals {} => {
+                let mut goals = self.lock().transaction(|tx| context.goals(tx))?;
+                self.add_prompts(&mut goals);
+                Ok(goals)
+            }
             ScreenCommand::GoalView {
                 project,
                 goal,
@@ -589,6 +607,25 @@ impl Engine {
             }
         }
         said
+    }
+
+    /// Counts each goal's agents at a dialog with what needs you, and drops the runs `goals`
+    /// gave for it.
+    fn add_prompts(&self, goals: &mut Value) {
+        let mut added = 0;
+        for goal in goals["goals"].as_array_mut().into_iter().flatten() {
+            let mut runs = goal["runs"].take();
+            self.add_peeks(&mut runs, None);
+            let waiting = runs.as_array().map_or(0, |all| {
+                all.iter().filter(|run| run["at_prompt"] == true).count()
+            });
+            goal["need_you"] = json!(goal["need_you"].as_u64().unwrap_or(0) + waiting as u64);
+            added += waiting as u64;
+            if let Some(goal) = goal.as_object_mut() {
+                goal.remove("runs");
+            }
+        }
+        goals["need_you"] = json!(goals["need_you"].as_u64().unwrap_or(0) + added);
     }
 
     /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
@@ -1087,5 +1124,36 @@ mod tests {
         assert_eq!(runs[0]["at_prompt"], true);
         assert_eq!(runs[1]["live"], "working");
         assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
+    }
+
+    /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there
+    /// with what needs you, as it does on its goal's screen.
+    #[test]
+    fn the_goals_count_an_agent_at_a_dialog_as_needing_you() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_peek(Arc::new(|dir: &Path, _, _| {
+            Some(if dir == Path::new("/trust") {
+                " Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "esc to interrupt".to_owned()
+            })
+        }));
+        let mut goals = json!({"need_you": 1, "goals": [
+            {"need_you": 1, "runs": [{"state": "running", "dir": "/trust", "live": "thinking"}]},
+            {"need_you": 0, "runs": [{"state": "running", "dir": "/work", "live": "working"}]},
+        ]});
+        engine.add_prompts(&mut goals);
+        assert_eq!(goals["need_you"], 2);
+        assert_eq!(goals["goals"][0]["need_you"], 2);
+        assert_eq!(goals["goals"][1]["need_you"], 0);
+        assert!(
+            goals["goals"][0].get("runs").is_none(),
+            "the runs are not sent on"
+        );
     }
 }

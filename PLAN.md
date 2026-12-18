@@ -3773,8 +3773,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       together in a real window with Claude Code agents: `C-c b n` on a form left open starts at
       its title (`ui-focus!` now takes a field's `'key`) and keeps the form's project when pressed
       in the form. An agent whose screen ends at a dialog, as Claude Code's trust and permission
-      prompts do (no hook says so), reads *needs you* and counts with what needs you. A plan
-      sent back is typed in to its waiting master with the note; a node sent back has its
+      prompts do (no hook says so), reads *needs you* and counts with what needs you, on its goal,
+      in the goals list and in the mode line. A plan sent back is typed in to its waiting master
+      with the note; a node sent back has its
       waiting worker stopped, so a new one starts with the note (the dispatcher starts no node
       with a live run, so it stayed ready for ever); a node the master removes has its worker
       stopped, as an accepted one's is. The timeline says every event in words; the goals list
