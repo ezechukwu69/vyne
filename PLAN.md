@@ -3806,15 +3806,15 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [x] The goal screen says what needs you (S) *Done 2026-12-18: the header named only the
       goal's status, so a node in review (◆ #10) went unseen with the focus on #11. The header
       now names the first thing that needs you after the chip, with its keys: a node to review
-      (a, b), the proposed plan (A), a question (m, RET), an agent at a dialog (o, SPC), a
-      blocked or failed node (RET, r), the master past its restarts (R); `+N more` and `n` go
-      to the next. Its words are cut to what the row leaves; RET shows the node whole, with the
-      questions it asks. Opening a goal (RET in the goals list too) and `g` put the focus on
-      what needs you when the focused node needs nothing; the beat never moves it. A failed
-      node counts as needing you in the goals list and the mode line, as on the screen. A
-      worker's `files:` listed the project's own changes when its node's folder was left
-      without its worktree (git answered for the project's checkout): such a folder now lists
-      the planned files.*
+      (a, b), a question (m, RET), an agent at a dialog (o, SPC), a blocked or failed node
+      (RET, r), the master past its restarts (R); `+N more` and `n` go to the next. A proposed
+      plan keeps its banner with A and b, and counts in the panel. Its words are cut to what
+      the row leaves; RET shows the node whole, with the questions it asks. Opening a goal (RET
+      in the goals list too) and `g` put the focus on what needs you when the focused node
+      needs nothing; the beat never moves it. A failed node counts as needing you in the goals
+      list and the mode line, as on the screen. A worker's `files:` listed the project's own
+      changes when its node's folder was left without its worktree (git answered for the
+      project's checkout): such a folder now lists the planned files.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

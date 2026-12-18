@@ -3,18 +3,18 @@
  RO  *loan-origination-issue-in-the-approval-flow · goal* (Goal)              1:0
 
  loan-origination-issue-in-the-approval-flow   ⟳ running   9 nodes: 1 done, 3 ru…
-
- ╭─ ◉ MASTER none ──────╮  ╭─ GRAPH · 5 right ▸ · 2 below ▾ ────────────────────╮
+ ╭─ ◉ MASTER none ──────╮  ╭─ GRAPH · 6 right ▸ · 2 below ▾ ────────────────────╮
  │                      │  │✓  Reproduce an…──┬──⟳  Fix root cau…┄┄┬┄┄○         │
  │ not running: R star… │  │  done            │    running         ┆            │
  │ 9 nodes  0 workers … │  │                  │                    ┆            │
- │ TIMELINE ▴1 ▾39 j k  │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ do…│
- │ + 41 m  New work re… │  │#2 Reproduce and locate the origination de…         │
+ │ TIMELINE (newest fi… │  │                  ├──⟳  Backfill or …┄┄┘            │
+ │ + 41 m  New work re… │  │                  │    running                      │
+ │ ⇄ 40 m  Overlap of … │  │                  │                                 │
+ │ ▴ 1 newer  ▾ 38 old… │  │                  └──⟳  Audit the ap…               │
+ │  M  message   H  ho… │  │#2 Reproduce and locate the origination de…         │
  │                      │  │✓ done ·  done                                      │
  ╰──────────────────────╯  ╰────────────────────────────────────────────────────╯
-
  SWARM · no workers running
-
-  C-h m  all keys   TAB  master · graph   h l  edges
+  C-h m  all keys   TAB  master · graph   n  next need   h l  edges
 
 

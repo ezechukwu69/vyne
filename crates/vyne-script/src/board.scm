@@ -1279,8 +1279,9 @@
       (equal? (%s (%g view "plan") "status") "needs_review")))
 
 ;; What waits for the user, in the order the header names them: each (node words keys), node
-;; the one n puts the focus on (#f for the plan and the master). One item a node: its dialog,
-;; its question, its review, or why it stopped.
+;; the one n puts the focus on (#f for the master). One item a node: its dialog, its question,
+;; its review, or why it stopped. A proposed plan is not one: its banner, under the header,
+;; says it with its keys.
 (define (%board-needs view)
   (define master (%g view "master"))
   (define dialogs (filter (lambda (r) (%g r "at_prompt")) (%l view "runs")))
@@ -1304,7 +1305,6 @@
       [(equal? shown "failed") (list id (said " failed") (list (list "r" "retry") (list "RET" "why")))]
       [else #f]))
   (append
-   (if (%board-proposed? view) (list (list #f "Plan proposed by the master" (list (list "A" "approve")))) (list))
    (if (and master (%g master "needs_you")) (list (list #f "The master stopped after its restarts" (list (list "R" "start it again")))) (list))
    (if (pair? (filter (lambda (r) (equal? (%s r "role") "master")) dialogs))
        (list (list #f "The master waits at a dialog" (list (list "C-c b a" "agents, then RET its terminal"))))
@@ -1335,7 +1335,7 @@
   (define run (%board-master-run view))
   (define held (%g view "held"))
   (define workers (length (%board-workers view)))
-  (define need (length (%board-needs view)))
+  (define need (+ (length (%board-needs view)) (if (%board-proposed? view) 1 0)))
   (define keyed (equal? (hash-ref state 'region) "master"))
   (define entries (%board-timeline-rows view))
   ;; Less the card's border and padding, the state, the counts, the timeline's head, the line of
