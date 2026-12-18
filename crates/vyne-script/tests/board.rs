@@ -835,3 +835,47 @@ fn a_removed_node_counts_for_nothing_and_r_stops_a_worker_still_there() {
         "{events:?}"
     );
 }
+
+#[test]
+fn a_paste_in_the_new_goal_form_with_evil_on_goes_in_its_field() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-paste", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/evil/evil.scm")).unwrap();
+    s.eval("(set-setting! 'evil #t)").unwrap();
+    visit(&mut s, root.join("src/lib.rs").to_str().unwrap(), "kept\n");
+    s.run("y y");
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    s.run("TAB");
+    // In a field p is typed, and C-y yanks.
+    s.run("p");
+    s.run("C-y");
+    // Evil's p, however it is reached (the live report, 2026-12-18: "evil-paste-after did
+    // nothing: the buffer is read-only"), and pasted text.
+    s.send(Event::Invoke {
+        session: A,
+        command: "evil-paste-after".to_owned(),
+    });
+    s.enter(A, "one\ntwo");
+    s.settle();
+    let surface = s.editor.surfaces().by_name("*board: new goal*").unwrap();
+    assert_eq!(
+        surface.focused_value(),
+        "pkept\nkept\none\ntwo",
+        "{:?}",
+        s.said
+    );
+}

@@ -506,6 +506,19 @@ impl Editor {
             };
             return self.surface_pressed(session, id, pressed, effects);
         }
+        // C-y in a field yanks into it, whatever a mode makes of C-y (Evil scrolls with it).
+        if typing
+            && key
+                == (Key {
+                    code: KeyCode::Char('y'),
+                    control: true,
+                    meta: false,
+                })
+            && self.registry.get("yank").is_some()
+        {
+            self.run(session, "yank", Asked::Nothing, effects);
+            return true;
+        }
         let movement = match key {
             // A field takes what is typed, so that no key that means more elsewhere
             // is lost to it but the plain ones.
