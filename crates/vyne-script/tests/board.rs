@@ -359,7 +359,7 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         worker = running(tx, snapshot, "worker");
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 worker"));
+    until(&mut s, |s| screen(s, goal).contains("+ 1 worker"));
     s.run("m");
     answer(&mut s, "keep the format");
     until(&mut s, |s| {
@@ -632,7 +632,8 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     assert_eq!(state_number(&s, goal, "timeline"), Some(0));
     s.run("k");
     said(&mut s, "The newest is shown");
-    // TAB gives the keys back to the graph: j and k move in a layer again.
+    // TAB gives the keys to the agents, then back to the graph: j and k move in a layer again.
+    s.run("TAB");
     s.run("TAB");
     s.run("h");
     assert_ne!(focus(&s, goal), None);
@@ -656,7 +657,7 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     });
     s.run("g");
     until(&mut s, |s| {
-        screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them")
+        screen(s, goal).contains("AGENTS · no master + 5 workers: TAB to them, C-c b a lists them")
     });
 
     // Laid out as the window lays it out, the screen fits short windows whole: a 640 by 480
@@ -683,7 +684,7 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
             .collect();
         let all = texts.join("\n");
         assert!(!all.contains("more below"), "{cols}x{rows}:\n{all}");
-        assert!(all.contains("SWARM"), "{cols}x{rows}:\n{all}");
+        assert!(all.contains("AGENTS"), "{cols}x{rows}:\n{all}");
         assert!(
             all.contains("refresh") || all.contains("all keys"),
             "{cols}x{rows}:\n{all}"
@@ -1126,4 +1127,155 @@ fn y_answers_the_question_a_worker_asked() {
         .into_iter()
         .any(|m| m.to_run == Some(run) && m.body == "Answer: SQLite");
     assert!(told, "the worker is sent the answer");
+}
+
+/// The agents' overview says what each agent is doing, the timeline says each step in its own
+/// words, RET on an agent goes to its node, and T g hides the graph, for every goal.
+#[test]
+fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-agents-overview", &["loans/src/lib.rs"]);
+    let root = directory.0.join("loans");
+    // A repository with a commit: a step is checked against its node's worktree.
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "."],
+        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call("board.new_goal", json!({"project": project, "title": "Loans"}))
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let mut nodes = Vec::new();
+    for (title, step) in [
+        ("Check the loans API", "Read the loans API"),
+        ("Fix the amount", "Ran the amount tests"),
+    ] {
+        let node = engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap();
+        let mut run = 0;
+        seed(&store, |tx| {
+            go(tx, node, &[(NodeAction::Start, Actor::Engine)]);
+            run = running(tx, node, "worker");
+        });
+        let session = engine
+            .call(
+                "sync_start",
+                json!({"agent": "claude-code", "cwd": project, "project": project, "run": run}),
+            )
+            .unwrap()["session_id"]
+            .clone();
+        engine
+            .call(
+                "report_step",
+                json!({"session_id": session, "card_id": node, "title": step, "kind": "command"}),
+            )
+            .unwrap();
+        nodes.push(node);
+    }
+
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 60,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loans"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| screen(s, &goal).contains("AGENTS · no master + 2 workers"));
+    let shown = screen(&s, &goal);
+    // Each agent's line: its node, who it is and its latest step, with when.
+    for (node, step) in [(nodes[0], "Read the loans API"), (nodes[1], "Ran the amount tests")] {
+        assert!(shown.contains(&format!("#{node} Check") ) || shown.contains(&format!("#{node} Fix")), "{shown}");
+        assert!(shown.contains(step), "{step} in {shown}");
+    }
+    assert!(shown.contains("0 s ago"), "{shown}");
+    assert!(!shown.contains("Step reported"), "{shown}");
+
+    // TAB to the agents (past the timeline): j and k choose a worker, and the focus goes to
+    // its node; RET goes to it.
+    s.run("TAB");
+    s.run("TAB");
+    s.run("j");
+    let first = focus(&s, &goal).unwrap();
+    assert!(nodes.contains(&first), "{first}");
+    s.run("j");
+    let second = focus(&s, &goal).unwrap();
+    assert!(nodes.contains(&second) && second != first, "{second}");
+    s.run("k");
+    assert_eq!(focus(&s, &goal), Some(first));
+    assert!(screen(&s, &goal).contains("▸ "), "the agent chosen is marked");
+    s.run("RET");
+    assert_eq!(focus(&s, &goal), Some(first));
+
+    // T g hides the graph: the master's card and the agents take its room, and the board keeps
+    // the choice; with the graph hidden RET on an agent shows its node.
+    s.run("T g");
+    until(&mut s, |s| !screen(s, &goal).contains("LAYER 1"));
+    until(&mut s, |_| {
+        Store::open(&store).unwrap().read().setting("goal_panels").unwrap().as_deref()
+            == Some("timeline,agents")
+    });
+    let shown = screen(&s, &goal);
+    assert!(shown.contains("graph (hidden)"), "{shown}");
+    // The master's card is as wide as the window: the timeline says each step in words, with
+    // its node, its agent and how long ago.
+    for (node, step) in [(nodes[0], "Read the loans API"), (nodes[1], "Ran the amount tests")] {
+        assert!(
+            shown.contains(&format!("0 s   #{node} claude-code: {step}")),
+            "{shown}"
+        );
+    }
+    // The keys went to the timeline with the graph; TAB to the agents, and RET on the one
+    // chosen shows its node.
+    s.run("TAB");
+    s.run("RET");
+    let title = if first == nodes[0] { "Check the loans API" } else { "Fix the amount" };
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*" && open.buffer().text().to_string().contains(title)
+        })
+    });
 }

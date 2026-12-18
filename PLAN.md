@@ -3823,6 +3823,21 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       ...`, as the master's `answer_worker` does, which closes the question too; either way the
       worker's `complete_card` is accepted. Not done: a completing read of the lettered options
       a question offers (free text answers them).*
+- [x] What the agents are doing, and panels you can hide (S) *Done 2026-12-18: the master's
+      timeline reads as a log: a worker's step is `agent: what it did` (✖ when it failed),
+      each row is `age #node words`, and the top entry is marked when the timeline has the
+      keys (RET goes to its node). The swarm's cards are replaced by **AGENTS**, one row per
+      agent (the master first, then the workers, newest first): its state, `#node` and title,
+      kind and model, its latest step (else the last line of its screen) and how long ago. With
+      the keys (`TAB`), `j k` choose an agent and focus its node, `RET` goes to it, `o` opens
+      its terminal and `m` messages it. It takes up to 6 rows, scrolls, and is one line in a
+      short window, which keeps the graph. `T t`, `T g` and `T a` hide or show the timeline,
+      the graph and the agents; the keys show each one's state, the rest take the room, and
+      with all hidden the screen says which keys bring them back. The choice is the engine
+      setting `goal_panels` (a comma list of `timeline`, `graph`, `agents`). RET on a row goes
+      to the node in the graph, or to `*board: node*` when the graph is hidden. Not done: mouse
+      clicks on rows, as every clickable element takes the keyboard from the goal screen's keys
+      (it needs a core option for a click that leaves the keys where they are)*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

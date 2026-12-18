@@ -8,13 +8,13 @@
  │ not running: R star… │  │  done            │    running         ┆            │
  │ 9 nodes  0 workers … │  │                  │                    ┆            │
  │ TIMELINE (newest fi… │  │                  ├──⟳  Backfill or …┄┄┘            │
- │ + 41 m  New work re… │  │                  │    running                      │
- │ ⇄ 40 m  Overlap of … │  │                  │                                 │
+ │ ▸+ 41 m  #5 New wor… │  │                  │    running                      │
+ │ ⇄ 40 m  #4 Overlap … │  │                  │                                 │
  │ ▴ 1 newer  ▾ 38 old… │  │                  └──⟳  Audit the ap…               │
  │  M  message   H  ho… │  │#2 Reproduce and locate the origination de…         │
  │                      │  │✓ done ·  done                                      │
  ╰──────────────────────╯  ╰────────────────────────────────────────────────────╯
- SWARM · no workers running
-  C-h m  all keys   TAB  master · graph   n  next need   y  answer
+ AGENTS · no master + 0 workers: TAB to them, C-c b a lists them
+  C-h m  all keys   TAB  graph · master · agents   n  next need
 
 

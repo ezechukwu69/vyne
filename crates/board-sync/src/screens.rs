@@ -324,6 +324,20 @@ impl Context<'_> {
             "slots": laid.slots, "paths": paths,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
+        // Each run's node's latest step, for the agents' overview: what it is doing now.
+        let read = tx.read();
+        for run in picture["runs"].as_array_mut().into_iter().flatten() {
+            let node = CardId(run["node"].as_i64().unwrap_or(0));
+            if let Some(step) = read.steps(node)?.into_iter().max_by_key(|step| step.id.0) {
+                run["step"] = json!(step.title);
+                run["step_ago_s"] = json!(self.now.saturating_sub(step.at_ms) / 1000);
+            }
+        }
+        // Which of the screen's panels the user shows (`T` and a letter), kept by the board.
+        picture["panels"] = json!(
+            read.setting(crate::GOAL_PANELS)?
+                .unwrap_or_else(|| crate::ALL_PANELS.to_owned())
+        );
         picture["proposed"] = json!(proposed);
         picture["plan"] = json!(plan.map(|card| json!({
             "id": card.id.0, "status": card.node.as_str(), "proposal": card.handoff,
@@ -339,6 +353,9 @@ impl Context<'_> {
         let mut before = i64::MAX;
         let mut seen = 0;
         let mut found = Vec::new();
+        // A step's event holds only its id: its words and who reported it come from the step.
+        let mut steps: std::collections::BTreeMap<CardId, Vec<board_core::Step>> =
+            std::collections::BTreeMap::new();
         while found.len() < TIMELINE && seen < TIMELINE_SCAN {
             let batch = read.events_back(before, 500)?;
             let Some(last) = batch.last() else { break };
@@ -348,9 +365,26 @@ impl Context<'_> {
                 let mine = event.card.is_some_and(|card| ids.contains(&card))
                     || event.data["goal"] == goal;
                 if mine {
+                    let mut data = event.data.clone();
+                    if event.kind == "step.reported"
+                        && let Some(card) = event.card
+                    {
+                        if let std::collections::btree_map::Entry::Vacant(e) = steps.entry(card) {
+                            e.insert(read.steps(card)?);
+                        }
+                        if let Some(step) = steps[&card]
+                            .iter()
+                            .find(|step| Some(step.id.0) == data["id"].as_i64())
+                        {
+                            data["title"] = json!(step.title);
+                            data["status"] = json!(step.status);
+                            data["agent"] =
+                                json!(read.session(step.session)?.map(|session| session.agent));
+                        }
+                    }
                     found.push(
                         json!({"id": event.id, "at_ms": event.at_ms, "kind": event.kind,
-                        "node": event.card.map(|card| card.0), "data": event.data,
+                        "node": event.card.map(|card| card.0), "data": data,
                         "ago_s": self.now.saturating_sub(event.at_ms) / 1000}),
                     );
                     if found.len() >= TIMELINE {
@@ -413,12 +447,7 @@ impl Context<'_> {
 
     /// The user's answer to a node's open question: the question is closed, the node runs on,
     /// and its worker is told, as the master's `answer_worker` tells it.
-    fn answer_node(
-        &self,
-        tx: &Tx<'_>,
-        node: CardId,
-        answer: &str,
-    ) -> Result<(Value, Vec<Effect>)> {
+    fn answer_node(&self, tx: &Tx<'_>, node: CardId, answer: &str) -> Result<(Value, Vec<Effect>)> {
         if answer.trim().is_empty() || answer.len() > 64 * 1024 {
             return Err(Error::refused("an answer is 1 byte to 64 KiB"));
         }
