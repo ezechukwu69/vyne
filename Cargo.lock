@@ -7649,7 +7649,9 @@ dependencies = [
  "steel-parser",
  "ureq",
  "vyne-acp",
+ "vyne-client",
  "vyne-core",
+ "vyne-protocol",
  "vyne-syntax",
 ]
 

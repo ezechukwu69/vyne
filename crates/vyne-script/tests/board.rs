@@ -359,7 +359,7 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         worker = running(tx, snapshot, "worker");
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 workers"));
+    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 worker"));
     s.run("m");
     answer(&mut s, "keep the format");
     until(&mut s, |s| {
@@ -658,6 +658,68 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     until(&mut s, |s| {
         screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them")
     });
+
+    // Laid out as the window lays it out, the screen fits short windows whole: a 640 by 480
+    // window showed "▾ 2 more below" in place of the swarm's line and the keys (a live test).
+    for (cols, rows) in [(80, 14), (64, 14), (80, 16), (100, 18), (120, 24)] {
+        s.command(
+            "goal-size",
+            "C-c 9",
+            &format!(
+                r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert (hash-insert st 'cols {cols}) 'rows {rows})))"#
+            ),
+        );
+        s.run("C-c 9");
+        let tree = wire(&s.editor.surfaces().by_name(goal).unwrap().tree);
+        let placed = vyne_client::surface::layout(&tree, cols, rows, |text| text.chars().count());
+        let texts: Vec<String> = placed
+            .iter()
+            .filter_map(|one| match &one.paint {
+                vyne_client::surface::Paint::Text(spans) => {
+                    Some(spans.iter().map(|span| span.text.as_str()).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        let all = texts.join("\n");
+        assert!(!all.contains("more below"), "{cols}x{rows}:\n{all}");
+        assert!(all.contains("SWARM"), "{cols}x{rows}:\n{all}");
+        assert!(
+            all.contains("refresh") || all.contains("all keys"),
+            "{cols}x{rows}:\n{all}"
+        );
+    }
+}
+
+/// A surface's tree as the server sends it to a client that paints canvases itself.
+fn wire(tree: &UiNode) -> vyne_protocol::Node {
+    fn value(data: &UiData) -> vyne_protocol::Value {
+        use vyne_protocol::Value;
+        match data {
+            UiData::Bool(on) => Value::Bool(*on),
+            UiData::Integer(n) => Value::Integer(*n),
+            UiData::Text(text) => Value::Text(text.clone()),
+            UiData::List(list) => Value::List(list.iter().map(value).collect()),
+            UiData::Map(_) => Value::List(Vec::new()),
+        }
+    }
+    vyne_protocol::Node {
+        kind: tree.kind.clone(),
+        version: 1,
+        attributes: tree
+            .attributes
+            .iter()
+            .map(|(name, data)| (name.clone(), value(data)))
+            .collect(),
+        children: if tree.kind == "canvas" {
+            Vec::new()
+        } else {
+            tree.children
+                .iter()
+                .map(|child| vyne_protocol::Element::Node(wire(child)))
+                .collect()
+        },
+    }
 }
 
 /// The owner's goal (2026-12-18): the master replaced a node, and a worker asked, then sat idle
@@ -749,14 +811,14 @@ fn a_removed_node_counts_for_nothing_and_r_stops_a_worker_still_there() {
     let goal = format!("*{slug} · goal*");
     until(&mut s, |s| screen(s, &goal).contains("1 removed"));
     let shown = screen(&s, &goal);
-    assert!(shown.contains("1 nodes: 0 done"), "{shown}");
+    assert!(shown.contains("1 node: 0 done"), "{shown}");
     assert!(
         !shown.contains("Fix the root cause"),
         "a removed node is not drawn: {shown}"
     );
     assert!(shown.contains(" ⏸ needs you "), "the goal's chip: {shown}");
     assert!(
-        shown.contains("1 nodes  1 workers"),
+        shown.contains("1 node  1 worker  "),
         "the master's panel: {shown}"
     );
     until(&mut s, |s| focus(s, &goal) == Some(reproduce));

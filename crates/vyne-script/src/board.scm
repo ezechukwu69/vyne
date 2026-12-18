@@ -12,6 +12,9 @@
 (define %board-agents-buffer "*board: agents*")
 (define %board-seconds 5)
 
+;; A count and its noun: 1 node, 2 nodes.
+(define (%board-n n word) (string-append (number->string n) " " word (if (= n 1) "" "s")))
+
 (define (%board-goal-buffer goal) (string-append "*" goal " · goal*"))
 
 ;; A value of a hash the engine answered with, or #f.
@@ -214,9 +217,9 @@
                       (hash-insert
                        (hash-insert state 'count (length goals))
                        'summary
-                       (string-append (number->string (length goals)) " goals · "
-                                      (number->string (%n answer "masters")) " masters, "
-                                      (number->string (%n answer "workers")) " workers · "
+                       (string-append (%board-n (length goals) "goal") " · "
+                                      (%board-n (%n answer "masters") "master") ", "
+                                      (%board-n (%n answer "workers") "worker") " · "
                                       (number->string (%n answer "need_you")) " need you"))))))))
 
 (%board-command "board-goals" "board"
@@ -1204,7 +1207,7 @@
   (row (list 'gap 2)
        (text (%board-goal-title view) 'face 'ui-heading)
        (text (list (%board-chip (%s view "status"))))
-       (text (string-append (number->string (length nodes)) " nodes: " (number->string (count "done")) " done, "
+       (text (string-append (%board-n (length nodes) "node") ": " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
                             (number->string (count "blocked")) " blocked"
                             (if (> removed 0) (string-append ", " (number->string removed) " removed") ""))
@@ -1252,8 +1255,8 @@
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
-           (text (string-append (number->string (length (filter (lambda (n) (not (member (%s n "kind") (list "plan")))) (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) (%l view "nodes"))))) " nodes  "
-                                (number->string workers) " workers  " (number->string need) " need you"))
+           (text (string-append (%board-n (length (filter (lambda (n) (not (member (%s n "kind") (list "plan")))) (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) (%l view "nodes")))) "node") "  "
+                                (%board-n workers "worker") "  " (number->string need) " need you"))
            (text (if (or more? (= (+ top below) 0))
                      (string-append "TIMELINE (newest first)" (if keyed " · j k" ""))
                      ;; No row for what is out of view: the head says it, short enough to be read.
@@ -1291,11 +1294,11 @@
   (define width (if (> shown 0) (quotient (- (hash-ref geo 'inner) (- shown 1)) shown) 0))
   (cond
     [(null? runs) (text "SWARM · no workers running" 'face 'ui-muted)]
-    [(= shown 0) (text (string-append "SWARM · " (number->string (length runs)) (if (= (length runs) 1) " worker" " workers") " running: C-c b a lists them, SPC peeks at the node in focus")
+    [(= shown 0) (text (string-append "SWARM · " (%board-n (length runs) "worker") " running: C-c b a lists them, SPC peeks at the node in focus")
                        'face 'ui-muted)]
     [else
      (column (list 'gap 1)
-      (text (string-append "SWARM · " (number->string (length runs)) " workers"
+      (text (string-append "SWARM · " (%board-n (length runs) "worker")
                            (if (< shown (length runs)) (string-append " · " (number->string shown) " shown, C-c b a lists all") ""))
             'face 'ui-muted)
       (apply row (list 'gap 1)

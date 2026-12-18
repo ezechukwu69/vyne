@@ -3782,10 +3782,11 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       last had a key, not the first: a closed client's session stays, and the goal screen was laid
       out for its old window. A short window keeps the goal screen's keys one line, leaves out the
       gaps and the graph's legend.*
-- [ ] The goal screen at 640 by 480 (S) *Found in the live test, 2026-12-18: the geometry now
-      fits 14 rows on paper (a test checks it), but the real window still shows "▾ 2 more below"
-      under the panels: the rows the window reports and the rows the screen's elements take (the
-      header's chip, the panels' borders) do not agree. Measure both and make them agree.*
+- [x] The goal screen at 640 by 480 (S) *Done 2026-12-18: the window showed "▾ 2 more below"
+      under the panels; the master's card needs 8 rows, which a 14-row window has only without
+      the gaps between the screen's parts. A short window now leaves them out with the graph's
+      legend, and a test lays the screen out as a client does at 80 by 14 and other small sizes.
+      The board's counts say 1 node, 1 worker, 1 goal, 1 master.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
