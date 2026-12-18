@@ -148,22 +148,40 @@ fn piece(
                 )
                 .into_any_element()
         }
-        Paint::Text(spans) => spot()
-            .w(w)
-            .h(h)
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .when(one.height <= 1, |text| text.whitespace_nowrap())
-            // With rows to wrap into, a span may be no wider than the box, so its words wrap.
-            .when(one.height > 1, |text| text.flex_wrap())
-            .children(spans.into_iter().map(|span| {
-                let wraps = one.height > 1;
-                div()
-                    .when(wraps, |span| span.min_w(px(0.)))
-                    .child(words(drawing, span))
-            }))
-            .into_any_element(),
+        Paint::Text(spans) => {
+            // A line too long for its box ends in an ellipsis, as the terminal draws it: cut
+            // by its characters, and its last span cut again where the font draws a glyph
+            // (such as ⎇) wider than the cell it was counted as.
+            let one_line = one.height <= 1;
+            let spans = if one_line {
+                surface::fitted(&spans, one.width as usize, count)
+            } else {
+                spans
+            };
+            let last = spans.len().saturating_sub(1);
+            spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .when(one_line, |text| text.whitespace_nowrap())
+                // With rows to wrap into, a span may be no wider than the box, so its words wrap.
+                .when(!one_line, |text| text.flex_wrap())
+                .children(spans.into_iter().enumerate().map(|(n, span)| {
+                    // Not a chip or a key cap: their padding is drawn past their cells by design.
+                    let cut = one_line
+                        && n == last
+                        && !span.face.contains("chip")
+                        && !span.face.contains("keycap");
+                    div()
+                        .when(!one_line, |span| span.min_w(px(0.)))
+                        .when(one_line && !cut, |span| span.flex_none())
+                        .when(cut, |span| span.min_w(px(0.)).truncate())
+                        .child(words(drawing, span))
+                }))
+                .into_any_element()
+        }
         Paint::Frame {
             title,
             border,

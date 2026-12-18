@@ -864,6 +864,51 @@ def board_approved(base):
     return fx
 
 
+def board_long(base):
+    """A goal with more than fits: a long name, a chain of eight layers with a fork, titles and
+    agents too long for a card, three workers and a master running (on a remote host, so that
+    the engine waits on them rather than calling them lost), and forty events in its timeline."""
+    fx, root, db = board_store(base)
+    slug = "loan-origination-issue-in-the-approval-flow"
+    goal = {"slug": slug, "title": "Loan origination issue in the approval flow", "description": "", "criteria": [],
+            "tags": [], "agent": None, "model": None, "host": None}
+    now = int(time.time() * 1000)
+    db.execute("INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) VALUES (?, ?, ?, ?, ?)",
+               (root, slug, json.dumps(goal), now, now))
+    nodes = [
+        (1, "Plan", "completed", "done", "plan", []),
+        (2, "Reproduce and locate the origination defect in loans.service.js", "completed", "done", "work", []),
+        (3, "Fix root cause in the loan creation store and its approval step", "claimed", "running", "work", [2]),
+        (4, "Backfill or data repair for loans created while the defect was live", "claimed", "running", "work", [2]),
+        (5, "Audit the approval flow's other callers for the same mistake", "claimed", "running", "work", [2]),
+        (6, "Run tests and regression checks across origination and approval", "queued", "open", "check", [3, 4]),
+        (7, "Write the migration note for support and the release notes", "queued", "open", "work", [6]),
+        (8, "Review the change with the payments team before it ships", "queued", "open", "work", [7]),
+        (9, "Ship behind a flag to one region and watch the error rate", "queued", "open", "work", [8]),
+        (10, "Turn the flag on everywhere and remove the old code path", "queued", "open", "work", [9]),
+    ]
+    for at, (id, title, status, node, kind, needs) in enumerate(nodes):
+        detail = ("Read the loan creation and origination path (loans.service.js, useLoanCreationStore, the loan"
+                  " application and approval flow). Work out what goes wrong, with a failing test or a concrete"
+                  " reproduction, and name the line where the amount is lost.") if id == 2 else ""
+        db.execute("INSERT INTO cards (id, project, status, title, detail, files, attempt, created_ms, updated_ms,"
+                   " deliverable, position, node_status, kind) VALUES (?, ?, ?, ?, ?, '[]', 1, ?, ?, ?, ?, ?, ?)",
+                   (id, root, status, title, detail, now, now, slug, at + 1, node, kind))
+        for need in needs:
+            db.execute("INSERT INTO card_needs (card, needs) VALUES (?, ?)", (id, need))
+    # No runs: the engine marks one it cannot reach lost when it starts, and its age would
+    # change from one capture to the next.
+    kinds = ["node.added", "run.starting", "run.running", "node.overlap", "new_work"]
+    for n in range(40):
+        db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, ?, ?, ?)",
+                   (now - 120_000 - n * 60_000, kinds[n % len(kinds)], 2 + n % 9, json.dumps({"goal": slug})))
+    db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, 'plan.approved', 1, ?)",
+               (now - 3_000_000, json.dumps({"goal": slug})))
+    db.commit()
+    db.close()
+    return fx
+
+
 def board_long_decision(base):
     """The goal under way, with a decision of the master hundreds of characters long."""
     fx = board_approved(base)
@@ -884,8 +929,7 @@ FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed"
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved,
-            "board-long-decision": board_long_decision}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved, "board-long-decision": board_long_decision, "board-long": board_long}
 
 
 def make(name, base):

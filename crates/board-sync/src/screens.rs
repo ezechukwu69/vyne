@@ -52,6 +52,9 @@ pub enum ScreenCommand {
         /// The size of the window the peeks are shown in; 120 by 40 when not said.
         cols: Option<u16>,
         rows: Option<u16>,
+        /// How wide the text graph draws a node, so that it fits the panel it is shown in;
+        /// `NODE_WIDTH` when not said.
+        node_width: Option<u16>,
     },
     /// Makes a goal from the New goal form and starts its master.
     #[serde(rename = "board.new_goal")]
@@ -175,7 +178,13 @@ impl Context<'_> {
     }
 
     /// A goal as its screen shows it, without the peeks (which are read outside the lock).
-    fn goal_view(&self, tx: &Tx<'_>, project: &str, goal: &str) -> Result<Value> {
+    fn goal_view(
+        &self,
+        tx: &Tx<'_>,
+        project: &str,
+        goal: &str,
+        node_width: usize,
+    ) -> Result<Value> {
         let project = self.project(project)?;
         let mut picture = self.goal_picture(tx, &project, goal)?;
         let all = nodes(tx, &project, goal)?;
@@ -229,7 +238,7 @@ impl Context<'_> {
                 .collect::<Vec<_>>(),
         );
         let lines: Vec<Value> = laid
-            .draw(|id, line| match line {
+            .draw(node_width, |id, line| match line {
                 0 => drawn
                     .iter()
                     .find(|node| node.0 == id)
@@ -271,7 +280,7 @@ impl Context<'_> {
             .map(|path| json!({"from": path.from, "to": path.to, "solid": path.solid, "via": path.via}))
             .collect();
         picture["layout"] = json!({
-            "lines": lines, "order": laid.order(), "around": around, "layers": laid.layers,
+            "lines": lines, "node_width": node_width.max(board_core::layout::NODE_WIDTH_MIN), "order": laid.order(), "around": around, "layers": laid.layers,
             "slots": laid.slots, "paths": paths,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
@@ -459,10 +468,12 @@ impl Engine {
                 goal,
                 cols,
                 rows,
+                node_width,
             } => {
+                let width = node_width.map_or(board_core::layout::NODE_WIDTH, usize::from);
                 let mut view = self
                     .lock()
-                    .transaction(|tx| context.goal_view(tx, &project, &goal))?;
+                    .transaction(|tx| context.goal_view(tx, &project, &goal, width))?;
                 self.add_peeks(&mut view["runs"], cols.zip(rows));
                 Ok(view)
             }
@@ -887,6 +898,16 @@ mod tests {
             "{view}"
         );
         assert_eq!(view["branch"], "task/auth");
+        // Told how wide its panel draws a node, the text graph's lines are that wide.
+        let wide = ok(
+            &engine,
+            "board.goal_view",
+            json!({"project": p, "goal": "auth", "node_width": 40}),
+        );
+        assert_eq!(wide["layout"]["node_width"], 40);
+        assert_eq!(view["layout"]["node_width"], 24);
+        let node = |view: &Value| view["layout"]["lines"][0][0][0].as_str().unwrap().chars().count();
+        assert_eq!((node(&view), node(&wide)), (24, 40));
 
         // With no master, a message to it is refused; a run that is not there too.
         let refused = engine

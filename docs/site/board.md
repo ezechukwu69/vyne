@@ -93,15 +93,25 @@ Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It h
 `v` swaps the graph for an **outline**: one row for each node, in the order it can be
 done, with what it needs.
 
+Everything fits the window the goal is shown in. The timeline shows as many entries as its
+panel holds and says how many are newer or older; press `TAB` to give it the keys, and `j`
+and `k` scroll it (`TAB` again gives them back to the graph). Cards are as wide as the
+panel's share for a layer, and a long title takes two lines. A graph wider or taller than its
+panel scrolls to keep the node in focus in view, and its title says how many layers are left
+or right of what shows and how many rows are above or below. Under the graph, the node in
+focus is written out whole: its title, its status and its worker. In a short window the
+swarm is one line and the keys one row, with `C-h m` for all of them.
+
 A node's status is one of: pending, ready, running, blocked, needs review, done, failed.
 A goal is also planning, plan proposed, or needs you.
 
 | Key | Does |
 |-----|------|
 | `h` `l` | Go to a node the node in focus needs, or one that needs it |
-| `j` `k` | Go to the next or earlier node in the layer |
-| `RET` | Show the node: its detail, handoff, review note and changes |
-| `t` | Show the whole timeline, each event in full (the master card cuts long ones with …) |
+| `j` `k` | Go to the next or earlier node in the layer; with the timeline's keys, scroll it |
+| `TAB` | Give the keys to the master's timeline, or back to the graph |
+| `RET` | Show the node: its detail, handoff, review note and changes; with the keys on the timeline, the whole timeline |
+| `t` | Show the whole timeline, each event in full (the card cuts long ones with …) |
 | `SPC` | Peek at the worker's screen: its last 40 rows |
 | `o` | Open the agent's own terminal |
 | `v` | Graph or outline |

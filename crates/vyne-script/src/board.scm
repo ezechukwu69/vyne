@@ -375,7 +375,7 @@
                                   'placeholder "What the goal is, in a few words"))
                    (spacer 1)
                    (label "DESCRIPTION")
-                   (row (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t 'rows 4
+                   (row (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t 'rows 3
                                   'placeholder "What done looks like, and what the master should keep in mind"))
                    (spacer 1)
                    (row (list 'gap 1)
@@ -389,7 +389,6 @@
                                  "Nothing yet: files, the selection you came from, links and notes")
                              'face 'subtle)
                        (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
-                   (spacer 1)
                    (ui-grid (list 'columns 2 'gap 0)
                             (text (list (list "MASTER AGENT  " "subtle") (list " C-c p " "vc-keycap")))
                             (label "START THE PLAN")
@@ -625,7 +624,7 @@
   (set! %board-goal-of (hash-insert %board-goal-of buffer (list project goal)))
   (%board-show! cx "board-goal" buffer)
   (if fresh
-      (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0))
+      (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0 'region "graph" 'timeline 0))
       (when node (ui-update! cx buffer (lambda (state) (hash-insert state 'focus node)))))
   (ui-every! cx buffer %board-seconds "tick")
   (%board-goal-refresh! cx buffer))
@@ -633,9 +632,19 @@
 (define (%board-goal-refresh! cx buffer)
   (define of (hash-try-get %board-goal-of buffer))
   (when of
+    (%board-measure! cx buffer)
     (ui-task! cx buffer "board.goal_view" "%board-goal-read"
-              (let ([work (%board-work "board.goal_view" (%board-sized cx (hash "project" (car of) "goal" (cadr of))))])
+              (let ([work (%board-work "board.goal_view"
+                                       (hash-insert (%board-sized cx (hash "project" (car of) "goal" (cadr of)))
+                                                    "node_width" (%board-wanted-node-width buffer)))])
                 (lambda () (cons buffer (work)))))))
+
+;; How wide the text graph's nodes should be for the goal's window and its last read layers.
+(define (%board-wanted-node-width buffer)
+  (define state (ui-state buffer))
+  (define view (%board-view buffer))
+  (%board-text-node-width (if state (%board-state-number state 'cols 120) 120)
+                          (if view (length (%l (%g view "layout") "slots")) 4)))
 
 (%board-command "%board-goal-read" "board"
   "Show a goal as the task that asked the board read it."
@@ -649,6 +658,11 @@
         [(and (pair? rest) (equal? (car rest) "ok"))
          (define view (%board-read (cadr rest)))
          (set! %board-views (hash-insert %board-views buffer view))
+         ;; Drawn for another width than its window now wants (the first read, or a resize):
+         ;; asked again, once, as the layers it has are known now.
+         (when (and (member buffer (buffer-names cx))
+                    (not (equal? (%g (%g view "layout") "node_width") (%board-wanted-node-width buffer))))
+           (%board-goal-refresh! cx buffer))
          (when (member buffer (buffer-names cx))
            (ui-update! cx buffer
                        (lambda (state)
@@ -764,20 +778,206 @@
               line))
        (%l layout "lines")))
 
-;; The graph as a window paints it (docs/design/board-graph.md, "The graph"): a rounded card
-;; per node, layers left to right, and each edge a curve through the slots it crosses, solid
-;; from a done node, dashed while it waits, accent at the node in focus. Units are tenths of a
-;; column across and of a row up ('grid 10). A client that draws cells gets `lines` instead.
-(define %board-card-width 200)
-(define %board-card-height 24)
-(define %board-layer-pitch 230)
-(define %board-slot-pitch 30)
-(define %board-graph-top 12)
+;;; Room on the goal screen. Nothing is drawn past the window: the screen is measured from the
+;;; window that shows it (kept in the state as 'cols and 'rows), the master panel and the graph
+;;; take what the header, the swarm and the keys leave, and the timeline and the graph show the
+;;; part of themselves that fits and say what is above, below or beside it.
+
+(define (%board-clamp v lo hi) (max lo (min hi v)))
+(define (%board-state-number state key otherwise)
+  (let ([v (hash-try-get state key)]) (if (number? v) v otherwise)))
+
+;; The size of the window that shows a buffer, else the current window's: (cols rows).
+(define (%board-window-size cx buffer)
+  (define shown (filter (lambda (w) (equal? (window-buffer cx w) buffer)) (window-ids cx)))
+  (define window (if (null? shown) (current-window cx) (car shown)))
+  (list (or (window-width cx window) 120) (or (window-height cx window) 40)))
+
+;; Keeps the size of a goal's window in its state, when it changed.
+(define (%board-measure! cx buffer)
+  (define size (%board-window-size cx buffer))
+  (define state (ui-state buffer))
+  (when (and state (not (and (equal? (hash-try-get state 'cols) (car size))
+                             (equal? (hash-try-get state 'rows) (cadr size)))))
+    (ui-update! cx buffer (lambda (s) (hash-insert (hash-insert s 'cols (car size)) 'rows (cadr size))))))
+
+(define (%board-master-width cols) (%board-clamp (quotient (* cols 3) 10) 24 44))
+;; The graph panel's columns inside its border: the window less the padding, the master and the gap.
+(define (%board-graph-cols cols) (max 12 (- cols 2 (%board-master-width cols) 4)))
+;; How wide the text graph draws a node: a share of the panel, between 16 and 40.
+(define (%board-text-node-width cols layers)
+  (%board-clamp (- (quotient (+ (%board-graph-cols cols) 5) (max 1 layers)) 5) 16 40))
+
+;; Lines no wider than width, broken between words, a word too long broken where the line ends.
+(define (%board-wrap text width)
+  (define room (max 1 width))
+  (let loop ([words (filter (lambda (w) (not (equal? w ""))) (split-many text " "))] [line ""] [out (list)])
+    (if (null? words)
+        (reverse (if (equal? line "") out (cons line out)))
+        (let* ([word (car words)]
+               [joined (if (equal? line "") word (string-append line " " word))])
+          (cond
+            [(<= (string-length joined) room) (loop (cdr words) joined out)]
+            [(not (equal? line "")) (loop words "" (cons line out))]
+            [else (loop (cons (substring word room (string-length word)) (cdr words)) ""
+                        (cons (substring word 0 room) out))])))))
+
+;; At most n lines of the text wrapped to width, the last cut with … if there is more.
+(define (%board-wrap-at-most text width n)
+  (define lines (%board-wrap text width))
+  (if (<= (length lines) n)
+      lines
+      (append (take lines (- n 1)) (list (%board-cut (string-join (drop lines (- n 1)) " ") width)))))
+
+;; The items of a list from start, at most count of them.
+(define (%board-part items start count)
+  (define rest (if (>= start (length items)) (list) (drop items start)))
+  (take rest (max 0 (min count (length rest)))))
+
+;; The columns from..from+count of a line of spans (text face).
+(define (%board-slice spans from count)
+  (let loop ([spans spans] [at 0] [out (list)])
+    (if (null? spans)
+        (reverse out)
+        (let* ([text (car (car spans))]
+               [n (string-length text)]
+               [start (max from at)]
+               [end (min (+ from count) (+ at n))])
+          (loop (cdr spans) (+ at n)
+                (if (< start end) (cons (list (substring text (- start at) (- end at)) (cadr (car spans))) out) out))))))
+
+;; Keys and what they do, packed into as few lines as fit width.
+(define (%board-key-lines pairs width)
+  (define (wide pair) (+ (string-length (car pair)) (string-length (cadr pair)) 5))
+  (let loop ([pairs pairs] [line (list)] [used 0] [out (list)])
+    (cond
+      [(null? pairs) (reverse (if (null? line) out (cons (%board-keys (reverse line)) out)))]
+      [(and (pair? line) (> (+ used (wide (car pairs))) width))
+       (loop pairs (list) 0 (cons (%board-keys (reverse line)) out))]
+      [else (loop (cdr pairs) (cons (car pairs) line) (+ used (wide (car pairs))) out)])))
+
+(define %board-goal-key-pairs
+  (list (list "TAB" "master · graph") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
+        (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
+        (list "p" "pause") (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
+        (list "+ = -" "edit graph") (list "e" "edit") (list "H" "hold") (list "R" "replace") (list "g" "refresh")))
+
+(define (%board-workers view)
+  (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
+                           (member (%s r "state") (list "starting" "running"))))
+          (%l view "runs")))
+
+;; How the screen's rows and columns are shared out.
+(define %board-swarm-card-rows 10)
+(define %board-peek-rows 3)
+(define (%board-geometry state view)
+  (define cols (%board-state-number state 'cols 120))
+  (define rows (%board-state-number state 'rows 40))
+  (define inner (max 10 (- cols 2)))
+  (define workers (%board-workers view))
+  (define all-keys (%board-key-lines %board-goal-key-pairs inner))
+  ;; The padding, the header and the gaps, the swarm's line, and the proposal's banner.
+  (define base (+ 2 1 1 1 1 1 (if (%board-proposed? view) 2 0)))
+  ;; A short window keeps one line of keys, C-h m first, so that the panels keep their rows.
+  (define tight (< (- rows base (length all-keys)) 12))
+  (define keys (if tight
+                   (list (car (%board-key-lines (cons (list "C-h m" "all keys") %board-goal-key-pairs) inner)))
+                   all-keys))
+  (define fits (if (null? workers) 0 (max 1 (min (length workers) (quotient (+ inner 1) 31)))))
+  ;; The swarm's cards when the master and the graph keep 14 rows; else its one line says it.
+  (define cards (and (> fits 0) (>= (- rows base (length keys) 1 %board-swarm-card-rows) 14)))
+  (hash 'cols cols 'inner inner 'keys keys 'workers workers 'shown (if cards fits 0) 'tight tight
+        'main (max 8 (- rows base (length keys) (if cards (+ 1 %board-swarm-card-rows) 0)))
+        'master-w (%board-master-width cols) 'graph-cols (%board-graph-cols cols)))
+
+;; Where a node is in the layout's slots: (layer slot), or #f.
+(define (%board-place-of slots id)
+  (let loop ([layers slots] [l 0])
+    (cond [(or (not id) (null? layers)) #f]
+          [(member id (car layers))
+           (list l (let find ([items (car layers)] [i 0]) (if (equal? (car items) id) i (find (cdr items) (+ i 1)))))]
+          [else (loop (cdr layers) (+ l 1))])))
+
+(define (%board-index-of items x)
+  (let find ([items items] [i 0]) (cond [(null? items) 0] [(equal? (car items) x) i] [else (find (cdr items) (+ i 1))])))
+
+;; The first of visible items to show so that at stays in view, moving as little as it can from first.
+(define (%board-scroll-to first at visible)
+  (max 0 (min at (max first (+ (- at visible) 1)))))
+
+;; The focused node's detail under the graph: its whole title (two lines at most) and its state.
+(define (%board-detail-lines view focus width . tight)
+  (define node (and focus (%board-node view focus)))
+  (if (not node)
+      (list)
+      (let ([look (%board-status (%s node "shown"))])
+        (append (map (lambda (line) (list (list line "ui-text")))
+                     (%board-wrap-at-most (string-append "#" (%board-number focus) " " (%s node "title")) width
+                                          (if (and (pair? tight) (car tight)) 1 2)))
+                (list (list (list (string-append (cadr look) " " (caddr look) " ·") (list-ref look 4))
+                            (list (%board-cut (%board-node-second view node) (max 1 (- width (string-length (caddr look)) 4))) "ui-muted")))))))
+
+;; The window paints the graph in tenths of a cell ('grid 10); these are its sizes, and how many
+;; layers and slots fit the panel.
+(define (%board-canvas-geometry view geo graph-rows)
+  (define slots (%l (%g view "layout") "slots"))
+  (define layers (max 1 (length slots)))
+  (define gc (hash-ref geo 'graph-cols))
+  (define cw (%board-clamp (- (quotient (+ gc 2) layers) 3) 20 44))
+  (define pitch-cols (+ cw 3))
+  (define tc (- cw 4))
+  (define tall (pair? (filter (lambda (id) (> (string-length (%s (%board-node view id) "title")) tc))
+                              (%l (%g view "layout") "order"))))
+  (define height (if tall 34 24))
+  (hash 'card (* cw 10) 'chars tc 'height height 'pitch (* pitch-cols 10) 'slot (+ height 6)
+        'layers (max 1 (quotient (+ gc 2) pitch-cols))
+        'slots (max 1 (quotient (- (* graph-rows 10) 6) (+ height 6)))))
+
+;; The text graph's: a node as wide as the engine drew it, and three rows to a slot.
+(define (%board-text-geometry view geo graph-rows)
+  (define nw (let ([w (%g (%g view "layout") "node_width")]) (if (number? w) w 24)))
+  (hash 'pitch (+ nw 5)
+        'layers (max 1 (quotient (+ (hash-ref geo 'graph-cols) 5) (+ nw 5)))
+        'slots (max 1 (quotient (+ graph-rows 1) 3))))
+
+;; The graph's rows: the main row less the panel's border, the legend and the detail lines.
+(define (%board-graph-rows geo view focus)
+  (max 2 (- (hash-ref geo 'main) 2 1 (length (%board-detail-lines view focus (hash-ref geo 'graph-cols) (hash-ref geo 'tight))))))
+
+;; Where a kept scroll starts, moved as little as keeps the node at `at` in view.
+(define (%board-shown-from state key at sizes)
+  (define was (let ([v (hash-try-get state key)]) (if (list? v) v (list 0 0))))
+  (if at
+      (list (%board-scroll-to (car was) (car at) (hash-ref sizes 'layers))
+            (%board-scroll-to (cadr was) (cadr at) (hash-ref sizes 'slots)))
+      (list 0 0)))
+
+;; The state with where the canvas, the text and the outline start kept, so that the next move
+;; scrolls only when the focus would leave the view. The keys that move the focus call it.
+(define (%board-scrolled state view)
+  (define focus (hash-ref state 'focus))
+  (define geo (%board-geometry state view))
+  (define rows (%board-graph-rows geo view focus))
+  (define at (%board-place-of (%l (%g view "layout") "slots") focus))
+  (define index (%board-index-of (%l (%g view "layout") "order") focus))
+  (hash-insert (hash-insert (hash-insert state 'scroll-canvas (%board-shown-from state 'scroll-canvas at (%board-canvas-geometry view geo rows)))
+                            'scroll-text (%board-shown-from state 'scroll-text at (%board-text-geometry view geo rows)))
+               'scroll-outline (%board-scroll-to (%board-state-number state 'scroll-outline 0) index rows)))
+
+;; What a part of the graph leaves out: "◂ 2 left", "1 right ▸", "▴ 1 above", "4 below ▾".
+(define (%board-left-out first visible total first-row rows all-rows)
+  (define (said n words) (if (> n 0) (list (string-append (number->string n) words)) (list)))
+  (append (if (> first 0) (list (string-append "◂ " (number->string first) " left")) (list))
+          (said (- total first visible) " right ▸")
+          (if (> first-row 0) (list (string-append "▴ " (number->string first-row) " above")) (list))
+          (said (- all-rows first-row rows) " below ▾")))
 
 (define (%board-count n) (let loop ([i (- n 1)] [found (list)]) (if (< i 0) found (loop (- i 1) (cons i found)))))
 
 (define (%board-cut text width)
-  (if (> (string-length text) width) (string-append (substring text 0 (- width 1)) "…") text))
+  (cond [(<= (string-length text) width) text]
+        [(< width 1) ""]
+        [else (string-append (substring text 0 (- width 1)) "…")]))
 
 (define (%board-trim-left text)
   (if (and (> (string-length text) 0) (equal? (substring text 0 1) " "))
@@ -795,42 +995,63 @@
                       (quotient (+ (* (+ (* u u u) (* 3 u u i)) ya) (* (+ (* 3 u i i) (* i i i)) yb)) 512)))
               (list 1 2 3 4 5 6 7 8))))
 
-(define (%board-graph-canvas view focus otherwise)
+;; The graph as a window paints it (docs/design/board-graph.md, "The graph"): a rounded card
+;; per node, layers left to right, and each edge a curve through the slots it crosses, solid
+;; from a done node, dashed while it waits, accent at the node in focus. Units are tenths of a
+;; column across and of a row up ('grid 10). A card is as wide as the panel's share for a layer
+;; (20 to 44 columns), and a title too long for one line takes two. The bounds are the part of
+;; the graph that fits the panel, from first (layer slot). A client that draws cells gets
+;; `otherwise` instead.
+(define (%board-graph-canvas view focus otherwise sizes first rows width)
   (define layout (%g view "layout"))
   (define slots (%l layout "slots"))
   (define paths (%l layout "paths"))
+  (define card (hash-ref sizes 'card))
+  (define card-height (hash-ref sizes 'height))
+  (define pitch (hash-ref sizes 'pitch))
+  (define slot-pitch (hash-ref sizes 'slot))
+  (define chars (hash-ref sizes 'chars))
   (define deepest (apply max (cons 1 (map length slots))))
-  ;; The cards, then a row for the legend.
-  (define rows (+ 1 (quotient (+ %board-graph-top (* deepest %board-slot-pitch) 9) 10)))
-  (define top (* rows 10))
-  (define width (+ 10 (* (length slots) %board-layer-pitch)))
-  (define (left layer) (+ 10 (* layer %board-layer-pitch)))
-  (define (down slot) (+ %board-graph-top (* slot %board-slot-pitch)))
-  (define (middle slot) (- top (down slot) (quotient %board-card-height 2)))
+  (define top (+ 20 (* deepest slot-pitch)))
+  (define (left layer) (+ 10 (* layer pitch)))
+  (define (down slot) (+ 12 (* slot slot-pitch)))
+  (define (middle slot) (- top (down slot) (quotient card-height 2)))
+  (define first-layer (car first))
+  (define first-slot (cadr first))
+  (define view-left (- (left first-layer) 10))
+  (define view-top (- top (* first-slot slot-pitch)))
+  (define view-bottom (- view-top (* rows 10)))
+  (define view-right (+ view-left (* width 10)))
+  (define (shown? layer slot)
+    (and (>= layer first-layer) (< layer (+ first-layer (hash-ref sizes 'layers)))
+         (>= slot first-slot) (< slot (+ first-slot (hash-ref sizes 'slots)))))
   (define cards
     (apply append
            (map (lambda (layer ids)
                   (apply append
                          (map (lambda (slot id)
-                                (if (not id)
+                                (if (or (not id) (not (shown? layer slot)))
                                     (list)
                                     (let* ([node (%board-node view id)]
                                            [look (%board-status (%s node "shown"))]
                                            [focused (equal? id focus)]
                                            [x (left layer)]
-                                           [y (- top (down slot))])
-                                      (list (canvas-box (cond [focused 'accent]
-                                                              [(equal? (%s node "shown") "blocked") 'warning]
-                                                              [else 'border])
-                                                        x (- y %board-card-height) (+ x %board-card-width) y
-                                                        (if focused 'menu-selected 'surface)
-                                                        (if focused 2 1) #f)
-                                            (canvas-text (list-ref look 4) (+ x 8) (- y 12) (cadr look))
-                                            (canvas-text 'ui-text (+ x 28) (- y 12) (%board-cut (%s node "title") 16))
-                                            ;; The live state in its status's colour; done and pending stay quiet.
-                                            (canvas-text (if (member (%s node "shown") (list "done" "pending")) "ui-muted" (list-ref look 4))
-                                                         (+ x 8) (- y 22)
-                                                         (%board-cut (%board-trim-left (%board-node-second view node)) 18))))))
+                                           [y (- top (down slot))]
+                                           [title (%board-wrap-at-most (%s node "title") chars (if (> card-height 24) 2 1))])
+                                      (append
+                                       (list (canvas-box (cond [focused 'accent]
+                                                               [(equal? (%s node "shown") "blocked") 'warning]
+                                                               [else 'border])
+                                                         x (- y card-height) (+ x card) y
+                                                         (if focused 'menu-selected 'surface)
+                                                         (if focused 2 1) #f)
+                                             (canvas-text (list-ref look 4) (+ x 8) (- y 12) (cadr look)))
+                                       (map (lambda (line n) (canvas-text 'ui-text (+ x 28) (- y 12 (* n 10)) line))
+                                            title (%board-count (length title)))
+                                       ;; The live state in its status's colour; done and pending stay quiet.
+                                       (list (canvas-text (if (member (%s node "shown") (list "done" "pending")) "ui-muted" (list-ref look 4))
+                                                          (+ x 8) (- y (- card-height 2))
+                                                          (%board-cut (%board-trim-left (%board-node-second view node)) (+ chars 2))))))))
                               (%board-count (length ids)) ids)))
                 (%board-count (length slots)) slots)))
   (define edges
@@ -838,7 +1059,7 @@
            (define via (%l path "via"))
            (define (at step) (list (car step) (cadr step)))
            (define origin (car via))
-           (define start (list (+ (left (car origin)) %board-card-width) (middle (cadr origin))))
+           (define start (list (+ (left (car origin)) card) (middle (cadr origin))))
            (define points
              (let walk ([from start] [left-over (cdr via)])
                (if (null? left-over)
@@ -850,40 +1071,29 @@
                      (if (null? (cdr left-over))
                          curve
                          ;; A slot the edge only crosses: straight over it.
-                         (append curve (list (+ x %board-card-width) y)
-                                 (walk (list (+ x %board-card-width) y) (cdr left-over))))))))
+                         (append curve (list (+ x card) y)
+                                 (walk (list (+ x card) y) (cdr left-over))))))))
            (define focused (or (equal? (%g path "from") focus) (equal? (%g path "to") focus)))
            (apply (if (%g path "solid") canvas-line canvas-dashed)
                   (if focused 'accent 'subtle)
                   (append start points)))
          paths))
+  ;; The heads stay at the top of the part shown.
   (define heads
-    (map (lambda (layer) (canvas-text 'subtle (left layer) (- top 10) (string-append "LAYER " (number->string (+ layer 1)))))
-         (%board-count (length slots))))
-  (define legend
-    (let loop ([words (append (map (lambda (word) (let ([look (%board-status word)])
-                                                    (list (string-append (cadr look) " " (if (equal? word "needs_review") "review" word))
-                                                          (list-ref look 4))))
-                                   (list "pending" "ready" "running" "blocked" "needs_review" "done" "failed"))
-                              (list (list "── done ┄┄ waiting ━ focused" "subtle")))]
-               [x 10])
-      (if (null? words)
-          (list)
-          (cons (canvas-text (cadar words) x 2 (caar words))
-                (loop (cdr words) (+ x (* 10 (+ 1 (string-length (caar words))))))))))
-  (apply canvas (list 'bounds (list 0 0 width top) 'grid 10 'rows rows 'otherwise otherwise
+    (map (lambda (layer) (canvas-text 'subtle (left layer) (- view-top 10) (string-append "LAYER " (number->string (+ layer 1)))))
+         (%board-part (%board-count (length slots)) first-layer (hash-ref sizes 'layers))))
+  (apply canvas (list 'bounds (list view-left view-bottom view-right view-top) 'grid 10 'rows rows 'otherwise otherwise
                       'label (string-append "Graph of " (number->string (length (%l layout "order"))) " nodes"))
          ;; Edges under the cards, the focused ones last so they show over the rest.
          (append heads
                  (filter (lambda (e) (not (equal? (cadr e) "accent"))) edges)
                  (filter (lambda (e) (equal? (cadr e) "accent")) edges)
-                 cards
-                 legend)))
+                 cards)))
 
 ;; The canvas holds at most 512 items: a bigger graph is drawn as lines everywhere.
 (define (%board-graph-fits? view)
   (define layout (%g view "layout"))
-  (< (+ (* 4 (length (%l layout "order"))) (length (%l layout "paths")) (length (%l layout "slots"))) 500))
+  (< (+ (* 5 (length (%l layout "order"))) (length (%l layout "paths")) (length (%l layout "slots")) 20) 500))
 
 ;; The outline: one row per node in dependency order, with what it needs written out.
 (define (%board-outline-lines view focus)
@@ -899,9 +1109,69 @@
                (list (string-append "   " (%board-node-second view node)) "ui-muted")))
        (%l (%g view "layout") "order")))
 
+;; The graph panel: the part of the graph (or the outline) that fits, the title saying what is
+;; out of view, and the focused node's whole title and state under it.
+;; What the glyphs and lines mean, as one line of text under the graph (cut at the panel's edge).
+(define (%board-legend)
+  (append (apply append
+                 (map (lambda (word) (let ([look (%board-status word)])
+                                       (list (list (string-append (cadr look) " " (if (equal? word "needs_review") "review" word))
+                                                   (list-ref look 4))
+                                             (list " " "ui-text"))))
+                      (list "pending" "ready" "running" "blocked" "needs_review" "done" "failed")))
+          (list (list "── done ┄┄ waiting ━ focused" "subtle"))))
+
+(define (%board-graph-panel state view focus geo)
+  (define layout (%g view "layout"))
+  (define slots (%l layout "slots"))
+  (define order (%l layout "order"))
+  (define width (hash-ref geo 'graph-cols))
+  (define rows (%board-graph-rows geo view focus))
+  (define at (%board-place-of slots focus))
+  (define deepest (apply max (cons 1 (map length slots))))
+  (define outline (hash-ref state 'outline))
+  (define canvas-sizes (%board-canvas-geometry view geo rows))
+  ;; The canvas when it holds a whole card at least; else the text, as a terminal has it.
+  (define canvas? (and (not outline) (%board-graph-fits? view)
+                       (>= (* rows 10) (+ 12 (hash-ref canvas-sizes 'height)))))
+  (define text-sizes (%board-text-geometry view geo rows))
+  (define text-first (%board-shown-from state 'scroll-text at text-sizes))
+  (define canvas-first (%board-shown-from state 'scroll-canvas at canvas-sizes))
+  (define outline-first (%board-scroll-to (%board-state-number state 'scroll-outline 0) (%board-index-of order focus) rows))
+  (define outline-rows (%board-part (%board-outline-lines view focus) outline-first rows))
+  (define lines
+    (map (lambda (spans) (%board-slice spans (* (car text-first) (hash-ref text-sizes 'pitch)) width))
+         (%board-part (%board-graph-lines view focus) (* 3 (cadr text-first)) rows)))
+  (define left-out
+    (cond
+      [outline (%board-left-out 0 1 1 outline-first (length outline-rows) (length order))]
+      [canvas? (%board-left-out (car canvas-first) (hash-ref canvas-sizes 'layers) (length slots)
+                                (cadr canvas-first) (hash-ref canvas-sizes 'slots) deepest)]
+      [else (%board-left-out (car text-first) (hash-ref text-sizes 'layers) (length slots)
+                             (cadr text-first) (hash-ref text-sizes 'slots) deepest)]))
+  (define body
+    (cond
+      [(null? order)
+       (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)]
+      [outline (apply column (list 'gap 0) (map (lambda (spans) (text spans)) outline-rows))]
+      [else
+       (let ([as-lines (apply column (list 'gap 0) (map (lambda (spans) (text spans)) lines))])
+         (if canvas?
+             (%board-graph-canvas view focus as-lines canvas-sizes canvas-first rows width)
+             as-lines))]))
+  (apply framed (list 'border 'rounded 'grow #t
+                      'face (if (equal? (hash-ref state 'region) "master") 'border 'accent)
+                      'title (%board-cut (string-append (if (null? (%l view "proposed")) "" "PROPOSED ")
+                                                        (if outline "OUTLINE" "GRAPH")
+                                                        (if (null? left-out) "" (string-append " · " (string-join left-out " · "))))
+                                         (max 1 (- width 2))))
+         (cons body (cons (text (%board-legend))
+                          (map (lambda (spans) (text spans)) (%board-detail-lines view focus width (hash-ref geo 'tight)))))))
+
 (define (%board-goal-header view)
   (define nodes (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
   (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
+  ;; The title and the counts come first: the branch, last, is what is cut when the row is narrow.
   (row (list 'gap 2)
        (text (%board-goal-title view) 'face 'ui-heading)
        (text (list (%board-chip (%s view "status"))))
@@ -919,57 +1189,100 @@
   (or (equal? (%s view "status") "proposed")
       (equal? (%s (%g view "plan") "status") "needs_review")))
 
-(define %board-master-width 44)
-
-(define (%board-master-panel view)
+;; The master panel, as tall as the main row: its state, its counts, and as much of the timeline
+;; as fits from the entry kept at its top ('timeline), which j and k move when TAB gave it the keys.
+(define (%board-master-panel state view geo)
   (define master (%g view "master"))
   (define run (%board-master-run view))
   (define held (%g view "held"))
-  (define workers (length (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
-                                                   (member (%s r "state") (list "starting" "running"))))
-                                  (%l view "runs"))))
+  (define workers (length (%board-workers view)))
   (define need (+ (length (%l view "questions"))
                   (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))))
-  (ui-card (list 'title (string-append "◉ MASTER " (if run (%s run "agent") (if master (%s master "agent") "none")))
-                 'face (if held "warning" "accent") 'width %board-master-width)
+  (define keyed (equal? (hash-ref state 'region) "master"))
+  (define entries (%board-timeline-rows view))
+  ;; Less the card's border and padding, the state, the counts, the timeline's head, the line of
+  ;; what is out of view and the keys.
+  (define room (%board-timeline-room geo))
+  (define more? (cadr (%board-master-rows geo)))
+  (define keys? (caddr (%board-master-rows geo)))
+  (define top (%board-clamp (%board-state-number state 'timeline 0) 0 (max 0 (- (length entries) room))))
+  (define shown (%board-part entries top room))
+  (define below (- (length entries) top (length shown)))
+  (define out-of-view
+    (string-append (if (> top 0) (string-append "▴ " (number->string top) " newer  ") "")
+                   (if (> below 0) (string-append "▾ " (number->string below) " older") "")
+                   (if (and (not keyed) (> (+ top below) 0)) "  TAB j k" "")))
+  (ui-card (list 'title (%board-cut (string-append "◉ MASTER " (if run (%s run "agent") (if master (%s master "agent") "none")))
+                                    (max 1 (- (hash-ref geo 'master-w) 6)))
+                 'face (if held "warning" "accent") 'width (hash-ref geo 'master-w))
            (text (cond [held "held: workers go on, nothing new starts"]
-                       [run (%board-cut (string-append (%s run "live") " · up " (%board-age (%n run "up_s"))) (- %board-master-width 4))]
+                       [run (%board-cut (string-append (%s run "live") " · up " (%board-age (%n run "up_s"))) (max 1 (- (hash-ref geo 'master-w) 4)))]
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
            (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
-           (text "TIMELINE (newest first) · t in full" 'face 'ui-muted)
+           (text (if (or more? (= (+ top below) 0))
+                     (string-append "TIMELINE (newest first)" (if keyed " · j k" ""))
+                     ;; No row for what is out of view: the head says it, short enough to be read.
+                     (string-append "TIMELINE" (if (> top 0) (string-append " ▴" (number->string top)) "")
+                                    (if (> below 0) (string-append " ▾" (number->string below)) "")
+                                    (if keyed " j k" " TAB")))
+                 'face (if keyed 'accent 'ui-muted))
            ;; Lines, not a list: a list would take RET, which shows the node in focus.
            (apply column (list 'gap 0)
-                  (let ([rows (%board-timeline-rows view)])
-                    (if (null? rows)
-                        (list (text "Nothing yet" 'face 'ui-muted))
-                        (map (lambda (row) (text (list (list (string-append (list-ref row 3) " ") (list-ref row 5))
-                                                       (list (%board-cut (list-ref row 2) (- %board-master-width 6)) "ui-text"))))
-                             (take rows (min 14 (length rows)))))))
-           (text (%board-keys (list (list "M" "message") (list "H" "hold") (list "R" "replace"))))))
+                  (if (null? shown)
+                      (list (text "Nothing yet" 'face 'ui-muted))
+                      (map (lambda (row) (text (list (list (string-append (list-ref row 3) " ") (list-ref row 5))
+                                                     (list (%board-cut (list-ref row 2) (- (hash-ref geo 'master-w) 6)) "ui-text"))))
+                           shown)))
+           (if more? (text out-of-view 'face 'subtle) (spacer 0))
+           (if keys?
+               (text (%board-keys (list (list "M" "message") (list "H" "hold") (list "R" "replace"))))
+               (spacer 0))))
 
-(define (%board-swarm view focus)
-  (define runs (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
-                                        (member (%s r "state") (list "starting" "running"))))
-                       (%l view "runs")))
-  (if (null? runs)
-      (text "No workers running" 'face 'ui-muted)
+;; The master card's rows inside its border and padding go to its state, its counts and the
+;; timeline's head, then to the timeline; the line of what is out of view and the card's keys
+;; (which the screen's keys also have) are left out first when it is short. (room more keys)
+(define (%board-master-rows geo)
+  (define inner (- (hash-ref geo 'main) 4))
+  (cond [(>= (- inner 5) 1) (list (- inner 5) #t #t)]
+        [(>= (- inner 4) 1) (list (- inner 4) #t #f)]
+        [else (list (max 1 (- inner 3)) #f #f)]))
+(define (%board-timeline-room geo) (car (%board-master-rows geo)))
+
+;; The swarm: as many cards as fit side by side, each 31 columns or more, and how many more
+;; there are; one line when the window is too short for cards.
+(define (%board-swarm view focus geo)
+  (define runs (hash-ref geo 'workers))
+  (define shown (hash-ref geo 'shown))
+  (define width (if (> shown 0) (quotient (- (hash-ref geo 'inner) (- shown 1)) shown) 0))
+  (cond
+    [(null? runs) (text "SWARM · no workers running" 'face 'ui-muted)]
+    [(= shown 0) (text (string-append "SWARM · " (number->string (length runs)) " workers running: C-c b a lists them, SPC peeks at the node in focus")
+                       'face 'ui-muted)]
+    [else
+     (column (list 'gap 1)
+      (text (string-append "SWARM · " (number->string (length runs)) " workers"
+                           (if (< shown (length runs)) (string-append " · " (number->string shown) " shown, C-c b a lists all") ""))
+            'face 'ui-muted)
       (apply row (list 'gap 1)
-             (map (lambda (run)
-                    (define node (%board-node view (%g run "node")))
-                    (define files (%l run "files"))
-                    (define peek (split-many (%s run "peek") "\n"))
-                    (ui-card (list 'title (string-append (if (%g run "paused") "⏸ paused " "⟳ ") (%s run "live") " · "
-                                                         (if node (%s node "title") ""))
-                                   'face (if (equal? (%g run "node") focus) "accent" "border") 'grow #t)
-                             (text (string-append (%s run "agent") " · up " (%board-age (%n run "up_s"))) 'face 'ui-muted)
-                             (text (string-append "files: " (if (null? files) "none yet" (string-join files ", "))) 'face 'ui-muted)
-                             (apply column (list 'gap 0)
-                                    (map (lambda (line) (text line 'face 'ui-text)) (if (null? peek) (list "") peek)))
-                             (text (%board-keys (list (list "m" "msg") (list "p" "pause") (list "o" "open") (list "K" "stop"))))))
-                  runs))))
+            (map (lambda (run)
+                   (define node (%board-node view (%g run "node")))
+                   (define files (%l run "files"))
+                   (define peek (let ([lines (split-many (%s run "peek") "\n")])
+                                  (%board-part lines (max 0 (- (length lines) %board-peek-rows)) %board-peek-rows)))
+                   (ui-card (list 'title (%board-cut (string-append (if (%g run "paused") "⏸ paused " "⟳ ") (%s run "live") " · "
+                                                                    (if node (%s node "title") ""))
+                                                     (max 1 (- width 6)))
+                                  'face (if (equal? (%g run "node") focus) "accent" "border") 'grow #t)
+                            (text (string-append (%s run "agent") " · up " (%board-age (%n run "up_s"))) 'face 'ui-muted)
+                            (text (string-append "files: " (if (null? files) "none yet" (string-join files ", "))) 'face 'ui-muted)
+                            (apply column (list 'gap 0)
+                                   (map (lambda (n) (text (if (< n (length peek)) (list-ref peek n) "") 'face 'ui-text))
+                                        (%board-count %board-peek-rows)))
+                            (text (%board-keys (list (list "m" "msg") (list "p" "pause") (list "o" "open") (list "K" "stop"))))))
+                 (%board-part runs 0 shown))))]))
 
 (define-component "board-goal"
   (lambda (state)
@@ -977,44 +1290,30 @@
     (define focus (hash-ref state 'focus))
     (if (not view)
         (framed (list 'border 'none 'padding 1) (text "Reading the goal…" 'face 'ui-muted))
-        (framed
-         (list 'border 'none 'padding 1 'gap 1)
-         (%board-goal-header view)
-         (if (%board-proposed? view)
-             (row (list 'gap 2)
-                  (text (list (list " ◆ Plan proposed by the master " "chip-warning")))
-                  (text (%board-keys (list (list "A" "approve") (list "b" "ask again, with a note")))))
-             (spacer 0))
-         (row (list 'gap 2)
-              (%board-master-panel view)
-              (framed (list 'border 'rounded 'grow #t
-                            'title (string-append (if (null? (%l view "proposed")) "" "PROPOSED ")
-                                                  (if (hash-ref state 'outline) "OUTLINE" "GRAPH")))
-                      (if (null? (%l (%g view "layout") "order"))
-                          (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)
-                          (let ([lines (apply column (list 'gap 0)
-                                              (map (lambda (spans) (text spans))
-                                                   (if (hash-ref state 'outline)
-                                                       (%board-outline-lines view focus)
-                                                       (%board-graph-lines view focus))))])
-                            (if (or (hash-ref state 'outline) (not (%board-graph-fits? view)))
-                                lines
-                                (%board-graph-canvas view focus lines))))))
-         (text (string-append "SWARM · " (number->string (length (filter (lambda (r) (and (not (equal? (%s r "role") "master")) (member (%s r "state") (list "starting" "running")))) (%l view "runs")))) " workers")
-               'face 'ui-muted)
-         (%board-swarm view focus)
-         (text (%board-keys (list (list "h l" "edges") (list "j k" "layer") (list "RET" "detail") (list "m" "message")
-                                  (list "a" "accept") (list "b" "send back") (list "r" "retry") (list "p" "pause")
-                                  (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
-                                  (list "+ = -" "edit graph") (list "e" "edit") (list "g" "refresh")))))))
+        (let ([geo (%board-geometry state view)])
+          (apply framed
+                 (list 'border 'none 'padding 1 'gap 1)
+                 (append
+                  (list (%board-goal-header view)
+                        (if (%board-proposed? view)
+                            (row (list 'gap 2)
+                                 (text (list (list " ◆ Plan proposed by the master " "chip-warning")))
+                                 (text (%board-keys (list (list "A" "approve") (list "b" "ask again, with a note")))))
+                            (spacer 0))
+                        (row (list 'gap 2)
+                             (%board-master-panel state view geo)
+                             (%board-graph-panel state view focus geo))
+                        (%board-swarm view focus geo))
+                  ;; The keys, on as many lines as the width needs.
+                  (list (apply column (list 'gap 0) (map (lambda (spans) (text spans)) (hash-ref geo 'keys)))))))))
   (lambda (state event)
     (if (equal? (ui-event-name event) "tick")
         (begin (%board-goal-refresh! (ui-event-context) (hash-ref state 'buffer)) state)
         state))
-  (hash 'buffer "" 'focus #f 'outline #f 'rev 0))
+  (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: h and l follow edges, j and k move in a layer, RET shows the node, t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: h and l follow edges, j and k move in a layer, RET shows the node (with TAB on the master, the whole timeline), t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -1052,11 +1351,27 @@
              [(equal? how "up") (%g around "up")]
              [(equal? how "down") (%g around "down")]
              [else focus]))
-     (if next
-         (ui-update! cx buffer (lambda (state) (hash-insert state 'focus next)))
-         (message! cx (cond [(equal? how "left") "It needs nothing"]
-                            [(equal? how "right") "Nothing needs it"]
-                            [else "No node there"]))))))
+     (define state (begin (%board-measure! cx buffer) (ui-state buffer)))
+     (cond
+       ;; TAB gave the master's timeline the keys: j and k scroll it.
+       [(and state view (equal? (hash-ref state 'region) "master") (member how (list "up" "down")))
+        (define room (%board-timeline-room (%board-geometry state view)))
+        (define most (max 0 (- (length (%l view "timeline")) room)))
+        (define top (%board-state-number state 'timeline 0))
+        (define moved (%board-clamp (+ top (if (equal? how "down") 1 -1)) 0 most))
+        (if (= moved top)
+            (message! cx (if (equal? how "down") "The oldest is shown" "The newest is shown"))
+            (ui-update! cx buffer (lambda (state) (hash-insert state 'timeline moved))))]
+       [next
+        (ui-update! cx buffer (lambda (state) (if view (%board-scrolled (hash-insert state 'focus next) view) (hash-insert state 'focus next))))]
+       [else (message! cx (cond [(equal? how "left") "It needs nothing"]
+                                [(equal? how "right") "Nothing needs it"]
+                                [else "No node there"]))]))))
+
+(%board-command "board-goal-region" "board" "Give the keys to the master's timeline (j and k scroll it) or back to the graph." "TAB"
+  (lambda (cx)
+    (%board-in-goal cx (lambda (buffer project goal view focus)
+                         (ui-update! cx buffer (lambda (state) (hash-insert state 'region (if (equal? (hash-ref state 'region) "master") "graph" "master"))))))))
 
 (%board-command "board-goal-left" "board" "Go to a node the node in focus needs." "h"
   (lambda (cx) (%board-goal-move! cx "left")))
@@ -1219,7 +1534,9 @@
                                   (%s run "dir"))
            (message! cx "No agent runs here"))))))
 
-;; A node's detail, or a run's screen, in a buffer of text.
+;; A node's detail, or a run's screen, in a buffer of text. Its long lines wrap at the window's edge.
+(set-setting-for! (list 'buffer "*board: node*") 'wrap #t)
+(set-setting-for! (list 'buffer "*board: peek*") 'wrap #t)
 (define (%board-text! cx name lines)
   (set-linked-text! cx name (map (lambda (line) (string-append line "\n")) lines))
   (display-buffer cx name))
@@ -1239,23 +1556,25 @@
     (when answer
       (%board-text! cx "*board: peek*" (cons (string-append "Run " (%s answer "run") " · its screen, last rows") (split-many (%s answer "text") "\n"))))))
 
+(define (%board-timeline-show! cx view)
+  (%board-text! cx "*board: timeline*"
+                (map (lambda (row) (string-append (list-ref row 3) " " (list-ref row 2)))
+                     (%board-timeline-rows view))))
+(set-setting-for! (list 'buffer "*board: timeline*") 'wrap #t)
+
 (%board-command "board-goal-timeline" "board" "Show the goal's whole timeline, each event in full." "t"
   (lambda (cx)
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
-       (if view
-           (%board-text! cx "*board: timeline*"
-                         (map (lambda (row) (string-append (list-ref row 3) " " (list-ref row 2)))
-                              (%board-timeline-rows view)))
-           (message! cx "Reading the goal…"))))))
-(set-setting-for! (list 'buffer "*board: timeline*") 'wrap #t)
+       (if view (%board-timeline-show! cx view) (message! cx "Reading the goal…"))))))
 
-(%board-command "board-goal-detail" "board" "Show the node in focus: its detail, handoff, review note and changes." "RET"
+(%board-command "board-goal-detail" "board" "Show the node in focus, or with the master in focus (TAB) the whole timeline." "RET"
   (lambda (cx)
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
        (define item (and view (%board-item? focus) (%board-node view focus)))
-       (cond [item (%board-text! cx "*board: node*" (%board-item-lines item))]
+       (cond [(and view (equal? (hash-ref (ui-state buffer) 'region) "master")) (%board-timeline-show! cx view)]
+             [item (%board-text! cx "*board: node*" (%board-item-lines item))]
              [focus (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")]
              [else (message! cx "No node in focus")])))))
 
@@ -1331,7 +1650,7 @@
   (lambda (cx) (%board-set-needs! cx (lambda (needs id) (filter (lambda (n) (not (equal? n id))) needs)) "It no longer needs: " "board-goal-remove-edge")))
 
 (for-each (lambda (binding) (bind-key-in "board-goal-mode" (car binding) (cadr binding)))
-          (list (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
+          (list (list "TAB" "board-goal-region") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
                 (list "k" "board-goal-up") (list "v" "board-goal-outline") (list "a" "board-goal-accept")
                 (list "b" "board-goal-send-back") (list "r" "board-goal-retry") (list "A" "board-goal-approve")
                 (list "H" "board-goal-hold") (list "R" "board-goal-replace") (list "m" "board-goal-message")
