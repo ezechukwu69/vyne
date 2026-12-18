@@ -124,6 +124,39 @@ pub fn cut(text: &str, width: usize) -> String {
     out
 }
 
+/// Spans that fit in `width` columns: the one that does not fit is cut and ends in `…`, and
+/// nothing follows it, as a line of text too long for its box is drawn.
+#[must_use]
+pub fn fitted(spans: &[Span], width: usize, measure: Measure) -> Vec<Span> {
+    let mut left = width;
+    let mut out = Vec::new();
+    for span in spans {
+        let wide = measure(&span.text);
+        if wide <= left {
+            left -= wide;
+            out.push(span.clone());
+            continue;
+        }
+        let mut text = String::new();
+        for c in span.text.chars() {
+            let mut one = [0; 4];
+            if measure(&text) + measure(c.encode_utf8(&mut one)) + 1 > left {
+                break;
+            }
+            text.push(c);
+        }
+        if left > 0 {
+            text.push('…');
+        }
+        out.push(Span {
+            text,
+            ..span.clone()
+        });
+        break;
+    }
+    out
+}
+
 /// `text` broken into lines of at most `room` columns, at the spaces between words; a word
 /// longer than a line is broken where the line ends.
 #[must_use]
@@ -938,7 +971,11 @@ fn place(
                     .iter()
                     .map(|child| natural(child, cell, true, measure))
                     .collect();
-                let tall = sizes.iter().map(|size| size.1).max().unwrap_or(0);
+                // Like a column's, a grid's rows stop at its bottom.
+                if at >= y + height {
+                    break;
+                }
+                let tall = sizes.iter().map(|size| size.1).max().unwrap_or(0).min(y + height - at);
                 for (n, (child, &(w, _))) in row.iter().zip(&sizes).enumerate() {
                     let w = if fills(child) { cell } else { w.min(cell) };
                     place(
@@ -1084,6 +1121,11 @@ fn place(
                 // Nothing is placed past the row's own right edge; what does not fit is cut.
                 let w =
                     if stretches(child) { share } else { w }.min((x + width).saturating_sub(at));
+                // What stretches into no room is left out, and what follows it still has the
+                // room there is (a fill before a branch name that is cut, not dropped).
+                if w == 0 && stretches(child) && at < x + width {
+                    continue;
+                }
                 if w == 0 {
                     break;
                 }
@@ -1127,6 +1169,15 @@ fn place(
             };
             let mut left_over = extra;
             let mut growing = tall;
+            // Elements left out below say so on the column's last row, which they then give up.
+            let mut starts = y;
+            let cut = sizes.iter().any(|h| {
+                let out = starts >= y + height;
+                starts += h + gap;
+                out
+            });
+            let bottom = if cut && height >= 2 { y + height - 1 } else { y + height };
+            let mut left_out = 0;
             for child in children {
                 let (w, mut h) = natural(child, width, false, measure);
                 if grows_tall(child) {
@@ -1135,6 +1186,13 @@ fn place(
                     left_over -= more;
                     growing -= 1;
                 }
+                // Nothing goes past the column's own bottom: a box cut short there keeps what it
+                // holds above its border.
+                if at >= bottom {
+                    left_out += 1;
+                    continue;
+                }
+                let h = h.min(bottom - at);
                 let w = if fills(child) { width } else { w.min(width) };
                 let left = match align {
                     "center" => x + (width - w) / 2,
@@ -1143,6 +1201,19 @@ fn place(
                 };
                 place(child, (left, at, w, h), measure, out);
                 at += h + gap;
+            }
+            if left_out > 0 && bottom < y + height {
+                out.push(Placed {
+                    x,
+                    y: bottom,
+                    width,
+                    height: 1,
+                    paint: Paint::Text(vec![Span {
+                        text: format!("▾ {left_out} more below"),
+                        face: "ui-muted".into(),
+                        icon: None,
+                    }]),
+                });
             }
         }
         "box" => {
@@ -1424,6 +1495,15 @@ mod tests {
     }
 
     #[test]
+    fn a_fill_with_no_room_leaves_what_follows_it_the_room_there_is() {
+        // ui-fill: a box with no border, no width and nothing in it.
+        let fill = node("box", &[("border", Value::Text("none".into()))], vec![]);
+        let tree = node("row", &[("gap", Value::Integer(1))], vec![text("title"), fill, text("task/branch")]);
+        let placed = layout(&tree, 12, 1, count);
+        assert_eq!(at(&placed, "task/branch"), (6, 0, 6, 1));
+    }
+
+    #[test]
     fn a_row_too_wide_is_cut_at_its_edge() {
         let gap = [("gap", Value::Integer(2))];
         let tree = node("row", &gap, vec![text("abcdef"), text("ghij"), text("kl")]);
@@ -1446,6 +1526,16 @@ mod tests {
         assert_eq!(placed[0].paint, frame);
         assert_eq!((placed[0].width, placed[0].height), (30, 3));
         assert_eq!(at(&placed, "fine"), (1, 1, 4, 1));
+        // A box cut short (here by its row) keeps what is inside above its bottom border.
+        let tall = node("box", &[], (0..6).map(|n| text(&format!("line {n}"))).collect());
+        let short = node("row", &[], vec![tall, text("x")]);
+        let cut = node("column", &[], vec![node("box", &[], vec![short])]);
+        let placed = layout(&cut, 30, 6, count);
+        // The inner box is four rows, its border at rows 1 and 4: two rows between, one line and
+        // the note of the five left out.
+        assert!(placed.iter().all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1")));
+        assert_eq!(at(&placed, "line 0").1, 2);
+        assert_eq!(at(&placed, "▾ 5 more below").1, 3);
     }
 
     #[test]
@@ -1454,9 +1544,11 @@ mod tests {
         let placed = layout(&tree, 5, 5, count);
         // Ten cells wanted, five there are.
         assert_eq!(at(&placed, "日本語 text"), (0, 0, 5, 1));
-        // Below the room, left out.
+        // Below the room, left out, and the last row says how many.
         let tall = node("column", &[], (0..9).map(|_| text("x")).collect());
-        assert_eq!(layout(&tall, 5, 4, count).len(), 4);
+        let placed = layout(&tall, 5, 4, count);
+        assert_eq!(placed.len(), 4);
+        assert_eq!(at(&placed, "▾ 6 more below"), (0, 3, 5, 1));
     }
 
     #[test]
@@ -1817,6 +1909,19 @@ mod hug_tests {
                 (" ".to_owned(), "")
             ]
         );
+    }
+
+    #[test]
+    fn spans_too_wide_end_in_an_ellipsis_and_nothing_follows() {
+        let span = |text: &str| Span {
+            text: text.into(),
+            face: "f".into(),
+            icon: None,
+        };
+        let line = [span("title "), span("task/loan-origination-issue"), span("x")];
+        let cut: Vec<String> = fitted(&line, 12, count).into_iter().map(|s| s.text).collect();
+        assert_eq!(cut, ["title ", "task/…"]);
+        assert_eq!(fitted(&line, 40, count).len(), 3);
     }
 
     #[test]

@@ -93,15 +93,27 @@ Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It h
 `v` swaps the graph for an **outline**: one row for each node, in the order it can be
 done, with what it needs.
 
-A node's status is one of: pending, ready, running, blocked, needs review, done, failed.
+Everything fits the window the goal is shown in. The timeline shows as many entries as its
+panel holds and says how many are newer or older; press `TAB` to give it the keys, and `j`
+and `k` scroll it (`TAB` again gives them back to the graph). Cards are as wide as the
+panel's share for a layer, and a long title takes two lines. A graph wider or taller than its
+panel scrolls to keep the node in focus in view, and its title says how many layers are left
+or right of what shows and how many rows are above or below. Under the graph, the node in
+focus is written out whole: its title, its status and its worker. In a short window the
+swarm is one line and the keys one row, with `C-h m` for all of them.
+
+A node's status is one of: pending, ready, running, blocked, needs review, done, failed,
+removed. A node the master takes out of the graph is removed: it is not drawn, holds up no
+other node and does not count toward the goal's status; the timeline says why it went.
 A goal is also planning, plan proposed, or needs you.
 
 | Key | Does |
 |-----|------|
 | `h` `l` | Go to a node the node in focus needs, or one that needs it |
-| `j` `k` | Go to the next or earlier node in the layer |
-| `RET` | Show the node: its detail, handoff, review note and changes |
-| `t` | Show the whole timeline, each event in full (the master card cuts long ones with …) |
+| `j` `k` | Go to the next or earlier node in the layer; with the timeline's keys, scroll it |
+| `TAB` | Give the keys to the master's timeline, or back to the graph |
+| `RET` | Show the node: its detail, handoff, review note and changes; with the keys on the timeline, the whole timeline |
+| `t` | Show the whole timeline, each event in full (the card cuts long ones with …) |
 | `SPC` | Peek at the worker's screen: its last 40 rows |
 | `o` | Open the agent's own terminal |
 | `v` | Graph or outline |
@@ -162,10 +174,13 @@ There is no conversation view, by design: a message is one line, and the agent's
 
 When a worker is done, its node is **needs review**. You then:
 
-- `a` **accept**: its work is merged into the goal's branch. If the merge conflicts, the
+- `a` **accept**: its work is merged into the goal's branch, and its worker, if it is
+  still open, is stopped. If the merge conflicts, the
   node is blocked. `F` asks the master to have a worker fix it.
 - `b` **send back**, with a note: the node goes to its worker again with your note.
-- `r` **retry** a failed or blocked node.
+- `r` **retry** a failed or blocked node. If its worker is still running (one that asked
+  something and then sat idle, for one), `r` stops that worker first, as `K` does, and its
+  worktree is kept. A new worker then starts on the node.
 - `K` **stop** a worker. Its node fails; `r` retries it.
 
 Agents run under their own host process, so they go on if you quit Vyne. When you come

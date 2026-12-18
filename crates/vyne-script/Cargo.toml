@@ -43,6 +43,9 @@ log = "0.4"
 # The board's screens are tested against an engine of their own (tests/board.rs).
 board-store = { path = "../board-store" }
 board-sync = { path = "../board-sync" }
+# The goal screen is laid out as a client lays it out, to see that it fits a small window.
+vyne-client = { path = "../vyne-client" }
+vyne-protocol = { path = "../vyne-protocol" }
 
 # Whether the Board is on: `board-available?` in Scheme says so, and the start screen and the
 # Board commands are left out without it. vyne-server/board turns it on.

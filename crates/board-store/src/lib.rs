@@ -324,6 +324,12 @@ DROP INDEX cards_by_project;
 ALTER TABLE cards DROP COLUMN stage;
 CREATE INDEX cards_by_project ON cards(project, status);
 ",
+    // A node the master removed is `removed`, not `failed` (it was failed with this review
+    // note before): it holds nothing up and the goal does not count it.
+    "
+UPDATE cards SET node_status = 'removed'
+    WHERE node_status = 'failed' AND review LIKE 'removed by the master: %';
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -1796,7 +1802,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 15);
+        assert_eq!(MIGRATIONS.len(), 16);
     }
 
     #[test]
@@ -1899,6 +1905,49 @@ mod tests {
                     .map(drop)
             })
             .unwrap();
+    }
+
+    #[test]
+    fn nodes_the_master_removed_become_removed_and_keep_their_events() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..15] {
+            conn.execute_batch(sql).unwrap();
+        }
+        // The owner's goal: nodes 3 and 5 replaced by the master, a node that really failed,
+        // and one still queued.
+        for (status, review) in [
+            ("failed", Some("removed by the master: replacing 3 and 5")),
+            ("failed", None),
+            ("failed", Some("removed by the master: replacing 3 and 5")),
+            ("open", None),
+        ] {
+            conn.execute(
+                "INSERT INTO cards (project, status, title, detail, attempt, created_ms, \
+                 updated_ms, node_status, deliverable, review) \
+                 VALUES ('/p', 'failed', 'T', 'd', 0, 1, 1, ?1, 'g', ?2)",
+                rusqlite::params![status, review],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO events (at_ms, kind, card, data) VALUES (5, 'node.added', 1, '{}');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 15).unwrap();
+        let store = Store::migrated(conn).unwrap();
+        let read = store.read();
+        let nodes: Vec<&str> = read
+            .cards(None)
+            .unwrap()
+            .iter()
+            .map(|card| card.node.as_str())
+            .collect();
+        assert_eq!(nodes, ["removed", "failed", "removed", "open"]);
+        let events: i64 = read
+            .0
+            .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(events, 1, "the log is kept");
     }
 
     #[test]

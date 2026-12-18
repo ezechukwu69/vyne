@@ -445,7 +445,7 @@
 (%document! "ui-focus!"
             "ui"
             "cx surface model"
-            "After the command ends, give the keyboard of the surface of a name to the list, tree or table that shows the model of a name, with its cursor on the first row if it is on none. A surface whose root has 'cursor-on-focus #t shows its cursor in the element with the keyboard alone, and puts it on the first row there when TAB brings the keyboard or the rows are replaced."
+            "After the command ends, give the keyboard of the surface of a name to the list, tree or table that shows the model of a name, or to the field or other control whose 'key it is, with its cursor on the first row if it is on none. A surface whose root has 'cursor-on-focus #t shows its cursor in the element with the keyboard alone, and puts it on the first row there when TAB brings the keyboard or the rows are replaced."
             "(ui-focus! cx \"*files*\" \"files\")")
 
 (define (ui-focus! cx surface model)
@@ -503,7 +503,7 @@
 (%document! "ui-every!"
             "ui"
             "cx surface seconds event"
-            "Give the component's handler the event of a name (as text) every so many seconds while a window shows the surface, as a way to keep a clock or a chart up to date: at least one second, and none runs while nothing shows it. 0 ends it. The handler runs as for any event, within the same limits, and three refused renders in a row stop the surface."
+            "Give the component's handler the event of a name (as text) every so many seconds while a window shows the surface, as a way to keep a clock or a chart up to date: at least one second, and none runs while nothing shows it. 0 ends it. The handler runs as for any event, within the same limits, and three refused renders in a row stop the surface. Its (ui-event-context) is the session showing the surface that last had a key."
             "(ui-every! cx \"*clock*\" 1 \"tick\")")
 
 (define (ui-every! cx surface seconds event)

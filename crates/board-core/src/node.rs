@@ -23,16 +23,20 @@ pub enum NodeStatus {
     NeedsReview,
     Done,
     Failed,
+    /// Taken out of the graph (`revise_graph`, cancel): kept for the log, it holds up nothing
+    /// and counts for nothing.
+    Removed,
 }
 
 impl NodeStatus {
-    pub const ALL: [NodeStatus; 6] = [
+    pub const ALL: [NodeStatus; 7] = [
         NodeStatus::Open,
         NodeStatus::Running,
         NodeStatus::Blocked,
         NodeStatus::NeedsReview,
         NodeStatus::Done,
         NodeStatus::Failed,
+        NodeStatus::Removed,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -43,6 +47,7 @@ impl NodeStatus {
             NodeStatus::NeedsReview => "needs_review",
             NodeStatus::Done => "done",
             NodeStatus::Failed => "failed",
+            NodeStatus::Removed => "removed",
         }
     }
 
@@ -75,7 +80,7 @@ pub fn card_status_for(node: NodeStatus, assigned: bool) -> Status {
         NodeStatus::Running => Status::Claimed,
         NodeStatus::Blocked => Status::NeedsYou,
         NodeStatus::NeedsReview | NodeStatus::Done => Status::Completed,
-        NodeStatus::Failed => Status::Failed,
+        NodeStatus::Failed | NodeStatus::Removed => Status::Failed,
     }
 }
 
@@ -90,6 +95,7 @@ pub enum Shown {
     NeedsReview,
     Done,
     Failed,
+    Removed,
 }
 
 impl Shown {
@@ -102,6 +108,7 @@ impl Shown {
             NodeStatus::NeedsReview => Shown::NeedsReview,
             NodeStatus::Done => Shown::Done,
             NodeStatus::Failed => Shown::Failed,
+            NodeStatus::Removed => Shown::Removed,
         }
     }
 
@@ -114,6 +121,7 @@ impl Shown {
             Shown::NeedsReview => "needs_review",
             Shown::Done => "done",
             Shown::Failed => "failed",
+            Shown::Removed => "removed",
         }
     }
 }
@@ -272,7 +280,7 @@ pub fn next(
         (Running, Lost) => Blocked,
         (Running, EndedSilently) => Blocked,
         (Failed | Blocked, Retry) => Open,
-        (Open | Running | Blocked | NeedsReview | Failed, Cancel) => Failed,
+        (Open | Running | Blocked | NeedsReview | Failed, Cancel) => Removed,
         _ => return Err(NodeError::Illegal { status, action }),
     };
     Ok(to)
@@ -290,12 +298,16 @@ pub fn on_exit(status: NodeStatus, code: Option<i32>) -> Option<NodeAction> {
 }
 
 /// The nodes of `needs` that are not done, given the statuses of the goal's nodes. A node that
-/// is not there any more holds nothing up.
+/// is not there any more, or was removed, holds nothing up.
 pub fn waiting_on(needs: &[CardId], statuses: &BTreeMap<CardId, NodeStatus>) -> Vec<CardId> {
     needs
         .iter()
         .copied()
-        .filter(|need| statuses.get(need).is_some_and(|s| *s != NodeStatus::Done))
+        .filter(|need| {
+            statuses
+                .get(need)
+                .is_some_and(|s| !matches!(s, NodeStatus::Done | NodeStatus::Removed))
+        })
         .collect()
 }
 
@@ -347,8 +359,13 @@ impl GoalStatus {
 }
 
 /// A goal's status from what is stored: whether the master called it complete, whether a
-/// proposed graph waits for approval, and its nodes' statuses.
+/// proposed graph waits for approval, and its nodes' statuses. Removed nodes count for nothing.
 pub fn goal_status(completed: bool, proposed: bool, nodes: &[NodeStatus]) -> GoalStatus {
+    let nodes: Vec<NodeStatus> = nodes
+        .iter()
+        .copied()
+        .filter(|node| *node != NodeStatus::Removed)
+        .collect();
     if completed {
         GoalStatus::Done
     } else if proposed {
@@ -504,7 +521,9 @@ pub fn live_state(seen: &Seen, now: u64) -> LiveState {
         Some((Hook::Permission, at)) if at >= report && at >= output => {
             return LiveState::WaitingForPermission;
         }
-        Some((Hook::Stop, at)) if at >= report && at >= output => return LiveState::Quiet,
+        // A stop holds until it reports or its tool sends a newer hook: Claude Code repaints
+        // its screen while it waits, so output after a stop is not work.
+        Some((Hook::Stop, at)) if at >= report => return LiveState::Quiet,
         _ => {}
     }
     let last = output.max(report).max(hook_at);
@@ -559,9 +578,10 @@ mod tests {
             (Running, EndedSilently, ENGINE, true, 0, Blocked),
             (Failed, Retry, USER, true, 0, Open),
             (Blocked, Retry, MASTER, true, 0, Open),
-            (Open, Cancel, MASTER, true, 0, Failed),
-            (Running, Cancel, USER, true, 0, Failed),
-            (NeedsReview, Cancel, USER, true, 0, Failed),
+            (Open, Cancel, MASTER, true, 0, Removed),
+            (Running, Cancel, USER, true, 0, Removed),
+            (NeedsReview, Cancel, USER, true, 0, Removed),
+            (Failed, Cancel, MASTER, true, 0, Removed),
         ];
         for &(from, action, by, ready, attempt, to) in rows {
             assert_eq!(
@@ -581,6 +601,8 @@ mod tests {
             (Running, Start, ENGINE, true, illegal(Running, Start)),
             (Done, Cancel, USER, true, illegal(Done, Cancel)),
             (Done, Retry, USER, true, illegal(Done, Retry)),
+            (Removed, Retry, USER, true, illegal(Removed, Retry)),
+            (Removed, Start, ENGINE, true, illegal(Removed, Start)),
             (Running, Complete, USER, true, not(USER, Complete)),
             (NeedsReview, Accept, AGENT, true, not(AGENT, Accept)),
             (Running, Fail, MASTER, true, not(MASTER, Fail)),
@@ -620,8 +642,13 @@ mod tests {
     fn a_node_status_and_its_old_card_status_agree() {
         for node in NodeStatus::ALL {
             let back = NodeStatus::of_card(card_status_for(node, true));
-            // Needs review is the old completed, which the migration took for done.
-            let want = if node == NeedsReview { Done } else { node };
+            // Needs review is the old completed, which the migration took for done; removed
+            // is the old failed.
+            let want = match node {
+                NeedsReview => Done,
+                Removed => Failed,
+                node => node,
+            };
             assert_eq!(back, want, "{node:?}");
             assert_eq!(NodeStatus::parse(node.as_str()), Some(node));
         }
@@ -648,8 +675,12 @@ mod tests {
 
     #[test]
     fn pending_and_ready_come_from_the_edges() {
-        let statuses = BTreeMap::from([(CardId(1), Done), (CardId(2), NeedsReview)]);
-        assert!(waiting_on(&[CardId(1), CardId(9)], &statuses).is_empty());
+        let statuses = BTreeMap::from([
+            (CardId(1), Done),
+            (CardId(2), NeedsReview),
+            (CardId(3), Removed),
+        ]);
+        assert!(waiting_on(&[CardId(1), CardId(9), CardId(3)], &statuses).is_empty());
         assert_eq!(waiting_on(&[CardId(2)], &statuses), [CardId(2)]);
         assert_eq!(Shown::of(Open, false), Shown::Pending);
         assert_eq!(Shown::of(Open, true), Shown::Ready);
@@ -676,6 +707,9 @@ mod tests {
             (false, false, &[Done, Blocked], GoalStatus::NeedsYou),
             (false, false, &[Failed, Done], GoalStatus::Failed),
             (false, false, &[Failed, Running], GoalStatus::Running),
+            // The master replaced two nodes; the rest wait for a running one.
+            (false, false, &[Removed, Open, Removed], GoalStatus::Running),
+            (false, false, &[Removed, Done], GoalStatus::Running),
         ];
         for (completed, proposed, nodes, want) in rows {
             assert_eq!(
@@ -777,6 +811,24 @@ mod tests {
                     ..seen
                 },
                 LiveState::Quiet,
+            ),
+            (
+                "its screen repaints after it stopped",
+                Seen {
+                    hook: Some((Hook::Stop, now - 60_000)),
+                    output_ms: Some(now - 500),
+                    ..seen
+                },
+                LiveState::Quiet,
+            ),
+            (
+                "it reported after it stopped",
+                Seen {
+                    hook: Some((Hook::Stop, now - 60_000)),
+                    reported_ms: Some(now - 500),
+                    ..seen
+                },
+                LiveState::Working,
             ),
         ];
         for (name, seen, want) in rows {

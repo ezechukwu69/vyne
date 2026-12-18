@@ -300,10 +300,13 @@ impl Editor {
             let Some(buffer) = self.surfaces.get(id).map(|surface| surface.buffer) else {
                 continue;
             };
-            // One that fires hidden runs in the first session, if no window shows it.
+            // It runs in the session showing it that last had a key, or in the first
+            // session if no window shows it.
             let showing =
                 |state: &&super::Session| state.windows().any(|window| window.buffer == buffer);
-            let Some(session) = (self.sessions.iter().find(|(_, state)| showing(state)))
+            let Some(session) = (self.sessions.iter().rev())
+                .filter(|(_, state)| showing(state))
+                .max_by_key(|(_, state)| state.keyed)
                 .or_else(|| self.sessions.iter().next())
                 .map(|(&session, _)| session)
             else {

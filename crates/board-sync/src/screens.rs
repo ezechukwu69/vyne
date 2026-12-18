@@ -52,6 +52,9 @@ pub enum ScreenCommand {
         /// The size of the window the peeks are shown in; 120 by 40 when not said.
         cols: Option<u16>,
         rows: Option<u16>,
+        /// How wide the text graph draws a node, so that it fits the panel it is shown in;
+        /// `NODE_WIDTH` when not said.
+        node_width: Option<u16>,
     },
     /// Makes a goal from the New goal form and starts its master.
     #[serde(rename = "board.new_goal")]
@@ -130,6 +133,7 @@ impl Context<'_> {
         let read = tx.read();
         let mut goals = Vec::new();
         let mut need_you = 0;
+        let live = read.live_runs()?;
         for row in read.all_deliverables()? {
             let picture = self.goal_command(
                 tx,
@@ -146,9 +150,19 @@ impl Context<'_> {
                     .as_array()
                     .map_or(0, |all| all.iter().filter(|n| n["shown"] == word).count())
             };
-            let total = picture["nodes"]
-                .as_array()
-                .map_or(0, |all| all.iter().filter(|n| n["kind"] != "plan").count());
+            // The plan node is not work: done and running count the goal's other nodes.
+            let work = |word: &str| {
+                picture["nodes"].as_array().map_or(0, |all| {
+                    all.iter()
+                        .filter(|n| n["kind"] != "plan" && n["shown"] == word)
+                        .count()
+                })
+            };
+            let total = picture["nodes"].as_array().map_or(0, |all| {
+                all.iter()
+                    .filter(|n| n["kind"] != "plan" && n["shown"] != "removed")
+                    .count()
+            });
             let needs = shown("blocked")
                 + shown("needs_review")
                 + usize::from(picture["master"]["needs_you"] == true);
@@ -159,14 +173,27 @@ impl Context<'_> {
             } else {
                 picture["status"].clone()
             };
+            // Its live runs, for the engine to peek outside the lock (an agent at a dialog).
+            let cards = nodes(tx, &row.project, &row.slug)?;
+            let runs: Vec<Value> = live
+                .iter()
+                .filter_map(|run| {
+                    let card = cards.iter().find(|card| card.id == run.node)?;
+                    Some(json!({
+                        "state": run.state.as_str(),
+                        "dir": crate::runs::near(self.remotes, run),
+                        "live": crate::runs::live_of(run, Some(card.node), self.now).as_str(),
+                    }))
+                })
+                .collect();
             goals.push(json!({
                 "project": row.project.0, "goal": row.slug, "title": title,
-                "status": status, "nodes": total, "done": shown("done"),
-                "running": shown("running"), "need_you": needs,
+                "status": status, "nodes": total, "done": work("done"),
+                "running": work("running"), "need_you": needs,
                 "master": picture["master"]["run"], "updated_ms": row.updated_ms,
+                "runs": runs,
             }));
         }
-        let live = read.live_runs()?;
         let masters = live.iter().filter(|run| run.role == MASTER).count();
         Ok(json!({
             "goals": goals, "masters": masters, "workers": live.len() - masters,
@@ -175,7 +202,13 @@ impl Context<'_> {
     }
 
     /// A goal as its screen shows it, without the peeks (which are read outside the lock).
-    fn goal_view(&self, tx: &Tx<'_>, project: &str, goal: &str) -> Result<Value> {
+    fn goal_view(
+        &self,
+        tx: &Tx<'_>,
+        project: &str,
+        goal: &str,
+        node_width: usize,
+    ) -> Result<Value> {
         let project = self.project(project)?;
         let mut picture = self.goal_picture(tx, &project, goal)?;
         let all = nodes(tx, &project, goal)?;
@@ -183,9 +216,19 @@ impl Context<'_> {
         // Each node as the layout takes it: id, title, needs, done.
         let mut drawn: Vec<(i64, String, Vec<i64>, bool)> = all
             .iter()
-            .filter(|card| card.kind != NodeKind::Plan)
+            .filter(|card| card.kind != NodeKind::Plan && card.node != NodeStatus::Removed)
             .map(|card| {
-                let needs = card.needs.iter().map(|need| need.0).collect();
+                // A removed node is not drawn (the timeline keeps it), nor an edge to it.
+                let removed = |id: &CardId| {
+                    all.iter()
+                        .any(|other| other.id == *id && other.node == NodeStatus::Removed)
+                };
+                let needs = card
+                    .needs
+                    .iter()
+                    .filter(|need| !removed(need))
+                    .map(|need| need.0)
+                    .collect();
                 (
                     card.id.0,
                     card.title.clone(),
@@ -229,7 +272,7 @@ impl Context<'_> {
                 .collect::<Vec<_>>(),
         );
         let lines: Vec<Value> = laid
-            .draw(|id, line| match line {
+            .draw(node_width, |id, line| match line {
                 0 => drawn
                     .iter()
                     .find(|node| node.0 == id)
@@ -271,7 +314,7 @@ impl Context<'_> {
             .map(|path| json!({"from": path.from, "to": path.to, "solid": path.solid, "via": path.via}))
             .collect();
         picture["layout"] = json!({
-            "lines": lines, "order": laid.order(), "around": around, "layers": laid.layers,
+            "lines": lines, "node_width": node_width.max(board_core::layout::NODE_WIDTH_MIN), "order": laid.order(), "around": around, "layers": laid.layers,
             "slots": laid.slots, "paths": paths,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
@@ -449,20 +492,33 @@ impl Context<'_> {
     }
 }
 
+/// Whether the last rows of an agent's screen are a dialog waiting for a key, as Claude Code's
+/// trust and permission prompts end ("Enter to confirm · Esc to cancel").
+fn at_prompt(rows: &str) -> bool {
+    let rows = rows.to_lowercase();
+    rows.contains("enter to confirm") || rows.contains("esc to cancel")
+}
+
 impl Engine {
     pub(crate) fn screen(&self, command: ScreenCommand) -> Result<Value> {
         let context = self.context_at((self.clock)());
         match command {
-            ScreenCommand::Goals {} => self.lock().transaction(|tx| context.goals(tx)),
+            ScreenCommand::Goals {} => {
+                let mut goals = self.lock().transaction(|tx| context.goals(tx))?;
+                self.add_prompts(&mut goals);
+                Ok(goals)
+            }
             ScreenCommand::GoalView {
                 project,
                 goal,
                 cols,
                 rows,
+                node_width,
             } => {
+                let width = node_width.map_or(board_core::layout::NODE_WIDTH, usize::from);
                 let mut view = self
                     .lock()
-                    .transaction(|tx| context.goal_view(tx, &project, &goal))?;
+                    .transaction(|tx| context.goal_view(tx, &project, &goal, width))?;
                 self.add_peeks(&mut view["runs"], cols.zip(rows));
                 Ok(view)
             }
@@ -544,13 +600,32 @@ impl Engine {
     }
 
     /// Runs the effects, and says on `said` if a host did not answer.
-    fn applied(&self, mut said: Value, effects: Vec<Effect>) -> Value {
+    pub(crate) fn applied(&self, mut said: Value, effects: Vec<Effect>) -> Value {
         for effect in effects {
             if let Err(error) = self.apply(effect) {
                 said["host"] = json!(error.to_string());
             }
         }
         said
+    }
+
+    /// Counts each goal's agents at a dialog with what needs you, and drops the runs `goals`
+    /// gave for it.
+    fn add_prompts(&self, goals: &mut Value) {
+        let mut added = 0;
+        for goal in goals["goals"].as_array_mut().into_iter().flatten() {
+            let mut runs = goal["runs"].take();
+            self.add_peeks(&mut runs, None);
+            let waiting = runs.as_array().map_or(0, |all| {
+                all.iter().filter(|run| run["at_prompt"] == true).count()
+            });
+            goal["need_you"] = json!(goal["need_you"].as_u64().unwrap_or(0) + waiting as u64);
+            added += waiting as u64;
+            if let Some(goal) = goal.as_object_mut() {
+                goal.remove("runs");
+            }
+        }
+        goals["need_you"] = json!(goals["need_you"].as_u64().unwrap_or(0) + added);
     }
 
     /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
@@ -566,7 +641,18 @@ impl Engine {
         for run in runs.as_array_mut().into_iter().flatten() {
             let live = !matches!(run["state"].as_str(), Some("exited" | "lost" | "failed"));
             if let (true, Some(dir)) = (live, run["dir"].as_str()) {
-                run["peek"] = json!(peek(Path::new(dir), PEEK_ROWS, size));
+                let shown = peek(Path::new(dir), PEEK_ROWS, size);
+                // A dialog sends no hook (Claude Code's trust prompt): its screen says it waits.
+                if shown.as_deref().is_some_and(at_prompt)
+                    && matches!(
+                        run["live"].as_str(),
+                        Some("starting" | "working" | "thinking" | "quiet")
+                    )
+                {
+                    run["live"] = json!("needs you");
+                    run["at_prompt"] = json!(true);
+                }
+                run["peek"] = json!(shown);
             }
         }
     }
@@ -667,8 +753,16 @@ impl Engine {
             let mut effects = Vec::new();
             if let Some(live) = live_run(tx, card.id)? {
                 effects.push(Effect::Stop { dir: live.dir });
-                if card.node == NodeStatus::Running {
-                    card.node_go(NodeAction::Lost, Actor::Engine, true, context.now)
+                // A blocked or failed node is made ready too, or it would stay as it is.
+                let action = match card.node {
+                    NodeStatus::Running => Some((NodeAction::Lost, Actor::Engine)),
+                    NodeStatus::Blocked | NodeStatus::Failed => {
+                        Some((NodeAction::Retry, Actor::User))
+                    }
+                    _ => None,
+                };
+                if let Some((action, actor)) = action {
+                    card.node_go(action, actor, true, context.now)
                         .map_err(|error| Error::refused(error.to_string()))?;
                 }
             } else {
@@ -887,6 +981,22 @@ mod tests {
             "{view}"
         );
         assert_eq!(view["branch"], "task/auth");
+        // Told how wide its panel draws a node, the text graph's lines are that wide.
+        let wide = ok(
+            &engine,
+            "board.goal_view",
+            json!({"project": p, "goal": "auth", "node_width": 40}),
+        );
+        assert_eq!(wide["layout"]["node_width"], 40);
+        assert_eq!(view["layout"]["node_width"], 24);
+        let node = |view: &Value| {
+            view["layout"]["lines"][0][0][0]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count()
+        };
+        assert_eq!((node(&view), node(&wide)), (24, 40));
 
         // With no master, a message to it is refused; a run that is not there too.
         let refused = engine
@@ -984,6 +1094,66 @@ mod tests {
                 .iter()
                 .any(|event| event["kind"] == "user_action" && event["data"]["action"] == "stop"),
             "{view}"
+        );
+    }
+
+    /// A live test (2026-12-18): a master at Claude Code's trust prompt sends no hook and read
+    /// "thinking" for as long as it waited. Its screen says it waits for the user.
+    #[test]
+    fn an_agent_whose_screen_ends_at_a_dialog_needs_you() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_peek(Arc::new(|dir: &Path, _, _| {
+            Some(if dir == Path::new("/trust") {
+                " ❯ 1. Yes, I trust this folder\n   2. No, exit\n\n Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "⏺ Running npm test\n  esc to interrupt".to_owned()
+            })
+        }));
+        let mut runs = json!([
+            {"state": "running", "dir": "/trust", "live": "thinking"},
+            {"state": "running", "dir": "/work", "live": "working"},
+            {"state": "running", "dir": "/trust", "live": "paused"},
+        ]);
+        engine.add_peeks(&mut runs, None);
+        assert_eq!(runs[0]["live"], "needs you");
+        assert_eq!(runs[0]["at_prompt"], true);
+        assert_eq!(runs[1]["live"], "working");
+        assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
+    }
+
+    /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there
+    /// with what needs you, as it does on its goal's screen.
+    #[test]
+    fn the_goals_count_an_agent_at_a_dialog_as_needing_you() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_peek(Arc::new(|dir: &Path, _, _| {
+            Some(if dir == Path::new("/trust") {
+                " Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "esc to interrupt".to_owned()
+            })
+        }));
+        let mut goals = json!({"need_you": 1, "goals": [
+            {"need_you": 1, "runs": [{"state": "running", "dir": "/trust", "live": "thinking"}]},
+            {"need_you": 0, "runs": [{"state": "running", "dir": "/work", "live": "working"}]},
+        ]});
+        engine.add_prompts(&mut goals);
+        assert_eq!(goals["need_you"], 2);
+        assert_eq!(goals["goals"][0]["need_you"], 2);
+        assert_eq!(goals["goals"][1]["need_you"], 0);
+        assert!(
+            goals["goals"][0].get("runs").is_none(),
+            "the runs are not sent on"
         );
     }
 }

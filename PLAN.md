@@ -3739,6 +3739,55 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       and lines in a terminal. Over about 500 items the window gets the lines too. GUI scenarios
       `board-goal-proposed` and `board-goal-graph`. Not drawn: the dashed border of a node the
       master added, as the view does not say which those are*
+- [x] The goal screen and the board's screens fit their window (S) *Done 2026-12-18: the
+      goal screen is measured from the window that shows it and shares its rows out: the
+      master panel and the graph take what the header, the swarm and the keys leave. The
+      timeline shows what fits, says how many are newer and older, and scrolls with `TAB j k`.
+      Its rows are cut to one line with …; `t` (or `RET` with the keys on it) shows the whole
+      timeline in full, so a long master decision never takes the graph's room.
+      Cards take the panel's share for a layer (20 to 44 columns, the text graph's nodes 16 to
+      40, `board.goal_view`'s new `node_width`), and a long title wraps to two lines. A graph
+      wider or taller than its panel scrolls to keep the node in focus in view, and the panel's
+      title says what is left, right, above or below. The legend is a line under it, and the
+      node in focus is written out whole beneath. A short window gets one line for the swarm
+      and one row of keys. In every surface a column no longer places what is inside it past
+      its own height, so a card cut short keeps its border. The window ends a line too long
+      for its box with an ellipsis, as the terminal does, and the keys at the foot of a buffer
+      do too. `*board: node*` and `*board: peek*` wrap. GUI scenarios `board-goal-long`,
+      `board-goal-long-narrow`, `board-node-wrap`, `board-goals-long-narrow` and
+      `tui-board-goal-long`*
+- [x] Two bugs the owner hit on a real goal (S) *Done 2026-12-18: `r` on a node whose worker
+      is still there (it asked, then sat idle with its run running) left the node queued for
+      ever, as the dispatcher starts no node with a live run. The user's `r`, the master's
+      `retry_node` and the agents screen's restart now stop that run through its host, as `K`
+      does (worktree kept; a running node fails first), then ready the node: no y/n prompt, as
+      the old run is only stopped and `K` asks nothing either. A `Stop` hook now holds over
+      later output (Claude Code repaints while it waits), so an idle agent reads *quiet*, not
+      working. Accepting a node stops its worker if it is still there: Claude Code waits after
+      `complete_card`, and a live run holds one of *Agents at once*. A node the master removes (`revise_graph`, cancel) is `removed`, not `failed`:
+      it holds nothing up, the goal's status, the goals list and the header leave it out (the
+      header says `n removed`), and the graph does not draw it; the timeline keeps it. Store
+      migration 16 turns the nodes removed before into `removed`. Not done: a "replaced by #n"
+      note, as `revise_graph` does not pair removed nodes with added ones*
+- [x] What a live test of the board turned up (S) *Done 2026-12-18, the two branches above run
+      together in a real window with Claude Code agents: `C-c b n` on a form left open starts at
+      its title (`ui-focus!` now takes a field's `'key`) and keeps the form's project when pressed
+      in the form. An agent whose screen ends at a dialog, as Claude Code's trust and permission
+      prompts do (no hook says so), reads *needs you* and counts with what needs you, on its goal,
+      in the goals list and in the mode line. A plan sent back is typed in to its waiting master
+      with the note; a node sent back has its
+      waiting worker stopped, so a new one starts with the note (the dispatcher starts no node
+      with a live run, so it stayed ready for ever); a node the master removes has its worker
+      stopped, as an accepted one's is. The timeline says every event in words; the goals list
+      counts work nodes done, not the plan. A timer runs as the session showing its surface that
+      last had a key, not the first: a closed client's session stays, and the goal screen was laid
+      out for its old window. A short window keeps the goal screen's keys one line, leaves out the
+      gaps and the graph's legend.*
+- [x] The goal screen at 640 by 480 (S) *Done 2026-12-18: the window showed "▾ 2 more below"
+      under the panels; the master's card needs 8 rows, which a 14-row window has only without
+      the gaps between the screen's parts. A short window now leaves them out with the graph's
+      legend, and a test lays the screen out as a client does at 80 by 14 and other small sizes.
+      The board's counts say 1 node, 1 worker, 1 goal, 1 master.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

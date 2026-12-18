@@ -874,6 +874,19 @@ mod tests {
             goal(&engine)["nodes"][0]["review"],
             "split login and logout"
         );
+        // It waits at its prompt, so the plan sent back is typed in to it as a message.
+        let told = engine
+            .call("board.goal_view", json!({"project": "/p", "goal": "auth"}))
+            .unwrap();
+        assert!(
+            told["timeline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["kind"] == "message"
+                    && event["data"]["to_run"] == told["master"]["run"]),
+            "{told}"
+        );
         let second = json!([
             {"title": "Schema", "agent": "codex", "model": "gpt-5", "files": ["src/db.rs"]},
             {"title": "Login", "after": [0]},
@@ -894,6 +907,9 @@ mod tests {
         assert_eq!(made.len(), 4);
         let shown = goal(&engine);
         assert_eq!(shown["status"], "running");
+        // The approved plan node is not counted as a node done (a live test, 2026-12-18).
+        let listed = engine.call("board.goals", json!({})).unwrap();
+        assert_eq!(listed["goals"][0]["done"], 0, "{listed}");
         let node = |id: i64| {
             shown["nodes"]
                 .as_array()
@@ -1114,6 +1130,10 @@ mod tests {
             json!({"remove": [added[1]], "reason": "the check node is enough"}),
         )
         .unwrap();
+        // A removed node is removed, not failed: the goal goes on.
+        let shown = goal(&engine);
+        assert_eq!(node(&shown, added[1])["shown"], "removed", "{shown}");
+        assert_ne!(shown["status"], "failed", "{shown}");
 
         // Finished work: the user accepts by default; with the setting, the master does.
         ok(

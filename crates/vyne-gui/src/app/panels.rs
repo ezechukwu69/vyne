@@ -1462,7 +1462,8 @@ impl Drawing<'_> {
                 .overflow_hidden()
                 .text_color(rgb(self.palette.foreground("muted")))
                 .child(self.caps(status::caps(&key.key)))
-                .child(one_line(&key.label))
+                // A label too long for its cell ends in an ellipsis rather than mid-word.
+                .child(div().min_w(px(0.)).truncate().child(one_line(&key.label)))
         };
         let lines = keys.chunks(columns.max(1)).map(|line| {
             div()

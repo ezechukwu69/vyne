@@ -1274,6 +1274,52 @@ appearances = ["dark", "light"]
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
 
 [[scenario]]
+name = "board-goal-long"
+design = "BoardGraph.dc.html"
+about = "A goal with more than fits: the master's timeline shows what its panel holds and how many are older, the cards are as wide as the panel's share for a layer with titles on two lines, the graph says how many layers are to the right, the node in focus is written out whole under it, three workers' cards in the swarm, and the branch cut with an ellipsis"
+fixture = "board-long"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
+
+[[scenario]]
+name = "board-goal-long-narrow"
+design = "BoardGraph.dc.html"
+about = "The same goal in a narrow, short window after l four times and TAB j j: the graph scrolled to keep the node in focus in view and saying what is left and right of it, the legend cut to what fits, the timeline moved two entries down (newer and older counted), the swarm down to one line and the keys over several lines, nothing drawn past the window"
+fixture = "board-long"
+size = "820x560"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 l wait:200 l wait:200 l wait:200 l wait:300 tab j j wait:600"
+
+[[scenario]]
+name = "board-node-wrap"
+about = "RET on a goal's node: *board: node* wraps its long description at the window's edge"
+fixture = "board-long"
+size = "820x560"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 enter wait:1500"
+
+[[scenario]]
+name = "board-goals-long-narrow"
+design = "BoardGraph.dc.html"
+about = "C-c b t in a narrow window: a goal with a long name, the table and the header cut with ellipses at the edge"
+fixture = "board-long"
+size = "620x420"
+keys = "wait:2000 ctrl-c b t wait:2500"
+
+[[scenario]]
+name = "tui-board-goal-long"
+kind = "tui"
+about = "TUI: the long goal as text: nodes as wide as the panel's share, the graph's lines cut to the panel and scrolled after l three times to keep the node in focus in view, its title saying what is left and right, the node written out under it, the timeline cut to its panel"
+fixture = "board-long"
+size = "30x100"
+keys = "wait:1500 C-c b t wait:2500 j wait:300 RET wait:3000 l wait:200 l wait:200 l wait:600"
+
+[[scenario]]
+name = "tui-board-goal-short"
+kind = "tui"
+about = "TUI: the long goal in a short, narrow terminal after TAB j: one row of keys with C-h m first, the swarm in one line, the timeline scrolled, the graph's text cut to its panel; nothing past the last row"
+fixture = "board-long"
+size = "20x82"
+keys = "wait:1500 C-c b t wait:2500 j wait:300 RET wait:3000 TAB j wait:600"
+
+[[scenario]]
 name = "board-goal-long-decision"
 design = "BoardGraph.dc.html"
 about = "A decision of the master hundreds of characters long: the master card keeps its width, the row is cut with an ellipsis, and the graph keeps its room"

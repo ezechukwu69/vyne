@@ -674,13 +674,15 @@ impl Engine {
                 serde_json::from_value(json!({ "tool": tool, "args": args }))
                     .map_err(|error| bad_call(tool, &error))?;
             let context = self.context();
-            return self
+            // Effects go through agents' hosts after the commit, outside the lock.
+            let (said, effects) = self
                 .lock()
                 .transaction(|tx| {
                     context.expire_leases(tx)?;
-                    context.goal_command(tx, command)
+                    context.goal_act(tx, command)
                 })
-                .map_err(|error| error.to_string());
+                .map_err(|error| error.to_string())?;
+            return Ok(self.applied(said, effects));
         }
         if screens::ScreenCommand::TOOLS.contains(&tool) {
             let command: screens::ScreenCommand =

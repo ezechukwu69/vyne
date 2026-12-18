@@ -770,9 +770,14 @@ impl Surface {
         }
     }
 
-    /// Gives the keyboard to the element that shows a model.
+    /// Gives the keyboard to the element that shows a model, or to the field or other
+    /// control whose `'key` it is.
     pub fn focus_model(&mut self, model: &str) {
-        let found = self.focusable().into_iter().find(|(.., of)| of == model);
+        let found = self.focusable().into_iter().find(|(id, kind, of)| {
+            of == model
+                || (CONTROLS.contains(&kind.as_str())
+                    && matches!(self.attr(*id, "key"), Some(UiData::Text(key)) if key == model))
+        });
         if let Some((id, ..)) = found {
             self.focus = Some(id);
             self.land();

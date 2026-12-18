@@ -11,9 +11,13 @@ use board_core::node::{Actor, NodeAction};
 use board_store::{NewRun, RunState, Store};
 use board_sync::{Engine, Timing};
 use serde_json::{Value, json};
+use vyne_core::Event;
 use vyne_core::ui::{UiData, UiNode};
 
 use crate::common::*;
+
+/// The board's engine is one for the whole runtime (set_board_call): its tests take turns.
+static ONE_ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// All the text an element and those in it draw, a line for each piece.
 fn words(node: &UiNode, out: &mut String) {
@@ -171,6 +175,9 @@ fn running(tx: &board_store::Tx<'_>, node: i64, role: &str) -> i64 {
 
 #[test]
 fn every_board_screen_is_worked_from_the_keyboard_alone() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let directory = Directory::with("board-screens", &["shop/src/lib.rs"]);
     let root = directory.0.join("shop");
     std::fs::create_dir(root.join(".git")).unwrap();
@@ -184,6 +191,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     let asked = engine.clone();
     vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
     let mut s = Server::new();
+    // Room for the whole of each screen: a short window shows a part of the graph (see
+    // a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view).
+    s.send(Event::Viewport {
+        session: A,
+        rows: 50,
+    });
     visit(
         &mut s,
         root.join("src/lib.rs").to_str().unwrap(),
@@ -195,6 +208,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     s.run("C-c b n");
     until(&mut s, |s| showing(s) == "*board: new goal*");
     assert!(screen(&s, "*board: new goal*").contains("CONTEXT · 0"));
+    // C-c b n again on a form left at its description starts at the title (a live test,
+    // 2026-12-18: the title went into the description).
+    s.run("TAB");
+    type_in(&mut s, "stray");
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
     type_in(&mut s, "Session restore");
     s.run("C-c n");
     answer(&mut s, "folders only");
@@ -254,9 +273,17 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     let boxes: Vec<_> = items.iter().filter(|(kind, _)| kind == "box").collect();
     assert_eq!(boxes.len(), 3);
     assert_eq!(boxes.iter().filter(|(_, face)| face == "accent").count(), 1);
-    let edges: Vec<_> = items.iter().filter(|(kind, _)| kind == "dashed" || kind == "line").collect();
+    let edges: Vec<_> = items
+        .iter()
+        .filter(|(kind, _)| kind == "dashed" || kind == "line")
+        .collect();
     assert_eq!(edges.len(), 2);
-    assert!(edges.iter().all(|(kind, face)| kind == "dashed" && face == "accent"), "{edges:?}");
+    assert!(
+        edges
+            .iter()
+            .all(|(kind, face)| kind == "dashed" && face == "accent"),
+        "{edges:?}"
+    );
     s.run("v");
     assert!(graph_canvas(&s, goal).is_none(), "the outline is lines");
     until(&mut s, |s| screen(s, goal).contains("after: 1"));
@@ -332,7 +359,7 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         worker = running(tx, snapshot, "worker");
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 workers"));
+    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 worker"));
     s.run("m");
     answer(&mut s, "keep the format");
     until(&mut s, |s| {
@@ -384,6 +411,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     until(&mut s, |_| {
         node_of(&engine, &project, "session-restore", "Snapshot")["review"] == "add a test"
     });
+    // The timeline says it in words, not as the action's name (a live test, 2026-12-18).
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("You: send back"));
     seed(&store, |tx| {
         let card = tx.read().card(CardId(snapshot)).unwrap().unwrap();
         if card.node != board_core::node::NodeStatus::Running {
@@ -488,4 +518,320 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         settings["who_accepts"] == "master_except"
             && settings["accept_paths"] == "src/db, Cargo.toml"
     });
+}
+
+/// The state's value of a key on a goal's screen, as a number.
+fn state_number(s: &Server, name: &str, key: &str) -> Option<i64> {
+    let surface = s.editor.surfaces().by_name(name)?;
+    let UiData::Map(pairs) = &surface.state else {
+        return None;
+    };
+    match pairs.iter().find(|(k, _)| k == key) {
+        Some((_, UiData::Integer(n))) => Some(*n),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A window of 14 rows (a 640x480 window): the header, the panels, the swarm's line and a
+    // row of keys all fit, without the gaps between them, so nothing is left below the last row.
+    let mut tiny = Server::new();
+    tiny.eval(
+        "(let ([g (%board-geometry (hash 'rows 14 'cols 80) (hash))])
+           (unless (hash-ref g 'tight) (error \"a 14-row window is short\"))
+           ;; The padding, the header and the swarm's line, with no gaps between them.
+           (unless (<= (+ 4 (length (hash-ref g 'keys)) (hash-ref g 'main)) 14)
+             (error \"the panels push the keys out\"))
+           ;; The master's card: border, padding, state, counts, the timeline's head and an entry
+           ;; (a live test: with the gaps it had 6 rows, and the swarm and keys went below).
+           (unless (>= (hash-ref g 'main) 8) (error \"the master's card is cut\"))
+           ;; The graph panel: its border, the legend if it has room, two lines of detail and
+           ;; the two rows of graph it keeps at least (a live test: it was a row taller).
+           (unless (<= (+ 2 (if (hash-ref g 'tight) 0 1) 2 2) (hash-ref g 'main))
+             (error \"the graph panel is taller than the panels' row\")))",
+    )
+    .unwrap();
+    let directory = Directory::with("board-small", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 24,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Long chain");
+    s.run("C-c C-c");
+    let goal = "*long-chain · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    let project = engine.call("board.goals", json!({})).unwrap()["goals"][0]["project"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // A chain of eight nodes, each with a title too long for a card.
+    let title = |n: usize| format!("Step {n} of the chain, whose title runs on past any card");
+    let mut before: Option<Value> = None;
+    for n in 1..=8 {
+        let needs: Vec<Value> = before.iter().cloned().collect();
+        let added = engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": "long-chain", "title": title(n), "needs": needs}),
+            )
+            .unwrap();
+        before = Some(added["node"]["id"].clone());
+    }
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("Step 1 of"));
+    until(&mut s, |s| focus(s, goal).is_some());
+    let first = focus(&s, goal).unwrap();
+
+    // Not every layer fits: the panel says how many are to the right, and the last is not drawn.
+    let shown = screen(&s, goal);
+    assert!(shown.contains("right ▸"), "{shown}");
+    assert!(!shown.contains("LAYER 8"), "{shown}");
+    // The node in focus is written out whole under the graph, though its card cuts it.
+    assert!(shown.contains(&format!("#{first} {}", title(1))), "{shown}");
+
+    // l to the end of the chain: the graph scrolls with it, and says what is to the left.
+    for _ in 0..7 {
+        s.run("l");
+    }
+    let shown = screen(&s, goal);
+    assert!(shown.contains("LAYER 8"), "{shown}");
+    assert!(shown.contains("left"), "{shown}");
+    assert!(!shown.contains("LAYER 1\n"), "{shown}");
+    assert!(shown.contains(&title(8)), "{shown}");
+
+    // The timeline shows what fits, newest first, and says how many are older; TAB gives it
+    // j and k.
+    assert!(shown.contains(" older"), "{shown}");
+    s.run("TAB");
+    s.run("j");
+    assert_eq!(state_number(&s, goal, "timeline"), Some(1));
+    assert!(screen(&s, goal).contains("▴ 1 newer"));
+    s.run("k");
+    assert_eq!(state_number(&s, goal, "timeline"), Some(0));
+    s.run("k");
+    said(&mut s, "The newest is shown");
+    // TAB gives the keys back to the graph: j and k move in a layer again.
+    s.run("TAB");
+    s.run("h");
+    assert_ne!(focus(&s, goal), None);
+
+    // Five workers in a window too short for their cards: one line says so, and where to see them.
+    let ids: Vec<i64> = engine
+        .call(
+            "board.goal_view",
+            json!({"project": project, "goal": "long-chain"}),
+        )
+        .unwrap()["layout"]["order"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_i64().unwrap())
+        .collect();
+    seed(&directory.0.join("board.db"), |tx| {
+        for id in &ids[..5] {
+            running(tx, *id, "worker");
+        }
+    });
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them")
+    });
+
+    // Laid out as the window lays it out, the screen fits short windows whole: a 640 by 480
+    // window showed "▾ 2 more below" in place of the swarm's line and the keys (a live test).
+    for (cols, rows) in [(80, 14), (64, 14), (80, 16), (100, 18), (120, 24)] {
+        s.command(
+            "goal-size",
+            "C-c 9",
+            &format!(
+                r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert (hash-insert st 'cols {cols}) 'rows {rows})))"#
+            ),
+        );
+        s.run("C-c 9");
+        let tree = wire(&s.editor.surfaces().by_name(goal).unwrap().tree);
+        let placed = vyne_client::surface::layout(&tree, cols, rows, |text| text.chars().count());
+        let texts: Vec<String> = placed
+            .iter()
+            .filter_map(|one| match &one.paint {
+                vyne_client::surface::Paint::Text(spans) => {
+                    Some(spans.iter().map(|span| span.text.as_str()).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        let all = texts.join("\n");
+        assert!(!all.contains("more below"), "{cols}x{rows}:\n{all}");
+        assert!(all.contains("SWARM"), "{cols}x{rows}:\n{all}");
+        assert!(
+            all.contains("refresh") || all.contains("all keys"),
+            "{cols}x{rows}:\n{all}"
+        );
+    }
+}
+
+/// A surface's tree as the server sends it to a client that paints canvases itself.
+fn wire(tree: &UiNode) -> vyne_protocol::Node {
+    fn value(data: &UiData) -> vyne_protocol::Value {
+        use vyne_protocol::Value;
+        match data {
+            UiData::Bool(on) => Value::Bool(*on),
+            UiData::Integer(n) => Value::Integer(*n),
+            UiData::Text(text) => Value::Text(text.clone()),
+            UiData::List(list) => Value::List(list.iter().map(value).collect()),
+            UiData::Map(_) => Value::List(Vec::new()),
+        }
+    }
+    vyne_protocol::Node {
+        kind: tree.kind.clone(),
+        version: 1,
+        attributes: tree
+            .attributes
+            .iter()
+            .map(|(name, data)| (name.clone(), value(data)))
+            .collect(),
+        children: if tree.kind == "canvas" {
+            Vec::new()
+        } else {
+            tree.children
+                .iter()
+                .map(|child| vyne_protocol::Element::Node(wire(child)))
+                .collect()
+        },
+    }
+}
+
+/// The owner's goal (2026-12-18): the master replaced a node, and a worker asked, then sat idle
+/// with its run still running. The replaced node does not turn the goal red and is not drawn;
+/// `r` on the blocked node stops its worker and readies the node.
+#[test]
+fn a_removed_node_counts_for_nothing_and_r_stops_a_worker_still_there() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-retry", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loan origin"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let reproduce = add("Reproduce");
+    let fix = add("Fix the root cause");
+    engine
+        .call(
+            "board.node_action",
+            json!({"node": fix, "action": "cancel", "by": "user"}),
+        )
+        .unwrap();
+    let mut worker = 0;
+    seed(&store, |tx| {
+        go(
+            tx,
+            reproduce,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Ask, Actor::Agent),
+            ],
+        );
+        worker = running(tx, reproduce, "worker");
+    });
+    assert_eq!(
+        node_of(&engine, &project, &slug, "Fix the root cause")["shown"],
+        "removed"
+    );
+    let listed = engine.call("board.goals", json!({})).unwrap();
+    assert_ne!(listed["goals"][0]["status"], "failed", "{listed}");
+    assert_eq!(listed["goals"][0]["nodes"], 1, "{listed}");
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    // The goals list does not show it failed; RET opens it.
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loan origin"))
+    });
+    let listed = rows(&s, "*board: goals*", "table", "goals");
+    assert!(!listed[0].contains("failed"), "{listed:?}");
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| screen(s, &goal).contains("1 removed"));
+    let shown = screen(&s, &goal);
+    assert!(shown.contains("1 node: 0 done"), "{shown}");
+    assert!(
+        !shown.contains("Fix the root cause"),
+        "a removed node is not drawn: {shown}"
+    );
+    assert!(shown.contains(" ⏸ needs you "), "the goal's chip: {shown}");
+    assert!(
+        shown.contains("1 node  1 worker  "),
+        "the master's panel: {shown}"
+    );
+    until(&mut s, |s| focus(s, &goal) == Some(reproduce));
+    s.run("r");
+    until(&mut s, |_| {
+        node_of(&engine, &project, &slug, "Reproduce")["node"] == "open"
+    });
+    // Its worker was asked to stop, as K stops one; the beat starts the node anew once it has.
+    let events = Store::open(&store).unwrap().read().events(0, 500).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|(_, _, kind, data)| kind == "user_action" && data["stopped"] == worker),
+        "{events:?}"
+    );
 }
