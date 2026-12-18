@@ -1000,9 +1000,11 @@ fn a_goal_names_what_needs_you_and_opens_on_it() {
     let shown = screen(&s, &goal);
     let named = format!("#{review} Check unified-loans to review");
     assert!(shown.contains(&named), "{shown}");
-    for key in [" a \n", " accept  \n", " b \n", " send back  \n", "+1 more", " n \n"] {
-        assert!(shown.contains(key), "{key:?} in {shown}");
-    }
+    // Its keys beside it, not only in the row of keys at the foot.
+    let keys = format!(
+        "{named}\nwarning\n  \nui-muted\n a \nvc-keycap\n accept  \nui-muted\n b \nvc-keycap\n send back  \nui-muted\n+1 more \nui-muted\n n \nvc-keycap\n next  "
+    );
+    assert!(shown.contains(&keys), "{shown}");
     assert!(!shown.contains(&format!("#{waiting} Write the client to")), "{shown}");
     s.run("n");
     until(&mut s, |s| focus(s, &goal) == Some(failed));
@@ -1015,6 +1017,11 @@ fn a_goal_names_what_needs_you_and_opens_on_it() {
     s.run("k");
     s.run("k");
     until(&mut s, |s| focus(s, &goal) == Some(waiting));
+    // The header still names what needs you, with n to go to it, not keys that would act on
+    // the node in focus.
+    let shown = screen(&s, &goal);
+    let named = format!("#{failed} Load the fixtures failed\nwarning\n  \nui-muted\n n \nvc-keycap\n go to it  ");
+    assert!(shown.contains(&named), "{shown}");
     s.run("g");
     until(&mut s, |s| focus(s, &goal) != Some(waiting));
     assert!(

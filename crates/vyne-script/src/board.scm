@@ -1244,7 +1244,11 @@
   ;; when the row is narrow.
   (define removed (- (length all) (length nodes)))
   (define needs (%board-needs view))
-  (define need (%board-need-at state view))
+  (define at (%board-need-at state view))
+  (define need (and at (cadr at)))
+  ;; Its own keys only when they act on it; else n goes to it.
+  (define own (if (and need (%board-need-acts? state need)) (caddr need) (list (list "n" "go to it"))))
+  (define next (if (and need (%board-need-acts? state need) (> (length needs) 1)) (list (list "n" "next")) (list)))
   (define chip (%board-chip (%s view "status")))
   (define counts (string-append (%board-n (length nodes) "node") ": " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
@@ -1252,7 +1256,7 @@
                             (if (> removed 0) (string-append ", " (number->string removed) " removed") "")))
   ;; What needs the user, after the chip: its words cut to what the row leaves (RET shows the
   ;; node whole), its keys, and n to the next when there are more.
-  (define keys (if need (append (caddr need) (if (> (length needs) 1) (list (list "n" "next")) (list))) (list)))
+  (define keys (append own next))
   (define more (if (> (length needs) 1) (string-append "+" (number->string (- (length needs) 1)) " more") ""))
   ;; It comes before the counts, which the row cuts after the branch: the panels count too.
   (define room (- (hash-ref geo 'inner) (string-length (%board-goal-title view)) (string-length (car chip))
@@ -1264,8 +1268,8 @@
           (list (text (%board-goal-title view) 'face 'ui-heading) (text (list chip)))
           (if need
               (list (text (append (list (list (%board-cut (cadr need) (max 16 room)) "warning") (list "  " "ui-muted"))
-                                  (%board-keys (caddr need))
-                                  (if (equal? more "") (list) (cons (list (string-append more " ") "ui-muted") (%board-keys (list (list "n" "next"))))))))
+                                  (%board-keys own)
+                                  (if (equal? more "") (list) (cons (list (string-append more " ") "ui-muted") (%board-keys next))))))
               (list))
           (list (text counts 'face 'ui-muted)
                 (ui-fill)
@@ -1311,10 +1315,22 @@
        (list))
    (filter (lambda (x) x) (map item (%l (%g view "layout") "order")))))
 
-;; The item the header names: the one n last went to, or the first.
+;; The item the header names and its index: the master's if n went to one, else the node in
+;; focus's, else the one n last went to. (index item), or #f.
 (define (%board-need-at state view)
   (define needs (%board-needs view))
-  (and (pair? needs) (list-ref needs (%board-clamp (%board-state-number state 'need 0) 0 (- (length needs) 1)))))
+  (define focus (hash-ref state 'focus))
+  (define last (and (pair? needs) (%board-clamp (%board-state-number state 'need 0) 0 (- (length needs) 1))))
+  (let loop ([l needs] [i 0])
+    (cond [(null? needs) #f]
+          [(not (car (list-ref needs last))) (list last (list-ref needs last))]
+          [(null? l) (list last (list-ref needs last))]
+          [(and (caar l) (equal? (caar l) focus)) (list i (car l))]
+          [else (loop (cdr l) (+ i 1))])))
+
+;; Whether the keys of an item act on it: its node is in focus, or it is the master's.
+(define (%board-need-acts? state item)
+  (or (not (car item)) (equal? (car item) (hash-ref state 'focus))))
 
 ;; The focus the screen opens on: kept if it needs the user or nothing does, else the first
 ;; node that does. (need focus)
@@ -1522,7 +1538,9 @@
            (message! cx "Nothing needs you here")
            (ui-update! cx buffer
                        (lambda (state)
-                         (define next (modulo (+ 1 (%board-state-number state 'need 0)) (length needs)))
+                         ;; From the item in focus to the next; else to the one the header names.
+                         (define at (%board-need-at state view))
+                         (define next (if (%board-need-acts? state (cadr at)) (modulo (+ 1 (car at)) (length needs)) (car at)))
                          (define node (car (list-ref needs next)))
                          (define moved (hash-insert state 'need next))
                          (if node (%board-scrolled (hash-insert moved 'focus node) view) moved))))))))

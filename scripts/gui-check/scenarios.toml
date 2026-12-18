@@ -1283,7 +1283,7 @@ keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
 [[scenario]]
 name = "board-goal-long-narrow"
 design = "BoardGraph.dc.html"
-about = "The same goal in a narrow, short window after l four times and TAB j j: the graph scrolled to keep the node in focus in view and saying what is left and right of it, the legend cut to what fits, the timeline moved two entries down (newer and older counted), the swarm down to one line and the keys over several lines, nothing drawn past the window"
+about = "The same goal in a narrow, short window after l four times and TAB j j: the graph scrolled to keep the node in focus in view and saying what is left and right of it, the short layout (no legend, no gaps, one line of keys with n among them), the timeline moved two entries down (newer and older counted), the swarm down to one line, nothing drawn past the window"
 fixture = "board-long"
 size = "820x560"
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 l wait:200 l wait:200 l wait:200 l wait:300 tab j j wait:600"
