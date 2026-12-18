@@ -10,12 +10,12 @@
      7  fn main() {          │
      8      let editor = Edit│ ╭──────────────────────────────────────────────────────────────────────────────╮
      9      editor.open("PLAN│ │HOST WORK                                                                     │
-    10      // the server kee│ │Name       [work                                    ]                         │
+    10      // the server kee│ │Name       [work                                                             ]│
     11      run(editor);     │ │Transport   ‹ ssh ›                                                           │
-    12  }                    │ │Host       [192.0.2.10                              ]                         │
-    13                       │ │User       [root                                    ]                         │
-    14  fn run(editor: Editor│ │Port       [2200                                    ]                         │
-    15      let mut seen: Has│ │Key file   […hosts-edited-tui/home/.ssh/work_ed25519]                         │
+    12  }                    │ │Host       [192.0.2.10                                                       ]│
+    13                       │ │User       [root                                                             ]│
+    14  fn run(editor: Editor│ │Port       [2200                                                             ]│
+    15      let mut seen: Has│ │Key file   [/tmp/vgc/tui-remote-hosts-edited-tui/home/.ssh/work_ed25519      ]│
     16      for line in edito│ │No password or passphrase is kept: ssh-agent or the prompt asks for them.     │
     17          *seen.entry(l│ ╰──────────────────────────────────────────────────────────────────────────────╯
     18      }                │

@@ -322,6 +322,8 @@ fn piece(
             kind,
             label,
             value,
+            caret,
+            rows,
             hint,
             cap,
             face,
@@ -454,38 +456,55 @@ fn piece(
                         .into_any_element()
                 }
                 "field" => {
-                    // A field told more 'rows than one wraps its text from the top.
-                    let tall = h > line_height(drawing) * 1.5;
+                    let columns = surface::field_columns(one.width, &label, &hint, count);
+                    let empty = value.is_empty() && !hint.is_empty();
+                    let (lines, (column, row)) = if empty {
+                        (vec![hint.clone()], (0, 0))
+                    } else {
+                        surface::field_view(&value, caret, columns, rows, count)
+                    };
+                    let (cell, line) = (drawing.cell, line_height(drawing));
+                    let text = div()
+                        .relative()
+                        .flex_1()
+                        .h_full()
+                        .children(lines.into_iter().map(|text| {
+                            div()
+                                .h(line)
+                                .whitespace_nowrap()
+                                .child(SharedString::from(text))
+                        }));
+                    // The caret is a thin bar between two cells, where the next character goes.
+                    let text = text.when(focused, |text| {
+                        text.child(
+                            div()
+                                .absolute()
+                                .left(cell * column as f32)
+                                .top(line * row as f32)
+                                .w(px((metrics.border * 2.).max(2.)))
+                                .h(line)
+                                .bg(focus),
+                        )
+                    });
                     let input = div()
                         .flex_1()
                         .h_full()
                         .px(px(metrics.spacing))
                         .flex()
                         .items_center()
-                        .when(tall, |input| {
-                            input
-                                .items_start()
-                                .py(px(metrics.spacing / 2.))
-                                .whitespace_normal()
-                        })
                         .overflow_hidden()
                         .rounded(px(metrics.spacing))
                         .border(px(metrics.border))
                         .border_color(if focused { focus } else { border })
                         .bg(raised)
-                        .text_color(rgb(palette.foreground(
-                            if value.is_empty() && !hint.is_empty() {
-                                "ui-muted"
-                            } else {
-                                "ui-text"
-                            },
-                        )))
-                        .child(SharedString::from(if value.is_empty() {
-                            hint.clone()
+                        .text_color(rgb(palette.foreground(if empty {
+                            "ui-muted"
                         } else {
-                            value
-                        }));
+                            "ui-text"
+                        })))
+                        .child(text);
                     base.gap(px(2. * metrics.spacing))
+                        .when(rows > 1, |field| field.items_start())
                         .text_color(rgb(palette.foreground("ui-muted")))
                         .when(hint.is_empty(), |field| {
                             field.child(div().flex_none().child(SharedString::from(label)))

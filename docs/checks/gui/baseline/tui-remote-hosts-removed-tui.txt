@@ -9,12 +9,12 @@
      6  /// Where it starts. │
      7  fn main() {          │ ╭──────────────────────────────────────────────────────────────────────────────╮
      8      let editor = Edit│ │NEW HOST                                                                      │
-     9      editor.open("PLAN│ │Name       [what remote:NAME calls it               ]                         │
+     9      editor.open("PLAN│ │Name       [what remote:NAME calls it                                        ]│
     10      // the server kee│ │Transport   ‹ ssh ›                                                           │
-    11      run(editor);     │ │Host       [an address, or a name of ~/.ssh/config  ]                         │
-    12  }                    │ │User       [the one ssh would use                   ]                         │
-    13                       │ │Port       [22                                      ]                         │
-    14  fn run(editor: Editor│ │Key file   [optional: ~/.ssh/id_ed25519; asked for …]                         │
+    11      run(editor);     │ │Host       [an address, or a name of ~/.ssh/config                           ]│
+    12  }                    │ │User       [the one ssh would use                                            ]│
+    13                       │ │Port       [22                                                               ]│
+    14  fn run(editor: Editor│ │Key file   [optional: ~/.ssh/id_ed25519; asked for if the login wants one    ]│
     15      let mut seen: Has│ │No password or passphrase is kept: ssh-agent or the prompt asks for them.     │
     16      for line in edito│ ╰──────────────────────────────────────────────────────────────────────────────╯
     17          *seen.entry(l│

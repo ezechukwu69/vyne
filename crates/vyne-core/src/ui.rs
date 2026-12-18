@@ -320,6 +320,7 @@ impl Surfaces {
         check_state(&state)?;
         let mut tree = tree;
         number(&mut tree);
+        keep_carets(&mut tree, self.by_name(name).map(|surface| &surface.tree));
         let id = match self.by_name(name).map(|surface| surface.id) {
             Some(id) => id,
             None => {
@@ -380,6 +381,7 @@ impl Surfaces {
         };
         let mut tree = tree;
         number(&mut tree);
+        keep_carets(&mut tree, Some(&surface.tree));
         surface.state = state;
         surface.failures = 0;
         if surface.tree != tree {
@@ -566,6 +568,47 @@ pub fn number(root: &mut UiNode) {
     walk(root, &mut 1);
 }
 
+/// Gives each field of a new tree the caret it had in the old one when its text is still
+/// the same, and otherwise puts the caret at the end of the text.
+fn keep_carets(tree: &mut UiNode, old: Option<&UiNode>) {
+    fn old_carets(node: &UiNode, into: &mut BTreeMap<i64, (i64, String)>) {
+        if let (Some(UiData::Integer(id)), Some(UiData::Integer(caret)), Some(UiData::Text(v))) = (
+            node.attributes.get("id"),
+            node.attributes.get("caret"),
+            node.attributes.get("value"),
+        ) {
+            into.insert(*id, (*caret, v.clone()));
+        }
+        node.children
+            .iter()
+            .for_each(|child| old_carets(child, into));
+    }
+    fn walk(node: &mut UiNode, old: &BTreeMap<i64, (i64, String)>) {
+        if node.kind == "field" {
+            let value = match node.attributes.get("value") {
+                Some(UiData::Text(value)) => value.clone(),
+                _ => String::new(),
+            };
+            let end = value.chars().count() as i64;
+            let kept = match node.attributes.get("id") {
+                Some(UiData::Integer(id)) => old
+                    .get(id)
+                    .filter(|(_, was)| *was == value)
+                    .map(|(caret, _)| (*caret).clamp(0, end)),
+                _ => None,
+            };
+            node.attributes
+                .insert("caret".into(), UiData::Integer(kept.unwrap_or(end)));
+        }
+        node.children.iter_mut().for_each(|child| walk(child, old));
+    }
+    let mut carets = BTreeMap::new();
+    if let Some(old) = old {
+        old_carets(old, &mut carets);
+    }
+    walk(tree, &carets);
+}
+
 /// A row of a model, which a list or tree shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -625,6 +668,8 @@ pub enum Move {
     Type(char),
     /// A character taken back from a field.
     Backspace,
+    /// The character after the caret of a field taken away.
+    Delete,
 }
 
 /// What an element did that a plugin may want to hear of.
@@ -1322,30 +1367,94 @@ impl Surface {
                 self.set_attr(id, "selected", UiData::Integer(to as i64));
                 taken(event("choose", to.to_string()))
             }
-            ("field", Move::Type(c)) => {
-                let mut value = text(self, "value");
-                if value.len() + c.len_utf8() > MAX_FIELD {
+            ("field", movement) => {
+                let value = text(self, "value");
+                let rows = match self.attr(id, "rows") {
+                    Some(UiData::Integer(rows)) => *rows,
+                    _ => 1,
+                };
+                let mut chars: Vec<char> = value.chars().collect();
+                let caret = match self.attr(id, "caret") {
+                    Some(UiData::Integer(at)) => usize::try_from(*at).unwrap_or(0),
+                    _ => chars.len(),
+                }
+                .min(chars.len());
+                // A one-row field submits on RET and takes no line breaks.
+                if movement == Move::Activate && rows <= 1 {
+                    return taken(event("submit", value));
+                }
+                let start = chars[..caret]
+                    .iter()
+                    .rposition(|c| *c == '\n')
+                    .map_or(0, |n| n + 1);
+                let end = chars[caret..]
+                    .iter()
+                    .position(|c| *c == '\n')
+                    .map_or(chars.len(), |n| caret + n);
+                let mut to = caret;
+                let mut edited = false;
+                match movement {
+                    Move::Type('\n') | Move::Activate if rows > 1 => {
+                        edited = true;
+                        chars.insert(caret, '\n');
+                        to += 1;
+                    }
+                    Move::Type('\n') => {}
+                    Move::Type(c) => {
+                        edited = true;
+                        chars.insert(caret, c);
+                        to += 1;
+                    }
+                    Move::Backspace if caret > 0 => {
+                        edited = true;
+                        chars.remove(caret - 1);
+                        to -= 1;
+                    }
+                    Move::Delete if caret < chars.len() => {
+                        edited = true;
+                        chars.remove(caret);
+                    }
+                    Move::Collapse => to = caret.saturating_sub(1),
+                    Move::Expand => to = (caret + 1).min(chars.len()),
+                    Move::First => to = start,
+                    Move::Last => to = end,
+                    // Up and down go by the line, keeping the column, in a field of rows.
+                    Move::Previous if rows > 1 && start > 0 => {
+                        let before = chars[..start - 1]
+                            .iter()
+                            .rposition(|c| *c == '\n')
+                            .map_or(0, |n| n + 1);
+                        to = (before + (caret - start)).min(start - 1);
+                    }
+                    Move::Next if rows > 1 && end < chars.len() => {
+                        let after = chars[end + 1..]
+                            .iter()
+                            .position(|c| *c == '\n')
+                            .map_or(chars.len(), |n| end + 1 + n);
+                        to = (end + 1 + (caret - start)).min(after);
+                    }
+                    _ => {}
+                }
+                let text: String = chars.iter().collect();
+                if edited && text.len() > value.len() && text.len() > MAX_FIELD {
                     return Pressed {
                         taken: true,
                         ..Pressed::default()
                     };
                 }
-                value.push(c);
-                self.set_attr(id, "value", UiData::Text(value.clone()));
-                taken(event("input", value))
-            }
-            ("field", Move::Backspace) => {
-                let mut value = text(self, "value");
-                if value.pop().is_none() {
-                    return Pressed {
-                        taken: true,
-                        ..Pressed::default()
-                    };
+                if to != caret || edited {
+                    self.set_attr(id, "caret", UiData::Integer(to as i64));
                 }
-                self.set_attr(id, "value", UiData::Text(value.clone()));
-                taken(event("input", value))
+                if edited {
+                    self.set_attr(id, "value", UiData::Text(text.clone()));
+                    return taken(event("input", text));
+                }
+                Pressed {
+                    taken: true,
+                    changed: to != caret,
+                    happened: None,
+                }
             }
-            ("field", Move::Activate) => taken(event("submit", text(self, "value"))),
             _ => Pressed {
                 taken: kind == "field",
                 ..Pressed::default()
@@ -1896,5 +2005,114 @@ mod tests {
             (happened.event.as_str(), happened.value.as_str()),
             ("activate", "guide.md")
         );
+    }
+
+    fn field_surface(rows: i64, value: &str) -> Surfaces {
+        let mut field = UiNode {
+            kind: "field".into(),
+            ..UiNode::default()
+        };
+        field
+            .attributes
+            .insert("value".into(), UiData::Text(value.into()));
+        field
+            .attributes
+            .insert("rows".into(), UiData::Integer(rows));
+        field
+            .attributes
+            .insert("label".into(), UiData::Text("F".into()));
+        let mut surfaces = Surfaces::default();
+        surfaces
+            .open("user", "s", "c", BufferId(1), UiData::Bool(true), field)
+            .unwrap();
+        surfaces
+    }
+
+    fn field_of(surfaces: &Surfaces) -> (String, i64) {
+        let s = surfaces.by_name("s").unwrap();
+        let text = match s.tree.attributes.get("value") {
+            Some(UiData::Text(text)) => text.clone(),
+            _ => String::new(),
+        };
+        let caret = match s.tree.attributes.get("caret") {
+            Some(UiData::Integer(caret)) => *caret,
+            _ => -1,
+        };
+        (text, caret)
+    }
+
+    #[test]
+    fn a_field_edits_at_its_caret() {
+        let mut surfaces = field_surface(1, "ab");
+        assert_eq!(field_of(&surfaces), ("ab".into(), 2));
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::Collapse);
+        let typed = s.press(Move::Type('X'));
+        assert_eq!(typed.happened.unwrap().value, "aXb");
+        s.press(Move::Backspace);
+        s.press(Move::First);
+        s.press(Move::Delete);
+        assert_eq!(field_of(&surfaces), ("b".into(), 0));
+        // Moving the caret changes what is shown but says nothing of the text.
+        let s = surfaces.by_name_mut("s").unwrap();
+        let moved = s.press(Move::Expand);
+        assert!(moved.changed && moved.happened.is_none());
+        s.press(Move::Collapse);
+        s.press(Move::Last);
+        assert_eq!(field_of(&surfaces).1, 1);
+    }
+
+    #[test]
+    fn a_field_of_rows_breaks_lines_and_moves_between_them() {
+        let mut surfaces = field_surface(3, "abcd\nx\nlonger");
+        let s = surfaces.by_name_mut("s").unwrap();
+        // The caret is at the end of "longer" (column 6); up lands at the end of "x".
+        s.press(Move::Previous);
+        assert_eq!(field_of(&surfaces).1, 6);
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::Previous);
+        assert_eq!(field_of(&surfaces).1, 1);
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::Next);
+        s.press(Move::Next);
+        assert_eq!(field_of(&surfaces).1, 8);
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::First);
+        let first = field_of(&surfaces).1;
+        assert_eq!(first, 7);
+        let s = surfaces.by_name_mut("s").unwrap();
+        let broke = s.press(Move::Activate);
+        assert_eq!(broke.happened.unwrap().event, "input");
+        assert_eq!(field_of(&surfaces).0, "abcd\nx\n\nlonger");
+    }
+
+    #[test]
+    fn a_field_of_one_row_submits_on_return_and_takes_no_line_break() {
+        let mut surfaces = field_surface(1, "go");
+        let s = surfaces.by_name_mut("s").unwrap();
+        assert!(s.press(Move::Type('\n')).happened.is_none());
+        let submitted = s.press(Move::Activate).happened.unwrap();
+        assert_eq!(
+            (submitted.event.as_str(), submitted.value.as_str()),
+            ("submit", "go")
+        );
+    }
+
+    #[test]
+    fn a_caret_is_kept_when_the_text_is_rendered_again_and_clamped_when_it_changes() {
+        let mut surfaces = field_surface(1, "abc");
+        surfaces.by_name_mut("s").unwrap().press(Move::Collapse);
+        let again = surfaces.by_name("s").unwrap().tree.clone();
+        let mut fresh = again.clone();
+        fresh.attributes.remove("caret");
+        surfaces
+            .update("s", UiData::Bool(true), fresh.clone())
+            .unwrap();
+        assert_eq!(field_of(&surfaces), ("abc".into(), 2));
+        fresh
+            .attributes
+            .insert("value".into(), UiData::Text("a".into()));
+        surfaces.update("s", UiData::Bool(true), fresh).unwrap();
+        assert_eq!(field_of(&surfaces), ("a".into(), 1));
     }
 }

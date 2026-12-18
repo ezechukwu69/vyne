@@ -1241,3 +1241,18 @@ name = "board-agents"
 design = "BoardAgents.dc.html"
 about = "C-c b a: the agents of the board, none running"
 keys = "wait:2000 ctrl-c b a wait:1500"
+
+[[scenario]]
+name = "field-caret-wrap"
+about = "C-c b n: the new goal form, its Description (four rows) typed into: a long word wrapped at the field's width, a hard line break, and the caret, moved back three characters, in the accent colour"
+fixture = "project"
+size = "960x640"
+keys = "wait:2500 ctrl-c b n wait:1200 tab type(A-description-that-is-much-longer-than-the-field-is-wide-so-it-wraps-over-two-lines) enter type(second-line) left left left wait:800"
+
+[[scenario]]
+name = "tui-field-caret-wrap"
+kind = "tui"
+about = "TUI: the same form: the Description wrapped, broken into lines and its caret, drawn reversed"
+fixture = "project"
+size = "36x112"
+keys = "wait:1500 C-c b n wait:1200 TAB type(A-description-that-is-much-longer-than-the-field-is-wide-so-it-wraps-over-two-lines) RET type(second-line) <left> <left> <left> wait:800"

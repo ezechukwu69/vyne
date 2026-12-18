@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×   *board: new goal* ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *board: new goal* (New goal)                                                                           1:0
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────╮  ╭──────────╮
+ │                                                                                              │  │          │
+ │ New goal  vyne                                                        fields   TAB S-TAB     │  │ WHAT HA… │
+ │                                                                                              │  │  1   A … │
+ │ TITLE                                                                                        │  │ It       │
+ │ [What the goal is, in a few words                                                          ] │  │ starts   │
+ │                                                                                              │  │ in a     │
+ │ DESCRIPTION                                                                                  │  │ terminal │
+ │ [A-description-that-is-much-longer-than-the-field-is-wide-so-it-wraps-over-two-lines         │  │ of its   │
+ │  second-l ne                                                                                 │  │ own,     │
+ │                                                                                              │  │ reads    │
+ │                                                                                            ] │  │ the goal │
+ │                                                                                              │  │ and its  │
+ │ CONTEXT · 0             C-c f  file     C-c s  selection     C-c l  link     C-c n  note     │  │ context, │
+ │ Nothing yet: files, the selection you came from, links and notes                             │  │ and      │
+ │                                                                                              │  │ plans a  │
+ │ MASTER AGENT   C-c p                          START THE PLAN                                 │  │ graph.   │
+ │  ‹ Claude Code ›                               ‹ After I approve it ›                        │  │          │
+ │                                                                                              │  │  2   Yo… │
+ │                                                                                              │  │ Or edit  │
+ │                                                                                              │  │ it, or   │
+ │                                                                                              │  │ ask for  │
+ │                                                                                              │  │ another. │
+ │                                                                                              │  │  A  app… │
+ │                                                                                              │  │          │
+ │                                                                                              │  │  3   It… │
+ │                                                                                              │  │ The      │
+ │ [ C-c C-c  Create and plan ]  [ C-c C-k  Cancel ]                                            │  │ master   │
+ │                                                                                              │  │ sends    │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  │ out      │
+                                                                                                   ╰─workers──╯
+  TAB  next field       C-c f  add file       C-c s  add selection  C-c C-c  create and…  C-c C-k  cancel
