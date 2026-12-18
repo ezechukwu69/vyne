@@ -209,9 +209,10 @@ impl Engine {
         }
         let now = (self.clock)();
         let context = self.context_at(now);
-        let (project, node) = self.lock().transaction(|tx| {
+        let (project, node, base) = self.lock().transaction(|tx| {
             let project = context.project(&start.project)?;
             context.goal_exists(tx, &project, &start.goal)?;
+            let base = crate::goals::goal_base(tx, &project, &start.goal)?;
             let plan = plan_node(tx, &project, &start.goal)?;
             if live_master(tx, plan.as_ref())?.is_some() {
                 return Err(Error::refused(format!(
@@ -236,18 +237,19 @@ impl Engine {
                     card.id
                 }
             };
-            Ok((project, node))
+            Ok((project, node, base))
         })?;
         // The master reads the goal's branch in a checkout of its own; it edits no code.
         let root = self
             .registered_root(&project.0)
             .unwrap_or_else(|| PathBuf::from(&project.0));
-        let checkout = board_git::ensure_master(&root, &start.goal).map_err(|error| {
-            Error::refused(format!(
-                "no checkout of goal {} for its master: {error}",
-                start.goal
-            ))
-        })?;
+        let checkout =
+            board_git::ensure_master(&root, &start.goal, base.as_deref()).map_err(|error| {
+                Error::refused(format!(
+                    "no checkout of goal {} for its master: {error}",
+                    start.goal
+                ))
+            })?;
         let mut env = start.env.clone();
         env.insert("VYNE_BOARD_ROLE".to_owned(), MASTER.to_owned());
         let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
@@ -1293,5 +1295,74 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(said.contains("no checkout of goal auth"), "{said}");
+    }
+
+    #[test]
+    fn a_goal_starts_from_the_branch_it_was_made_with_and_an_old_one_from_the_default() {
+        let root = std::env::temp_dir().join(format!("vbase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&["branch", "release"]);
+        git(&["checkout", "-q", "release"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "on release"]);
+        git(&["checkout", "-q", "main"]);
+        let p = root.to_string_lossy().into_owned();
+        let engine = engine_on(Store::in_memory().unwrap());
+        let call = |tool: &str, args: Value| engine.call(tool, args);
+        call(
+            "board.set_setting",
+            json!({"key": "agent_program:claude-code", "value": "/usr/bin/false"}),
+        )
+        .unwrap();
+        let branches = call("board.branches", json!({"project": p})).unwrap();
+        assert_eq!(
+            branches,
+            json!({"git": true, "default": "main", "branches": ["main", "release"]})
+        );
+        let none = call("board.branches", json!({"project": "/nowhere/at/all"})).unwrap();
+        assert_eq!(none["git"], false);
+        // A branch that is not there is refused, and no goal is made.
+        let said = call(
+            "board.new_goal",
+            json!({"project": p, "title": "Fix", "base": "nope"}),
+        )
+        .unwrap_err();
+        assert!(said.contains("no branch nope"), "{said}");
+        let made = call(
+            "board.new_goal",
+            json!({"project": p, "title": "Fix", "base": "release"}),
+        )
+        .unwrap();
+        assert_eq!(made["goal"], "fix");
+        let view = call("board.goal_view", json!({"project": p, "goal": "fix"})).unwrap();
+        assert_eq!(view["base"], "release");
+        assert_eq!(
+            git(&["rev-parse", "task/fix"]),
+            git(&["rev-parse", "release"])
+        );
+        // A goal made before bases were kept starts from the default branch.
+        call(
+            "board.set_deliverable",
+            json!({"project": p, "deliverable": {"title": "Old", "slug": "old"}}),
+        )
+        .unwrap();
+        let _ = call("board.replace_master", json!({"project": p, "goal": "old"}));
+        let view = call("board.goal_view", json!({"project": p, "goal": "old"})).unwrap();
+        assert_eq!(view["base"], Value::Null);
+        assert_eq!(git(&["rev-parse", "task/old"]), git(&["rev-parse", "main"]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -914,3 +914,72 @@ fn a_paste_in_the_new_goal_form_goes_in_its_field_and_a_picture_in_its_context()
     assert_eq!(goal["context"][0]["kind"], "image", "{goal}");
     assert_eq!(goal["context"][0]["body"], "/kept/pasted/1.png");
 }
+
+#[test]
+fn a_new_goal_starts_from_the_branch_chosen_in_its_form() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-base", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&[
+        "branch",
+        "feature/a-very-long-branch-name-that-the-field-cuts-short-somewhere",
+    ]);
+    git(&["branch", "release"]);
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b n");
+    until(&mut s, |s| {
+        screen(s, "*board: new goal*").contains("3 branches")
+    });
+    // The default branch is chosen first; a long name is cut in the field.
+    let shown = screen(&s, "*board: new goal*");
+    assert_eq!(
+        state_number(&s, "*board: new goal*", "base"),
+        Some(1),
+        "{shown}"
+    );
+    assert!(shown.contains("…"), "{shown}");
+    type_in(&mut s, "Hotfix");
+    s.run("C-c r");
+    answer(&mut s, "release");
+    s.run("C-c C-c");
+    until(&mut s, |s| {
+        screen(s, "*hotfix · goal*").contains("from release")
+    });
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let view = engine
+        .call(
+            "board.goal_view",
+            json!({"project": project, "goal": "hotfix"}),
+        )
+        .unwrap();
+    assert_eq!(view["base"], "release");
+}

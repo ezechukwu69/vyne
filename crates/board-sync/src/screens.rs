@@ -71,7 +71,13 @@ pub enum ScreenCommand {
         /// Approve the master's plan as soon as it is proposed.
         #[serde(default)]
         at_once: bool,
+        /// The branch the goal's branch starts from; none is the project's default branch.
+        base: Option<String>,
     },
+    /// The branches a new goal of the project can start from, and the default one; `git`
+    /// false where the project is not a git repository.
+    #[serde(rename = "board.branches")]
+    Branches { project: String },
     /// The user's message to a run of the goal, the master when none is named.
     #[serde(rename = "board.say")]
     Say {
@@ -102,7 +108,8 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 8] = [
+    pub(crate) const TOOLS: [&'static str; 9] = [
+        "board.branches",
         "board.edit_node",
         "board.goals",
         "board.goal_view",
@@ -323,6 +330,7 @@ impl Context<'_> {
             "id": card.id.0, "status": card.node.as_str(), "proposal": card.handoff,
         })));
         picture["branch"] = json!(board_git::goal_branch(goal));
+        picture["base"] = json!(crate::goals::goal_base(tx, &project, goal)?);
         Ok(picture)
     }
 
@@ -530,6 +538,7 @@ impl Engine {
                 agent,
                 model,
                 at_once,
+                base,
             } => self.new_goal(
                 &project,
                 &title,
@@ -538,7 +547,21 @@ impl Engine {
                 agent.as_deref().unwrap_or("claude-code"),
                 model,
                 at_once,
+                base,
             ),
+            ScreenCommand::Branches { project } => {
+                let root = self
+                    .registered_root(&project)
+                    .unwrap_or_else(|| project.clone().into());
+                let found = board_git::default_branch(&root)
+                    .and_then(|default| Ok((default, board_git::branches(&root)?)));
+                Ok(match found {
+                    Ok((default, branches)) => {
+                        json!({"git": true, "default": default, "branches": branches})
+                    }
+                    Err(_) => json!({"git": false, "default": null, "branches": []}),
+                })
+            }
             ScreenCommand::Say {
                 project,
                 goal,
@@ -667,8 +690,24 @@ impl Engine {
         agent: &str,
         model: Option<String>,
         at_once: bool,
+        base: Option<String>,
     ) -> Result<Value> {
         let slug = slug_of(title);
+        if let Some(base) = &base {
+            let root = self
+                .registered_root(project)
+                .unwrap_or_else(|| project.into());
+            let found = board_git::branches(&root).map_err(|_| {
+                Error::refused(
+                    "the project is not a git repository: it has no branch to start from",
+                )
+            })?;
+            if !found.contains(base) {
+                return Err(Error::refused(format!(
+                    "there is no branch {base} in the project to start the goal from"
+                )));
+            }
+        }
         let context = self.context_at((self.clock)());
         let program = self.lock().transaction(|tx| {
             let id = context.project(project)?;
@@ -690,6 +729,7 @@ impl Engine {
                 slug: slug.clone(),
                 title: title.to_owned(),
                 description: description.to_owned(),
+                base,
                 ..Deliverable::default()
             },
         })?;

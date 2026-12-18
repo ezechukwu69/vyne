@@ -411,6 +411,7 @@
                                  "Nothing yet: files, the selection you came from, links, notes and pasted pictures")
                              'face 'subtle)
                        (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
+                   (%board-start-from state)
                    (ui-grid (list 'columns 2 'gap 0)
                             (text (list (list "MASTER AGENT  " "subtle") (list " C-c p " "vc-keycap")))
                             (label "START THE PLAN")
@@ -451,8 +452,35 @@
       [(and (equal? name "input") (equal? key "description")) (hash-insert state 'description (ui-event-value event))]
       [(and (equal? name "choose") (equal? key "agent")) (hash-insert state 'agent (string->number (ui-event-value event)))]
       [(and (equal? name "choose") (equal? key "start")) (hash-insert state 'start (string->number (ui-event-value event)))]
+      [(and (equal? name "choose") (equal? key "base")) (hash-insert state 'base (string->number (ui-event-value event)))]
       [else state]))
-  (hash 'project "" 'title "" 'description "" 'context (list) 'agent 0 'start 0 'note ""))
+  (hash 'project "" 'title "" 'description "" 'context (list) 'agent 0 'start 0 'note ""
+        'git "loading" 'branches (list) 'base 0))
+
+;; The branch the goal starts from: the project's branches, the default one chosen first. A
+;; long name is cut in the field; C-c r lists them all whole. A folder that is no git
+;; repository has none, which is said instead.
+(define (%board-start-from state)
+  (define branches (hash-ref state 'branches))
+  (define git (hash-ref state 'git))
+  (column
+   (spacer 1)
+   (row (list 'gap 1)
+        (text (list (list "START FROM  " "subtle") (list " C-c r " "vc-keycap")))
+        (ui-fill)
+        (if (null? branches) (spacer 0) (text (string-append (number->string (length branches)) (if (= (length branches) 1) " branch" " branches")) 'face 'subtle)))
+   (cond
+     [(equal? git "no") (text "Not a git repository: the goal has no branch to start from" 'face 'subtle 'wrap #t)]
+     [(null? branches) (text "Reading the project's branches…" 'face 'subtle)]
+     [else (ui-choice "Start from" (map (lambda (name) (%board-cut name 44)) branches) (hash-ref state 'base)
+                      'key "base" 'hide-label #t)])
+   (spacer 1)))
+
+;; The branch chosen in the form, or #f for the project's default.
+(define (%board-new-base state)
+  (define branches (hash-ref state 'branches))
+  (and (equal? (hash-ref state 'git) "yes") (pair? branches)
+       (list-ref branches (min (hash-ref state 'base) (- (length branches) 1)))))
 
 (define (%board-context-rows items)
   (let loop ([items items] [n 0] [rows (list)])
@@ -497,11 +525,52 @@
        (%board-show! cx "board-new-goal" %board-new-buffer)
        (ui-set-state! cx %board-new-buffer
                       (hash 'project project 'title "" 'description "" 'context (list) 'agent 0 'start 0
+                            'git (if (equal? project "") "no" "loading") 'branches (list) 'base 0
                             'note (if (equal? project "") "Open a file of the project first: the goal is made in its project" "")))
        (ui-model-set! cx %board-new-buffer "context" (list))
        ;; A form left open keeps its focus: a new goal starts at its title.
        (ui-focus! cx %board-new-buffer "title")
-       (%board-ask! cx #f "board.settings" (hash) "%board-new-goal-master")])))
+       (%board-ask! cx #f "board.settings" (hash) "%board-new-goal-master")
+       (unless (equal? project "")
+         (%board-ask! cx #f "board.branches" (hash "project" project) "%board-new-goal-branches"))])))
+
+;; The project's branches, for the form's START FROM, the default one chosen.
+(%board-command "%board-new-goal-branches" "board" "Fill the New goal form's branches in." "M-x b o a r d - n e w - g o a l - b r a n c h e s RET"
+  (lambda (cx)
+    ;; Read quietly: a board that cannot answer leaves the project's default, unshown.
+    (define data (command-data cx))
+    (define answer (and (pair? data) (equal? (car data) "ok") (%board-read (cadr data))))
+    (define branches (if answer (%l answer "branches") (list)))
+    (define index (let loop ([left branches] [i 0])
+                    (cond [(null? left) 0]
+                          [(equal? (car left) (%s answer "default")) i]
+                          [else (loop (cdr left) (+ i 1))])))
+    (when (member %board-new-buffer (buffer-names cx))
+      (ui-update! cx %board-new-buffer
+                  (lambda (state)
+                    (hash-insert (hash-insert (hash-insert state 'git (if (and answer (%g answer "git")) "yes" "no"))
+                                              'branches branches)
+                                 'base index))))))
+
+(%board-command "board-new-goal-branch" "board"
+  "Choose the branch the new goal starts from, among all the project's branches by name."
+  "C-c b n C-c r"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define state (ui-state %board-new-buffer))
+    (define branches (if state (hash-ref state 'branches) (list)))
+    (define index (and chosen (let loop ([left branches] [i 0])
+                                (cond [(null? left) #f]
+                                      [(equal? (car left) chosen) i]
+                                      [else (loop (cdr left) (+ i 1))]))))
+    (cond
+      [(not state) (message! cx "No new goal is open")]
+      [index (ui-update! cx %board-new-buffer (lambda (s) (hash-insert s 'base index)))]
+      [chosen (message! cx (string-append "There is no branch " chosen))]
+      [(null? branches) (message! cx (if (equal? (hash-ref state 'git) "no")
+                                         "The project is not a git repository: there is no branch to choose"
+                                         "The project's branches are not read yet"))]
+      [else (prompt! cx "Start from branch: " "board-new-goal-branch" branches)])))
 
 ;; The master agent the board-master-agent setting names, chosen in the new goal's form.
 (%board-command "%board-new-goal-master" "board" "Choose the master agent of the settings in the New goal form." "M-x b o a r d - n e w - g o a l - m a s t e r RET"
@@ -586,17 +655,19 @@
       [else
        ;; The goal's buffer is opened now, by this key, and fills in once the board has it.
        (define slug (%board-slug (trim (hash-ref state 'title))))
+       (define base (%board-new-base state))
        (set! %board-making (list (hash-ref state 'project) slug))
        (ui-close! cx %board-new-buffer)
        (%board-goal-open! cx (hash-ref state 'project) slug #f)
        (%board-ask! cx #f "board.new_goal"
-                    (hash "project" (hash-ref state 'project)
+                    ((lambda (args) (if base (hash-insert args "base" base) args))
+                     (hash "project" (hash-ref state 'project)
                           "title" (trim (hash-ref state 'title))
                           "description" (hash-ref state 'description)
                           "context" (map (lambda (item) (hash "kind" (car item) "title" (cadr item) "body" (caddr item)))
                                          (hash-ref state 'context))
                           "agent" (car (list-ref %board-agents (hash-ref state 'agent)))
-                          "at_once" (= (hash-ref state 'start) 1))
+                          "at_once" (= (hash-ref state 'start) 1)))
                     "%board-new-goal-made")])))
 
 (define %board-making #f)
@@ -633,13 +704,13 @@
         (list "C-c C-c" "create and plan") (list "C-c C-k" "cancel")))
 
 (define-major-mode "board-new-goal-mode" "New goal"
-  "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."
+  "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r chooses by name the branch it starts from (the arrows on START FROM step through them); C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."
   (list %board-new-buffer))
 (for-each (lambda (binding) (bind-key-in "board-new-goal-mode" (car binding) (cadr binding)))
           (list (list "C-c C-c" "board-new-goal-create") (list "C-c C-k" "board-new-goal-cancel")
                 (list "C-c f" "board-new-goal-file") (list "C-c s" "board-new-goal-selection")
                 (list "C-c l" "board-new-goal-link") (list "C-c n" "board-new-goal-note")
-                (list "C-c p" "board-new-goal-agent")
+                (list "C-c p" "board-new-goal-agent") (list "C-c r" "board-new-goal-branch")
                 ;; A field takes plain keys first, so these work only where nothing is typed.
                 (list "f" "board-new-goal-file") (list "s" "board-new-goal-selection")
                 (list "l" "board-new-goal-link") (list "n" "board-new-goal-note")
@@ -1241,7 +1312,9 @@
                             (if (> removed 0) (string-append ", " (number->string removed) " removed") ""))
              'face 'ui-muted)
        (ui-fill)
-       (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))
+       (text (string-append "⎇ " (%s view "branch")
+                            (if (equal? (%s view "base") "") "" (string-append " from " (%s view "base"))))
+             'face 'ui-muted)))
 
 (define (%board-goal-title view) (%s view "goal"))
 

@@ -98,6 +98,17 @@ pub(crate) fn nodes(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Vec<
         .collect())
 }
 
+/// The branch a goal's branch starts from, as the goal was made; none is the default branch.
+pub(crate) fn goal_base(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Option<String>> {
+    Ok(tx
+        .read()
+        .deliverables(project)?
+        .into_iter()
+        .find(|row| row.slug == goal)
+        .and_then(|row| serde_json::from_str::<board_core::Deliverable>(&row.data).ok())
+        .and_then(|deliverable| deliverable.base))
+}
+
 /// Whether every node `card` needs is done.
 pub(crate) fn ready(card: &Card, all: &[Card]) -> bool {
     let statuses: BTreeMap<CardId, NodeStatus> =
