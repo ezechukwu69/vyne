@@ -300,6 +300,16 @@ pub(crate) fn stop_for_retry(
     Ok(Some((run.id, Effect::Stop { dir: run.dir })))
 }
 
+/// A node just accepted: its worker, if still there, is stopped, its worktree kept. Claude Code
+/// waits after `complete_card` rather than exit, and a live run holds one of *Agents at once*,
+/// so nodes done would keep the rest from starting.
+pub(crate) fn stop_when_done(tx: &Tx<'_>, card: &Card) -> Result<Option<Effect>> {
+    if card.node != NodeStatus::Done {
+        return Ok(None);
+    }
+    Ok(live_run(tx, card.id)?.map(|run| Effect::Stop { dir: run.dir }))
+}
+
 /// The newest run of a node's worker, live or not.
 fn last_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
     Ok(tx
@@ -880,7 +890,7 @@ impl Context<'_> {
                         "the user accepts this node: your verdict is shown to them as a recommendation"
                     );
                 }
-                Ok((said, none))
+                Ok((said, stop_when_done(tx, &card)?.into_iter().collect()))
             }
             SwarmCommand::SendBack {
                 session_id,

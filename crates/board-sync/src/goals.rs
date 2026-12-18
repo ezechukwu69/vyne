@@ -9,7 +9,7 @@ use board_store::{NewMessage, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::swarm::{Effect, stop_for_retry};
+use crate::swarm::{Effect, stop_for_retry, stop_when_done};
 use crate::{Context, Error, Result, card_json, set_needs, text};
 
 /// The most a message, a note or a context item holds.
@@ -370,6 +370,9 @@ impl Context<'_> {
                     .map_err(|error| Error::refused(error.to_string()))?;
                 if action == NodeAction::SendBack {
                     card.review = note.clone();
+                }
+                if from != NodeStatus::Done {
+                    effects.extend(stop_when_done(tx, &card)?);
                 }
                 tx.save_card(&card)?;
                 // An accepted plan node is the approved graph: its nodes are made now.

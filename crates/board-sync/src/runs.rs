@@ -1113,6 +1113,29 @@ mod tests {
                 "{events:?}"
             );
         }
+        // A node accepted while its worker waits (Claude Code does not exit after
+        // complete_card): the worker is stopped too, so it holds no slot of *Agents at once*.
+        let (finished, _) = node_with_run(&engine, "finished", None);
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(finished)?.unwrap();
+                card.node_go(NodeAction::Complete, Actor::Agent, true, 2)
+                    .unwrap();
+                tx.save_card(&card)
+            })
+            .unwrap();
+        let said = engine
+            .call(
+                "board.node_action",
+                json!({"node": finished.0, "action": "accept", "by": "user"}),
+            )
+            .unwrap();
+        assert_eq!(said["node"]["node"], "done", "{said}");
+        assert!(
+            said["host"].is_string(),
+            "its worker was asked to stop: {said}"
+        );
         // Its host says it exited: the node stays ready, for the dispatcher to start anew.
         let dir = std::env::temp_dir().join(format!("vrun-{}-asked", std::process::id()));
         let exit = Exit {
@@ -1124,7 +1147,7 @@ mod tests {
         engine.reconcile().unwrap();
         assert_eq!(node_of(&engine, asked), (NodeStatus::Open, 0));
         assert!(!engine.lock().read().has_live_run(asked).unwrap());
-        for name in ["asked", "idle"] {
+        for name in ["asked", "idle", "finished"] {
             let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(dir);
         }

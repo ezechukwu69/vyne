@@ -3746,7 +3746,8 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       does (worktree kept; a running node fails first), then ready the node: no y/n prompt, as
       the old run is only stopped and `K` asks nothing either. A `Stop` hook now holds over
       later output (Claude Code repaints while it waits), so an idle agent reads *quiet*, not
-      working. A node the master removes (`revise_graph`, cancel) is `removed`, not `failed`:
+      working. Accepting a node stops its worker if it is still there: Claude Code waits after
+      `complete_card`, and a live run holds one of *Agents at once*. A node the master removes (`revise_graph`, cancel) is `removed`, not `failed`:
       it holds nothing up, the goal's status, the goals list and the header leave it out (the
       header says `n removed`), and the graph does not draw it; the timeline keeps it. Store
       migration 16 turns the nodes removed before into `removed`. Not done: a "replaced by #n"

@@ -162,7 +162,8 @@ There is no conversation view, by design: a message is one line, and the agent's
 
 When a worker is done, its node is **needs review**. You then:
 
-- `a` **accept**: its work is merged into the goal's branch. If the merge conflicts, the
+- `a` **accept**: its work is merged into the goal's branch, and its worker, if it is
+  still open, is stopped. If the merge conflicts, the
   node is blocked. `F` asks the master to have a worker fix it.
 - `b` **send back**, with a note: the node goes to its worker again with your note.
 - `r` **retry** a failed or blocked node. If its worker is still running (one that asked
