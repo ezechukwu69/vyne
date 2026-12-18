@@ -1207,7 +1207,9 @@
   (define held (%g view "held"))
   (define workers (length (%board-workers view)))
   (define need (+ (length (%l view "questions"))
-                  (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))))
+                  (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))
+                  ;; An agent at a dialog in its terminal (o answers it).
+                  (length (filter (lambda (r) (%g r "at_prompt")) (%l view "runs")))))
   (define keyed (equal? (hash-ref state 'region) "master"))
   (define entries (%board-timeline-rows view))
   ;; Less the card's border and padding, the state, the counts, the timeline's head, the line of

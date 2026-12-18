@@ -3769,6 +3769,11 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       header says `n removed`), and the graph does not draw it; the timeline keeps it. Store
       migration 16 turns the nodes removed before into `removed`. Not done: a "replaced by #n"
       note, as `revise_graph` does not pair removed nodes with added ones*
+- [x] What a live test of the board turned up (S) *Done 2026-12-18, the two branches above run
+      together in a real window with Claude Code agents: `C-c b n` on a form left open starts at
+      its title (`ui-focus!` now takes a field's `'key`) and keeps the form's project when pressed
+      in the form. An agent whose screen ends at a dialog, as Claude Code's trust and permission
+      prompts do (no hook says so), reads *needs you* and counts with what needs you*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

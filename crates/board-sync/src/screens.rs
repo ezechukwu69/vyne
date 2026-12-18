@@ -470,6 +470,13 @@ impl Context<'_> {
     }
 }
 
+/// Whether the last rows of an agent's screen are a dialog waiting for a key, as Claude Code's
+/// trust and permission prompts end ("Enter to confirm · Esc to cancel").
+fn at_prompt(rows: &str) -> bool {
+    let rows = rows.to_lowercase();
+    rows.contains("enter to confirm") || rows.contains("esc to cancel")
+}
+
 impl Engine {
     pub(crate) fn screen(&self, command: ScreenCommand) -> Result<Value> {
         let context = self.context_at((self.clock)());
@@ -589,7 +596,15 @@ impl Engine {
         for run in runs.as_array_mut().into_iter().flatten() {
             let live = !matches!(run["state"].as_str(), Some("exited" | "lost" | "failed"));
             if let (true, Some(dir)) = (live, run["dir"].as_str()) {
-                run["peek"] = json!(peek(Path::new(dir), PEEK_ROWS, size));
+                let shown = peek(Path::new(dir), PEEK_ROWS, size);
+                // A dialog sends no hook (Claude Code's trust prompt): its screen says it waits.
+                if shown.as_deref().is_some_and(at_prompt)
+                    && matches!(run["live"].as_str(), Some("starting" | "working" | "thinking" | "quiet"))
+                {
+                    run["live"] = json!("needs you");
+                    run["at_prompt"] = json!(true);
+                }
+                run["peek"] = json!(shown);
             }
         }
     }
@@ -1026,5 +1041,34 @@ mod tests {
                 .any(|event| event["kind"] == "user_action" && event["data"]["action"] == "stop"),
             "{view}"
         );
+    }
+
+    /// A live test (2026-12-18): a master at Claude Code's trust prompt sends no hook and read
+    /// "thinking" for as long as it waited. Its screen says it waits for the user.
+    #[test]
+    fn an_agent_whose_screen_ends_at_a_dialog_needs_you() {
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_peek(Arc::new(|dir: &Path, _, _| {
+            Some(if dir == Path::new("/trust") {
+                " ❯ 1. Yes, I trust this folder\n   2. No, exit\n\n Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "⏺ Running npm test\n  esc to interrupt".to_owned()
+            })
+        }));
+        let mut runs = json!([
+            {"state": "running", "dir": "/trust", "live": "thinking"},
+            {"state": "running", "dir": "/work", "live": "working"},
+            {"state": "running", "dir": "/trust", "live": "paused"},
+        ]);
+        engine.add_peeks(&mut runs, None);
+        assert_eq!(runs[0]["live"], "needs you");
+        assert_eq!(runs[0]["at_prompt"], true);
+        assert_eq!(runs[1]["live"], "working");
+        assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
     }
 }
