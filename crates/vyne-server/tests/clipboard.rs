@@ -117,3 +117,26 @@ fn the_list_of_kills_begins_with_what_was_copied_elsewhere() {
     a.until(|a| a.text() == "outside");
     server.stop().unwrap();
 }
+
+#[test]
+fn a_pasted_image_is_kept_under_the_state_directory_and_said_to_go_nowhere_here() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.send(Request::Image {
+        bytes: vec![1, 2, 3],
+        extension: "png".to_owned(),
+    });
+    a.hear("Nothing here takes a pasted image");
+    let pasted = vyne_core::state_directory().unwrap().join("pasted");
+    let kept = std::fs::read_dir(&pasted)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| std::fs::read(entry.path()).is_ok_and(|bytes| bytes == [1, 2, 3]));
+    assert!(kept, "{pasted:?}");
+    // What is not a picture is refused.
+    a.send(Request::Image {
+        bytes: vec![1],
+        extension: "sh".to_owned(),
+    });
+    a.hear("not a picture to paste: sh");
+}

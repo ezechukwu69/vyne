@@ -63,6 +63,8 @@ pub enum Event {
     Unmark,
     /// Text was pasted.
     Paste(String),
+    /// An image was pasted: its bytes and the extension of its format (`png`).
+    PasteImage { bytes: Vec<u8>, extension: String },
     /// What the clipboard holds, if text, in answer to [`Clipboard::Read`] of this
     /// number.
     Clipboard { id: u64, text: Option<String> },
@@ -309,6 +311,13 @@ impl Frontend {
                 }
             }
             Event::Paste(text) => self.paste(&text),
+            // Bytes go as numbers of up to two bytes each, so half a message is the most.
+            Event::PasteImage { bytes, .. } if bytes.len() > PASTE / 2 => {
+                self.model.error = Some("too big an image to paste".to_owned());
+            }
+            Event::PasteImage { bytes, extension } => {
+                self.send(Request::Image { bytes, extension });
+            }
             Event::Clipboard { id, text } => {
                 // Not the user going on, so an error stays in sight.
                 let text = text

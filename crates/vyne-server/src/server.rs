@@ -1210,6 +1210,10 @@ impl Core {
                 _ => Err("not a key".to_owned()),
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
+            Request::Image { bytes, extension } => {
+                let path = keep_image(&bytes, &extension)?;
+                Ok(Event::Image { session, path })
+            }
             Request::Divide {
                 window,
                 share,
@@ -2978,6 +2982,33 @@ const FONTS: usize = 64;
 const FAMILY_BYTES: usize = 200;
 /// The widest a character is said to be, in hundredths of a cell.
 const WIDEST: u16 = 1000;
+
+/// The kinds of picture a paste may keep.
+const PASTED_IMAGES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff"];
+
+/// Keeps a pasted image under the state directory, in `pasted`, and says where.
+fn keep_image(bytes: &[u8], extension: &str) -> Result<String, String> {
+    let extension = extension.to_ascii_lowercase();
+    if bytes.is_empty() || !PASTED_IMAGES.contains(&extension.as_str()) {
+        return Err(format!("not a picture to paste: {extension}"));
+    }
+    let directory = vyne_core::state_directory()
+        .ok_or("no state directory to keep a pasted image in")?
+        .join("pasted");
+    std::fs::create_dir_all(&directory)
+        .map_err(|why| format!("could not keep the image: {why}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    let mut path = directory.join(format!("{stamp}.{extension}"));
+    let mut again = 1;
+    while path.exists() {
+        path = directory.join(format!("{stamp}-{again}.{extension}"));
+        again += 1;
+    }
+    std::fs::write(&path, bytes).map_err(|why| format!("could not keep the image: {why}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
 
 #[cfg(test)]
 mod tests {

@@ -220,6 +220,11 @@ pub enum Event {
         session: SessionId,
         text: String,
     },
+    /// An image pasted, kept at this absolute path.
+    Image {
+        session: SessionId,
+        path: String,
+    },
     /// Runs a command by name.
     Invoke {
         session: SessionId,
@@ -2648,6 +2653,7 @@ impl Editor {
             Event::Text { session, text } => {
                 self.input(session, Input::Text(text), effects);
             }
+            Event::Image { session, path } => self.surface_image(session, path, effects),
             Event::Invoke { session, command } => {
                 self.input(session, Input::Invoke(command), effects);
             }

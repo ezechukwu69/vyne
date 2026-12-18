@@ -364,7 +364,7 @@
     (define folder (%board-folder (hash-ref state 'project)))
     ;; A field's label, over it as the design has them.
     (define (label words) (text words 'face 'subtle))
-    (framed (list 'border 'none 'padding 1 'full #t)
+    (framed (list 'border 'none 'padding 1 'full #t 'on-paste-image "board-new-goal-image")
      (row (list 'gap 2 'grow #t)
           (ui-card (list 'width 96)
                    (row (list 'gap 2)
@@ -389,7 +389,7 @@
                    (if (null? items)
                        (text (if %board-came-from
                                  (string-append "Nothing yet. C-c s adds the region you came from, " (car %board-came-from))
-                                 "Nothing yet: files, the selection you came from, links and notes")
+                                 "Nothing yet: files, the selection you came from, links, notes and pasted pictures")
                              'face 'subtle)
                        (ui-list "context" 'label "Context" 'rows (min 8 (length items))))
                    (ui-grid (list 'columns 2 'gap 0)
@@ -526,6 +526,15 @@
     (if note
         (unless (equal? (trim note) "") (%board-add-context! cx "text" "note" (trim note)))
         (prompt-text! cx "Note: " "board-new-goal-note" ""))))
+
+(%board-command "board-new-goal-image" "board"
+  "Add a pasted picture to the new goal's context: paste one (Cmd-V in the window) while the form is shown."
+  "M-x b o a r d - n e w - g o a l - i m a g e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (and (pair? data) (>= (length data) 4) (not (equal? (list-ref data 3) "")))
+        (%board-add-context! cx "image" "pasted picture" (list-ref data 3))
+        (message! cx "Paste a picture into the new goal's form to add it"))))
 
 (%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c b n C-c p"
   (lambda (cx)

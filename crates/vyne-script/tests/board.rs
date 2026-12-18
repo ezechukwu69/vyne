@@ -837,7 +837,7 @@ fn a_removed_node_counts_for_nothing_and_r_stops_a_worker_still_there() {
 }
 
 #[test]
-fn a_paste_in_the_new_goal_form_with_evil_on_goes_in_its_field() {
+fn a_paste_in_the_new_goal_form_goes_in_its_field_and_a_picture_in_its_context() {
     let _turn = ONE_ENGINE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -877,5 +877,25 @@ fn a_paste_in_the_new_goal_form_with_evil_on_goes_in_its_field() {
         "pkept\nkept\none\ntwo",
         "{:?}",
         s.said
+    );
+
+    // A pasted picture (kept by the server at its path) is added to the context.
+    s.send(Event::Image {
+        session: A,
+        path: "/kept/pasted/1.png".to_owned(),
+    });
+    until(&mut s, |s| {
+        screen(s, "*board: new goal*").contains("CONTEXT · 1")
+    });
+    let state = &s
+        .editor
+        .surfaces()
+        .by_name("*board: new goal*")
+        .unwrap()
+        .state;
+    let state = format!("{state:?}");
+    assert!(
+        state.contains(r#"Text("image"), Text("pasted picture"), Text("/kept/pasted/1.png")"#),
+        "{state}"
     );
 }

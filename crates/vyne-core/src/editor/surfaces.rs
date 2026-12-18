@@ -692,6 +692,42 @@ impl Editor {
         pressed.taken && self.surface_pressed(session, surface, pressed, effects)
     }
 
+    /// Gives a pasted image to the surface the session's window shows, when its root names
+    /// a command `on-paste-image`: that command runs with the image's path for the value.
+    pub(super) fn surface_image(
+        &mut self,
+        session: SessionId,
+        path: String,
+        effects: &mut Vec<Effect>,
+    ) {
+        let surface = self
+            .sessions
+            .get(&session)
+            .filter(|state| state.prompt.is_none())
+            .and_then(|state| self.surfaces.of_buffer(state.window.buffer));
+        let taker = surface.and_then(|surface| match surface.tree.attributes.get("id") {
+            Some(UiData::Integer(root)) => {
+                let root = u64::try_from(*root).ok()?;
+                surface
+                    .handler_of(root, "paste-image")
+                    .map(|_| (surface.id, root))
+            }
+            _ => None,
+        });
+        let Some((id, root)) = taker else {
+            let text = "Nothing here takes a pasted image".to_owned();
+            effects.push(Effect::Message { session, text });
+            return;
+        };
+        let happened = Happened {
+            element: root,
+            event: "paste-image".to_owned(),
+            key: String::new(),
+            value: path,
+        };
+        self.surface_happened(session, id, happened, effects);
+    }
+
     /// What the zoom keys do to a picture: `+` and `-` take the next size, `0` fits the window
     /// and `1` shows it at its own size. The zoom is a percent in the surface's `zoom`, 0 for a fit.
     fn zoom_picture(&mut self, id: u64, key: char) -> bool {

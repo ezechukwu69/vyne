@@ -674,8 +674,20 @@ impl Editor {
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        // Text first: copied rich text often carries a picture of itself too. A picture
+        // alone goes as itself, to be attached where a form takes one.
+        if let Some(text) = item.text().filter(|text| !text.is_empty()) {
             self.happened(Event::Paste(text), cx);
+        } else if let Some(image) = item.entries().iter().find_map(|entry| match entry {
+            gpui::ClipboardEntry::Image(image) => Some(image),
+            _ => None,
+        }) {
+            let bytes = image.bytes.clone();
+            let extension = image.format.extension().to_owned();
+            self.happened(Event::PasteImage { bytes, extension }, cx);
         }
     }
 
