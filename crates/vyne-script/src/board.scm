@@ -452,13 +452,12 @@
       [(and (equal? name "input") (equal? key "description")) (hash-insert state 'description (ui-event-value event))]
       [(and (equal? name "choose") (equal? key "agent")) (hash-insert state 'agent (string->number (ui-event-value event)))]
       [(and (equal? name "choose") (equal? key "start")) (hash-insert state 'start (string->number (ui-event-value event)))]
-      [(and (equal? name "choose") (equal? key "base")) (hash-insert state 'base (string->number (ui-event-value event)))]
       [else state]))
   (hash 'project "" 'title "" 'description "" 'context (list) 'agent 0 'start 0 'note ""
         'git "loading" 'branches (list) 'base 0))
 
-;; The branch the goal starts from: the project's branches, the default one chosen first. A
-;; long name is cut in the field; C-c r lists them all whole. A folder that is no git
+;; The branch the goal starts from, the default one until another is chosen in the minibuffer
+;; (C-c r, or RET on the field), which lists them all whole; a long name is cut in the field. A folder that is no git
 ;; repository has none, which is said instead.
 (define (%board-start-from state)
   (define branches (hash-ref state 'branches))
@@ -472,8 +471,9 @@
    (cond
      [(equal? git "no") (text "Not a git repository: the goal has no branch to start from" 'face 'subtle 'wrap #t)]
      [(null? branches) (text "Reading the project's branches…" 'face 'subtle)]
-     [else (ui-choice "Start from" (map (lambda (name) (%board-cut name 44)) branches) (hash-ref state 'base)
-                      'key "base" 'hide-label #t)])
+     ;; RET on it, or C-c r, asks in the minibuffer among all the branches, whole.
+     [else (row (ui-button (%board-cut (%board-new-base state) 60) 'key "base"
+                           'on-activate "board-new-goal-branch"))])
    (spacer 1)))
 
 ;; The branch chosen in the form, or #f for the project's default.
@@ -553,7 +553,7 @@
                                  'base index))))))
 
 (%board-command "board-new-goal-branch" "board"
-  "Choose the branch the new goal starts from, among all the project's branches by name."
+  "Choose in the minibuffer the branch the new goal starts from, among all the project's branches, the one chosen now first."
   "C-c b n C-c r"
   (lambda (cx)
     (define chosen (prompt-answer cx))
@@ -570,7 +570,10 @@
       [(null? branches) (message! cx (if (equal? (hash-ref state 'git) "no")
                                          "The project is not a git repository: there is no branch to choose"
                                          "The project's branches are not read yet"))]
-      [else (prompt! cx "Start from branch: " "board-new-goal-branch" branches)])))
+      ;; The branch chosen now comes first, so RET keeps it.
+      [else (let ([current (%board-new-base state)])
+              (prompt! cx "Start from branch: " "board-new-goal-branch"
+                       (cons (list current "chosen") (filter (lambda (name) (not (equal? name current))) branches))))])))
 
 ;; The master agent the board-master-agent setting names, chosen in the new goal's form.
 (%board-command "%board-new-goal-master" "board" "Choose the master agent of the settings in the New goal form." "M-x b o a r d - n e w - g o a l - m a s t e r RET"
@@ -704,7 +707,7 @@
         (list "C-c C-c" "create and plan") (list "C-c C-k" "cancel")))
 
 (define-major-mode "board-new-goal-mode" "New goal"
-  "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r chooses by name the branch it starts from (the arrows on START FROM step through them); C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."
+  "A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r, or RET on START FROM, chooses in the minibuffer the branch it starts from; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c."
   (list %board-new-buffer))
 (for-each (lambda (binding) (bind-key-in "board-new-goal-mode" (car binding) (cadr binding)))
           (list (list "C-c C-c" "board-new-goal-create") (list "C-c C-k" "board-new-goal-cancel")

@@ -3546,8 +3546,9 @@ terminal.
       that fills the screen (GUI checks `board-goals` and `board-agents`)
 - [x] A goal's base branch (S): the new goal's form chooses the branch the goal starts from.
       Done 2026-12-18: START FROM lists the project's local and remote-tracking branches
-      (`board.branches`, `board_git::branches`), the default one chosen; the arrows step through
-      them, `C-c r` picks one by name among all of them, and a long name is cut in the field. A
+      (`board.branches`, `board_git::branches`), the default one chosen; the field shows the
+      chosen one (a long name cut), and `C-c r` or `RET` on it asks in the minibuffer among all
+      of them, the chosen one first (the owner's change, 2026-12-18: no ‹ › cycling). A
       folder that is no git repository says so instead. `board.new_goal` refuses a branch that
       is not there and keeps the one chosen as the deliverable's `base`; the master's
       `ensure_master` (through `ensure_goal_from`) cuts `task/<goal>` from it, and the goal's

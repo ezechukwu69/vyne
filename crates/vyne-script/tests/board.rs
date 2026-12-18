@@ -958,17 +958,21 @@ fn a_new_goal_starts_from_the_branch_chosen_in_its_form() {
     until(&mut s, |s| {
         screen(s, "*board: new goal*").contains("3 branches")
     });
-    // The default branch is chosen first; a long name is cut in the field.
+    // The default branch is chosen first, and the field shows it.
     let shown = screen(&s, "*board: new goal*");
     assert_eq!(
         state_number(&s, "*board: new goal*", "base"),
         Some(1),
         "{shown}"
     );
-    assert!(shown.contains("…"), "{shown}");
+    assert!(shown.contains("main"), "{shown}");
     type_in(&mut s, "Hotfix");
+    // C-c r asks in the minibuffer; the branch chosen there is the field's.
     s.run("C-c r");
     answer(&mut s, "release");
+    until(&mut s, |s| {
+        state_number(s, "*board: new goal*", "base") == Some(2)
+    });
     s.run("C-c C-c");
     until(&mut s, |s| {
         screen(s, "*hotfix · goal*").contains("from release")
