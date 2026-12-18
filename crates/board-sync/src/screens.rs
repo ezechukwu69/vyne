@@ -191,7 +191,7 @@ impl Context<'_> {
                 "status": status, "nodes": total, "done": work("done"),
                 "running": work("running"), "need_you": needs,
                 "master": picture["master"]["run"], "updated_ms": row.updated_ms,
-                "runs": runs,
+                "agents": runs.len(), "runs": runs,
             }));
         }
         let masters = live.iter().filter(|run| run.role == MASTER).count();

@@ -338,30 +338,6 @@ impl Context<'_> {
                 )?;
                 Ok(json!({ "slug": deliverable.slug, "new": new }))
             }
-            Command::RemoveDeliverable { project, slug } => {
-                let project = self.project(&project)?;
-                let used = tx
-                    .read()
-                    .cards(Some(&project))?
-                    .iter()
-                    .any(|c| c.deliverable.as_deref() == Some(slug.as_str()));
-                if used {
-                    return Err(Error::refused(
-                        "cards still belong to this deliverable: cancel or finish them first",
-                    ));
-                }
-                if !tx.delete_deliverable(&project, &slug)? {
-                    return Err(Error::refused(format!("there is no deliverable {slug}")));
-                }
-                tx.log(
-                    self.now,
-                    "deliverable.removed",
-                    None,
-                    None,
-                    &json!({ "slug": slug }),
-                )?;
-                Ok(json!({}))
-            }
             _ => Err(Error::refused("not a deliverables command")),
         }
     }

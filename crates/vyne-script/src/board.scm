@@ -315,18 +315,37 @@
         (message! cx "No goal here")
         (begin
           (set! %board-dropping goal)
-          (prompt! cx (string-append "Drop goal " (%s goal "title") "? ") "%board-goals-drop-chosen"
-                   (list "Keep it" "Drop it"))))))
+          (prompt! cx (string-append "Drop goal " (%s goal "title") "? It stops "
+                                     (%board-n (%n goal "agents") "agent") " and removes "
+                                     (%board-n (%n goal "nodes") "node") "; branches and worktrees are kept. ")
+                   "%board-goals-drop-chosen" (list "Keep it" "Drop it"))))))
 
 (%board-command "%board-goals-drop-chosen" "board"
   "Drop the goal if the user said so."
   "M-x b o a r d - g o a l s - d r o p - c h o s e n RET"
   (lambda (cx)
-    (when (and %board-dropping (equal? (prompt-answer cx) "Drop it"))
-      (%board-act! cx "board.remove_deliverable"
-                   (hash "project" (%s %board-dropping "project") "slug" (%s %board-dropping "goal"))
-                   (string-append "Dropped goal " (%s %board-dropping "title"))))
-    (set! %board-dropping #f)))
+    (if (and %board-dropping (equal? (prompt-answer cx) "Drop it"))
+        (%board-ask! cx #f "board.remove_deliverable"
+                     (hash "project" (%s %board-dropping "project") "slug" (%s %board-dropping "goal"))
+                     "%board-goal-dropped")
+        (set! %board-dropping #f))))
+
+(%board-command "%board-goal-dropped" "board"
+  "Say what dropping the goal stopped and removed, close its buffer, and refresh the board."
+  "M-x b o a r d - g o a l - d r o p p e d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (define goal %board-dropping)
+    (set! %board-dropping #f)
+    (when (and answer goal)
+      ;; The goal is gone: its buffer would show a dead goal, and is not read again.
+      (set! %board-goal-of (hash-remove %board-goal-of (%board-goal-buffer (%s goal "goal"))))
+      (ui-close! cx (%board-goal-buffer (%s goal "goal")))
+      (message! cx (string-append "Dropped goal " (%s goal "title") ": "
+                                  (%board-n (%n answer "agents") "agent") " stopped, "
+                                  (%board-n (%n answer "nodes") "node") " removed; branches and worktrees are kept"
+                                  (if (%g answer "host") (string-append "; an agent's host: " (%s answer "host")) ""))))
+    (%board-refresh-all! cx)))
 
 (%board-command "board-refresh" "board" "Read the board again." "g"
   (lambda (cx) (%board-refresh-all! cx)))

@@ -835,7 +835,9 @@ are only ever activated, rejected or disabled by the user's commands. Those comm
 still route, and an orchestrator's suggestion waits for a rebuilt Rules screen. `board.changes` now also returns `events: [{kind, data}]`.
 
 **Deliverables.** `board.deliverables`, `set_deliverable`, `remove_deliverable` (table
-`deliverables`, migration 6). The deliverable's `agent`/`model` act as the card override.
+`deliverables`, migration 6). The deliverable's `agent`/`model` act as the card override. `remove_deliverable` drops a goal: its live runs are
+stopped through their hosts as `K` stops one, its nodes are removed and let go of the goal,
+and its context and messages are deleted; its branches and worktrees are kept.
 
 ## The orchestrator host (M43)
 
