@@ -22,7 +22,7 @@
 
  SWARM · no workers running
 
-  TAB  master · graph   n  next need   h l  edges   j k  layer, or timeline
+  TAB  master · graph   n  next need   y  answer   h l  edges   j k  layer, or timeline
   RET  detail   t  timeline   m  message   M  master   a  accept   b  send back
   r  retry   p  pause   o  terminal   SPC  peek   K  stop   v  outline
   + = -  edit graph   e  edit   H  hold   R  replace   g  refresh

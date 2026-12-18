@@ -3815,6 +3815,14 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       list and the mode line, as on the screen. A worker's `files:` listed the project's own
       changes when its node's folder was left without its worktree (git answered for the
       project's checkout): such a folder now lists the planned files.*
+- [x] A worker's question is answered from the goal screen (S) *Done 2026-12-18: a worker's
+      `ask_user` showed in what needs you, but no screen could answer it since the old board
+      went, so the worker waited for ever. `y` answers the question of the node in focus, else
+      the first asked, with the question in the prompt (RET on the node shows it whole, with
+      `y`): `board.answer_node` closes it, runs the node on, and sends the worker `Answer:
+      ...`, as the master's `answer_worker` does, which closes the question too; either way the
+      worker's `complete_card` is accepted. Not done: a completing read of the lettered options
+      a question offers (free text answers them).*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

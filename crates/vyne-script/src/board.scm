@@ -917,7 +917,7 @@
       [else (loop (cdr pairs) (cons (car pairs) line) (+ used (wide (car pairs))) out)])))
 
 (define %board-goal-key-pairs
-  (list (list "TAB" "master · graph") (list "n" "next need") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
+  (list (list "TAB" "master · graph") (list "n" "next need") (list "y" "answer") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
         (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
         (list "p" "pause") (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
         (list "+ = -" "edit graph") (list "e" "edit") (list "H" "hold") (list "R" "replace") (list "g" "refresh")))
@@ -1303,7 +1303,7 @@
       [(or (not node) (equal? (%s node "kind") "plan") (%board-item? id)) #f]
       [(dialog? id) (list id (said " waits at a dialog") (list (list "o" "its terminal") (list "SPC" "peek")))]
       [q (list id (said (string-append " asks: " (%s q "question")))
-               (list (list "m" (if worker "answer" "tell the master")) (list "RET" "detail")))]
+               (list (list "y" "answer") (list "RET" "detail")))]
       [(equal? shown "needs_review") (list id (said " to review") (list (list "a" "accept") (list "b" "send back")))]
       [(equal? shown "blocked") (list id (said " blocked") (list (list "RET" "why") (list "m" (if worker "message" "tell the master"))))]
       [(equal? shown "failed") (list id (said " failed") (list (list "r" "retry") (list "RET" "why")))]
@@ -1469,7 +1469,7 @@
   (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #t 'need 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: the header names what needs you and its keys; n goes to the next. h and l follow edges, j and k move in a layer, RET shows the node (with TAB on the master, the whole timeline), t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: the header names what needs you and its keys; n goes to the next, y answers a worker's question. h and l follow edges, j and k move in a layer, RET shows the node (with TAB on the master, the whole timeline), t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -1544,6 +1544,34 @@
                          (define node (car (list-ref needs next)))
                          (define moved (hash-insert state 'need next))
                          (if node (%board-scrolled (hash-insert moved 'focus node) view) moved))))))))
+
+;; The open question of a node in the last read, or #f.
+(define (%board-question-of view id)
+  (define found (filter (lambda (q) (equal? (%g q "node") id)) (%l view "questions")))
+  (and (pair? found) (car found)))
+
+(define %board-answering #f)
+(%board-command "board-goal-answer" "board"
+  "Answer the question a worker asked: the node in focus's, else the first one asked. The worker is told, and runs on."
+  "y"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer %board-answering)
+        (let ([node %board-answering])
+          (set! %board-answering #f)
+          (%board-act! cx "board.answer_node" (hash "node" node "answer" answer)
+                       (string-append "Answered node #" (number->string node))))
+        (%board-in-goal cx
+         (lambda (buffer project goal view focus)
+           (define asked (if view (%l view "questions") (list)))
+           (define q (or (and view focus (%board-question-of view focus)) (and (pair? asked) (car asked))))
+           (if (not q)
+               (message! cx "No worker asks anything here")
+               (begin
+                 (set! %board-answering (%n q "node"))
+                 ;; RET on the node shows a long question whole.
+                 (prompt-text! cx (string-append "#" (%s q "node") " asks: " (%s q "question") "  Answer: ")
+                               "board-goal-answer" ""))))))))
 
 (%board-command "board-goal-left" "board" "Go to a node the node in focus needs." "h"
   (lambda (cx) (%board-goal-move! cx "left")))
@@ -1770,7 +1798,7 @@
                                   (string-append "status: " (%s card "node") " · kind: " (%s card "kind"))
                                   "" (%s card "detail"))
                             (let ([open (filter (lambda (q) (not (string? (%g q "answer")))) (%l answer "questions"))])
-                              (if (null? open) (list) (cons "" (cons "ASKS" (map (lambda (q) (%s q "text")) open)))))
+                              (if (null? open) (list) (cons "" (cons "ASKS (y answers it)" (map (lambda (q) (%s q "text")) open)))))
                             (if (equal? (%s card "handoff") "") (list) (list "" "HANDOFF" (%s card "handoff")))
                             (if (equal? (%s card "review") "") (list) (list "" "REVIEW NOTE" (%s card "review")))
                             (let ([diff (%s (%g answer "worktree") "diff")])
@@ -1824,7 +1852,7 @@
   (lambda (cx) (%board-set-needs! cx (lambda (needs id) (filter (lambda (n) (not (equal? n id))) needs)) "It no longer needs: " "board-goal-remove-edge")))
 
 (for-each (lambda (binding) (bind-key-in "board-goal-mode" (car binding) (cadr binding)))
-          (list (list "TAB" "board-goal-region") (list "n" "board-goal-next-need") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
+          (list (list "TAB" "board-goal-region") (list "n" "board-goal-next-need") (list "y" "board-goal-answer") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
                 (list "k" "board-goal-up") (list "v" "board-goal-outline") (list "a" "board-goal-accept")
                 (list "b" "board-goal-send-back") (list "r" "board-goal-retry") (list "A" "board-goal-approve")
                 (list "H" "board-goal-hold") (list "R" "board-goal-replace") (list "m" "board-goal-message")

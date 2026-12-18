@@ -93,6 +93,9 @@ pub enum ScreenCommand {
     #[serde(rename = "board.orphan")]
     Orphan { dir: String, action: String },
     /// The user changes a node's title or detail.
+    /// The user answers the question a node's worker asked (`ask_user`).
+    #[serde(rename = "board.answer_node")]
+    AnswerNode { node: CardId, answer: String },
     #[serde(rename = "board.edit_node")]
     EditNode {
         node: CardId,
@@ -102,7 +105,8 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 8] = [
+    pub(crate) const TOOLS: [&'static str; 9] = [
+        "board.answer_node",
         "board.edit_node",
         "board.goals",
         "board.goal_view",
@@ -407,6 +411,54 @@ impl Context<'_> {
         Ok((json!({"id": id, "to_run": run.id}), effects))
     }
 
+    /// The user's answer to a node's open question: the question is closed, the node runs on,
+    /// and its worker is told, as the master's `answer_worker` tells it.
+    fn answer_node(
+        &self,
+        tx: &Tx<'_>,
+        node: CardId,
+        answer: &str,
+    ) -> Result<(Value, Vec<Effect>)> {
+        if answer.trim().is_empty() || answer.len() > 64 * 1024 {
+            return Err(Error::refused("an answer is 1 byte to 64 KiB"));
+        }
+        let mut card = tx
+            .read()
+            .card(node)?
+            .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+        if !tx.answer_question(card.id, answer, self.now)? {
+            return Err(Error::refused(format!("node #{} asked nothing", node.0)));
+        }
+        if card.node == NodeStatus::Blocked {
+            let ready = match &card.deliverable {
+                Some(goal) => crate::goals::ready(&card, &nodes(tx, &card.project, goal)?),
+                None => true,
+            };
+            card.node_go(NodeAction::Answer, Actor::User, ready, self.now)
+                .map_err(|error| Error::refused(error.to_string()))?;
+            tx.save_card(&card)?;
+        }
+        let goal = card.deliverable.clone().unwrap_or_default();
+        let to = live_run(tx, card.id)?;
+        let id = tx.add_message(&NewMessage {
+            project: card.project.clone(),
+            task: goal.clone(),
+            from_run: None,
+            to_run: to.as_ref().map(|run| run.id),
+            body: format!("Answer: {answer}"),
+            at_ms: self.now,
+        })?;
+        tx.log(
+            self.now,
+            node::events::USER_ACTION,
+            None,
+            Some(card.id),
+            &json!({"goal": goal, "action": "answer", "answer": answer, "message": id}),
+        )?;
+        let effects = to.map(|_| Effect::Deliver(id)).into_iter().collect();
+        Ok((json!({"node": card.id.0, "message": id}), effects))
+    }
+
     /// The user pauses, resumes, stops or dismisses a run. Restarting is the engine's.
     fn run_action(&self, tx: &Tx<'_>, run: &RunRow, action: &str) -> Result<Vec<Effect>> {
         let master = run.role == MASTER;
@@ -567,6 +619,12 @@ impl Engine {
             }
             ScreenCommand::Agents { cols, rows } => self.agents(cols.zip(rows)),
             ScreenCommand::Orphan { dir, action } => self.orphan(&dir, &action),
+            ScreenCommand::AnswerNode { node, answer } => {
+                let (said, effects) = self
+                    .lock()
+                    .transaction(|tx| context.answer_node(tx, node, &answer))?;
+                Ok(self.applied(said, effects))
+            }
             ScreenCommand::EditNode {
                 node,
                 title,

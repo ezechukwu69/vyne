@@ -1030,3 +1030,100 @@ fn a_goal_names_what_needs_you_and_opens_on_it() {
         focus(&s, &goal)
     );
 }
+
+/// A worker's question is named in the header with y, and y answers it: the question closes,
+/// the node runs on and the worker is sent the answer.
+#[test]
+fn y_answers_the_question_a_worker_asked() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-answer", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call("board.new_goal", json!({"project": project, "title": "Shop"}))
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let node = engine
+        .call(
+            "board.add_node",
+            json!({"project": project, "goal": slug, "title": "Pick the DB"}),
+        )
+        .unwrap()["node"]["id"]
+        .as_i64()
+        .unwrap();
+    let mut run = 0;
+    seed(&store, |tx| {
+        go(tx, node, &[(NodeAction::Start, Actor::Engine)]);
+        run = running(tx, node, "worker");
+    });
+    let session = engine
+        .call(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": project, "project": project, "run": run}),
+        )
+        .unwrap()["session_id"]
+        .clone();
+    engine
+        .call(
+            "ask_user",
+            json!({"session_id": session, "card_id": node, "question": "Which DB: (a) SQLite or (b) Postgres?"}),
+        )
+        .unwrap();
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Shop"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| focus(s, &goal) == Some(node));
+    let shown = screen(&s, &goal);
+    // Cut to the row, its keys beside it; RET shows it whole.
+    assert!(
+        shown.contains(&format!("#{node} Pick the DB asks: Which DB: (a) SQLite")),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("…\nwarning\n  \nui-muted\n y \nvc-keycap\n answer  "),
+        "{shown}"
+    );
+    s.run("y");
+    answer(&mut s, "SQLite");
+    until(&mut s, |_| {
+        node_of(&engine, &project, &slug, "Pick the DB")["shown"] == "running"
+    });
+    let read = Store::open(&store).unwrap();
+    let read = read.read();
+    let card = read.card(CardId(node)).unwrap().unwrap();
+    assert!(read.questions(card.id).unwrap()[0].answer.as_deref() == Some("SQLite"));
+    let told = read
+        .messages(&card.project, &slug)
+        .unwrap()
+        .into_iter()
+        .any(|m| m.to_run == Some(run) && m.body == "Answer: SQLite");
+    assert!(told, "the worker is sent the answer");
+}

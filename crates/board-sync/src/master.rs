@@ -1033,6 +1033,77 @@ mod tests {
             .collect()
     }
 
+    /// A worker's `ask_user` is answered by the user (`board.answer_node`) or the master
+    /// (`answer_worker`): either closes the question, tells the worker, and lets it finish.
+    #[test]
+    fn a_workers_question_is_answered_closed_and_lets_it_complete() {
+        let path = std::env::temp_dir().join(format!("vm-answer-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let (engine, plan, master) = master_on(Store::open(&path).unwrap());
+        submit(
+            &engine,
+            master,
+            json!([{"title": "Schema"}, {"title": "Login"}]),
+        )
+        .unwrap();
+        let made = act(&engine, plan, "accept", None)["made"].clone();
+        let (schema, login) = (made[0].as_i64().unwrap(), made[1].as_i64().unwrap());
+        let ask = |session: i64, node: i64| {
+            ok(
+                &engine,
+                "ask_user",
+                json!({"session_id": session, "card_id": node, "question": "Which DB?"}),
+            );
+        };
+        let complete = |session: i64, node: i64| {
+            engine.call(
+                "complete_card",
+                json!({"session_id": session, "card_id": node, "summary": "done"}),
+            )
+        };
+
+        // The user answers from the goal's screen.
+        let asker = worker(&engine, schema);
+        ask(asker, schema);
+        let answered = ok(
+            &engine,
+            "board.answer_node",
+            json!({"node": schema, "answer": "SQLite"}),
+        );
+        let message = engine
+            .lock()
+            .read()
+            .message(answered["message"].as_i64().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(message.body, "Answer: SQLite");
+        assert!(message.to_run.is_some(), "sent to the worker's run");
+        let again = engine
+            .call(
+                "board.answer_node",
+                json!({"node": schema, "answer": "SQLite"}),
+            )
+            .unwrap_err();
+        assert!(again.contains("asked nothing"), "{again}");
+        complete(asker, schema).unwrap();
+
+        // The master answers.
+        let other = worker(&engine, login);
+        ask(other, login);
+        engine
+            .call(
+                "answer_worker",
+                json!({"session_id": master, "node": login, "answer": "SQLite",
+                       "reason": "the project uses it"}),
+            )
+            .unwrap();
+        let state = engine
+            .call("swarm_state", json!({"session_id": master}))
+            .unwrap();
+        assert_eq!(state["questions"], json!([]), "{state}");
+        complete(other, login).unwrap();
+    }
+
     #[test]
     fn a_master_knows_its_goal_steers_it_and_reads_what_it_missed_after_a_restart() {
         let path = std::env::temp_dir().join(format!("vm53-{}.db", std::process::id()));
