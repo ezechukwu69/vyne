@@ -1137,6 +1137,11 @@ impl Context<'_> {
         for card in &held {
             nodes.extend(self.node_context(tx, card)?);
         }
+        // A master's goal: its plan node is not a node of the graph, and the master may hold no claim.
+        let master = match self.master_run(tx, session.id)? {
+            Some(run) => self.master_context(tx, &self.card(tx, run.node)?)?,
+            None => None,
+        };
         let held = held
             .iter()
             .map(|card| card_with_attachments(&read, card))
@@ -1147,6 +1152,7 @@ impl Context<'_> {
             "holding": held,
             "answers": answers,
             "nodes": nodes,
+            "master": master,
         }))
     }
 
