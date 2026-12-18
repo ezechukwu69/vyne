@@ -3623,6 +3623,13 @@ impl Editor {
                 state.menu = None;
                 state.pending.clear();
                 state.reading = None;
+                // Text pasted or entered as a whole goes in a focused field of a form.
+                if state.search.is_none() && self.surface_paste(session, &text, effects) {
+                    return;
+                }
+                let Some(state) = self.sessions.get_mut(&session) else {
+                    return;
+                };
                 // Text an input method made, for the program of a terminal.
                 if state.prompt.is_none() && state.search.is_none() {
                     let buffer = state.window.buffer;
@@ -6301,6 +6308,19 @@ impl Editor {
 
     fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
         if self.wait_for_clipboard(session, name, &asked, effects) {
+            return;
+        }
+        // A paste command (yank, Evil's p and P) puts the latest kill in a focused field,
+        // not in the read-only buffer that holds its form.
+        if matches!(asked, Asked::Nothing)
+            && self.pasting.contains(name)
+            && let Some(text) = self
+                .sessions
+                .get(&session)
+                .and_then(|state| state.kills.get(0))
+                .map(|kill| crate::kill::joined_pieces(kill))
+            && self.surface_paste(session, &text, effects)
+        {
             return;
         }
         // What is taken is what is on show now. A command that is not one of

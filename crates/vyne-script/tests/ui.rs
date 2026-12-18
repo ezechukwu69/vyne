@@ -970,3 +970,52 @@ fn a_timer_runs_as_the_session_last_used_that_shows_it() {
     let ticked: Vec<_> = s.said.iter().filter(|(_, text)| text == "ticked").collect();
     assert_eq!(ticked, [&(B, "ticked".to_owned())]);
 }
+
+const PASTE_FORM: &str = r#"
+(define-component "paste-form"
+  (lambda (state)
+    (column (ui-field "Title" (hash-ref state 'title) 'key "title" 'focus #t)))
+  (lambda (state event)
+    (if (equal? (ui-event-name event) "input")
+        (hash-insert state 'title (ui-event-value event))
+        state))
+  (hash 'title ""))
+"#;
+
+#[test]
+fn a_paste_and_a_yank_go_in_the_focused_field_not_the_read_only_buffer() {
+    let mut s = Server::new();
+    s.open(A, "/tmp/kill.txt", "kept");
+    s.run("C-x h M-w");
+    s.eval(PASTE_FORM).unwrap();
+    s.command(
+        "open-form",
+        "C-c 1",
+        r#"(ui-open! cx "paste-form" "*paste*")"#,
+    );
+    s.run("C-c 1");
+    let title = |s: &Server| {
+        s.editor
+            .surfaces()
+            .by_name("*paste*")
+            .unwrap()
+            .state
+            .clone()
+    };
+    // A field of one row takes the lines of a paste joined.
+    s.enter(A, "one\ntwo");
+    s.settle();
+    assert_eq!(
+        title(&s),
+        UiData::Map(vec![("title".into(), UiData::Text("one two".into()))]),
+        "{:?}",
+        s.said
+    );
+    s.run("C-y");
+    assert_eq!(
+        title(&s),
+        UiData::Map(vec![("title".into(), UiData::Text("one twokept".into()))]),
+        "{:?}",
+        s.said
+    );
+}

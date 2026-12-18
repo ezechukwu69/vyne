@@ -654,6 +654,31 @@ impl Editor {
         self.surface_pressed(session, id, pressed, effects)
     }
 
+    /// Puts pasted text in the focused field of the surface the session's window shows,
+    /// and says whether there was one to take it. A prompt open takes its own paste.
+    pub(super) fn surface_paste(
+        &mut self,
+        session: SessionId,
+        text: &str,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let Some(buffer) = self
+            .sessions
+            .get(&session)
+            .filter(|state| state.prompt.is_none())
+            .map(|state| state.window.buffer)
+        else {
+            return false;
+        };
+        let Some(surface) = self.surfaces.of_buffer(buffer).map(|surface| surface.id) else {
+            return false;
+        };
+        let Some(pressed) = self.surfaces.get_mut(surface).map(|s| s.paste(text)) else {
+            return false;
+        };
+        pressed.taken && self.surface_pressed(session, surface, pressed, effects)
+    }
+
     /// What the zoom keys do to a picture: `+` and `-` take the next size, `0` fits the window
     /// and `1` shows it at its own size. The zoom is a percent in the surface's `zoom`, 0 for a fit.
     fn zoom_picture(&mut self, id: u64, key: char) -> bool {
