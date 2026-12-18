@@ -22,7 +22,7 @@ Example:
 (canvas options . items)
 ```
 
-Make a drawing in data coordinates, for a chart or a graph. Options: 'bounds a list of xmin ymin xmax ymax, whole numbers (scale to thousandths where you need them), 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 8 if not given. The items are made by canvas-line, canvas-points, canvas-rect, canvas-area, canvas-text and canvas-axes, drawn in order, the later over the earlier, each in a named face. The graphical client paints it with shapes; the terminal client uses the Kitty graphics protocol where the terminal has it (VYNE\_CANVAS=kitty, braille or text overrides), else braille dots, else a line of text saying what it is. At most 512 items and 4,096 points to an item.
+Make a drawing in data coordinates, for a chart or a graph. Options: 'bounds a list of xmin ymin xmax ymax, whole numbers (scale to thousandths where you need them), 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 8 if not given, 'grid n to make n data units a column across and a row up, drawn from the top left and not stretched to the room it has (a client that paints shapes; a terminal stretches), and 'otherwise an element sent in its place to a client that draws in cells, such as the terminal: the canvas then goes only to a client that paints shapes, where its 'label is what is read out, and every other client gets the element. The items are made by canvas-line, canvas-dashed, canvas-points, canvas-rect, canvas-box, canvas-area, canvas-text and canvas-axes, drawn in order, the later over the earlier, each in a named face. The graphical client paints it with shapes; the terminal client uses the Kitty graphics protocol where the terminal has it (VYNE\_CANVAS=kitty, braille or text overrides), else braille dots, else a line of text saying what it is. At most 512 items and 4,096 points to an item.
 
 Example:
 
@@ -58,6 +58,34 @@ Example:
 
 ```scheme
 (canvas-axes 'ui-border 4 2)
+```
+
+## `canvas-box`
+
+```scheme
+(canvas-box face x0 y0 x1 y1 fill width dashed)
+```
+
+An item of canvas: a box with rounded corners, its border width (0 to 4) in face, dashed if dashed is #t, and filled with the background of the face fill, or not filled if fill is #f: a card of a graph. A terminal draws its outline.
+
+Example:
+
+```scheme
+(canvas-box 'ui-border 0 0 180 50 'raised 1 #f)
+```
+
+## `canvas-dashed`
+
+```scheme
+(canvas-dashed face x y x y . more)
+```
+
+An item of canvas: a dashed line through two or more points, each given as an x and a y. A terminal draws it as canvas-line does.
+
+Example:
+
+```scheme
+(canvas-dashed 'ui-muted 0 2 50 8)
 ```
 
 ## `canvas-line`
@@ -349,7 +377,7 @@ Example:
 (ui-choice label options selected . options)
 ```
 
-Make a choice of one among a list of texts, drawn label: ‹ option ›. The arrows and C-n and C-p move it, and the handler is given the event choose, whose ui-event-value is the number of the option from zero. selected is the number now chosen.
+Make a choice of one among a list of texts, drawn label: ‹ option ›. The arrows and C-n and C-p move it, and the handler is given the event choose, whose ui-event-value is the number of the option from zero. selected is the number now chosen. With 'hide-label #t only ‹ option › is drawn, for a label put over it as a text; the label is still what is read out.
 
 Example:
 
@@ -475,7 +503,7 @@ Example:
 (ui-field label value . options)
 ```
 
-Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. With 'list "model", the field drives the list or tree of that model while it has the keyboard: C-n, C-p, the arrows, C-v and M-v move its cursor and RET activates its row (the first one if none is chosen), so that typing narrows and the choice is made without leaving the field. A list narrowed with ui-model-filter! shows what matched in the accent colour. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
+Make a line of text to type in, drawn label: \[value]. 'placeholder is text shown dimmed while it is empty, in place of the label, which is still what is read out. 'focus #t gives it the keyboard when it starts asking for it, as any control can ask; asking again each render does not take it back from where TAB moved it. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given; 'grow #t makes it take the width its column gives it, or its share of what the rest of its row leaves, and 'width is then the least. 'rows n makes it n rows tall, its text wrapped in it from the top (RET still gives submit: the text has no line breaks). With 'list "model", the field drives the list or tree of that model while it has the keyboard: C-n, C-p, the arrows, C-v and M-v move its cursor and RET activates its row (the first one if none is chosen), so that typing narrows and the choice is made without leaving the field. A list narrowed with ui-model-filter! shows what matched in the accent colour. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes.
 
 Example:
 

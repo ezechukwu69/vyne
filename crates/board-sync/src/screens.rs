@@ -264,8 +264,15 @@ impl Context<'_> {
             })
             .collect::<serde_json::Map<_, _>>()
             .into();
+        // Edges whole, through the slots they cross, for the window's drawing.
+        let paths: Vec<Value> = laid
+            .paths
+            .iter()
+            .map(|path| json!({"from": path.from, "to": path.to, "solid": path.solid, "via": path.via}))
+            .collect();
         picture["layout"] = json!({
             "lines": lines, "order": laid.order(), "around": around, "layers": laid.layers,
+            "slots": laid.slots, "paths": paths,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
         picture["proposed"] = json!(proposed);
@@ -865,6 +872,12 @@ mod tests {
             .map(|span| span[1].as_str().unwrap())
             .collect();
         assert_eq!(first, ["node", "dashed", "node"], "{view}");
+        let b = a.as_i64().unwrap() + 1;
+        assert_eq!(view["layout"]["slots"], json!([[a], [b]]));
+        assert_eq!(
+            view["layout"]["paths"],
+            json!([{"from": a, "to": b, "solid": false, "via": [[0, 0], [1, 0]]}])
+        );
         assert!(
             view["timeline"]
                 .as_array()

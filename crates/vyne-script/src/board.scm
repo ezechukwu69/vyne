@@ -764,6 +764,127 @@
               line))
        (%l layout "lines")))
 
+;; The graph as a window paints it (docs/design/board-graph.md, "The graph"): a rounded card
+;; per node, layers left to right, and each edge a curve through the slots it crosses, solid
+;; from a done node, dashed while it waits, accent at the node in focus. Units are tenths of a
+;; column across and of a row up ('grid 10). A client that draws cells gets `lines` instead.
+(define %board-card-width 200)
+(define %board-card-height 24)
+(define %board-layer-pitch 230)
+(define %board-slot-pitch 30)
+(define %board-graph-top 12)
+
+(define (%board-count n) (let loop ([i (- n 1)] [found (list)]) (if (< i 0) found (loop (- i 1) (cons i found)))))
+
+(define (%board-cut text width)
+  (if (> (string-length text) width) (string-append (substring text 0 (- width 1)) "…") text))
+
+(define (%board-trim-left text)
+  (if (and (> (string-length text) 0) (equal? (substring text 0 1) " "))
+      (%board-trim-left (substring text 1 (string-length text)))
+      text))
+
+;; Points of a curve leaving (xa ya) level and coming into (xb yb) level: a cubic with both
+;; handles at the middle x, in 8 steps.
+(define (%board-curve xa ya xb yb)
+  (define xm (quotient (+ xa xb) 2))
+  (apply append
+         (map (lambda (i)
+                (define u (- 8 i))
+                (list (quotient (+ (* u u u xa) (* 3 u i (+ u i) xm) (* i i i xb)) 512)
+                      (quotient (+ (* (+ (* u u u) (* 3 u u i)) ya) (* (+ (* 3 u i i) (* i i i)) yb)) 512)))
+              (list 1 2 3 4 5 6 7 8))))
+
+(define (%board-graph-canvas view focus otherwise)
+  (define layout (%g view "layout"))
+  (define slots (%l layout "slots"))
+  (define paths (%l layout "paths"))
+  (define deepest (apply max (cons 1 (map length slots))))
+  ;; The cards, then a row for the legend.
+  (define rows (+ 1 (quotient (+ %board-graph-top (* deepest %board-slot-pitch) 9) 10)))
+  (define top (* rows 10))
+  (define width (+ 10 (* (length slots) %board-layer-pitch)))
+  (define (left layer) (+ 10 (* layer %board-layer-pitch)))
+  (define (down slot) (+ %board-graph-top (* slot %board-slot-pitch)))
+  (define (middle slot) (- top (down slot) (quotient %board-card-height 2)))
+  (define cards
+    (apply append
+           (map (lambda (layer ids)
+                  (apply append
+                         (map (lambda (slot id)
+                                (if (not id)
+                                    (list)
+                                    (let* ([node (%board-node view id)]
+                                           [look (%board-status (%s node "shown"))]
+                                           [focused (equal? id focus)]
+                                           [x (left layer)]
+                                           [y (- top (down slot))])
+                                      (list (canvas-box (cond [focused 'accent]
+                                                              [(equal? (%s node "shown") "blocked") 'warning]
+                                                              [else 'border])
+                                                        x (- y %board-card-height) (+ x %board-card-width) y
+                                                        (if focused 'menu-selected 'surface)
+                                                        (if focused 2 1) #f)
+                                            (canvas-text (list-ref look 4) (+ x 8) (- y 12) (cadr look))
+                                            (canvas-text 'ui-text (+ x 28) (- y 12) (%board-cut (%s node "title") 16))
+                                            ;; The live state in its status's colour; done and pending stay quiet.
+                                            (canvas-text (if (member (%s node "shown") (list "done" "pending")) "ui-muted" (list-ref look 4))
+                                                         (+ x 8) (- y 22)
+                                                         (%board-cut (%board-trim-left (%board-node-second view node)) 18))))))
+                              (%board-count (length ids)) ids)))
+                (%board-count (length slots)) slots)))
+  (define edges
+    (map (lambda (path)
+           (define via (%l path "via"))
+           (define (at step) (list (car step) (cadr step)))
+           (define origin (car via))
+           (define start (list (+ (left (car origin)) %board-card-width) (middle (cadr origin))))
+           (define points
+             (let walk ([from start] [left-over (cdr via)])
+               (if (null? left-over)
+                   (list)
+                   (let* ([step (at (car left-over))]
+                          [x (left (car step))]
+                          [y (middle (cadr step))]
+                          [curve (%board-curve (car from) (cadr from) x y)])
+                     (if (null? (cdr left-over))
+                         curve
+                         ;; A slot the edge only crosses: straight over it.
+                         (append curve (list (+ x %board-card-width) y)
+                                 (walk (list (+ x %board-card-width) y) (cdr left-over))))))))
+           (define focused (or (equal? (%g path "from") focus) (equal? (%g path "to") focus)))
+           (apply (if (%g path "solid") canvas-line canvas-dashed)
+                  (if focused 'accent 'subtle)
+                  (append start points)))
+         paths))
+  (define heads
+    (map (lambda (layer) (canvas-text 'subtle (left layer) (- top 10) (string-append "LAYER " (number->string (+ layer 1)))))
+         (%board-count (length slots))))
+  (define legend
+    (let loop ([words (append (map (lambda (word) (let ([look (%board-status word)])
+                                                    (list (string-append (cadr look) " " (if (equal? word "needs_review") "review" word))
+                                                          (list-ref look 4))))
+                                   (list "pending" "ready" "running" "blocked" "needs_review" "done" "failed"))
+                              (list (list "── done ┄┄ waiting ━ focused" "subtle")))]
+               [x 10])
+      (if (null? words)
+          (list)
+          (cons (canvas-text (cadar words) x 2 (caar words))
+                (loop (cdr words) (+ x (* 10 (+ 1 (string-length (caar words))))))))))
+  (apply canvas (list 'bounds (list 0 0 width top) 'grid 10 'rows rows 'otherwise otherwise
+                      'label (string-append "Graph of " (number->string (length (%l layout "order"))) " nodes"))
+         ;; Edges under the cards, the focused ones last so they show over the rest.
+         (append heads
+                 (filter (lambda (e) (not (equal? (cadr e) "accent"))) edges)
+                 (filter (lambda (e) (equal? (cadr e) "accent")) edges)
+                 cards
+                 legend)))
+
+;; The canvas holds at most 512 items: a bigger graph is drawn as lines everywhere.
+(define (%board-graph-fits? view)
+  (define layout (%g view "layout"))
+  (< (+ (* 4 (length (%l layout "order"))) (length (%l layout "paths")) (length (%l layout "slots"))) 500))
+
 ;; The outline: one row per node in dependency order, with what it needs written out.
 (define (%board-outline-lines view focus)
   (map (lambda (id)
@@ -869,11 +990,14 @@
                                                   (if (hash-ref state 'outline) "OUTLINE" "GRAPH")))
                       (if (null? (%l (%g view "layout") "order"))
                           (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)
-                          (apply column (list 'gap 0)
-                                 (map (lambda (spans) (text spans))
-                                      (if (hash-ref state 'outline)
-                                          (%board-outline-lines view focus)
-                                          (%board-graph-lines view focus)))))))
+                          (let ([lines (apply column (list 'gap 0)
+                                              (map (lambda (spans) (text spans))
+                                                   (if (hash-ref state 'outline)
+                                                       (%board-outline-lines view focus)
+                                                       (%board-graph-lines view focus))))])
+                            (if (or (hash-ref state 'outline) (not (%board-graph-fits? view)))
+                                lines
+                                (%board-graph-canvas view focus lines))))))
          (text (string-append "SWARM · " (number->string (length (filter (lambda (r) (and (not (equal? (%s r "role") "master")) (member (%s r "state") (list "starting" "running")))) (%l view "runs")))) " workers")
                'face 'ui-muted)
          (%board-swarm view focus)

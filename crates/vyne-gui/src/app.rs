@@ -131,6 +131,9 @@ fn connect(
     if cfg!(target_os = "macos") {
         declared.versions.insert("browser".to_owned(), 1);
     }
+    // It paints a canvas with shapes, on a grid of its own: a canvas with an 'otherwise is
+    // sent whole here, and its 'otherwise to a client that draws cells.
+    declared.versions.insert("canvas".to_owned(), 2);
     declared.open_windows = true;
     // Lines are drawn as tall as their scaled faces: the terminal client does not.
     declared.scaled_faces = true;

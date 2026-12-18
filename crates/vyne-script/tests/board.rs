@@ -39,6 +39,33 @@ fn screen(s: &Server, name: &str) -> String {
     out
 }
 
+/// The goal screen's graph canvas: its items' kinds and faces, and whether it carries the
+/// text lines as its 'otherwise.
+fn graph_canvas(s: &Server, name: &str) -> Option<(Vec<(String, String)>, bool)> {
+    fn find(node: &UiNode) -> Option<&UiNode> {
+        if node.kind == "canvas" {
+            return Some(node);
+        }
+        node.children.iter().find_map(find)
+    }
+    let surface = s.editor.surfaces().by_name(name)?;
+    let canvas = find(&surface.tree)?;
+    let Some(UiData::List(items)) = canvas.attributes.get("items") else {
+        return None;
+    };
+    let items = items
+        .iter()
+        .filter_map(|item| match item {
+            UiData::List(parts) => match (&parts[0], &parts[1]) {
+                (UiData::Text(kind), UiData::Text(face)) => Some((kind.clone(), face.clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    Some((items, canvas.children.len() == 1))
+}
+
 fn rows(s: &Server, name: &str, kind: &str, model: &str) -> Vec<String> {
     s.editor
         .surfaces()
@@ -220,7 +247,18 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         shown.contains("PROPOSED GRAPH") && shown.contains("Restore on start")
     });
     until(&mut s, |s| focus(s, goal) == Some(-1));
+    // A window paints it: a card per item, the one in focus accent, every edge dashed as
+    // nothing is done; the text lines go to the terminal.
+    let (items, otherwise) = graph_canvas(&s, goal).expect("the graph is a canvas");
+    assert!(otherwise);
+    let boxes: Vec<_> = items.iter().filter(|(kind, _)| kind == "box").collect();
+    assert_eq!(boxes.len(), 3);
+    assert_eq!(boxes.iter().filter(|(_, face)| face == "accent").count(), 1);
+    let edges: Vec<_> = items.iter().filter(|(kind, _)| kind == "dashed" || kind == "line").collect();
+    assert_eq!(edges.len(), 2);
+    assert!(edges.iter().all(|(kind, face)| kind == "dashed" && face == "accent"), "{edges:?}");
     s.run("v");
+    assert!(graph_canvas(&s, goal).is_none(), "the outline is lines");
     until(&mut s, |s| screen(s, goal).contains("after: 1"));
     s.run("v");
     s.run("a");

@@ -3,8 +3,8 @@
 //! of its faces; nothing is rasterised.
 
 use gpui::{
-    AnyElement, Bounds, Entity, FontWeight, MouseButton, PathBuilder, Pixels, Point, SharedString,
-    Window, canvas, div, fill, point, prelude::*, px, rgb, size, svg,
+    AnyElement, BorderStyle, Bounds, Entity, FontWeight, MouseButton, PathBuilder, Pixels, Point,
+    SharedString, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size, svg,
 };
 use vyne_client::canvas::{Canvas, Shape};
 use vyne_client::look::Look;
@@ -825,6 +825,22 @@ fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyEl
     };
     let data = drawn.bounds;
     let line = px(drawing.metrics.line_height);
+    // On a grid the drawing keeps the size of its columns and rows, from the top left,
+    // and what does not fit is cut off.
+    let clip = area;
+    let area = match drawn.grid {
+        0 => area,
+        grid => {
+            let units = |span: i64| span as f32 / grid as f32;
+            Bounds::new(
+                area.origin,
+                size(
+                    drawing.cell * units(data.2 - data.0),
+                    line * units(data.3 - data.1),
+                ),
+            )
+        }
+    };
     let labels = drawn.items.iter().filter_map(|item| {
         let Shape::Text(x, y, text) = &item.shape else {
             return None;
@@ -840,6 +856,8 @@ fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyEl
                 .absolute()
                 .left(here.x)
                 .top(here.y - line)
+                // A label is one line, as a terminal writes it, however far it runs.
+                .whitespace_nowrap()
                 .text_color(rgb(colour(&item.face)))
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
@@ -849,25 +867,39 @@ fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyEl
         .items
         .iter()
         .filter(|item| !matches!(item.shape, Shape::Text(..)))
-        .map(|item| (item.shape.clone(), colour(&item.face)))
+        .map(|item| {
+            let fill = match &item.shape {
+                Shape::Box { fill, .. } if !fill.is_empty() => Some(drawing.palette.background(fill)),
+                _ => None,
+            };
+            (item.shape.clone(), colour(&item.face), fill)
+        })
         .collect();
     let painting = canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            for (shape, colour) in &shapes {
-                paint(window, bounds, data, shape, rgb(*colour));
+            for (shape, colour, fill) in &shapes {
+                paint(window, bounds, data, shape, rgb(*colour), fill.map(rgb));
             }
         },
     )
     .size_full();
-    div()
+    let drawn = div()
         .absolute()
-        .left(area.origin.x)
-        .top(area.origin.y)
+        .left(px(0.))
+        .top(px(0.))
         .w(area.size.width)
         .h(area.size.height)
         .child(painting)
-        .children(labels)
+        .children(labels);
+    div()
+        .absolute()
+        .left(clip.origin.x)
+        .top(clip.origin.y)
+        .w(clip.size.width)
+        .h(clip.size.height)
+        .overflow_hidden()
+        .child(drawn)
         .into_any_element()
 }
 
@@ -877,8 +909,19 @@ fn paint(
     data: (i64, i64, i64, i64),
     shape: &Shape,
     colour: gpui::Rgba,
+    fill_colour: Option<gpui::Rgba>,
 ) {
     let to = |p: &(i64, i64)| at(bounds, data, *p);
+    let dashes = |window: &mut Window, points: &[Point<Pixels>]| {
+        let mut path = PathBuilder::stroke(px(1.5)).dash_array(&[px(4.), px(3.)]);
+        let mut points = points.iter();
+        let Some(first) = points.next() else { return };
+        path.move_to(*first);
+        points.for_each(|next| path.line_to(*next));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, colour);
+        }
+    };
     let stroke = |window: &mut Window, points: &[Point<Pixels>]| {
         let mut path = PathBuilder::stroke(px(1.5));
         let mut points = points.iter();
@@ -891,6 +934,25 @@ fn paint(
     };
     match shape {
         Shape::Line(points) => stroke(window, &points.iter().map(to).collect::<Vec<_>>()),
+        Shape::Dashed(points) => dashes(window, &points.iter().map(to).collect::<Vec<_>>()),
+        Shape::Box {
+            corners: (x0, y0, x1, y1),
+            width,
+            dashed,
+            ..
+        } => {
+            let (a, b) = (to(&(*x0.min(x1), *y0.max(y1))), to(&(*x0.max(x1), *y0.min(y1))));
+            let behind = fill_colour.unwrap_or(gpui::Rgba { a: 0., ..colour });
+            let style = if *dashed { BorderStyle::Dashed } else { BorderStyle::Solid };
+            window.paint_quad(quad(
+                Bounds::from_corners(a, b),
+                px(8.),
+                behind,
+                px(*width as f32),
+                colour,
+                style,
+            ));
+        }
         Shape::Points(points) => {
             for p in points.iter().map(to) {
                 let dot = Bounds::new(p - point(px(2.), px(2.)), size(px(4.), px(4.)));

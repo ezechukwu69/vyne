@@ -54,6 +54,19 @@ fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
     {
         return described(tree);
     }
+    // A canvas's child is its 'otherwise: what a client that draws cells is sent in its
+    // place, and one that paints shapes (canvas 2) is not sent at all.
+    if tree.kind == "canvas"
+        && let Some(otherwise) = tree.children.first()
+    {
+        if !capabilities.draws("canvas", 2) {
+            return node(otherwise, capabilities);
+        }
+        return Node {
+            children: Vec::new(),
+            ..node(&UiNode { children: Vec::new(), ..tree.clone() }, capabilities)
+        };
+    }
     Node {
         kind: tree.kind.clone(),
         version: VERSION,
@@ -271,6 +284,30 @@ mod tests {
             child.attributes["text"],
             vyne_protocol::Value::Text("hi".into())
         );
+    }
+
+    #[test]
+    fn a_canvas_with_an_otherwise_sends_it_to_a_client_that_draws_cells() {
+        let lines = UiNode {
+            kind: "text".into(),
+            ..UiNode::default()
+        };
+        let mut drawing = UiNode {
+            kind: "canvas".into(),
+            children: vec![lines],
+            ..UiNode::default()
+        };
+        drawing
+            .attributes
+            .insert("label".into(), UiData::Text("graph".into()));
+        assert_eq!(node(&drawing, &Capabilities::default()).kind, "text");
+        let window = Capabilities {
+            versions: BTreeMap::from([("canvas".to_owned(), 2)]),
+            ..Capabilities::default()
+        };
+        let sent = node(&drawing, &window);
+        assert_eq!(sent.kind, "canvas");
+        assert!(sent.children.is_empty());
     }
 
     #[test]

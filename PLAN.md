@@ -3727,6 +3727,18 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       goal has no nodes (item N is id -N, needs from `after`), under a PROPOSED title in the
       pending style; `RET` shows an item, `v` the outline, `b` asks again, and node keys refuse
       an item. GUI scenario `board-goal-proposed`.*
+- [x] The goal's graph looks like a graph in the window (S) *Done 2026-12-18: the window paints
+      it on a `canvas`: a rounded card per node (status glyph and title, then its second
+      line), layers left to right under `LAYER n`, each edge one curve through the slots it
+      crosses (the engine's `layout.paths` and `layout.slots`), solid `subtle` from a done node,
+      dashed while it waits, `accent` at the node in focus, whose card is selected. A proposed
+      plan's items are all pending, so all dashed. The terminal and the `v` outline keep the
+      text lines: a canvas's new `'otherwise` is sent in its place to a client that does not
+      paint shapes (the window declares canvas 2), and it is what reads out. New canvas items
+      `canvas-box` and `canvas-dashed` and the option `'grid` (no stretching), drawn as outlines
+      and lines in a terminal. Over about 500 items the window gets the lines too. GUI scenarios
+      `board-goal-proposed` and `board-goal-graph`. Not drawn: the dashed border of a node the
+      master added, as the view does not say which those are*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

@@ -1249,3 +1249,11 @@ about = "A goal whose master proposed a plan: the banner with A and b, and the p
 fixture = "board-proposed"
 appearances = ["dark", "light"]
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
+
+[[scenario]]
+name = "board-goal-graph"
+design = "BoardGraph.dc.html"
+about = "A goal under way, drawn as the window paints its graph: rounded cards over four layers, solid edges from done nodes, dashed ones that wait, the node in focus and its edges in accent"
+fixture = "board-approved"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
