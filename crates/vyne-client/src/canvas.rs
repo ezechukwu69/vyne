@@ -556,7 +556,15 @@ mod tests {
     #[test]
     fn boxes_and_dashes_are_read_and_a_terminal_draws_their_lines() {
         let boxed = Value::List(vec![
-            text("box"), text("border"), n(0), n(0), n(10), n(10), text("raised"), n(2), n(1),
+            text("box"),
+            text("border"),
+            n(0),
+            n(0),
+            n(10),
+            n(10),
+            text("raised"),
+            n(2),
+            n(1),
         ]);
         let dashed = Value::List(vec![text("dashed"), text("d"), n(0), n(5), n(10), n(5)]);
         let mut wire = node(vec![boxed, dashed]);
@@ -565,7 +573,12 @@ mod tests {
         assert_eq!(canvas.grid, 10);
         assert_eq!(
             canvas.items[0].shape,
-            Shape::Box { corners: (0, 0, 10, 10), fill: "raised".into(), width: 2, dashed: true }
+            Shape::Box {
+                corners: (0, 0, 10, 10),
+                fill: "raised".into(),
+                width: 2,
+                dashed: true
+            }
         );
         let raster = rasterise(&canvas, 11, 11);
         // The box's outline, not its inside; the dashed line drawn whole.
@@ -574,7 +587,15 @@ mod tests {
         assert_eq!(raster.at(3, 3), 0);
         assert_eq!(raster.at(3, 5), 2);
         let bad = node(vec![Value::List(vec![
-            text("box"), text("b"), n(0), n(0), n(1), n(1), text(""), n(9), n(0),
+            text("box"),
+            text("b"),
+            n(0),
+            n(0),
+            n(1),
+            n(1),
+            text(""),
+            n(9),
+            n(0),
         ])]);
         assert!(Canvas::from_node(&bad).unwrap_err().contains("box"));
     }

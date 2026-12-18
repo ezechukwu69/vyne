@@ -906,7 +906,9 @@ fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyEl
         .filter(|item| !matches!(item.shape, Shape::Text(..)))
         .map(|item| {
             let fill = match &item.shape {
-                Shape::Box { fill, .. } if !fill.is_empty() => Some(drawing.palette.background(fill)),
+                Shape::Box { fill, .. } if !fill.is_empty() => {
+                    Some(drawing.palette.background(fill))
+                }
                 _ => None,
             };
             (item.shape.clone(), colour(&item.face), fill)
@@ -978,9 +980,16 @@ fn paint(
             dashed,
             ..
         } => {
-            let (a, b) = (to(&(*x0.min(x1), *y0.max(y1))), to(&(*x0.max(x1), *y0.min(y1))));
+            let (a, b) = (
+                to(&(*x0.min(x1), *y0.max(y1))),
+                to(&(*x0.max(x1), *y0.min(y1))),
+            );
             let behind = fill_colour.unwrap_or(gpui::Rgba { a: 0., ..colour });
-            let style = if *dashed { BorderStyle::Dashed } else { BorderStyle::Solid };
+            let style = if *dashed {
+                BorderStyle::Dashed
+            } else {
+                BorderStyle::Solid
+            };
             window.paint_quad(quad(
                 Bounds::from_corners(a, b),
                 px(8.),

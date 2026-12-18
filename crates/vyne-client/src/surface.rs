@@ -975,7 +975,12 @@ fn place(
                 if at >= y + height {
                     break;
                 }
-                let tall = sizes.iter().map(|size| size.1).max().unwrap_or(0).min(y + height - at);
+                let tall = sizes
+                    .iter()
+                    .map(|size| size.1)
+                    .max()
+                    .unwrap_or(0)
+                    .min(y + height - at);
                 for (n, (child, &(w, _))) in row.iter().zip(&sizes).enumerate() {
                     let w = if fills(child) { cell } else { w.min(cell) };
                     place(
@@ -1176,7 +1181,11 @@ fn place(
                 starts += h + gap;
                 out
             });
-            let bottom = if cut && height >= 2 { y + height - 1 } else { y + height };
+            let bottom = if cut && height >= 2 {
+                y + height - 1
+            } else {
+                y + height
+            };
             let mut left_out = 0;
             for child in children {
                 let (w, mut h) = natural(child, width, false, measure);
@@ -1498,7 +1507,11 @@ mod tests {
     fn a_fill_with_no_room_leaves_what_follows_it_the_room_there_is() {
         // ui-fill: a box with no border, no width and nothing in it.
         let fill = node("box", &[("border", Value::Text("none".into()))], vec![]);
-        let tree = node("row", &[("gap", Value::Integer(1))], vec![text("title"), fill, text("task/branch")]);
+        let tree = node(
+            "row",
+            &[("gap", Value::Integer(1))],
+            vec![text("title"), fill, text("task/branch")],
+        );
         let placed = layout(&tree, 12, 1, count);
         assert_eq!(at(&placed, "task/branch"), (6, 0, 6, 1));
     }
@@ -1527,13 +1540,21 @@ mod tests {
         assert_eq!((placed[0].width, placed[0].height), (30, 3));
         assert_eq!(at(&placed, "fine"), (1, 1, 4, 1));
         // A box cut short (here by its row) keeps what is inside above its bottom border.
-        let tall = node("box", &[], (0..6).map(|n| text(&format!("line {n}"))).collect());
+        let tall = node(
+            "box",
+            &[],
+            (0..6).map(|n| text(&format!("line {n}"))).collect(),
+        );
         let short = node("row", &[], vec![tall, text("x")]);
         let cut = node("column", &[], vec![node("box", &[], vec![short])]);
         let placed = layout(&cut, 30, 6, count);
         // The inner box is four rows, its border at rows 1 and 4: two rows between, one line and
         // the note of the five left out.
-        assert!(placed.iter().all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1")));
+        assert!(
+            placed
+                .iter()
+                .all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1"))
+        );
         assert_eq!(at(&placed, "line 0").1, 2);
         assert_eq!(at(&placed, "▾ 5 more below").1, 3);
     }
@@ -1918,8 +1939,15 @@ mod hug_tests {
             face: "f".into(),
             icon: None,
         };
-        let line = [span("title "), span("task/loan-origination-issue"), span("x")];
-        let cut: Vec<String> = fitted(&line, 12, count).into_iter().map(|s| s.text).collect();
+        let line = [
+            span("title "),
+            span("task/loan-origination-issue"),
+            span("x"),
+        ];
+        let cut: Vec<String> = fitted(&line, 12, count)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
         assert_eq!(cut, ["title ", "task/…"]);
         assert_eq!(fitted(&line, 40, count).len(), 3);
     }

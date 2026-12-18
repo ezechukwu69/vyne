@@ -566,7 +566,11 @@ mod tests {
         let mut done = node(1, &[]);
         done.done = true;
         let layout = layout(&[done, node(2, &[1]), node(3, &[2, 1])]);
-        let long = layout.paths.iter().find(|p| p.from == 1 && p.to == 3).unwrap();
+        let long = layout
+            .paths
+            .iter()
+            .find(|p| p.from == 1 && p.to == 3)
+            .unwrap();
         assert!(long.solid);
         assert_eq!(long.via.len(), 3, "node 1, a dummy in layer 1, node 3");
         assert_eq!(long.via[0], (0, 0));
@@ -580,7 +584,13 @@ mod tests {
     #[test]
     fn nodes_are_drawn_as_wide_as_asked_and_never_below_the_least() {
         let layout = layout(&[node(1, &[]), node(2, &[1])]);
-        let title = |_: i64, line: u8| if line == 0 { "x".repeat(60) } else { String::new() };
+        let title = |_: i64, line: u8| {
+            if line == 0 {
+                "x".repeat(60)
+            } else {
+                String::new()
+            }
+        };
         let wide = text(&layout.draw(40, title));
         assert_eq!(wide[0].chars().count(), 40 + GUTTER + 40);
         assert!(wide[0].starts_with(&format!("{}…", "x".repeat(39))));

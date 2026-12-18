@@ -64,7 +64,13 @@ fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
         }
         return Node {
             children: Vec::new(),
-            ..node(&UiNode { children: Vec::new(), ..tree.clone() }, capabilities)
+            ..node(
+                &UiNode {
+                    children: Vec::new(),
+                    ..tree.clone()
+                },
+                capabilities,
+            )
         };
     }
     Node {
