@@ -3546,8 +3546,8 @@ terminal.
       pasted text (Cmd-V, bracketed paste) and the paste commands (`C-y`, which a field takes
       even under Evil, `yank`, Evil's `p` run by name) go in at the field's caret, a one-row
       field joining the lines (`Surface::paste` in `vyne-core/src/ui.rs`); a picture pasted in
-      the GUI with no text on the clipboard goes as `Request::Image`, is kept under the state
-      directory in `pasted`, and runs the surface root's `'on-paste-image` command, which the
+      the GUI with no text on the clipboard goes as `Request::Image`, is kept in
+      `~/.vyne/pasted`, and runs the surface root's `'on-paste-image` command, which the
       new goal's form uses to add an `image` context item (tested in `vyne-script/tests/ui.rs`
       and `board.rs`, and `vyne-server/tests/clipboard.rs`; the GUI's clipboard read is not)
 - [x] The Goal screen (L): the master panel with its timeline of what it knows and decides, the

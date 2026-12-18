@@ -1211,7 +1211,10 @@ impl Core {
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
             Request::Image { bytes, extension } => {
-                let path = keep_image(&bytes, &extension)?;
+                let home =
+                    std::env::var_os("HOME").ok_or("no home folder to keep a pasted image in")?;
+                let directory = std::path::Path::new(&home).join(".vyne").join("pasted");
+                let path = keep_image(&directory, &bytes, &extension)?;
                 Ok(Event::Image { session, path })
             }
             Request::Divide {
@@ -2991,19 +2994,19 @@ const WIDEST: u16 = 1000;
 /// The kinds of picture a paste may keep.
 const PASTED_IMAGES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff"];
 
-/// Keeps a pasted image under the state directory, in `pasted`, and says where.
+/// Keeps a pasted image in `directory` (`~/.vyne/pasted`), and says where.
 // shortcut: kept before anything takes it and never cleared, so a paste nothing takes leaves
 // its file; clear `pasted` of files no goal names once that folder grows.
-fn keep_image(bytes: &[u8], extension: &str) -> Result<String, String> {
+fn keep_image(
+    directory: &std::path::Path,
+    bytes: &[u8],
+    extension: &str,
+) -> Result<String, String> {
     let extension = extension.to_ascii_lowercase();
     if bytes.is_empty() || !PASTED_IMAGES.contains(&extension.as_str()) {
         return Err(format!("not a picture to paste: {extension}"));
     }
-    let directory = vyne_core::state_directory()
-        .ok_or("no state directory to keep a pasted image in")?
-        .join("pasted");
-    std::fs::create_dir_all(&directory)
-        .map_err(|why| format!("could not keep the image: {why}"))?;
+    std::fs::create_dir_all(directory).map_err(|why| format!("could not keep the image: {why}"))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis());
@@ -3022,6 +3025,17 @@ mod tests {
     use vyne_protocol::{Element, Hello, Node};
 
     use super::*;
+
+    #[test]
+    fn a_pasted_image_is_kept_in_its_folder_under_a_name_of_its_own() {
+        let directory = std::env::temp_dir().join(format!("vyne-pasted-{}", std::process::id()));
+        let first = keep_image(&directory, &[1, 2, 3], "PNG").unwrap();
+        let second = keep_image(&directory, &[4], "png").unwrap();
+        assert!(first.ends_with(".png") && first != second);
+        assert_eq!(std::fs::read(&first).unwrap(), [1, 2, 3]);
+        assert!(keep_image(&directory, &[1], "sh").is_err());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     /// A message pushed to a client is drawn by no editor: one for a person goes
     /// through `tell`, which leaves two places that push, `reply` and the carry-out
