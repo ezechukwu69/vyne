@@ -1,0 +1,36 @@
+ *scratch* ×   main.rs ×   *board: new goal* ×
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *board: new goal* (New goal)                                                                           1:0
+╭─ New goal · vyne ────────────────────────────────────────────────────╮  ╭─ What happens next ────────────────╮
+│                                                                      │  │                                    │
+│ Title: [                                                           ] │  │ 1 a master agent plans             │
+│ Description: [A-description-that-is-much-longer-than-the-field-is-w  │  │ 2 you approve the graph: A         │
+│               ide-so-it-wraps-over-two-lines                         │  │ 3 it runs the swarm; m messages it │
+│               second-l ne                                            │  │ ────────────────────────────────── │
+│                                                                    ] │  │ Agents outlive Vyne:               │
+│ CONTEXT · 0   C-c f  file   C-c s  selection   C-c l  link   C-c n … │  │ each runs under its own host       │
+│ Nothing yet: files, the selection you came from, links and notes     │  │                                    │
+│ Master agent: ‹ Claude Code ›                                        │  │                                    │
+│ Start the plan: ‹ After I approve it ›                               │  │                                    │
+│ [ C-c C-c  Create and plan ]  [ C-c C-k  Cancel ]                    │  │                                    │
+│                                                                      │  │                                    │
+╰──────────────────────────────────────────────────────────────────────╯  ╰────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

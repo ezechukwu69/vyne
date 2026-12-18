@@ -1067,27 +1067,21 @@ impl Painter<'_> {
                         surface::field_view(&value, caret, columns, rows, width)
                     };
                     let (text, muted) = (self.style(&["ui-text"]), self.style(&["ui-muted"]));
-                    let mut left = x;
-                    if hint.is_empty() {
-                        let prefix = format!("{label}: [");
-                        left = self.grid.put(x, y, &prefix, muted, 0, x + w);
+                    let prefix = if hint.is_empty() {
+                        format!("{label}: [")
                     } else {
-                        left = self.grid.put(x, y, "[", muted, 0, x + w);
-                    }
+                        "[".to_owned()
+                    };
+                    let left = self.grid.put(x, y, &prefix, muted, 0, x + w);
                     let end = x + w;
                     for (n, line) in lines.iter().enumerate() {
                         let padded = format!("{line:<columns$}");
                         let style = if empty { muted } else { text };
                         self.grid.put(left, y + n, &padded, style, 0, end);
                     }
-                    // Each row of a field of several is boxed by its own bracket.
-                    for n in 0..rows.max(1) {
-                        self.grid.put(left + columns, y + n, "]", muted, 0, end);
-                        if n > 0 {
-                            self.grid
-                                .put(x, y + n, &" ".repeat(left - x), muted, 0, left);
-                        }
-                    }
+                    // The bracket that closes the box is on its last row.
+                    let last = rows.max(1) - 1;
+                    self.grid.put(left + columns, y + last, "]", muted, 0, end);
                     if focus == Some(element) {
                         let (at, line) = (left + column, y + row);
                         let mut style = text;

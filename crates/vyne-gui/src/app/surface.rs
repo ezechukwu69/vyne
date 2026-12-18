@@ -504,6 +504,7 @@ fn piece(
                         })))
                         .child(text);
                     base.gap(px(2. * metrics.spacing))
+                        .when(rows > 1, |field| field.items_start())
                         .text_color(rgb(palette.foreground("ui-muted")))
                         .when(hint.is_empty(), |field| {
                             field.child(div().flex_none().child(SharedString::from(label)))

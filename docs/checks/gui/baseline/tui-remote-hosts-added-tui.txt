@@ -6,12 +6,12 @@
      3  use std::collections:│   +  New host
      4  use vyne_core::Editor│
      5                       │ Host web
-     6  /// Where it starts. │ Name       [web                                     ]
+     6  /// Where it starts. │ Name       [web                                                                ]
      7  fn main() {          │ Transport: ‹ ssh ›
-     8      let editor = Edit│ Host       [192.0.2.30                              ]
-     9      editor.open("PLAN│ User       [deploy                                  ]
-    10      // the server kee│ Port       [22                                      ]
-    11      run(editor);     │ Key file   [optional: ~/.ssh/id_ed25519; asked for …]
+     8      let editor = Edit│ Host       [192.0.2.30                                                         ]
+     9      editor.open("PLAN│ User       [deploy                                                             ]
+    10      // the server kee│ Port       [22                                                                 ]
+    11      run(editor);     │ Key file   [optional: ~/.ssh/id_ed25519; asked for if the login wants one      ]
     12  }                    │ No password or passphrase is kept: ssh-agent or the prompt asks for them.
     13                       │
     14  fn run(editor: Editor│ Save                                                                   C-c C-s
