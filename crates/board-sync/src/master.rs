@@ -154,7 +154,7 @@ fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
 
 /// Checks the graph of a plan: every `after` names another item that is there, and the
 /// edges make no cycle. An item with no `after` follows the one before it.
-fn edges(plan: &PlanOutput) -> Result<Vec<Vec<usize>>> {
+pub(crate) fn edges(plan: &PlanOutput) -> Result<Vec<Vec<usize>>> {
     let count = plan.items.len();
     let mut needs = Vec::with_capacity(count);
     for (at, item) in plan.items.iter().enumerate() {
@@ -742,6 +742,44 @@ mod tests {
         engine
             .call("board.goal", json!({"project": "/p", "goal": "auth"}))
             .unwrap()
+    }
+
+    #[test]
+    fn a_proposed_plan_is_laid_out_before_it_has_nodes() {
+        let (engine, plan, session) = with_master();
+        submit(
+            &engine,
+            session,
+            json!([{"title": "Schema", "files": ["db.sql"], "agent": "codex"},
+                   {"title": "Login"}, {"title": "Logout", "after": [0]}]),
+        )
+        .unwrap();
+        let view = engine
+            .call("board.goal_view", json!({"project": "/p", "goal": "auth"}))
+            .unwrap();
+        let proposed = &view["proposed"];
+        assert_eq!(proposed[0]["id"], -1, "{view}");
+        assert_eq!(proposed[0]["files"], json!(["db.sql"]));
+        assert_eq!(proposed[0]["agent"], "codex");
+        // No `after`: the item before. `after: [0]`: the first.
+        assert_eq!(proposed[1]["needs"], json!([-1]));
+        assert_eq!(proposed[2]["needs"], json!([-1]));
+        assert_eq!(view["layout"]["layers"], json!([[-1], [-2, -3]]), "{view}");
+        assert_eq!(view["layout"]["lines"][0][0][1], "node");
+
+        // Approved, the real nodes take its place.
+        act(&engine, plan, "accept", None);
+        let view = engine
+            .call("board.goal_view", json!({"project": "/p", "goal": "auth"}))
+            .unwrap();
+        assert_eq!(view["proposed"], json!([]));
+        assert!(
+            view["layout"]["order"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|id| id.as_i64().unwrap() > 0)
+        );
     }
 
     #[test]

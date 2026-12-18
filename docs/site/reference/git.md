@@ -338,6 +338,20 @@ Example:
 (vc-blame-pull-of "fix: a thing (#219)")
 ```
 
+## `vc-diff-hunk-text`
+
+```scheme
+(vc-diff-hunk-text old new hunk mode)
+```
+
+Return a file's new text with one hunk of the change from old to new reverted (mode "revert") or with only that hunk kept (mode "keep"), and how many hunks there are, as a list of two strings: the text and the count. Hunks are those a diff buffer shows, counted from 0; one past the last fails with no such hunk.
+
+Example:
+
+```scheme
+(lambda () (vc-diff-hunk-text "a\n" "b\n" 0 "revert"))
+```
+
 ## `vc-diffedit-apply`
 
 ```scheme
@@ -700,6 +714,20 @@ Example:
 
 ```scheme
 (lambda () (vc-git-hooks "/work/vyne"))
+```
+
+## `vc-git-integration-base`
+
+```scheme
+(vc-git-integration-base root)
+```
+
+Return what the branch of the Git repository at a full path is compared with for the changes of its own: its upstream, else the default branch, and the commit it has in common with that, as a list of the name and the hash. It runs Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-integration-base "/work/vyne"))
 ```
 
 ## `vc-git-log`

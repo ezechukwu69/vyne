@@ -3,8 +3,11 @@ needs under its own directory, and says what the window is opened on. Everything
 user's own files, repositories and servers are never touched."""
 import json
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 DATE = "2026-11-20T12:00:00+00:00"
@@ -780,13 +783,94 @@ def names(base):
     return {"file": path, "cwd": d}
 
 
+def board_store(base):
+    """A project and the board's store for it, its tables made by the store's own migrations,
+    read from board-store's source: the fixture, the project's root and the open database."""
+    fx = project(base)
+    root = str(fx["cwd"])
+    state = Path(base) / "state"
+    (state / "board").mkdir(parents=True, exist_ok=True)
+    write(state / "projects", root + "\n")
+    src = (Path(__file__).resolve().parents[2] / "crates/board-store/src/lib.rs").read_text()
+    body = src[src.index("pub const MIGRATIONS: &[&str] = &["):]
+    migrations = re.findall(r'"((?:[^"\\]|\\.)*)"', body[:body.index("\n];")])
+    db = sqlite3.connect(state / "board" / "board.db")
+    for sql in migrations:
+        db.executescript(sql)
+    db.execute(f"PRAGMA user_version = {len(migrations)}")
+    return fx, root, db
+
+
+def board_proposed(base):
+    """A goal whose master has proposed a plan of four items, not yet approved."""
+    fx, root, db = board_store(base)
+    goal = {"slug": "loan-origination", "title": "Loan origination", "description": "", "criteria": [],
+            "tags": [], "agent": None, "model": None, "host": None}
+    items = [
+        {"title": "Application schema", "detail": "Tables for applicants and loans.", "files": ["db/schema.sql"], "agent": "claude-code"},
+        {"title": "Credit check", "files": ["src/credit.rs"], "agent": "codex"},
+        {"title": "Application form", "files": ["src/form.rs"], "after": [0]},
+        {"title": "Underwriting rules", "files": ["src/rules.rs"], "after": [1, 2], "agent": "claude-code"},
+    ]
+    plan = {"title": "Loan origination", "description": "", "criteria": [], "tags": [], "items": items}
+    now = int(time.time() * 1000)
+    db.execute("INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) VALUES (?, ?, ?, ?, ?)",
+               (root, goal["slug"], json.dumps(goal), now, now))
+    db.execute("INSERT INTO cards (id, project, status, title, detail, files, attempt, created_ms, updated_ms,"
+               " deliverable, position, node_status, kind, handoff) VALUES"
+               " (1, ?, 'completed', 'Plan', '', '[]', 0, ?, ?, ?, 1, 'needs_review', 'plan', ?)",
+               (root, now, now, goal["slug"], json.dumps(plan)))
+    # Two minutes back, so the timeline's age reads the same however long the capture takes.
+    db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, 'plan.submitted', 1, ?)",
+               (now - 120_000, json.dumps({"goal": goal["slug"], "nodes": len(items), "title": plan["title"]})))
+    db.commit()
+    db.close()
+    return fx
+
+
+def board_approved(base):
+    """A goal whose plan was approved and is under way: nodes done, running, to review,
+    blocked, ready and pending, over four layers, as the design's graph has them."""
+    fx, root, db = board_store(base)
+    goal = {"slug": "session-restore", "title": "Session restore", "description": "", "criteria": [],
+            "tags": [], "agent": None, "model": None, "host": None}
+    now = int(time.time() * 1000)
+    db.execute("INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) VALUES (?, ?, ?, ?, ?)",
+               (root, goal["slug"], json.dumps(goal), now, now))
+    # id, title, card status, node status, kind, needs.
+    nodes = [
+        (1, "Plan", "completed", "done", "plan", []),
+        (2, "Snapshot format", "completed", "done", "work", []),
+        (3, "Save on quit", "completed", "done", "work", [2]),
+        (4, "Serializer", "claimed", "running", "work", [2]),
+        (5, "Restore terminals", "queued", "open", "work", [2]),
+        (6, "Restore on start", "completed", "needs_review", "work", [3]),
+        (7, "Scheme API", "queued", "open", "work", [4]),
+        (8, "Window layout", "needs_you", "blocked", "work", [3]),
+        (9, "Docs page", "queued", "open", "work", [6]),
+        (10, "Check: round trip", "queued", "open", "check", [6, 7]),
+        (11, "Migrate old sessions", "queued", "open", "work", [8]),
+    ]
+    for at, (id, title, status, node, kind, needs) in enumerate(nodes):
+        db.execute("INSERT INTO cards (id, project, status, title, detail, files, attempt, created_ms, updated_ms,"
+                   " deliverable, position, node_status, kind) VALUES (?, ?, ?, ?, '', '[]', 1, ?, ?, ?, ?, ?, ?)",
+                   (id, root, status, title, now, now, goal["slug"], at + 1, node, kind))
+        for need in needs:
+            db.execute("INSERT INTO card_needs (card, needs) VALUES (?, ?)", (id, need))
+    db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, 'plan.approved', 1, ?)",
+               (now - 120_000, json.dumps({"goal": goal["slug"]})))
+    db.commit()
+    db.close()
+    return fx
+
+
 FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "session-kept": session_kept, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved}
 
 
 def make(name, base):

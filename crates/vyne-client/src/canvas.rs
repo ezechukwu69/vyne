@@ -16,8 +16,13 @@
 //! | `area` | `baseline x y x y …` filled between the polyline and the baseline |
 //! | `text` | `x y "label"` written from that place, on cell boundaries in a terminal |
 //! | `axes` | `xticks yticks` rules along the left and bottom edges with that many ticks |
+//! | `dashed` | `x y x y …` a dashed polyline; a terminal draws it as a `line` |
+//! | `box` | `x0 y0 x1 y1 "fill" width dashed` a rounded box with a border `width` (0 to 4) in the face, filled with the background of the face `fill` (none if empty), its border dashed if `dashed` is 1; a terminal draws its outline |
 //!
-//! The bounds are inclusive of the box; `y` grows upward as in a chart.
+//! The bounds are inclusive of the box; `y` grows upward as in a chart. `grid` = n, when
+//! given, makes n data units a column across and a row up, drawn from the top left of the
+//! box and not stretched to it, in a client that paints shapes; a terminal stretches as
+//! ever.
 
 use vyne_protocol::{Node, Value};
 
@@ -37,6 +42,13 @@ pub enum Shape {
     Area(i64, Vec<(i64, i64)>),
     Text(i64, i64, String),
     Axes(u32, u32),
+    Dashed(Vec<(i64, i64)>),
+    Box {
+        corners: (i64, i64, i64, i64),
+        fill: String,
+        width: u32,
+        dashed: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +63,8 @@ pub struct Canvas {
     pub bounds: (i64, i64, i64, i64),
     pub label: String,
     pub items: Vec<Item>,
+    /// Data units to a column and to a row, or 0 to stretch to the box.
+    pub grid: u32,
 }
 
 fn integer(value: &Value) -> Option<i64> {
@@ -100,10 +114,16 @@ impl Canvas {
                 items.push(Self::item(item)?);
             }
         }
+        let grid = match node.attributes.get("grid") {
+            None => 0,
+            Some(Value::Integer(n)) if (1..=1000).contains(n) => *n as u32,
+            Some(_) => return Err("grid is a whole number from 1 to 1000".into()),
+        };
         Ok(Self {
             bounds: (x0, y0, x1, y1),
             label,
             items,
+            grid,
         })
     }
 
@@ -141,6 +161,26 @@ impl Canvas {
             "axes" => match numbers() {
                 Some(n) if n.len() == 2 && n.iter().all(|&t| (0..=64).contains(&t)) => {
                     Shape::Axes(n[0] as u32, n[1] as u32)
+                }
+                _ => return Err(bad()),
+            },
+            "dashed" => Shape::Dashed(pairs(rest).filter(|p| p.len() >= 2).ok_or_else(bad)?),
+            "box" => match rest {
+                [x0, y0, x1, y1, Value::Text(fill), width, dashed] => {
+                    let n = [x0, y0, x1, y1, width, dashed]
+                        .map(integer)
+                        .into_iter()
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(bad)?;
+                    if !(0..=4).contains(&n[4]) || !(0..=1).contains(&n[5]) {
+                        return Err(bad());
+                    }
+                    Shape::Box {
+                        corners: (n[0], n[1], n[2], n[3]),
+                        fill: fill.clone(),
+                        width: n[4] as u32,
+                        dashed: n[5] == 1,
+                    }
                 }
                 _ => return Err(bad()),
             },
@@ -226,7 +266,7 @@ pub fn rasterise(canvas: &Canvas, width: u32, height: u32) -> Raster {
         };
         let dot = |&(x, y): &(i64, i64)| canvas.dot(x, y, width, height);
         match &item.shape {
-            Shape::Line(points) => {
+            Shape::Line(points) | Shape::Dashed(points) => {
                 for pair in points.windows(2) {
                     segment(&mut raster, dot(&pair[0]), dot(&pair[1]), face);
                 }
@@ -261,6 +301,15 @@ pub fn rasterise(canvas: &Canvas, width: u32, height: u32) -> Raster {
                             raster.set(column, r, face, true);
                         }
                     }
+                }
+            }
+            Shape::Box {
+                corners: (x0, y0, x1, y1),
+                ..
+            } => {
+                let corners = [(*x0, *y0), (*x1, *y0), (*x1, *y1), (*x0, *y1), (*x0, *y0)];
+                for pair in corners.windows(2) {
+                    segment(&mut raster, dot(&pair[0]), dot(&pair[1]), face);
                 }
             }
             Shape::Text(x, y, text) => {
@@ -502,6 +551,32 @@ mod tests {
         .unwrap();
         // The top left dot of the top left cell is braille dot 1.
         assert_eq!(braille(&dots, 10, 4).unwrap()[0][0].ch, '\u{2801}');
+    }
+
+    #[test]
+    fn boxes_and_dashes_are_read_and_a_terminal_draws_their_lines() {
+        let boxed = Value::List(vec![
+            text("box"), text("border"), n(0), n(0), n(10), n(10), text("raised"), n(2), n(1),
+        ]);
+        let dashed = Value::List(vec![text("dashed"), text("d"), n(0), n(5), n(10), n(5)]);
+        let mut wire = node(vec![boxed, dashed]);
+        wire.attributes.insert("grid".into(), n(10));
+        let canvas = Canvas::from_node(&wire).unwrap();
+        assert_eq!(canvas.grid, 10);
+        assert_eq!(
+            canvas.items[0].shape,
+            Shape::Box { corners: (0, 0, 10, 10), fill: "raised".into(), width: 2, dashed: true }
+        );
+        let raster = rasterise(&canvas, 11, 11);
+        // The box's outline, not its inside; the dashed line drawn whole.
+        assert_eq!(raster.at(0, 0), 1);
+        assert_eq!(raster.at(10, 10), 1);
+        assert_eq!(raster.at(3, 3), 0);
+        assert_eq!(raster.at(3, 5), 2);
+        let bad = node(vec![Value::List(vec![
+            text("box"), text("b"), n(0), n(0), n(1), n(1), text(""), n(9), n(0),
+        ])]);
+        assert!(Canvas::from_node(&bad).unwrap_err().contains("box"));
     }
 
     #[test]

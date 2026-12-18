@@ -79,6 +79,14 @@ picture; others get Unicode braille dots, and a terminal too small for either ge
 saying what the drawing is. Set `VYNE_CANVAS` to `kitty`, `braille` or `text` to choose.
 At most 512 items, and 4,096 points to an item.
 
+For a graph rather than a chart, `canvas-box` draws a card with rounded corners (its border in
+one face, filled with the background of another, dashed if asked) and `canvas-dashed` a dashed
+line. `'grid n` makes n units a column across and a row up, drawn from the top left without
+stretching, so cards keep their shape whatever the width; a terminal still stretches. Where
+the terminal should show something else, such as lines of text, give it as `'otherwise`: a
+client that draws in cells is sent that element in place of the canvas, and only the window
+gets the drawing.
+
 ## Lists, trees and tables
 
 Large data does not go in the state: it lives in a *model* that Vyne keeps, filled from

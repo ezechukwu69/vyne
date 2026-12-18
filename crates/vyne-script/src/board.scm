@@ -709,8 +709,13 @@
 
 ;; The node of the view by id, and the run working on it, if any.
 (define (%board-node view id)
-  (define found (filter (lambda (n) (equal? (%g n "id") id)) (%l view "nodes")))
+  (define found (filter (lambda (n) (equal? (%g n "id") id)) (append (%l view "nodes") (%l view "proposed"))))
   (if (null? found) #f (car found)))
+
+;; A proposed plan's item #N has the id -N.
+(define (%board-item? id) (and (number? id) (< id 0)))
+(define (%board-number id) (number->string (abs id)))
+(define %board-item-says "Not a node yet: the plan is proposed")
 (define (%board-run-of view id)
   (define found (filter (lambda (r) (and (equal? (%g r "node") id)
                                          (not (equal? (%s r "role") "master"))
@@ -726,6 +731,10 @@
 (define (%board-node-second view node)
   (define run (%board-run-of view (%g node "id")))
   (cond
+    [(%g node "proposed")
+     (define files (%l node "files"))
+     (string-append "  " (if (%g node "agent") (%s node "agent") "engine's choice")
+                    (if (null? files) "" (string-append " · " (string-join files ", "))))]
     [run (string-append "  " (%s run "agent") " · " (if (%g run "paused") "paused" (%s run "live")))]
     [(equal? (%s node "shown") "needs_review") "  waits for review: a / b"]
     [(> (%n node "attempt") 1) (string-append "  attempt " (number->string (%n node "attempt")))]
@@ -755,16 +764,137 @@
               line))
        (%l layout "lines")))
 
+;; The graph as a window paints it (docs/design/board-graph.md, "The graph"): a rounded card
+;; per node, layers left to right, and each edge a curve through the slots it crosses, solid
+;; from a done node, dashed while it waits, accent at the node in focus. Units are tenths of a
+;; column across and of a row up ('grid 10). A client that draws cells gets `lines` instead.
+(define %board-card-width 200)
+(define %board-card-height 24)
+(define %board-layer-pitch 230)
+(define %board-slot-pitch 30)
+(define %board-graph-top 12)
+
+(define (%board-count n) (let loop ([i (- n 1)] [found (list)]) (if (< i 0) found (loop (- i 1) (cons i found)))))
+
+(define (%board-cut text width)
+  (if (> (string-length text) width) (string-append (substring text 0 (- width 1)) "…") text))
+
+(define (%board-trim-left text)
+  (if (and (> (string-length text) 0) (equal? (substring text 0 1) " "))
+      (%board-trim-left (substring text 1 (string-length text)))
+      text))
+
+;; Points of a curve leaving (xa ya) level and coming into (xb yb) level: a cubic with both
+;; handles at the middle x, in 8 steps.
+(define (%board-curve xa ya xb yb)
+  (define xm (quotient (+ xa xb) 2))
+  (apply append
+         (map (lambda (i)
+                (define u (- 8 i))
+                (list (quotient (+ (* u u u xa) (* 3 u i (+ u i) xm) (* i i i xb)) 512)
+                      (quotient (+ (* (+ (* u u u) (* 3 u u i)) ya) (* (+ (* 3 u i i) (* i i i)) yb)) 512)))
+              (list 1 2 3 4 5 6 7 8))))
+
+(define (%board-graph-canvas view focus otherwise)
+  (define layout (%g view "layout"))
+  (define slots (%l layout "slots"))
+  (define paths (%l layout "paths"))
+  (define deepest (apply max (cons 1 (map length slots))))
+  ;; The cards, then a row for the legend.
+  (define rows (+ 1 (quotient (+ %board-graph-top (* deepest %board-slot-pitch) 9) 10)))
+  (define top (* rows 10))
+  (define width (+ 10 (* (length slots) %board-layer-pitch)))
+  (define (left layer) (+ 10 (* layer %board-layer-pitch)))
+  (define (down slot) (+ %board-graph-top (* slot %board-slot-pitch)))
+  (define (middle slot) (- top (down slot) (quotient %board-card-height 2)))
+  (define cards
+    (apply append
+           (map (lambda (layer ids)
+                  (apply append
+                         (map (lambda (slot id)
+                                (if (not id)
+                                    (list)
+                                    (let* ([node (%board-node view id)]
+                                           [look (%board-status (%s node "shown"))]
+                                           [focused (equal? id focus)]
+                                           [x (left layer)]
+                                           [y (- top (down slot))])
+                                      (list (canvas-box (cond [focused 'accent]
+                                                              [(equal? (%s node "shown") "blocked") 'warning]
+                                                              [else 'border])
+                                                        x (- y %board-card-height) (+ x %board-card-width) y
+                                                        (if focused 'menu-selected 'surface)
+                                                        (if focused 2 1) #f)
+                                            (canvas-text (list-ref look 4) (+ x 8) (- y 12) (cadr look))
+                                            (canvas-text 'ui-text (+ x 28) (- y 12) (%board-cut (%s node "title") 16))
+                                            ;; The live state in its status's colour; done and pending stay quiet.
+                                            (canvas-text (if (member (%s node "shown") (list "done" "pending")) "ui-muted" (list-ref look 4))
+                                                         (+ x 8) (- y 22)
+                                                         (%board-cut (%board-trim-left (%board-node-second view node)) 18))))))
+                              (%board-count (length ids)) ids)))
+                (%board-count (length slots)) slots)))
+  (define edges
+    (map (lambda (path)
+           (define via (%l path "via"))
+           (define (at step) (list (car step) (cadr step)))
+           (define origin (car via))
+           (define start (list (+ (left (car origin)) %board-card-width) (middle (cadr origin))))
+           (define points
+             (let walk ([from start] [left-over (cdr via)])
+               (if (null? left-over)
+                   (list)
+                   (let* ([step (at (car left-over))]
+                          [x (left (car step))]
+                          [y (middle (cadr step))]
+                          [curve (%board-curve (car from) (cadr from) x y)])
+                     (if (null? (cdr left-over))
+                         curve
+                         ;; A slot the edge only crosses: straight over it.
+                         (append curve (list (+ x %board-card-width) y)
+                                 (walk (list (+ x %board-card-width) y) (cdr left-over))))))))
+           (define focused (or (equal? (%g path "from") focus) (equal? (%g path "to") focus)))
+           (apply (if (%g path "solid") canvas-line canvas-dashed)
+                  (if focused 'accent 'subtle)
+                  (append start points)))
+         paths))
+  (define heads
+    (map (lambda (layer) (canvas-text 'subtle (left layer) (- top 10) (string-append "LAYER " (number->string (+ layer 1)))))
+         (%board-count (length slots))))
+  (define legend
+    (let loop ([words (append (map (lambda (word) (let ([look (%board-status word)])
+                                                    (list (string-append (cadr look) " " (if (equal? word "needs_review") "review" word))
+                                                          (list-ref look 4))))
+                                   (list "pending" "ready" "running" "blocked" "needs_review" "done" "failed"))
+                              (list (list "── done ┄┄ waiting ━ focused" "subtle")))]
+               [x 10])
+      (if (null? words)
+          (list)
+          (cons (canvas-text (cadar words) x 2 (caar words))
+                (loop (cdr words) (+ x (* 10 (+ 1 (string-length (caar words))))))))))
+  (apply canvas (list 'bounds (list 0 0 width top) 'grid 10 'rows rows 'otherwise otherwise
+                      'label (string-append "Graph of " (number->string (length (%l layout "order"))) " nodes"))
+         ;; Edges under the cards, the focused ones last so they show over the rest.
+         (append heads
+                 (filter (lambda (e) (not (equal? (cadr e) "accent"))) edges)
+                 (filter (lambda (e) (equal? (cadr e) "accent")) edges)
+                 cards
+                 legend)))
+
+;; The canvas holds at most 512 items: a bigger graph is drawn as lines everywhere.
+(define (%board-graph-fits? view)
+  (define layout (%g view "layout"))
+  (< (+ (* 4 (length (%l layout "order"))) (length (%l layout "paths")) (length (%l layout "slots"))) 500))
+
 ;; The outline: one row per node in dependency order, with what it needs written out.
 (define (%board-outline-lines view focus)
   (map (lambda (id)
          (define node (%board-node view id))
          (define look (%board-status (%s node "shown")))
          (define needs (%l node "needs"))
-         (list (list (string-append (if (equal? id focus) "▶ " "  ") (cadr look) " #" (number->string id) " "
+         (list (list (string-append (if (equal? id focus) "▶ " "  ") (cadr look) " #" (%board-number id) " "
                                     (%s node "title"))
                      (if (equal? id focus) "ui-selected" (list-ref look 4)))
-               (list (if (null? needs) "" (string-append "   needs: " (string-join (map number->string needs) ", ")))
+               (list (if (null? needs) "" (string-append (if (%board-item? id) "   after: " "   needs: ") (string-join (map %board-number needs) ", ")))
                      "ui-muted")
                (list (string-append "   " (%board-node-second view node)) "ui-muted")))
        (%l (%g view "layout") "order")))
@@ -805,7 +935,7 @@
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
-           (text (string-append (number->string (length (%l (%g view "layout") "order"))) " nodes  "
+           (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
            (text "TIMELINE (newest first)" 'face 'ui-muted)
            ;; Lines, not a list: a list would take RET, which shows the node in focus.
@@ -855,14 +985,19 @@
              (spacer 0))
          (row (list 'gap 2)
               (%board-master-panel view)
-              (framed (list 'border 'rounded 'title (if (hash-ref state 'outline) "OUTLINE" "GRAPH") 'grow #t)
+              (framed (list 'border 'rounded 'grow #t
+                            'title (string-append (if (null? (%l view "proposed")) "" "PROPOSED ")
+                                                  (if (hash-ref state 'outline) "OUTLINE" "GRAPH")))
                       (if (null? (%l (%g view "layout") "order"))
                           (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)
-                          (apply column (list 'gap 0)
-                                 (map (lambda (spans) (text spans))
-                                      (if (hash-ref state 'outline)
-                                          (%board-outline-lines view focus)
-                                          (%board-graph-lines view focus)))))))
+                          (let ([lines (apply column (list 'gap 0)
+                                              (map (lambda (spans) (text spans))
+                                                   (if (hash-ref state 'outline)
+                                                       (%board-outline-lines view focus)
+                                                       (%board-graph-lines view focus))))])
+                            (if (or (hash-ref state 'outline) (not (%board-graph-fits? view)))
+                                lines
+                                (%board-graph-canvas view focus lines))))))
          (text (string-append "SWARM · " (number->string (length (filter (lambda (r) (and (not (equal? (%s r "role") "master")) (member (%s r "state") (list "starting" "running")))) (%l view "runs")))) " workers")
                'face 'ui-muted)
          (%board-swarm view focus)
@@ -892,6 +1027,13 @@
 (define (%board-in-goal cx procedure)
   (define here (%board-here cx))
   (if here (apply procedure here) (message! cx "This is not a goal's buffer")))
+
+;; As %board-in-goal, refusing a proposed item.
+(define (%board-in-node cx procedure)
+  (%board-in-goal cx (lambda (buffer project goal view focus)
+                       (if (%board-item? focus)
+                           (message! cx %board-item-says)
+                           (procedure buffer project goal view focus)))))
 
 ;; Moves the focus as the layout says.
 (define (%board-goal-move! cx how)
@@ -929,7 +1071,7 @@
                          (ui-update! cx buffer (lambda (state) (hash-insert state 'outline (not (hash-ref state 'outline)))))))))
 
 (define (%board-node-action! cx action said)
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (if focus
          (%board-act! cx "board.node_action" (hash "node" focus "action" action "by" "user")
@@ -946,10 +1088,16 @@
     (define note (prompt-answer cx))
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
+       (define plan (and view (%board-item? focus) (%g view "plan")))
        (cond [(not focus) (message! cx "No node in focus")]
+             [(and note plan)
+              (%board-act! cx "board.node_action"
+                           (hash "node" (%n plan "id") "action" "send_back" "by" "user" "note" note)
+                           "Asked the master to plan again")]
              [note (%board-act! cx "board.node_action"
                                 (hash "node" focus "action" "send_back" "by" "user" "note" note)
                                 (string-append "Sent node #" (number->string focus) " back"))]
+             [plan (prompt-text! cx "Ask again, with the note: " "board-goal-send-back" "")]
              [else (prompt-text! cx "Send back, with the note: " "board-goal-send-back" "")])))))
 
 (%board-command "board-goal-approve" "board" "Approve the plan the goal's master proposed." "A"
@@ -1004,7 +1152,7 @@
 
 ;; Asks the master about the node in focus, in words it can act on.
 (define (%board-ask-master! cx words)
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (if focus
          (%board-act! cx "board.say" (hash "project" project "goal" goal
@@ -1093,9 +1241,20 @@
   (lambda (cx)
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
-       (if focus
-           (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")
-           (message! cx "No node in focus"))))))
+       (define item (and view (%board-item? focus) (%board-node view focus)))
+       (cond [item (%board-text! cx "*board: node*" (%board-item-lines item))]
+             [focus (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")]
+             [else (message! cx "No node in focus")])))))
+
+(define (%board-item-lines item)
+  (define (listed key) (let ([l (%l item key)]) (if (null? l) "none" (string-join l ", "))))
+  (define needs (%l item "needs"))
+  (list (string-append "#" (%board-number (%g item "id")) " " (%s item "title") " (proposed)")
+        (string-append "after: " (if (null? needs) "nothing" (string-join (map (lambda (id) (string-append "#" (%board-number id))) needs) ", ")))
+        (string-append "agent: " (if (%g item "agent") (string-append (%s item "agent") (if (%g item "model") (string-append " · " (%s item "model")) "")) "the engine's choice"))
+        (string-append "files: " (listed "files"))
+        (string-append "tags: " (listed "tags"))
+        "" (%s item "detail")))
 
 (%board-command "%board-detail-read" "board" "Show a node's detail as the task read it." "M-x b o a r d - d e t a i l - r e a d RET"
   (lambda (cx)
@@ -1114,7 +1273,7 @@
 (%board-command "board-goal-edit" "board" "Change the title of the node in focus." "e"
   (lambda (cx)
     (define title (prompt-answer cx))
-    (%board-in-goal cx
+    (%board-in-node cx
      (lambda (buffer project goal view focus)
        (cond [(not focus) (message! cx "No node in focus")]
              [title (%board-act! cx "board.edit_node" (hash "node" focus "title" title) "Changed the node")]
@@ -1139,7 +1298,7 @@
 
 (define (%board-set-needs! cx edit prompt-label command)
   (define chosen (prompt-answer cx))
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (define node (and focus (%board-node view focus)))
      (define needs (if node (%l node "needs") (list)))

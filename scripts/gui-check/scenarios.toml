@@ -1256,3 +1256,19 @@ about = "TUI: the same form: the Description wrapped, broken into lines and its 
 fixture = "project"
 size = "36x112"
 keys = "wait:1500 C-c b n wait:1200 TAB type(A-description-that-is-much-longer-than-the-field-is-wide-so-it-wraps-over-two-lines) RET type(second-line) <left> <left> <left> wait:800"
+
+[[scenario]]
+name = "board-goal-proposed"
+design = "BoardGraph.dc.html"
+about = "A goal whose master proposed a plan: the banner with A and b, and the plan's items drawn as a PROPOSED graph before any node is made, item #1 in focus"
+fixture = "board-proposed"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"
+
+[[scenario]]
+name = "board-goal-graph"
+design = "BoardGraph.dc.html"
+about = "A goal under way, drawn as the window paints its graph: rounded cards over four layers, solid edges from done nodes, dashed ones that wait, the node in focus and its edges in accent"
+fixture = "board-approved"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"

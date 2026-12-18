@@ -34,6 +34,19 @@ pub struct Layout {
     pub around: BTreeMap<i64, Around>,
     /// Edges between neighbouring layers' slots: (layer, from slot, to slot, solid).
     edges: Vec<(usize, usize, usize, bool)>,
+    /// Each edge whole, for a client that draws lines rather than cells.
+    pub paths: Vec<EdgePath>,
+}
+
+/// An edge from the node needed to the node that needs it, through the slots it crosses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgePath {
+    pub from: i64,
+    pub to: i64,
+    /// Whether the node needed is done.
+    pub solid: bool,
+    /// (layer, slot) from `from` to `to`, both included, as [`Layout::slots`] has them.
+    pub via: Vec<(usize, usize)>,
 }
 
 /// A node's neighbours: what it needs (left), what needs it (right), and the nodes above and
@@ -134,6 +147,8 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
     }
     // Each edge as a chain of (layer, slot) steps; and the links between neighbouring layers.
     let mut links: Vec<(usize, usize, usize, bool)> = Vec::new();
+    // Each edge whole, its steps in slots until the slots are placed.
+    let mut chains: Vec<EdgePath> = Vec::new();
     for node in nodes {
         let to_layer = layer[&node.id];
         for need in &needs[&node.id] {
@@ -143,6 +158,7 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
             }
             let solid = done[need];
             let mut at_slot = slot_of(&slots[from_layer], *need);
+            let mut via = vec![(from_layer, at_slot)];
             for (step, crossed) in slots
                 .iter_mut()
                 .enumerate()
@@ -152,14 +168,18 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
                 crossed.push(Slot { id: None });
                 let next = crossed.len() - 1;
                 links.push((step - 1, at_slot, next, solid));
+                via.push((step, next));
                 at_slot = next;
             }
-            links.push((
-                to_layer - 1,
-                at_slot,
-                slot_of(&slots[to_layer], node.id),
+            let last = slot_of(&slots[to_layer], node.id);
+            links.push((to_layer - 1, at_slot, last, solid));
+            via.push((to_layer, last));
+            chains.push(EdgePath {
+                from: *need,
+                to: node.id,
                 solid,
-            ));
+                via,
+            });
         }
     }
 
@@ -228,6 +248,12 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
         .iter()
         .map(|(at, from, to, solid)| (*at, positions[*at][from], positions[at + 1][to], *solid))
         .collect();
+    for chain in &mut chains {
+        for (layer, slot) in &mut chain.via {
+            *slot = positions[*layer][slot];
+        }
+    }
+    let paths = chains;
     let layers: Vec<Vec<i64>> = placed
         .iter()
         .map(|layer| layer.iter().flatten().copied().collect())
@@ -262,6 +288,7 @@ pub fn layout(nodes: &[LayoutNode]) -> Layout {
         slots: placed,
         around,
         edges,
+        paths,
     }
 }
 
@@ -528,6 +555,22 @@ mod tests {
                 .iter()
                 .any(|span| span.part == Part::Edge { solid: false })
         );
+    }
+
+    #[test]
+    fn a_long_edge_is_one_path_through_the_slots_it_crosses() {
+        let mut done = node(1, &[]);
+        done.done = true;
+        let layout = layout(&[done, node(2, &[1]), node(3, &[2, 1])]);
+        let long = layout.paths.iter().find(|p| p.from == 1 && p.to == 3).unwrap();
+        assert!(long.solid);
+        assert_eq!(long.via.len(), 3, "node 1, a dummy in layer 1, node 3");
+        assert_eq!(long.via[0], (0, 0));
+        assert_eq!(layout.slots[1][long.via[1].1], None);
+        assert_eq!(layout.slots[2][long.via[2].1], Some(3));
+        let short = layout.paths.iter().find(|p| p.from == 2).unwrap();
+        assert!(!short.solid);
+        assert_eq!(layout.slots[1][short.via[0].1], Some(2));
     }
 
     #[test]

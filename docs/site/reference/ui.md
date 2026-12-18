@@ -22,7 +22,7 @@ Example:
 (canvas options . items)
 ```
 
-Make a drawing in data coordinates, for a chart or a graph. Options: 'bounds a list of xmin ymin xmax ymax, whole numbers (scale to thousandths where you need them), 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 8 if not given. The items are made by canvas-line, canvas-points, canvas-rect, canvas-area, canvas-text and canvas-axes, drawn in order, the later over the earlier, each in a named face. The graphical client paints it with shapes; the terminal client uses the Kitty graphics protocol where the terminal has it (VYNE\_CANVAS=kitty, braille or text overrides), else braille dots, else a line of text saying what it is. At most 512 items and 4,096 points to an item.
+Make a drawing in data coordinates, for a chart or a graph. Options: 'bounds a list of xmin ymin xmax ymax, whole numbers (scale to thousandths where you need them), 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 8 if not given, 'grid n to make n data units a column across and a row up, drawn from the top left and not stretched to the room it has (a client that paints shapes; a terminal stretches), and 'otherwise an element sent in its place to a client that draws in cells, such as the terminal: the canvas then goes only to a client that paints shapes, where its 'label is what is read out, and every other client gets the element. The items are made by canvas-line, canvas-dashed, canvas-points, canvas-rect, canvas-box, canvas-area, canvas-text and canvas-axes, drawn in order, the later over the earlier, each in a named face. The graphical client paints it with shapes; the terminal client uses the Kitty graphics protocol where the terminal has it (VYNE\_CANVAS=kitty, braille or text overrides), else braille dots, else a line of text saying what it is. At most 512 items and 4,096 points to an item.
 
 Example:
 
@@ -58,6 +58,34 @@ Example:
 
 ```scheme
 (canvas-axes 'ui-border 4 2)
+```
+
+## `canvas-box`
+
+```scheme
+(canvas-box face x0 y0 x1 y1 fill width dashed)
+```
+
+An item of canvas: a box with rounded corners, its border width (0 to 4) in face, dashed if dashed is #t, and filled with the background of the face fill, or not filled if fill is #f: a card of a graph. A terminal draws its outline.
+
+Example:
+
+```scheme
+(canvas-box 'ui-border 0 0 180 50 'raised 1 #f)
+```
+
+## `canvas-dashed`
+
+```scheme
+(canvas-dashed face x y x y . more)
+```
+
+An item of canvas: a dashed line through two or more points, each given as an x and a y. A terminal draws it as canvas-line does.
+
+Example:
+
+```scheme
+(canvas-dashed 'ui-muted 0 2 50 8)
 ```
 
 ## `canvas-line`
