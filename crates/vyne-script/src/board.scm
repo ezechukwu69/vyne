@@ -1431,9 +1431,11 @@
                   (if (null? shown)
                       (list (text "Nothing yet" 'face 'ui-muted))
                       ;; With the keys here the top entry is marked: RET goes to its node.
-                      (map (lambda (row) (text (list (list (if (and keyed (eq? row (car shown))) "▸" "") "accent")
-                                                     (list (string-append (list-ref row 3) " ") (list-ref row 5))
-                                                     (list (%board-cut (list-ref row 2) (- (hash-ref geo 'master-w) (if (and keyed (eq? row (car shown))) 7 6))) "ui-text"))))
+                      ;; A click goes to the entry's node (the master for one about none).
+                      (map (lambda (row) (%board-click-row (list-ref row 2) (%board-entry-goes row)
+                                                           (list (list (if (and keyed (eq? row (car shown))) "▸" "") "accent")
+                                                                 (list (string-append (list-ref row 3) " ") (list-ref row 5))
+                                                                 (list (%board-cut (list-ref row 2) (- (hash-ref geo 'master-w) (if (and keyed (eq? row (car shown))) 8 7))) "ui-text"))))
                            shown)))
            (if more? (text out-of-view 'face 'subtle) (spacer 0))
            (if keys?
@@ -1532,8 +1534,21 @@
                                                         "")
                                                     (if keyed " · RET node  o terminal  m message" ""))
                                      (max 1 (- width 2))))
-            (map (lambda (i) (text (%board-agent-line view (list-ref runs i) (= i 0) (- width 2) (and keyed (= i at)))))
+            (map (lambda (i) (%board-click-row (string-append "Agent " (number->string (+ i 1)))
+                                               (if (and (> i 0) (list-ref runs i)) (string-append "go:" (number->string (%g (list-ref runs i) "node"))) "go:master")
+                                               (%board-agent-line view (list-ref runs i) (= i 0) (- width 3) (and keyed (= i at)))))
                  (%board-part (%board-count (length runs)) first room)))]))
+
+;; A row the mouse goes from (a flat button, inset a column: cut its text one shorter): a click
+;; runs board-goal-click with its key, and it never takes the
+;; keyboard, so RET, TAB and j k stay the goal mode's.
+(define (%board-click-row label goes spans)
+  (ui-row-button label spans (list) 'click-only #t 'key goes 'on-activate "board-goal-click"))
+
+;; Where a timeline entry goes: its node, or the master for one about none.
+(define (%board-entry-goes row)
+  (define parts (split-many (car row) ":"))
+  (if (null? (cdr parts)) "go:master" (string-append "go:" (cadr parts))))
 
 (define-component "board-goal"
   (lambda (state)
@@ -1688,6 +1703,16 @@
                   (string-append (string-upcase (substring name 0 1)) (substring name 1 (string-length name))
                                  (if on " shown" " hidden")
                                  (if (null? %board-panels) ": T t, T g or T a brings a panel back" ""))))))
+
+(%board-command "board-goal-click" "board" "Go to where the agent of a clicked row works: its node in the graph (its detail with the graph hidden), or the master's card." "a click on a row of the agents or the timeline"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define buffer (and (pair? data) (car data)))
+    (define goes (and (pair? data) (pair? (cdr data)) (cadr data)))
+    (define view (and buffer (%board-view buffer)))
+    (when (and view (string? goes) (starts-with? goes "go:"))
+      (define to (substring goes 3 (string-length goes)))
+      (%board-go-to! cx buffer view (if (equal? to "master") #f (string->number to))))))
 
 (%board-command "board-goal-toggle-timeline" "board" "Show or hide the master's card and its timeline, on every goal." "T t"
   (lambda (cx) (%board-toggle-panel! cx "timeline")))

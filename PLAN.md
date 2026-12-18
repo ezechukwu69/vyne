@@ -3835,9 +3835,10 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       the graph and the agents; the keys show each one's state, the rest take the room, and
       with all hidden the screen says which keys bring them back. The choice is the engine
       setting `goal_panels` (a comma list of `timeline`, `graph`, `agents`). RET on a row goes
-      to the node in the graph, or to `*board: node*` when the graph is hidden. Not done: mouse
-      clicks on rows, as every clickable element takes the keyboard from the goal screen's keys
-      (it needs a core option for a click that leaves the keys where they are)*
+      to the node in the graph, or to `*board: node*` when the graph is hidden; so does a
+      click on an agent's row or a timeline step, in the window. A button's new `'click-only`
+      option runs on a click and never takes the keyboard, so the mode keeps RET, TAB and
+      `j k`. Not done: clicks in the terminal, which sends a surface no mouse*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

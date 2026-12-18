@@ -35,6 +35,33 @@ fn words(node: &UiNode, out: &mut String) {
     node.children.iter().for_each(|child| words(child, out));
 }
 
+/// Clicks the first element of a surface whose `'key` is this, as a window's mouse does.
+fn click(s: &mut Server, name: &str, key: &str) {
+    fn find(node: &UiNode, key: &str) -> Option<u64> {
+        if node.attributes.get("key") == Some(&UiData::Text(key.into()))
+            && let Some(UiData::Integer(id)) = node.attributes.get("id")
+        {
+            return Some(*id as u64);
+        }
+        node.children.iter().find_map(|child| find(child, key))
+    }
+    let surface = s.editor.surfaces().by_name(name).expect("it is open");
+    let (id, element) = (
+        surface.id,
+        find(&surface.tree, key).expect("a row of that key"),
+    );
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Ui {
+        session: A,
+        window,
+        surface: id,
+        element,
+        event: "activate".into(),
+        key: String::new(),
+    });
+    s.settle();
+}
+
 fn screen(s: &Server, name: &str) -> String {
     let mut out = String::new();
     if let Some(surface) = s.editor.surfaces().by_name(name) {
@@ -1006,7 +1033,10 @@ fn a_goal_names_what_needs_you_and_opens_on_it() {
         "{named}\nwarning\n  \nui-muted\n a \nvc-keycap\n accept  \nui-muted\n b \nvc-keycap\n send back  \nui-muted\n+1 more \nui-muted\n n \nvc-keycap\n next  "
     );
     assert!(shown.contains(&keys), "{shown}");
-    assert!(!shown.contains(&format!("#{waiting} Write the client to")), "{shown}");
+    assert!(
+        !shown.contains(&format!("#{waiting} Write the client to")),
+        "{shown}"
+    );
     s.run("n");
     until(&mut s, |s| focus(s, &goal) == Some(failed));
     assert!(
@@ -1021,7 +1051,9 @@ fn a_goal_names_what_needs_you_and_opens_on_it() {
     // The header still names what needs you, with n to go to it, not keys that would act on
     // the node in focus.
     let shown = screen(&s, &goal);
-    let named = format!("#{failed} Load the fixtures failed\nwarning\n  \nui-muted\n n \nvc-keycap\n go to it  ");
+    let named = format!(
+        "#{failed} Load the fixtures failed\nwarning\n  \nui-muted\n n \nvc-keycap\n go to it  "
+    );
     assert!(shown.contains(&named), "{shown}");
     s.run("g");
     until(&mut s, |s| focus(s, &goal) != Some(waiting));
@@ -1053,7 +1085,10 @@ fn y_answers_the_question_a_worker_asked() {
     vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
     let project = root.to_str().unwrap().to_owned();
     engine
-        .call("board.new_goal", json!({"project": project, "title": "Shop"}))
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Shop"}),
+        )
         .unwrap();
     let goals = engine.call("board.goals", json!({})).unwrap();
     let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
@@ -1142,7 +1177,15 @@ fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
     for args in [
         &["init", "-q", "-b", "main"][..],
         &["add", "."],
-        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "first",
+        ],
     ] {
         assert!(
             std::process::Command::new("git")
@@ -1165,7 +1208,10 @@ fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
     vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
     let project = root.to_str().unwrap().to_owned();
     engine
-        .call("board.new_goal", json!({"project": project, "title": "Loans"}))
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loans"}),
+        )
         .unwrap();
     let goals = engine.call("board.goals", json!({})).unwrap();
     let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
@@ -1224,11 +1270,19 @@ fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
     s.run("k");
     s.run("RET");
     let goal = format!("*{slug} · goal*");
-    until(&mut s, |s| screen(s, &goal).contains("AGENTS · no master + 2 workers"));
+    until(&mut s, |s| {
+        screen(s, &goal).contains("AGENTS · no master + 2 workers")
+    });
     let shown = screen(&s, &goal);
     // Each agent's line: its node, who it is and its latest step, with when.
-    for (node, step) in [(nodes[0], "Read the loans API"), (nodes[1], "Ran the amount tests")] {
-        assert!(shown.contains(&format!("#{node} Check") ) || shown.contains(&format!("#{node} Fix")), "{shown}");
+    for (node, step) in [
+        (nodes[0], "Read the loans API"),
+        (nodes[1], "Ran the amount tests"),
+    ] {
+        assert!(
+            shown.contains(&format!("#{node} Check")) || shown.contains(&format!("#{node} Fix")),
+            "{shown}"
+        );
         assert!(shown.contains(step), "{step} in {shown}");
     }
     assert!(shown.contains("0 s ago"), "{shown}");
@@ -1246,36 +1300,74 @@ fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
     assert!(nodes.contains(&second) && second != first, "{second}");
     s.run("k");
     assert_eq!(focus(&s, &goal), Some(first));
-    assert!(screen(&s, &goal).contains("▸ "), "the agent chosen is marked");
+    assert!(
+        screen(&s, &goal).contains("▸ "),
+        "the agent chosen is marked"
+    );
     s.run("RET");
     assert_eq!(focus(&s, &goal), Some(first));
+
+    // A click on the other agent's row, or on a step of the timeline, goes to its node and
+    // leaves the keys with the mode: the surface gives none of its elements the keyboard.
+    click(&mut s, &goal, &format!("go:{second}"));
+    until(&mut s, |s| focus(s, &goal) == Some(second));
+    click(&mut s, &goal, &format!("go:{first}"));
+    until(&mut s, |s| focus(s, &goal) == Some(first));
+    assert_eq!(s.editor.surfaces().by_name(&goal).unwrap().focus, None);
+    // The click gave the keys to the graph, as RET does; TAB is still the mode's.
+    s.run("TAB");
+    s.run("TAB");
+    until(&mut s, |s| screen(s, &goal).contains("RET node  o terminal  m message"));
 
     // T g hides the graph: the master's card and the agents take its room, and the board keeps
     // the choice; with the graph hidden RET on an agent shows its node.
     s.run("T g");
     until(&mut s, |s| !screen(s, &goal).contains("LAYER 1"));
     until(&mut s, |_| {
-        Store::open(&store).unwrap().read().setting("goal_panels").unwrap().as_deref()
+        Store::open(&store)
+            .unwrap()
+            .read()
+            .setting("goal_panels")
+            .unwrap()
+            .as_deref()
             == Some("timeline,agents")
     });
     let shown = screen(&s, &goal);
     assert!(shown.contains("graph (hidden)"), "{shown}");
     // The master's card is as wide as the window: the timeline says each step in words, with
     // its node, its agent and how long ago.
-    for (node, step) in [(nodes[0], "Read the loans API"), (nodes[1], "Ran the amount tests")] {
+    for (node, step) in [
+        (nodes[0], "Read the loans API"),
+        (nodes[1], "Ran the amount tests"),
+    ] {
         assert!(
             shown.contains(&format!("0 s   #{node} claude-code: {step}")),
             "{shown}"
         );
     }
+    let title = |node: i64| {
+        if node == nodes[0] {
+            "Check the loans API"
+        } else {
+            "Fix the amount"
+        }
+    };
     // The keys went to the timeline with the graph; TAB to the agents, and RET on the one
     // chosen shows its node.
     s.run("TAB");
     s.run("RET");
-    let title = if first == nodes[0] { "Check the loans API" } else { "Fix the amount" };
     until(&mut s, |s| {
         s.editor.buffers().any(|(_, open)| {
-            open.name() == "*board: node*" && open.buffer().text().to_string().contains(title)
+            open.name() == "*board: node*"
+                && open.buffer().text().to_string().contains(title(first))
+        })
+    });
+    // With the graph hidden, a click on the other agent shows its node.
+    click(&mut s, &goal, &format!("go:{second}"));
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open.buffer().text().to_string().contains(title(second))
         })
     });
 }

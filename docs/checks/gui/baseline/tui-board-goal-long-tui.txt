@@ -9,11 +9,11 @@
  │ not running: R starts … │  │  running         ┆    pending              pending                │
  │ 9 nodes  0 workers  0 … │  │                  ┆                                                │
  │ TIMELINE (newest first) │  │⟳  Backfill or …┄┄┘                                                │
- │ ◆ 50 m  #1 Plan approv… │  │  running                                                          │
- │ + 41 m  #5 New work re… │  │                                                                   │
- │ ⇄ 40 m  #4 Overlap of … │  │⟳  Audit the ap…                                                   │
+ │ ◆ 50 m  #1 Plan appro…  │  │  running                                                          │
+ │ + 41 m  #5 New work r…  │  │                                                                   │
+ │ ⇄ 40 m  #4 Overlap of…  │  │⟳  Audit the ap…                                                   │
  │ ↻ 39 m  #3 Run running  │  │  running                                                          │
- │ ↻ 38 m  #2 Run starting │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ done ✖ failed ── …│
+ │ ↻ 38 m  #2 Run starti…  │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ done ✖ failed ── …│
  │ ▾ 36 older  TAB j k     │  │#7 Write the migration note for support and the release            │
  │  M  message   H  hold   │  │notes                                                              │
  │                         │  │○ pending ·  pending                                               │
