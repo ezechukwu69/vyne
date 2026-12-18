@@ -146,9 +146,11 @@ impl Context<'_> {
                     .as_array()
                     .map_or(0, |all| all.iter().filter(|n| n["shown"] == word).count())
             };
-            let total = picture["nodes"]
-                .as_array()
-                .map_or(0, |all| all.iter().filter(|n| n["kind"] != "plan").count());
+            let total = picture["nodes"].as_array().map_or(0, |all| {
+                all.iter()
+                    .filter(|n| n["kind"] != "plan" && n["shown"] != "removed")
+                    .count()
+            });
             let needs = shown("blocked")
                 + shown("needs_review")
                 + usize::from(picture["master"]["needs_you"] == true);
@@ -183,9 +185,19 @@ impl Context<'_> {
         // Each node as the layout takes it: id, title, needs, done.
         let mut drawn: Vec<(i64, String, Vec<i64>, bool)> = all
             .iter()
-            .filter(|card| card.kind != NodeKind::Plan)
+            .filter(|card| card.kind != NodeKind::Plan && card.node != NodeStatus::Removed)
             .map(|card| {
-                let needs = card.needs.iter().map(|need| need.0).collect();
+                // A removed node is not drawn (the timeline keeps it), nor an edge to it.
+                let removed = |id: &CardId| {
+                    all.iter()
+                        .any(|other| other.id == *id && other.node == NodeStatus::Removed)
+                };
+                let needs = card
+                    .needs
+                    .iter()
+                    .filter(|need| !removed(need))
+                    .map(|need| need.0)
+                    .collect();
                 (
                     card.id.0,
                     card.title.clone(),
@@ -544,7 +556,7 @@ impl Engine {
     }
 
     /// Runs the effects, and says on `said` if a host did not answer.
-    fn applied(&self, mut said: Value, effects: Vec<Effect>) -> Value {
+    pub(crate) fn applied(&self, mut said: Value, effects: Vec<Effect>) -> Value {
         for effect in effects {
             if let Err(error) = self.apply(effect) {
                 said["host"] = json!(error.to_string());
@@ -667,8 +679,16 @@ impl Engine {
             let mut effects = Vec::new();
             if let Some(live) = live_run(tx, card.id)? {
                 effects.push(Effect::Stop { dir: live.dir });
-                if card.node == NodeStatus::Running {
-                    card.node_go(NodeAction::Lost, Actor::Engine, true, context.now)
+                // A blocked or failed node is made ready too, or it would stay as it is.
+                let action = match card.node {
+                    NodeStatus::Running => Some((NodeAction::Lost, Actor::Engine)),
+                    NodeStatus::Blocked | NodeStatus::Failed => {
+                        Some((NodeAction::Retry, Actor::User))
+                    }
+                    _ => None,
+                };
+                if let Some((action, actor)) = action {
+                    card.node_go(action, actor, true, context.now)
                         .map_err(|error| Error::refused(error.to_string()))?;
                 }
             } else {

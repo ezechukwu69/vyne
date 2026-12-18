@@ -9,6 +9,7 @@ use board_store::{NewMessage, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::swarm::{Effect, stop_for_retry};
 use crate::{Context, Error, Result, card_json, set_needs, text};
 
 /// The most a message, a note or a context item holds.
@@ -145,7 +146,33 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// A goal command whose effects nobody applies: one that has none.
     pub(crate) fn goal_command(&self, tx: &Tx<'_>, command: GoalCommand) -> Result<Value> {
+        let (said, effects) = self.goal_act(tx, command)?;
+        debug_assert!(
+            effects.is_empty(),
+            "the effects of a goal command were dropped"
+        );
+        Ok(said)
+    }
+
+    /// A goal command, with what is to be done through agents' hosts once it is committed.
+    pub(crate) fn goal_act(
+        &self,
+        tx: &Tx<'_>,
+        command: GoalCommand,
+    ) -> Result<(Value, Vec<Effect>)> {
+        let mut effects = Vec::new();
+        let said = self.goal_said(tx, command, &mut effects)?;
+        Ok((said, effects))
+    }
+
+    fn goal_said(
+        &self,
+        tx: &Tx<'_>,
+        command: GoalCommand,
+        effects: &mut Vec<Effect>,
+    ) -> Result<Value> {
         match command {
             GoalCommand::Goal { project, goal } => {
                 let project = self.project(&project)?;
@@ -321,6 +348,13 @@ impl Context<'_> {
                     Some(goal) => nodes(tx, &card.project, goal)?,
                     None => vec![card.clone()],
                 };
+                // The user's retry stops the node's worker if it is still there (see
+                // `stop_for_retry`); the master's own retry is `retry_node`.
+                let stopped = if action == NodeAction::Retry && actor == Actor::User {
+                    stop_for_retry(tx, &mut card, self.now)?
+                } else {
+                    None
+                };
                 let from = card.node;
                 // Accepting a master's node merges it first; a conflict blocks it (M54).
                 let (action, actor) = match action {
@@ -353,8 +387,10 @@ impl Context<'_> {
                     None,
                     Some(card.id),
                     &json!({"action": format!("{action:?}"), "from": from.as_str(),
-                           "to": card.node.as_str(), "note": note}),
+                           "to": card.node.as_str(), "note": note,
+                           "stopped": stopped.as_ref().map(|(run, _)| run)}),
                 )?;
+                effects.extend(stopped.map(|(_, effect)| effect));
                 Ok(
                     json!({ "node": card_json(&card), "made": made.iter().map(|id| id.0).collect::<Vec<_>>() }),
                 )

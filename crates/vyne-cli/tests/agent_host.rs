@@ -226,6 +226,43 @@ fn a_run_whose_host_is_killed_is_lost() {
     kill_hard(&mut server);
 }
 
+/// The owner's stuck node (2026-12-18): a worker that sits idle with its run still running.
+/// The user's retry stops it through its host, and the node is left ready, not waiting on it.
+#[test]
+fn retrying_a_node_stops_the_worker_still_on_it() {
+    let mut place = Place::new("retry");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let run = place.start_counter(&mut engine);
+    let (id, node) = (run["id"].as_i64().unwrap(), run["node"].clone());
+    let said = engine
+        .call(
+            "board.node_action",
+            json!({"node": node, "action": "retry", "by": "user"}),
+        )
+        .unwrap();
+    assert!(said["host"].is_null(), "its host answered: {said}");
+    assert_eq!(said["node"]["node"], "open", "{said}");
+    // The host stops the agent; the beat sees it end, and the node stays ready.
+    let deadline = Instant::now() + PATIENCE;
+    let ended = loop {
+        engine.call("board.tick", json!({})).unwrap();
+        let run = run_of(&mut engine, id);
+        if !matches!(run["state"].as_str(), Some("starting" | "running")) {
+            break run;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the worker was not stopped: {run}"
+        );
+        sleep(Duration::from_millis(100));
+    };
+    assert!(!proc_of(&ended, "agent_pid").alive(), "{ended}");
+    let card = engine.call("board.card", json!({"card_id": node})).unwrap();
+    assert_eq!(card["card"]["node"], "open", "{card}");
+    kill_hard(&mut server);
+}
+
 #[test]
 fn a_host_takes_typing_streams_output_and_its_agent_ends_in_exited() {
     let mut place = Place::new("io");

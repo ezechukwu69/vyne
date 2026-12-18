@@ -3739,6 +3739,18 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       and lines in a terminal. Over about 500 items the window gets the lines too. GUI scenarios
       `board-goal-proposed` and `board-goal-graph`. Not drawn: the dashed border of a node the
       master added, as the view does not say which those are*
+- [x] Two bugs the owner hit on a real goal (S) *Done 2026-12-18: `r` on a node whose worker
+      is still there (it asked, then sat idle with its run running) left the node queued for
+      ever, as the dispatcher starts no node with a live run. The user's `r`, the master's
+      `retry_node` and the agents screen's restart now stop that run through its host, as `K`
+      does (worktree kept; a running node fails first), then ready the node: no y/n prompt, as
+      the old run is only stopped and `K` asks nothing either. A `Stop` hook now holds over
+      later output (Claude Code repaints while it waits), so an idle agent reads *quiet*, not
+      working. A node the master removes (`revise_graph`, cancel) is `removed`, not `failed`:
+      it holds nothing up, the goal's status, the goals list and the header leave it out (the
+      header says `n removed`), and the graph does not draw it; the timeline keeps it. Store
+      migration 16 turns the nodes removed before into `removed`. Not done: a "replaced by #n"
+      note, as `revise_graph` does not pair removed nodes with added ones*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

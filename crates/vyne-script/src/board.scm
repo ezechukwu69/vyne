@@ -899,15 +899,19 @@
                (list (string-append "   " (%board-node-second view node)) "ui-muted")))
        (%l (%g view "layout") "order")))
 
+;; Removed nodes are left out of the count: the master took them out of the graph.
 (define (%board-goal-header view)
-  (define nodes (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
+  (define all (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
+  (define nodes (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) all))
   (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
+  (define removed (- (length all) (length nodes)))
   (row (list 'gap 2)
        (text (%board-goal-title view) 'face 'ui-heading)
        (text (list (%board-chip (%s view "status"))))
        (text (string-append (number->string (length nodes)) " nodes: " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
-                            (number->string (count "blocked")) " blocked")
+                            (number->string (count "blocked")) " blocked"
+                            (if (> removed 0) (string-append ", " (number->string removed) " removed") ""))
              'face 'ui-muted)
        (ui-fill)
        (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))
@@ -935,7 +939,7 @@
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
-           (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
+           (text (string-append (number->string (length (filter (lambda (n) (not (member (%s n "kind") (list "plan")))) (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) (%l view "nodes"))))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
            (text "TIMELINE (newest first)" 'face 'ui-muted)
            ;; Lines, not a list: a list would take RET, which shows the node in focus.

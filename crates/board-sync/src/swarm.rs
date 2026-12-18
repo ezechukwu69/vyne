@@ -268,17 +268,9 @@ enum Steer {
     Stop { failed: bool },
 }
 
-/// The review note of a node the master removed, before its reason.
+/// The review note of a node the master removed, before its reason. The store's migration of
+/// removed nodes keys on it too.
 const REMOVED: &str = "removed by the master: ";
-
-/// Whether the master removed the node: cancelled, it holds up nothing.
-fn removed(card: &Card) -> bool {
-    card.node == NodeStatus::Failed
-        && card
-            .review
-            .as_deref()
-            .is_some_and(|note| note.starts_with(REMOVED))
-}
 
 /// The live run of a node's worker, if it has one.
 pub(crate) fn live_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
@@ -287,6 +279,25 @@ pub(crate) fn live_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
         .live_runs()?
         .into_iter()
         .find(|run| run.node == node && run.role != MASTER))
+}
+
+/// A node about to be retried: its worker's live run, if any, is stopped as `K` stops it (its
+/// worktree kept), else the dispatcher, which starts no node that has a live run, would wait on
+/// it for ever. A running node fails first, as on `K`. Says the run and how to stop it.
+pub(crate) fn stop_for_retry(
+    tx: &Tx<'_>,
+    card: &mut Card,
+    now: u64,
+) -> Result<Option<(i64, Effect)>> {
+    let Some(run) = live_run(tx, card.id)? else {
+        return Ok(None);
+    };
+    if card.node == NodeStatus::Running {
+        card.node_go(NodeAction::Fail, Actor::Engine, true, now)
+            .map_err(|error| Error::refused(error.to_string()))?;
+    }
+    tx.set_run_paused(run.id, None)?;
+    Ok(Some((run.id, Effect::Stop { dir: run.dir })))
 }
 
 /// The newest run of a node's worker, live or not.
@@ -618,7 +629,7 @@ impl Context<'_> {
         let mut removed = Vec::new();
         for id in &remove {
             let mut card = of_goal(*id)?.clone();
-            if card.node != NodeStatus::Failed {
+            if card.node != NodeStatus::Removed {
                 self.move_node(
                     tx,
                     &mut card,
@@ -913,6 +924,8 @@ impl Context<'_> {
                     NodeAction::Retry,
                     Actor::Master { held: false },
                 )?;
+                // Retried, the node is open: its worker, if still there, is only stopped.
+                let stopped = stop_for_retry(tx, &mut card, self.now)?;
                 card.review = Some(note.clone());
                 tx.save_card(&card)?;
                 self.decided(
@@ -921,9 +934,12 @@ impl Context<'_> {
                     Some(node),
                     "retry_node",
                     &reason,
-                    json!({"note": note}),
+                    json!({"note": note, "stopped": stopped.as_ref().map(|(run, _)| run)}),
                 )?;
-                Ok((json!({"node": card_json(&card)}), none))
+                Ok((
+                    json!({"node": card_json(&card)}),
+                    stopped.into_iter().map(|(_, effect)| effect).collect(),
+                ))
             }
             SwarmCommand::AnswerWorker {
                 session_id,
@@ -1051,7 +1067,7 @@ impl Context<'_> {
                     .filter(|card| {
                         card.kind != NodeKind::Plan
                             && card.node != NodeStatus::Done
-                            && !removed(card)
+                            && card.node != NodeStatus::Removed
                     })
                     .map(|card| format!("#{}", card.id.0))
                     .collect();

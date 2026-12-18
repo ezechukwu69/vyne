@@ -1114,6 +1114,10 @@ mod tests {
             json!({"remove": [added[1]], "reason": "the check node is enough"}),
         )
         .unwrap();
+        // A removed node is removed, not failed: the goal goes on.
+        let shown = goal(&engine);
+        assert_eq!(node(&shown, added[1])["shown"], "removed", "{shown}");
+        assert_ne!(shown["status"], "failed", "{shown}");
 
         // Finished work: the user accepts by default; with the setting, the master does.
         ok(
