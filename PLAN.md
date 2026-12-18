@@ -3773,7 +3773,19 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       together in a real window with Claude Code agents: `C-c b n` on a form left open starts at
       its title (`ui-focus!` now takes a field's `'key`) and keeps the form's project when pressed
       in the form. An agent whose screen ends at a dialog, as Claude Code's trust and permission
-      prompts do (no hook says so), reads *needs you* and counts with what needs you*
+      prompts do (no hook says so), reads *needs you* and counts with what needs you. A plan
+      sent back is typed in to its waiting master with the note; a node sent back has its
+      waiting worker stopped, so a new one starts with the note (the dispatcher starts no node
+      with a live run, so it stayed ready for ever); a node the master removes has its worker
+      stopped, as an accepted one's is. The timeline says every event in words; the goals list
+      counts work nodes done, not the plan. A timer runs as the session showing its surface that
+      last had a key, not the first: a closed client's session stays, and the goal screen was laid
+      out for its old window. A short window keeps the goal screen's keys one line, leaves out the
+      gaps and the graph's legend.*
+- [ ] The goal screen at 640 by 480 (S) *Found in the live test, 2026-12-18: the geometry now
+      fits 14 rows on paper (a test checks it), but the real window still shows "▾ 2 more below"
+      under the panels: the rows the window reports and the rows the screen's elements take (the
+      header's chip, the panels' borders) do not agree. Measure both and make them agree.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

@@ -1136,6 +1136,29 @@ mod tests {
             said["host"].is_string(),
             "its worker was asked to stop: {said}"
         );
+        // A node sent back while its worker waits: the worker is stopped, else the node stays
+        // ready for ever, as the dispatcher starts no node with a live run (a live test).
+        let (back, _) = node_with_run(&engine, "back", None);
+        engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.read().card(back)?.unwrap();
+                card.node_go(NodeAction::Complete, Actor::Agent, true, 2)
+                    .unwrap();
+                tx.save_card(&card)
+            })
+            .unwrap();
+        let said = engine
+            .call(
+                "board.node_action",
+                json!({"node": back.0, "action": "send_back", "by": "user", "note": "again"}),
+            )
+            .unwrap();
+        assert_eq!(said["node"]["node"], "open", "{said}");
+        assert!(
+            said["host"].is_string(),
+            "its worker was asked to stop: {said}"
+        );
         // Its host says it exited: the node stays ready, for the dispatcher to start anew.
         let dir = std::env::temp_dir().join(format!("vrun-{}-asked", std::process::id()));
         let exit = Exit {
@@ -1147,7 +1170,7 @@ mod tests {
         engine.reconcile().unwrap();
         assert_eq!(node_of(&engine, asked), (NodeStatus::Open, 0));
         assert!(!engine.lock().read().has_live_run(asked).unwrap());
-        for name in ["asked", "idle", "finished"] {
+        for name in ["asked", "idle", "finished", "back"] {
             let dir = std::env::temp_dir().join(format!("vrun-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(dir);
         }

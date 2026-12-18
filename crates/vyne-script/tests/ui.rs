@@ -937,3 +937,36 @@ fn the_building_blocks_are_public_and_the_private_names_still_work() {
     )
     .unwrap();
 }
+
+/// A timer runs as the session that last had a key among those showing its surface. It
+/// ran as the first, whose client may be long gone with its window size: a goal's screen
+/// was laid out for a closed 640 by 480 window in a full-screen one.
+#[test]
+fn a_timer_runs_as_the_session_last_used_that_shows_it() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define-component "asker"
+             (lambda (state) (text "asker"))
+             (lambda (state event)
+               (when (equal? (ui-event-name event) "tick")
+                 (message! (ui-event-context) "ticked"))
+               state)
+             (hash))"#,
+    )
+    .unwrap();
+    s.command(
+        "asker-open",
+        "C-c 3",
+        r#"(ui-open! cx "asker" "*asker*") (ui-every! cx "*asker*" 1 "tick")"#,
+    );
+    s.command("asker-show", "C-c 4", r#"(display-buffer cx "*asker*")"#);
+    s.run("C-c 3");
+    s.press(B, "C-c 4");
+    s.settle();
+    s.said.clear();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.send(vyne_core::Event::SurfaceTick);
+    s.settle();
+    let ticked: Vec<_> = s.said.iter().filter(|(_, text)| text == "ticked").collect();
+    assert_eq!(ticked, [&(B, "ticked".to_owned())]);
+}

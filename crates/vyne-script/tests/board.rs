@@ -538,12 +538,21 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // A window of 14 rows (a 640x480 window): the header, the panels, the swarm's line and a
-    // row of keys all fit, so nothing is left below the last row.
+    // row of keys all fit, without the gaps between them, so nothing is left below the last row.
     let mut tiny = Server::new();
     tiny.eval(
         "(let ([g (%board-geometry (hash 'rows 14 'cols 80) (hash))])
-           (unless (<= (+ 7 (length (hash-ref g 'keys)) (hash-ref g 'main)) 14)
-             (error \"the panels push the keys out\")))",
+           (unless (hash-ref g 'tight) (error \"a 14-row window is short\"))
+           ;; The padding, the header and the swarm's line, with no gaps between them.
+           (unless (<= (+ 4 (length (hash-ref g 'keys)) (hash-ref g 'main)) 14)
+             (error \"the panels push the keys out\"))
+           ;; The master's card: border, padding, state, counts, the timeline's head and an entry
+           ;; (a live test: with the gaps it had 6 rows, and the swarm and keys went below).
+           (unless (>= (hash-ref g 'main) 8) (error \"the master's card is cut\"))
+           ;; The graph panel: its border, the legend if it has room, two lines of detail and
+           ;; the two rows of graph it keeps at least (a live test: it was a row taller).
+           (unless (<= (+ 2 (if (hash-ref g 'tight) 0 1) 2 2) (hash-ref g 'main))
+             (error \"the graph panel is taller than the panels' row\")))",
     )
     .unwrap();
     let directory = Directory::with("board-small", &["shop/src/lib.rs"]);

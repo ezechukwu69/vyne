@@ -1335,6 +1335,9 @@ pub struct Session {
     /// Whether a client has said what it draws, so that somebody is looking: not
     /// so of a session made for one call from outside.
     attached: bool,
+    /// When it last had a key, so that a timer runs as the one in use: a session
+    /// whose client has gone stays, with the windows it had.
+    pub(crate) keyed: Option<std::time::Instant>,
     /// The folder its client was started in, on this machine.
     folder: Option<PathBuf>,
     user: u64,
@@ -2588,6 +2591,7 @@ impl Editor {
                 let beside = self.shown_at_cursor(session).is_some();
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.hover.beside = None;
+                    state.keyed = Some(std::time::Instant::now());
                 }
                 if beside && key == quit_key() {
                     let text = "Quit".to_owned();
@@ -5010,6 +5014,7 @@ impl Editor {
             session,
             Session {
                 attached: false,
+                keyed: None,
                 folder: None,
                 user,
                 layout: Layout::Window(window.id),

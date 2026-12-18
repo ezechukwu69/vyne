@@ -371,7 +371,8 @@ impl Context<'_> {
                 if action == NodeAction::SendBack {
                     card.review = note.clone();
                 }
-                if from != NodeStatus::Done {
+                // A retry has stopped its worker already.
+                if from != NodeStatus::Done && stopped.is_none() {
                     effects.extend(stop_when_done(tx, &card)?);
                 }
                 tx.save_card(&card)?;

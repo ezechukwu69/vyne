@@ -300,11 +300,16 @@ pub(crate) fn stop_for_retry(
     Ok(Some((run.id, Effect::Stop { dir: run.dir })))
 }
 
-/// A node just accepted or removed: its worker, if still there, is stopped, its worktree kept.
-/// Claude Code waits after `complete_card` rather than exit, and a live run holds one of *Agents
-/// at once*, so nodes done or removed would keep the rest from starting.
+/// A node just accepted, removed or sent back: its worker, if still there, is stopped, its
+/// worktree kept. Claude Code waits after `complete_card` rather than exit, and a live run holds
+/// one of *Agents at once*, so nodes done or removed would keep the rest from starting; and the
+/// dispatcher starts no node with a live run, so one sent back would stay ready for ever. Its
+/// next worker is given the note as the node's review.
 pub(crate) fn stop_when_done(tx: &Tx<'_>, card: &Card) -> Result<Option<Effect>> {
-    if !matches!(card.node, NodeStatus::Done | NodeStatus::Removed) {
+    if !matches!(
+        card.node,
+        NodeStatus::Done | NodeStatus::Removed | NodeStatus::Open
+    ) {
         return Ok(None);
     }
     Ok(live_run(tx, card.id)?.map(|run| Effect::Stop { dir: run.dir }))
@@ -924,7 +929,10 @@ impl Context<'_> {
                     &reason,
                     json!({"note": note}),
                 )?;
-                Ok((json!({"node": card_json(&card)}), none))
+                Ok((
+                    json!({"node": card_json(&card)}),
+                    stop_when_done(tx, &card)?.into_iter().collect(),
+                ))
             }
             SwarmCommand::RetryNode {
                 session_id,
@@ -1328,16 +1336,52 @@ mod tests {
                     host: None,
                 })?;
                 tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                card.node_go(NodeAction::Start, Actor::Engine, true, 1)
+                    .unwrap();
                 assert!(
                     stop_when_done(tx, &card)?.is_none(),
-                    "an open node keeps its worker"
+                    "a running node keeps its worker"
                 );
-                card.node_go(NodeAction::Cancel, Actor::Master { held: false }, true, 2)
+                card.node_go(NodeAction::Cancel, Actor::User, true, 2)
                     .unwrap();
                 assert_eq!(card.node, NodeStatus::Removed);
                 stop_when_done(tx, &card)
             })
             .unwrap();
         assert!(matches!(stop, Some(Effect::Stop { dir }) if dir == "/runs/4"));
+    }
+
+    /// A live test (2026-12-18): a node sent back was ready, but its worker waited after
+    /// `complete_card`, and the dispatcher starts no node with a live run: it stayed ready, and
+    /// `r` refused an open node.
+    #[test]
+    fn a_node_sent_back_has_its_waiting_worker_stopped_so_a_new_one_starts() {
+        let mut store = board_store::Store::in_memory().unwrap();
+        let stop = store
+            .transaction(|tx| {
+                let project = ProjectId("/p".to_owned());
+                let mut card = tx.new_card(&project, "Docs", "", 1)?;
+                let run = tx.new_run(&board_store::NewRun {
+                    node: card.id,
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: "/runs/5".to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                for action in [NodeAction::Start, NodeAction::Complete] {
+                    card.node_go(action, Actor::Agent, true, 1).unwrap();
+                }
+                assert!(stop_when_done(tx, &card)?.is_none(), "it waits for review");
+                card.node_go(NodeAction::SendBack, Actor::User, true, 2)
+                    .unwrap();
+                assert_eq!(card.node, NodeStatus::Open);
+                stop_when_done(tx, &card)
+            })
+            .unwrap();
+        assert!(matches!(stop, Some(Effect::Stop { dir }) if dir == "/runs/5"));
     }
 }

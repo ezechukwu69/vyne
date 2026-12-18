@@ -903,11 +903,15 @@
   (define keys (if tight
                    (list (car (%board-key-lines (cons (list "C-h m" "all keys") %board-goal-key-pairs) inner)))
                    all-keys))
+  ;; It also leaves out the gaps between the header, the panels, the swarm and the keys: the
+  ;; master's card needs 8 rows, which a 640 by 480 window has only without them.
+  (define room (if tight (+ 2 1 1 (if (%board-proposed? view) 1 0)) base))
   (define fits (if (null? workers) 0 (max 1 (min (length workers) (quotient (+ inner 1) 31)))))
   ;; The swarm's cards when the master and the graph keep 14 rows; else its one line says it.
   (define cards (and (> fits 0) (>= (- rows base (length keys) 1 %board-swarm-card-rows) 14)))
   (hash 'cols cols 'inner inner 'keys keys 'workers workers 'shown (if cards fits 0) 'tight tight
-        'main (max 5 (- rows base (length keys) (if cards (+ 1 %board-swarm-card-rows) 0)))
+        'gap (if tight 0 1)
+        'main (max 5 (- rows room (length keys) (if cards (+ 1 %board-swarm-card-rows) 0)))
         'master-w (%board-master-width cols) 'graph-cols (%board-graph-cols cols)))
 
 ;; Where a node is in the layout's slots: (layer slot), or #f.
@@ -960,9 +964,10 @@
         'layers (max 1 (quotient (+ (hash-ref geo 'graph-cols) 5) (+ nw 5)))
         'slots (max 1 (quotient (+ graph-rows 1) 3))))
 
-;; The graph's rows: the main row less the panel's border, the legend and the detail lines.
+;; The graph's rows: the main row less the panel's border, the legend (not in a short window) and
+;; the detail lines.
 (define (%board-graph-rows geo view focus)
-  (max 2 (- (hash-ref geo 'main) 2 1 (length (%board-detail-lines view focus (hash-ref geo 'graph-cols) (hash-ref geo 'tight))))))
+  (max 2 (- (hash-ref geo 'main) 2 (if (hash-ref geo 'tight) 0 1) (length (%board-detail-lines view focus (hash-ref geo 'graph-cols) (hash-ref geo 'tight))))))
 
 ;; Where a kept scroll starts, moved as little as keeps the node at `at` in view.
 (define (%board-shown-from state key at sizes)
@@ -1185,8 +1190,9 @@
                                                         (if outline "OUTLINE" "GRAPH")
                                                         (if (null? left-out) "" (string-append " · " (string-join left-out " · "))))
                                          (max 1 (- width 2))))
-         (cons body (cons (text (%board-legend))
-                          (map (lambda (spans) (text spans)) (%board-detail-lines view focus width (hash-ref geo 'tight)))))))
+         ;; A short window leaves the legend out: the detail line says the focused node's status.
+         (cons body (append (if (hash-ref geo 'tight) (list) (list (text (%board-legend))))
+                            (map (lambda (spans) (text spans)) (%board-detail-lines view focus width (hash-ref geo 'tight)))))))
 
 ;; Removed nodes are left out of the count: the master took them out of the graph.
 (define (%board-goal-header view)
@@ -1318,15 +1324,17 @@
         (framed (list 'border 'none 'padding 1) (text "Reading the goal…" 'face 'ui-muted))
         (let ([geo (%board-geometry state view)])
           (apply framed
-                 (list 'border 'none 'padding 1 'gap 1)
+                 (list 'border 'none 'padding 1 'gap (hash-ref geo 'gap))
                  (append
-                  (list (%board-goal-header view)
-                        (if (%board-proposed? view)
-                            (row (list 'gap 2)
+                  (list (%board-goal-header view))
+                  ;; Only with a banner: an empty item would still take a gap, a row the geometry
+                  ;; does not count (a live test: the keys went below a 640 by 480 window).
+                  (if (%board-proposed? view)
+                      (list (row (list 'gap 2)
                                  (text (list (list " ◆ Plan proposed by the master " "chip-warning")))
-                                 (text (%board-keys (list (list "A" "approve") (list "b" "ask again, with a note")))))
-                            (spacer 0))
-                        (row (list 'gap 2)
+                                 (text (%board-keys (list (list "A" "approve") (list "b" "ask again, with a note"))))))
+                      (list))
+                  (list (row (list 'gap 2)
                              (%board-master-panel state view geo)
                              (%board-graph-panel state view focus geo))
                         (%board-swarm view focus geo))
