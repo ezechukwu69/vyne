@@ -709,8 +709,13 @@
 
 ;; The node of the view by id, and the run working on it, if any.
 (define (%board-node view id)
-  (define found (filter (lambda (n) (equal? (%g n "id") id)) (%l view "nodes")))
+  (define found (filter (lambda (n) (equal? (%g n "id") id)) (append (%l view "nodes") (%l view "proposed"))))
   (if (null? found) #f (car found)))
+
+;; A proposed plan's item #N has the id -N.
+(define (%board-item? id) (and (number? id) (< id 0)))
+(define (%board-number id) (number->string (abs id)))
+(define %board-item-says "Not a node yet: the plan is proposed")
 (define (%board-run-of view id)
   (define found (filter (lambda (r) (and (equal? (%g r "node") id)
                                          (not (equal? (%s r "role") "master"))
@@ -726,6 +731,10 @@
 (define (%board-node-second view node)
   (define run (%board-run-of view (%g node "id")))
   (cond
+    [(%g node "proposed")
+     (define files (%l node "files"))
+     (string-append "  " (if (%g node "agent") (%s node "agent") "engine's choice")
+                    (if (null? files) "" (string-append " · " (string-join files ", "))))]
     [run (string-append "  " (%s run "agent") " · " (if (%g run "paused") "paused" (%s run "live")))]
     [(equal? (%s node "shown") "needs_review") "  waits for review: a / b"]
     [(> (%n node "attempt") 1) (string-append "  attempt " (number->string (%n node "attempt")))]
@@ -761,10 +770,10 @@
          (define node (%board-node view id))
          (define look (%board-status (%s node "shown")))
          (define needs (%l node "needs"))
-         (list (list (string-append (if (equal? id focus) "▶ " "  ") (cadr look) " #" (number->string id) " "
+         (list (list (string-append (if (equal? id focus) "▶ " "  ") (cadr look) " #" (%board-number id) " "
                                     (%s node "title"))
                      (if (equal? id focus) "ui-selected" (list-ref look 4)))
-               (list (if (null? needs) "" (string-append "   needs: " (string-join (map number->string needs) ", ")))
+               (list (if (null? needs) "" (string-append (if (%board-item? id) "   after: " "   needs: ") (string-join (map %board-number needs) ", ")))
                      "ui-muted")
                (list (string-append "   " (%board-node-second view node)) "ui-muted")))
        (%l (%g view "layout") "order")))
@@ -805,7 +814,7 @@
                        [(and master (%g master "needs_you")) "gone past its restarts: R starts it again"]
                        [else "not running: R starts it"])
                  'face (if held 'warning 'ui-muted))
-           (text (string-append (number->string (length (%l (%g view "layout") "order"))) " nodes  "
+           (text (string-append (number->string (length (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))) " nodes  "
                                 (number->string workers) " workers  " (number->string need) " need you"))
            (text "TIMELINE (newest first)" 'face 'ui-muted)
            ;; Lines, not a list: a list would take RET, which shows the node in focus.
@@ -855,7 +864,9 @@
              (spacer 0))
          (row (list 'gap 2)
               (%board-master-panel view)
-              (framed (list 'border 'rounded 'title (if (hash-ref state 'outline) "OUTLINE" "GRAPH") 'grow #t)
+              (framed (list 'border 'rounded 'grow #t
+                            'title (string-append (if (null? (%l view "proposed")) "" "PROPOSED ")
+                                                  (if (hash-ref state 'outline) "OUTLINE" "GRAPH")))
                       (if (null? (%l (%g view "layout") "order"))
                           (text (if (%g view "master") "No nodes yet: the master is planning" "No master yet: R starts it") 'face 'ui-muted)
                           (apply column (list 'gap 0)
@@ -893,6 +904,13 @@
   (define here (%board-here cx))
   (if here (apply procedure here) (message! cx "This is not a goal's buffer")))
 
+;; As %board-in-goal, refusing a proposed item.
+(define (%board-in-node cx procedure)
+  (%board-in-goal cx (lambda (buffer project goal view focus)
+                       (if (%board-item? focus)
+                           (message! cx %board-item-says)
+                           (procedure buffer project goal view focus)))))
+
 ;; Moves the focus as the layout says.
 (define (%board-goal-move! cx how)
   (%board-in-goal cx
@@ -929,7 +947,7 @@
                          (ui-update! cx buffer (lambda (state) (hash-insert state 'outline (not (hash-ref state 'outline)))))))))
 
 (define (%board-node-action! cx action said)
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (if focus
          (%board-act! cx "board.node_action" (hash "node" focus "action" action "by" "user")
@@ -946,10 +964,16 @@
     (define note (prompt-answer cx))
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
+       (define plan (and view (%board-item? focus) (%g view "plan")))
        (cond [(not focus) (message! cx "No node in focus")]
+             [(and note plan)
+              (%board-act! cx "board.node_action"
+                           (hash "node" (%n plan "id") "action" "send_back" "by" "user" "note" note)
+                           "Asked the master to plan again")]
              [note (%board-act! cx "board.node_action"
                                 (hash "node" focus "action" "send_back" "by" "user" "note" note)
                                 (string-append "Sent node #" (number->string focus) " back"))]
+             [plan (prompt-text! cx "Ask again, with the note: " "board-goal-send-back" "")]
              [else (prompt-text! cx "Send back, with the note: " "board-goal-send-back" "")])))))
 
 (%board-command "board-goal-approve" "board" "Approve the plan the goal's master proposed." "A"
@@ -1004,7 +1028,7 @@
 
 ;; Asks the master about the node in focus, in words it can act on.
 (define (%board-ask-master! cx words)
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (if focus
          (%board-act! cx "board.say" (hash "project" project "goal" goal
@@ -1093,9 +1117,20 @@
   (lambda (cx)
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
-       (if focus
-           (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")
-           (message! cx "No node in focus"))))))
+       (define item (and view (%board-item? focus) (%board-node view focus)))
+       (cond [item (%board-text! cx "*board: node*" (%board-item-lines item))]
+             [focus (%board-ask! cx #f "board.card" (hash "card_id" focus) "%board-detail-read")]
+             [else (message! cx "No node in focus")])))))
+
+(define (%board-item-lines item)
+  (define (listed key) (let ([l (%l item key)]) (if (null? l) "none" (string-join l ", "))))
+  (define needs (%l item "needs"))
+  (list (string-append "#" (%board-number (%g item "id")) " " (%s item "title") " (proposed)")
+        (string-append "after: " (if (null? needs) "nothing" (string-join (map (lambda (id) (string-append "#" (%board-number id))) needs) ", ")))
+        (string-append "agent: " (if (%g item "agent") (string-append (%s item "agent") (if (%g item "model") (string-append " · " (%s item "model")) "")) "the engine's choice"))
+        (string-append "files: " (listed "files"))
+        (string-append "tags: " (listed "tags"))
+        "" (%s item "detail")))
 
 (%board-command "%board-detail-read" "board" "Show a node's detail as the task read it." "M-x b o a r d - d e t a i l - r e a d RET"
   (lambda (cx)
@@ -1114,7 +1149,7 @@
 (%board-command "board-goal-edit" "board" "Change the title of the node in focus." "e"
   (lambda (cx)
     (define title (prompt-answer cx))
-    (%board-in-goal cx
+    (%board-in-node cx
      (lambda (buffer project goal view focus)
        (cond [(not focus) (message! cx "No node in focus")]
              [title (%board-act! cx "board.edit_node" (hash "node" focus "title" title) "Changed the node")]
@@ -1139,7 +1174,7 @@
 
 (define (%board-set-needs! cx edit prompt-label command)
   (define chosen (prompt-answer cx))
-  (%board-in-goal cx
+  (%board-in-node cx
    (lambda (buffer project goal view focus)
      (define node (and focus (%board-node view focus)))
      (define needs (if node (%l node "needs") (list)))

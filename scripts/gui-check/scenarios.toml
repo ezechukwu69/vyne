@@ -1241,3 +1241,11 @@ name = "board-agents"
 design = "BoardAgents.dc.html"
 about = "C-c b a: the agents of the board, none running"
 keys = "wait:2000 ctrl-c b a wait:1500"
+
+[[scenario]]
+name = "board-goal-proposed"
+design = "BoardGraph.dc.html"
+about = "A goal whose master proposed a plan: the banner with A and b, and the plan's items drawn as a PROPOSED graph before any node is made, item #1 in focus"
+fixture = "board-proposed"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000"

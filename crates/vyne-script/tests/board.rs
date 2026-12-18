@@ -214,10 +214,37 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     s.run("g");
     until(&mut s, |s| screen(s, goal).contains("Plan proposed"));
 
+    // Before approval the proposal is drawn as a graph, item #1 in focus; RET shows an item.
+    until(&mut s, |s| {
+        let shown = screen(s, goal);
+        shown.contains("PROPOSED GRAPH") && shown.contains("Restore on start")
+    });
+    until(&mut s, |s| focus(s, goal) == Some(-1));
+    s.run("v");
+    until(&mut s, |s| screen(s, goal).contains("after: 1"));
+    s.run("v");
+    s.run("a");
+    said(&mut s, "Not a node yet");
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open
+                    .buffer()
+                    .text()
+                    .to_string()
+                    .contains("#1 Snapshot (proposed)")
+        })
+    });
+    s.run("C-x b");
+    answer(&mut s, goal);
+    until(&mut s, |s| showing(s) == goal);
+
     // A approves it, and the graph is drawn: Snapshot first, in focus.
     s.run("A");
     until(&mut s, |s| {
-        screen(s, goal).contains("Snapshot") && screen(s, goal).contains("Save on quit")
+        let shown = screen(s, goal);
+        !shown.contains("PROPOSED") && shown.contains("Snapshot") && shown.contains("Save on quit")
     });
     let snapshot = node_of(&engine, &project, "session-restore", "Snapshot")["id"]
         .as_i64()

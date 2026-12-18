@@ -8,14 +8,14 @@ use std::path::Path;
 
 use board_core::layout::{LayoutNode, Part, layout};
 use board_core::node::{self, Actor, NodeAction, NodeKind, NodeStatus};
-use board_core::{CardId, Deliverable, ProjectId, slug_of};
+use board_core::{CardId, Deliverable, PlanOutput, ProjectId, slug_of};
 use board_host::Client;
 use board_store::{NewMessage, NewRun, RunRow, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::goals::{GoalCommand, nodes};
-use crate::master::{MASTER, MasterStart, plan_node};
+use crate::master::{MASTER, MasterStart, edges, plan_node};
 use crate::swarm::{Effect, live_run};
 use crate::{Command, Context, Engine, Error, Result};
 
@@ -179,27 +179,61 @@ impl Context<'_> {
         let project = self.project(project)?;
         let mut picture = self.goal_picture(tx, &project, goal)?;
         let all = nodes(tx, &project, goal)?;
-        let graph: Vec<_> = all
+        let plan = plan_node(tx, &project, goal)?;
+        // Each node as the layout takes it: id, title, needs, done.
+        let mut drawn: Vec<(i64, String, Vec<i64>, bool)> = all
             .iter()
             .filter(|card| card.kind != NodeKind::Plan)
+            .map(|card| {
+                let needs = card.needs.iter().map(|need| need.0).collect();
+                (
+                    card.id.0,
+                    card.title.clone(),
+                    needs,
+                    card.node == NodeStatus::Done,
+                )
+            })
             .collect();
+        // A plan waiting for the user, before it has nodes, is drawn as its graph would be: item
+        // `at` is id -(at+1), so it is never a card's id.
+        let mut proposed = Vec::new();
+        if drawn.is_empty()
+            && let Some(card) = plan
+                .as_ref()
+                .filter(|card| card.node == NodeStatus::NeedsReview)
+            && let Some(Ok(output)) = card
+                .handoff
+                .as_deref()
+                .map(serde_json::from_str::<PlanOutput>)
+            && let Ok(needs) = edges(&output)
+        {
+            let id = |at: usize| -(at as i64 + 1);
+            for (at, item) in output.items.iter().enumerate() {
+                let wanted: Vec<i64> = needs[at].iter().map(|need| id(*need)).collect();
+                proposed.push(json!({
+                    "id": id(at), "title": item.title, "needs": wanted, "shown": "pending",
+                    "proposed": true, "detail": item.detail, "files": item.files,
+                    "tags": item.tags, "agent": item.agent, "model": item.model,
+                }));
+                drawn.push((id(at), item.title.clone(), wanted, false));
+            }
+        }
         let laid = layout(
-            &graph
+            &drawn
                 .iter()
-                .map(|card| LayoutNode {
-                    id: card.id.0,
-                    needs: card.needs.iter().map(|need| need.0).collect(),
-                    done: card.node == NodeStatus::Done,
+                .map(|(id, _, needs, done)| LayoutNode {
+                    id: *id,
+                    needs: needs.clone(),
+                    done: *done,
                 })
                 .collect::<Vec<_>>(),
         );
-        // Scheme draws the second line itself; the first is the title, after the chip it draws.
         let lines: Vec<Value> = laid
             .draw(|id, line| match line {
-                0 => graph
+                0 => drawn
                     .iter()
-                    .find(|card| card.id.0 == id)
-                    .map(|card| format!("   {}", card.title))
+                    .find(|node| node.0 == id)
+                    .map(|node| format!("   {}", node.1))
                     .unwrap_or_default(),
                 _ => String::new(),
             })
@@ -234,7 +268,8 @@ impl Context<'_> {
             "lines": lines, "order": laid.order(), "around": around, "layers": laid.layers,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
-        picture["plan"] = json!(plan_node(tx, &project, goal)?.map(|card| json!({
+        picture["proposed"] = json!(proposed);
+        picture["plan"] = json!(plan.map(|card| json!({
             "id": card.id.0, "status": card.node.as_str(), "proposal": card.handoff,
         })));
         picture["branch"] = json!(board_git::goal_branch(goal));

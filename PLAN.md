@@ -3722,6 +3722,11 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       - *The agent's size has one owner: its own terminal while one is open
         (`peek::Owner`, held by the attached terminal), which tells the host its size; a peek
         then takes that size without asking for its own. With none open, the peek owns it.*
+- [x] A proposed plan can be read before it is approved (S) *Done 2026-12-18:
+      `board.goal_view` lays out the proposal's items as a graph while the plan waits and the
+      goal has no nodes (item N is id -N, needs from `after`), under a PROPOSED title in the
+      pending style; `RET` shows an item, `v` the outline, `b` asks again, and node keys refuse
+      an item. GUI scenario `board-goal-proposed`.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
