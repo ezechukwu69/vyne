@@ -334,7 +334,7 @@
     (row (list 'gap 2 'padding 1)
          (ui-card (list 'title (string-append "New goal · " (%board-folder (hash-ref state 'project))) 'grow #t)
                   (ui-field "Title" (hash-ref state 'title) 'key "title" 'focus #t 'grow #t)
-                  (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t)
+                  (ui-field "Description" (hash-ref state 'description) 'key "description" 'grow #t 'rows 4)
                   (row (list 'gap 2)
                        (text (string-append "CONTEXT · " (number->string (length items))) 'face 'ui-muted)
                        (text (%board-keys (list (list "C-c f" "file") (list "C-c s" "selection")

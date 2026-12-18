@@ -85,6 +85,10 @@ pub enum Paint {
         kind: String,
         label: String,
         value: String,
+        /// Where a field's caret is, as a number of characters into `value`.
+        caret: usize,
+        /// How many rows a field shows ('rows), 1 unless told.
+        rows: usize,
         /// A field's placeholder ('placeholder), shown dimmed while it is empty, in place of
         /// its label, which is still what is read out.
         hint: String,
@@ -318,8 +322,96 @@ fn control_face(node: &Node) -> String {
     }
 }
 
+/// How many columns of text a field of this placed `width` shows: what the label and the
+/// brackets of the terminal's `label: [..]` leave, or the brackets alone with a placeholder.
+#[must_use]
+pub fn field_columns(width: u32, label: &str, hint: &str, measure: Measure) -> usize {
+    let used = if hint.is_empty() {
+        measure(label) + 4
+    } else {
+        2
+    };
+    (width as usize).saturating_sub(used).max(1)
+}
+
+/// What a text field shows: its `value` laid out in `width` columns and `rows` lines, and
+/// where the caret (a character index) stands in what is shown, as column and row.
+///
+/// A field of several rows breaks lines at `\n` and wraps those longer than `width` (at the
+/// column, not at words, so the caret's place is exact), and scrolls to keep the caret's
+/// line in view. A field of one row takes no line breaks and scrolls sideways to keep the
+/// caret in view. The caret may stand one past the end of a line, in the last column's
+/// right: a full line's end is on a line of its own.
+#[must_use]
+pub fn field_view(
+    value: &str,
+    caret: usize,
+    width: usize,
+    rows: usize,
+    measure: Measure,
+) -> (Vec<String>, (usize, usize)) {
+    let (width, rows) = (width.max(1), rows.max(1));
+    let chars: Vec<char> = value.chars().collect();
+    let caret = caret.min(chars.len());
+    let cell = |c: char| {
+        let mut one = [0; 4];
+        measure(c.encode_utf8(&mut one))
+    };
+    if rows == 1 {
+        // The window starts as late as it must for the caret's cell to be in it.
+        let mut start = 0;
+        let mut room: usize = chars[..caret].iter().map(|c| cell(*c)).sum();
+        while room >= width && start < caret {
+            room -= cell(chars[start]);
+            start += 1;
+        }
+        let (mut line, mut used) = (String::new(), 0);
+        for c in &chars[start..] {
+            let c = if *c == '\n' { ' ' } else { *c };
+            if used + cell(c) > width {
+                break;
+            }
+            used += cell(c);
+            line.push(c);
+        }
+        return (vec![line], (room, 0));
+    }
+    // Lines as the character they start at and their text.
+    let mut lines: Vec<(usize, String)> = Vec::new();
+    let mut at = 0;
+    for hard in value.split('\n') {
+        let mut line = String::new();
+        let (mut used, mut start) = (0, at);
+        for c in hard.chars() {
+            if used + cell(c) > width && !line.is_empty() {
+                lines.push((start, std::mem::take(&mut line)));
+                (used, start) = (0, at);
+            }
+            line.push(c);
+            used += cell(c);
+            at += 1;
+        }
+        // A full last line leaves the caret at its end no room: it gets one of its own.
+        let full = used >= width && caret == at;
+        lines.push((start, line));
+        if full {
+            lines.push((at, String::new()));
+        }
+        at += 1;
+    }
+    let row = lines
+        .iter()
+        .rposition(|(start, _)| *start <= caret)
+        .unwrap_or(0);
+    let (start, line) = &lines[row];
+    let column: usize = line.chars().take(caret - start).map(cell).sum();
+    let top = (row + 1).saturating_sub(rows);
+    let shown = lines.into_iter().skip(top).take(rows).map(|(_, line)| line);
+    (shown.collect(), (column, row - top))
+}
+
 /// What a control reads, from its kind and attributes.
-fn control_text(node: &Node) -> String {
+fn control_text(node: &Node, measure: Measure) -> String {
     let label = text_of(node, "label").unwrap_or_default();
     match node.kind.as_str() {
         "button" if flat(node) => {
@@ -352,14 +444,9 @@ fn control_text(node: &Node) -> String {
         "field" => {
             let room = number(node, "width", 20).max(1) as usize;
             let value = text_of(node, "value").unwrap_or_default();
-            // The end is what is being typed, so a longer value shows its end after an ellipsis.
-            let size = value.chars().count();
-            let shown: String = if size > room {
-                let tail: String = value.chars().skip(size - room.saturating_sub(1)).collect();
-                format!("…{tail}")
-            } else {
-                value.to_owned()
-            };
+            let caret = number(node, "caret", u32::MAX) as usize;
+            // The caret's place is what shows, which is the end while it is being typed at.
+            let shown = field_view(value, caret, room, 1, measure).0.remove(0);
             match text_of(node, "placeholder") {
                 Some(hint) if !hint.is_empty() => {
                     let shown = if shown.is_empty() {
@@ -628,9 +715,14 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             (0, number(node, "rows", LIST_ROWS).max(1) + u32::from(named))
         }
         "progress" => (0, 1),
-        "button" | "link" | "toggle" | "field" | "choice" => {
-            (measure(&control_text(node)) as u32, 1)
-        }
+        "button" | "link" | "toggle" | "field" | "choice" => (
+            measure(&control_text(node, measure)) as u32,
+            if node.kind == "field" {
+                number(node, "rows", 1).max(1)
+            } else {
+                1
+            },
+        ),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
             let gap = number(node, "gap", 0);
@@ -803,7 +895,7 @@ fn place(
         }),
         "button" | "link" | "toggle" | "field" | "choice" => put(Paint::Control {
             element: u64::from(number(node, "id", 0)),
-            text: control_text(node),
+            text: control_text(node, measure),
             kind: node.kind.clone(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
             value: match node.kind.as_str() {
@@ -813,6 +905,8 @@ fn place(
                 "field" => text_of(node, "value").unwrap_or_default().to_owned(),
                 _ => String::new(),
             },
+            caret: number(node, "caret", u32::MAX) as usize,
+            rows: number(node, "rows", 1).max(1) as usize,
             hint: text_of(node, "placeholder").unwrap_or_default().to_owned(),
             cap: text_of(node, "cap").unwrap_or_default().to_owned(),
             face: control_face(node),
@@ -1740,5 +1834,39 @@ mod hug_tests {
         // "[ one ]" is 7 wide, "[ two ]" 7, "[ three ]" 9.
         assert_eq!(natural(&row, 40, false, count), (25, 1));
         assert_eq!(natural(&row, 16, false, count), (15, 2));
+    }
+
+    #[test]
+    fn a_field_wraps_breaks_scrolls_and_shows_where_its_caret_is() {
+        let view = |value: &str, caret: usize, width: usize, rows: usize| {
+            field_view(value, caret, width, rows, count)
+        };
+        // Wrapped at the width, the caret on the line it is in.
+        assert_eq!(
+            view("abcdefgh", 6, 4, 3),
+            (vec!["abcd".into(), "efgh".into()], (2, 1))
+        );
+        // A hard break; the caret after it starts the next line.
+        assert_eq!(
+            view("ab\ncd", 3, 4, 3),
+            (vec!["ab".into(), "cd".into()], (0, 1))
+        );
+        // At the end of a full line the caret has a line of its own.
+        assert_eq!(
+            view("abcd", 4, 4, 3),
+            (vec!["abcd".into(), String::new()], (0, 1))
+        );
+        // Empty.
+        assert_eq!(view("", 0, 4, 2), (vec![String::new()], (0, 0)));
+        // Scrolled down to the caret's line, and back up to it.
+        assert_eq!(
+            view("a\nb\nc\nd", 7, 4, 2),
+            (vec!["c".into(), "d".into()], (1, 1))
+        );
+        assert_eq!(view("a\nb\nc\nd", 0, 4, 2).0, ["a", "b"]);
+        // One row scrolls sideways: the caret at the end, and in the middle of a long line.
+        assert_eq!(view("abcdefgh", 8, 4, 1), (vec!["fgh".into()], (3, 0)));
+        assert_eq!(view("abcdefgh", 2, 4, 1), (vec!["abcd".into()], (2, 0)));
+        assert_eq!(view("abcdefgh", 5, 4, 1), (vec!["cdef".into()], (3, 0)));
     }
 }

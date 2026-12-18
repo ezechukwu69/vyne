@@ -1047,6 +1047,61 @@ impl Painter<'_> {
                         side(self, &right, from, after);
                     }
                 }
+                // A field: its label, then the box its lines are drawn in, and the caret on the
+                // cell where the next character goes, as the terminal's cursor and reversed.
+                Paint::Control {
+                    element,
+                    kind,
+                    label,
+                    value,
+                    caret,
+                    rows,
+                    hint,
+                    ..
+                } if kind == "field" => {
+                    let columns = surface::field_columns(one.width, &label, &hint, width);
+                    let empty = value.is_empty() && !hint.is_empty();
+                    let (lines, (column, row)) = if empty {
+                        (vec![hint.clone()], (0, 0))
+                    } else {
+                        surface::field_view(&value, caret, columns, rows, width)
+                    };
+                    let (text, muted) = (self.style(&["ui-text"]), self.style(&["ui-muted"]));
+                    let mut left = x;
+                    if hint.is_empty() {
+                        let prefix = format!("{label}: [");
+                        left = self.grid.put(x, y, &prefix, muted, 0, x + w);
+                    } else {
+                        left = self.grid.put(x, y, "[", muted, 0, x + w);
+                    }
+                    let end = x + w;
+                    for (n, line) in lines.iter().enumerate() {
+                        let padded = format!("{line:<columns$}");
+                        let style = if empty { muted } else { text };
+                        self.grid.put(left, y + n, &padded, style, 0, end);
+                    }
+                    // Each row of a field of several is boxed by its own bracket.
+                    for n in 0..rows.max(1) {
+                        self.grid.put(left + columns, y + n, "]", muted, 0, end);
+                        if n > 0 {
+                            self.grid
+                                .put(x, y + n, &" ".repeat(left - x), muted, 0, left);
+                        }
+                    }
+                    if focus == Some(element) {
+                        let (at, line) = (left + column, y + row);
+                        let mut style = text;
+                        style.reverse = true;
+                        if at < end {
+                            self.grid.put(at, line, " ", style, 0, end);
+                            self.cursor = Some(Cursor {
+                                x: at,
+                                y: line,
+                                shape: 6,
+                            });
+                        }
+                    }
+                }
                 Paint::Control {
                     element,
                     text,
