@@ -1,0 +1,30 @@
+‹ main.rs ×   *board: goals* ×   *loan-origination-issue… ×
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *loan-origination-issue-in-the-approval-flow · goal* (Goal)                                1:0
+
+ loan-origination-issue-in-the-approval-flow   ⟳ running   9 nodes: 1 done, 3 running, 0 to review…
+
+ ╭─ ◉ MASTER none ─────────╮  ╭─ GRAPH · ◂ 2 left · 3 right ▸ · 1 below ▾ ────────────────────────╮
+ │                         │  │⟳  Fix root cau…┄┄┬┄┄○  Run tests an…┄┄┄┄┄○  Write the mi…         │
+ │ not running: R starts … │  │  running         ┆    pending              pending                │
+ │ 9 nodes  0 workers  0 … │  │                  ┆                                                │
+ │ TIMELINE (newest first) │  │⟳  Backfill or …┄┄┘                                                │
+ │ ◆ 50 m  Plan approved … │  │  running                                                          │
+ │ + 41 m  New work repor… │  │                                                                   │
+ │ ⇄ 40 m  Overlap of fil… │  │⟳  Audit the ap…                                                   │
+ │ ↻ 39 m  Run running · … │  │  running                                                          │
+ │ ↻ 38 m  Run starting ·… │  │                                                                   │
+ │ + 37 m  Node added · #… │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ done ✖ failed ── …│
+ │ ▾ 35 older  TAB j k     │  │#7 Write the migration note for support and the release            │
+ │  M  message   H  hold   │  │notes                                                              │
+ │                         │  │○ pending ·  pending                                               │
+ ╰─────────────────────────╯  ╰───────────────────────────────────────────────────────────────────╯
+
+ SWARM · no workers running
+
+  TAB  master · graph   h l  edges   j k  layer, or timeline   RET  detail   t  timeline
+  m  message   M  master   a  accept   b  send back   r  retry   p  pause   o  terminal
+  SPC  peek   K  stop   v  outline   + = -  edit graph   e  edit   H  hold   R  replace
+  g  refresh
+
+

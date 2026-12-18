@@ -11,9 +11,13 @@ use board_core::node::{Actor, NodeAction};
 use board_store::{NewRun, RunState, Store};
 use board_sync::{Engine, Timing};
 use serde_json::{Value, json};
+use vyne_core::Event;
 use vyne_core::ui::{UiData, UiNode};
 
 use crate::common::*;
+
+/// The board's engine is one for the whole runtime (set_board_call): its tests take turns.
+static ONE_ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// All the text an element and those in it draw, a line for each piece.
 fn words(node: &UiNode, out: &mut String) {
@@ -171,6 +175,9 @@ fn running(tx: &board_store::Tx<'_>, node: i64, role: &str) -> i64 {
 
 #[test]
 fn every_board_screen_is_worked_from_the_keyboard_alone() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let directory = Directory::with("board-screens", &["shop/src/lib.rs"]);
     let root = directory.0.join("shop");
     std::fs::create_dir(root.join(".git")).unwrap();
@@ -184,6 +191,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     let asked = engine.clone();
     vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
     let mut s = Server::new();
+    // Room for the whole of each screen: a short window shows a part of the graph (see
+    // a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view).
+    s.send(Event::Viewport {
+        session: A,
+        rows: 50,
+    });
     visit(
         &mut s,
         root.join("src/lib.rs").to_str().unwrap(),
@@ -488,4 +501,120 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         settings["who_accepts"] == "master_except"
             && settings["accept_paths"] == "src/db, Cargo.toml"
     });
+}
+
+/// The state's value of a key on a goal's screen, as a number.
+fn state_number(s: &Server, name: &str, key: &str) -> Option<i64> {
+    let surface = s.editor.surfaces().by_name(name)?;
+    let UiData::Map(pairs) = &surface.state else {
+        return None;
+    };
+    match pairs.iter().find(|(k, _)| k == key) {
+        Some((_, UiData::Integer(n))) => Some(*n),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-small", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 24,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Long chain");
+    s.run("C-c C-c");
+    let goal = "*long-chain · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    let project = engine.call("board.goals", json!({})).unwrap()["goals"][0]["project"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // A chain of eight nodes, each with a title too long for a card.
+    let title = |n: usize| format!("Step {n} of the chain, whose title runs on past any card");
+    let mut before: Option<Value> = None;
+    for n in 1..=8 {
+        let needs: Vec<Value> = before.iter().cloned().collect();
+        let added = engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": "long-chain", "title": title(n), "needs": needs}),
+            )
+            .unwrap();
+        before = Some(added["node"]["id"].clone());
+    }
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("Step 1 of"));
+    until(&mut s, |s| focus(s, goal).is_some());
+    let first = focus(&s, goal).unwrap();
+
+    // Not every layer fits: the panel says how many are to the right, and the last is not drawn.
+    let shown = screen(&s, goal);
+    assert!(shown.contains("right ▸"), "{shown}");
+    assert!(!shown.contains("LAYER 8"), "{shown}");
+    // The node in focus is written out whole under the graph, though its card cuts it.
+    assert!(shown.contains(&format!("#{first} {}", title(1))), "{shown}");
+
+    // l to the end of the chain: the graph scrolls with it, and says what is to the left.
+    for _ in 0..7 {
+        s.run("l");
+    }
+    let shown = screen(&s, goal);
+    assert!(shown.contains("LAYER 8"), "{shown}");
+    assert!(shown.contains("left"), "{shown}");
+    assert!(!shown.contains("LAYER 1\n"), "{shown}");
+    assert!(shown.contains(&title(8)), "{shown}");
+
+    // The timeline shows what fits, newest first, and says how many are older; TAB gives it
+    // j and k.
+    assert!(shown.contains(" older"), "{shown}");
+    s.run("TAB");
+    s.run("j");
+    assert_eq!(state_number(&s, goal, "timeline"), Some(1));
+    assert!(screen(&s, goal).contains("▴ 1 newer"));
+    s.run("k");
+    assert_eq!(state_number(&s, goal, "timeline"), Some(0));
+    s.run("k");
+    said(&mut s, "The newest is shown");
+    // TAB gives the keys back to the graph: j and k move in a layer again.
+    s.run("TAB");
+    s.run("h");
+    assert_ne!(focus(&s, goal), None);
+
+    // Five workers in a window too short for their cards: one line says so, and where to see them.
+    let ids: Vec<i64> = engine.call("board.goal_view", json!({"project": project, "goal": "long-chain"})).unwrap()
+        ["layout"]["order"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_i64().unwrap())
+        .collect();
+    seed(&directory.0.join("board.db"), |tx| {
+        for id in &ids[..5] {
+            running(tx, *id, "worker");
+        }
+    });
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them"));
 }

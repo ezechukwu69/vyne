@@ -77,8 +77,10 @@ pub struct Span {
     pub part: Part,
 }
 
-/// How wide a node's cell is, in characters.
+/// How wide a node's cell is, in characters, unless [`Layout::draw`] is told another width.
 pub const NODE_WIDTH: usize = 24;
+/// The narrowest a node's cell is drawn.
+pub const NODE_WIDTH_MIN: usize = 12;
 /// The gutter between two layers.
 const GUTTER: usize = 5;
 /// Rows a slot takes: a node's two lines and a gap.
@@ -311,12 +313,14 @@ impl Layout {
         self.layers.iter().flatten().copied().collect()
     }
 
-    /// The graph as lines of spans. `label(id, line)` gives a node's first and second line,
-    /// which are cut or padded to [`NODE_WIDTH`].
-    pub fn draw(&self, label: impl Fn(i64, u8) -> String) -> Vec<Vec<Span>> {
+    /// The graph as lines of spans, each node's cell `node_width` characters wide (at least
+    /// [`NODE_WIDTH_MIN`]). `label(id, line)` gives a node's first and second line, which are
+    /// cut or padded to that width.
+    pub fn draw(&self, node_width: usize, label: impl Fn(i64, u8) -> String) -> Vec<Vec<Span>> {
+        let node_width = node_width.max(NODE_WIDTH_MIN);
         let layers = self.slots.len();
         let height = self.slots.iter().map(Vec::len).max().unwrap_or(0) * SLOT_ROWS;
-        let width = layers * (NODE_WIDTH + GUTTER);
+        let width = layers * (node_width + GUTTER);
         // Each cell: a node's text, or the sides an edge joins and whether it is solid.
         #[derive(Clone, Copy, Default)]
         struct Cell {
@@ -329,7 +333,7 @@ impl Layout {
             cell.sides |= sides;
             cell.solid |= solid;
         };
-        let left_of = |layer: usize| layer * (NODE_WIDTH + GUTTER);
+        let left_of = |layer: usize| layer * (node_width + GUTTER);
         // Dummies are a straight line across their layer.
         for (at, layer) in self.slots.iter().enumerate() {
             for (position, slot) in layer.iter().enumerate() {
@@ -338,7 +342,7 @@ impl Layout {
                         .edges
                         .iter()
                         .any(|(l, _, to, solid)| *l + 1 == at && *to == position && *solid);
-                    for col in left_of(at)..left_of(at) + NODE_WIDTH {
+                    for col in left_of(at)..left_of(at) + node_width {
                         join(position * SLOT_ROWS, col, LEFT | RIGHT, solid);
                     }
                 }
@@ -346,7 +350,7 @@ impl Layout {
         }
         for (at, from, to, solid) in &self.edges {
             let (from_row, to_row) = (from * SLOT_ROWS, to * SLOT_ROWS);
-            let start = left_of(*at) + NODE_WIDTH;
+            let start = left_of(*at) + node_width;
             let middle = start + GUTTER / 2;
             let end = start + GUTTER;
             for col in start..middle {
@@ -384,8 +388,8 @@ impl Layout {
             };
             let mut col = 0;
             while col < width {
-                let layer = col / (NODE_WIDTH + GUTTER);
-                let in_node = col - left_of(layer) < NODE_WIDTH;
+                let layer = col / (node_width + GUTTER);
+                let in_node = col - left_of(layer) < node_width;
                 let slot = row / SLOT_ROWS;
                 let line = (row % SLOT_ROWS) as u8;
                 if in_node
@@ -394,10 +398,10 @@ impl Layout {
                 {
                     push(
                         &mut spans,
-                        &fit(&label(*id, line)),
+                        &fit(&label(*id, line), node_width),
                         Part::Node { id: *id, line },
                     );
-                    col += NODE_WIDTH;
+                    col += node_width;
                     continue;
                 }
                 let cell = cells_of_row[col];
@@ -419,15 +423,15 @@ impl Layout {
     }
 }
 
-/// A node's line cut or padded to exactly [`NODE_WIDTH`] characters, with `…` where cut.
-fn fit(text: &str) -> String {
+/// A node's line cut or padded to exactly `width` characters, with `…` where cut.
+fn fit(text: &str, width: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
-    if chars.len() > NODE_WIDTH {
-        let mut cut: String = chars[..NODE_WIDTH - 1].iter().collect();
+    if chars.len() > width {
+        let mut cut: String = chars[..width - 1].iter().collect();
         cut.push('…');
         cut
     } else {
-        format!("{text:<NODE_WIDTH$}")
+        format!("{text:<width$}")
     }
 }
 
@@ -511,7 +515,7 @@ mod tests {
     #[test]
     fn edges_are_drawn_on_the_grid_solid_from_done_nodes_and_dashed_else() {
         let layout = layout(&[node(1, &[]), node(2, &[1]), node(3, &[1]), node(4, &[2, 3])]);
-        let lines = layout.draw(|id, line| {
+        let lines = layout.draw(NODE_WIDTH, |id, line| {
             if line == 0 {
                 format!("node {id}")
             } else {
@@ -574,11 +578,22 @@ mod tests {
     }
 
     #[test]
+    fn nodes_are_drawn_as_wide_as_asked_and_never_below_the_least() {
+        let layout = layout(&[node(1, &[]), node(2, &[1])]);
+        let title = |_: i64, line: u8| if line == 0 { "x".repeat(60) } else { String::new() };
+        let wide = text(&layout.draw(40, title));
+        assert_eq!(wide[0].chars().count(), 40 + GUTTER + 40);
+        assert!(wide[0].starts_with(&format!("{}…", "x".repeat(39))));
+        let narrow = text(&layout.draw(3, title));
+        assert_eq!(narrow[0].chars().count(), 2 * NODE_WIDTH_MIN + GUTTER);
+    }
+
+    #[test]
     fn a_long_title_is_cut_and_nothing_breaks_on_an_empty_graph() {
-        assert_eq!(fit(&"x".repeat(40)).chars().count(), NODE_WIDTH);
-        assert!(fit(&"x".repeat(40)).ends_with('…'));
+        assert_eq!(fit(&"x".repeat(40), NODE_WIDTH).chars().count(), NODE_WIDTH);
+        assert!(fit(&"x".repeat(40), NODE_WIDTH).ends_with('…'));
         let empty = layout(&[]);
-        assert!(empty.draw(|_, _| String::new()).is_empty());
+        assert!(empty.draw(NODE_WIDTH, |_, _| String::new()).is_empty());
         // A cycle, which the engine refuses, does not hang the layout.
         let cycle = layout(&[node(1, &[2]), node(2, &[1])]);
         assert_eq!(cycle.order().len(), 2);

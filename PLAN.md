@@ -3739,6 +3739,23 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       and lines in a terminal. Over about 500 items the window gets the lines too. GUI scenarios
       `board-goal-proposed` and `board-goal-graph`. Not drawn: the dashed border of a node the
       master added, as the view does not say which those are*
+- [x] The goal screen and the board's screens fit their window (S) *Done 2026-12-18: the
+      goal screen is measured from the window that shows it and shares its rows out: the
+      master panel and the graph take what the header, the swarm and the keys leave. The
+      timeline shows what fits, says how many are newer and older, and scrolls with `TAB j k`.
+      Its rows are cut to one line with …; `t` (or `RET` with the keys on it) shows the whole
+      timeline in full, so a long master decision never takes the graph's room.
+      Cards take the panel's share for a layer (20 to 44 columns, the text graph's nodes 16 to
+      40, `board.goal_view`'s new `node_width`), and a long title wraps to two lines. A graph
+      wider or taller than its panel scrolls to keep the node in focus in view, and the panel's
+      title says what is left, right, above or below. The legend is a line under it, and the
+      node in focus is written out whole beneath. A short window gets one line for the swarm
+      and one row of keys. In every surface a column no longer places what is inside it past
+      its own height, so a card cut short keeps its border. The window ends a line too long
+      for its box with an ellipsis, as the terminal does, and the keys at the foot of a buffer
+      do too. `*board: node*` and `*board: peek*` wrap. GUI scenarios `board-goal-long`,
+      `board-goal-long-narrow`, `board-node-wrap`, `board-goals-long-narrow` and
+      `tui-board-goal-long`*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
