@@ -1309,6 +1309,8 @@ pub(crate) enum Input {
     /// A key a script has typed again.
     Fed(Key),
     Text(String),
+    /// The path of a pasted image, kept by the server.
+    Image(String),
     Invoke(String),
     /// The command a script asked to be run after it, with the argument it gets.
     Next(String, Option<Argument>),
@@ -2653,7 +2655,7 @@ impl Editor {
             Event::Text { session, text } => {
                 self.input(session, Input::Text(text), effects);
             }
-            Event::Image { session, path } => self.surface_image(session, path, effects),
+            Event::Image { session, path } => self.input(session, Input::Image(path), effects),
             Event::Invoke { session, command } => {
                 self.input(session, Input::Invoke(command), effects);
             }
@@ -3466,7 +3468,8 @@ impl Editor {
             | Input::Lens(..)
             | Input::Click(..)
             | Input::Ui(..)
-            | Input::Choose(..) => false,
+            | Input::Choose(..)
+            | Input::Image(_) => false,
         };
         if !kept {
             state.echo = None;
@@ -3508,7 +3511,8 @@ impl Editor {
                 | Input::Lens(..)
                 | Input::Click(..)
                 | Input::Ui(..)
-                | Input::Choose(..) => {
+                | Input::Choose(..)
+                | Input::Image(_) => {
                     self.finish_search(session, effects);
                 }
             }
@@ -3600,6 +3604,7 @@ impl Editor {
                 self.close_prompt(session, effects);
                 self.switch_workspace(session, id, effects);
             }
+            Input::Image(path) => self.surface_image(session, path, effects),
             Input::Choose(number, text) => {
                 // Against the input as it is, which may have changed while this
                 // waited.

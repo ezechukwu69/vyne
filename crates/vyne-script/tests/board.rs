@@ -895,7 +895,22 @@ fn a_paste_in_the_new_goal_form_goes_in_its_field_and_a_picture_in_its_context()
         .state;
     let state = format!("{state:?}");
     assert!(
-        state.contains(r#"Text("image"), Text("pasted picture"), Text("/kept/pasted/1.png")"#),
+        state.contains(r#"Text("image"), Text("1.png"), Text("/kept/pasted/1.png")"#),
         "{state}"
     );
+    // The goal made keeps it as an image its master reads by its path.
+    s.run("M-TAB");
+    type_in(&mut s, "Shots");
+    s.run("C-c C-c");
+    until(&mut s, |s| showing(s) == "*shots · goal*");
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let goal = engine
+        .call(
+            "board.goal_view",
+            json!({"project": project, "goal": "shots"}),
+        )
+        .unwrap();
+    assert_eq!(goal["context"][0]["kind"], "image", "{goal}");
+    assert_eq!(goal["context"][0]["body"], "/kept/pasted/1.png");
 }

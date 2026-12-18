@@ -122,6 +122,8 @@ fn the_list_of_kills_begins_with_what_was_copied_elsewhere() {
 fn a_pasted_image_is_kept_under_the_state_directory_and_said_to_go_nowhere_here() {
     let server = server();
     let mut a = TestClient::new(&server);
+    // A client sends a picture only to a server that says it takes one.
+    assert!(a.client.accepts().iter().any(|name| name == "image"));
     a.send(Request::Image {
         bytes: vec![1, 2, 3],
         extension: "png".to_owned(),

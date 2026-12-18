@@ -1603,7 +1603,12 @@ impl Core {
             session,
             // shortcut: no client reads this for `advances`; one sends it only on a
             // style that names a family, which an older server never sends.
-            accepts: vec!["ui".into(), "open-window".into(), "advances".into()],
+            accepts: vec![
+                "ui".into(),
+                "open-window".into(),
+                "advances".into(),
+                "image".into(),
+            ],
         });
         // A control connection draws nothing.
         if session != 0 && connection.capabilities.style {
@@ -2987,6 +2992,8 @@ const WIDEST: u16 = 1000;
 const PASTED_IMAGES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff"];
 
 /// Keeps a pasted image under the state directory, in `pasted`, and says where.
+// shortcut: kept before anything takes it and never cleared, so a paste nothing takes leaves
+// its file; clear `pasted` of files no goal names once that folder grows.
 fn keep_image(bytes: &[u8], extension: &str) -> Result<String, String> {
     let extension = extension.to_ascii_lowercase();
     if bytes.is_empty() || !PASTED_IMAGES.contains(&extension.as_str()) {

@@ -533,7 +533,7 @@
   (lambda (cx)
     (define data (command-data cx))
     (if (and (pair? data) (>= (length data) 4) (not (equal? (list-ref data 3) "")))
-        (%board-add-context! cx "image" "pasted picture" (list-ref data 3))
+        (%board-add-context! cx "image" (%board-folder (list-ref data 3)) (list-ref data 3))
         (message! cx "Paste a picture into the new goal's form to add it"))))
 
 (%board-command "board-new-goal-agent" "board" "Choose the next agent to be the new goal's master." "C-c b n C-c p"

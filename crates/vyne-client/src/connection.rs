@@ -45,6 +45,8 @@ pub fn capabilities() -> Capabilities {
 pub struct Connection {
     requests: mpsc::Sender<Request>,
     session: u64,
+    /// The requests beyond the first set that the server takes, such as `image`.
+    accepts: Vec<String>,
     /// The number of the last request handed over.
     sent: u64,
 }
@@ -61,6 +63,7 @@ impl Connection {
     ) -> Result<Self, ClientError> {
         let client = Client::greet(stream, attach, capabilities)?;
         let session = client.session();
+        let accepts = client.accepts().to_vec();
         let (mut sender, mut receiver) = client.split();
         let spawn_failed = |error| ClientError::Frame(vyne_protocol::FrameError::Io(error));
         thread::Builder::new()
@@ -102,6 +105,7 @@ impl Connection {
         Ok(Self {
             requests,
             session,
+            accepts,
             // The greeting was the first.
             sent: 1,
         })
@@ -110,6 +114,11 @@ impl Connection {
     /// The session this connection is for.
     pub fn session(&self) -> u64 {
         self.session
+    }
+
+    /// Whether the server takes a request beyond the first set, such as `image`.
+    pub fn accepts(&self, request: &str) -> bool {
+        self.accepts.iter().any(|name| name == request)
     }
 
     /// Queues a request, without waiting for it to be sent.

@@ -57,6 +57,7 @@ pub struct Client {
     sender: Sender,
     receiver: Receiver,
     session: u64,
+    accepts: Vec<String>,
 }
 
 /// The half of a connection that sends requests. Dropping it closes the connection.
@@ -103,6 +104,7 @@ impl Client {
             sender: Sender { writer, seq: 0 },
             receiver: Receiver { incoming },
             session: 0,
+            accepts: Vec::new(),
         };
         client.send(Request::Hello(Hello {
             version: VERSION,
@@ -114,8 +116,11 @@ impl Client {
                 .and_then(|folder| folder.into_os_string().into_string().ok()),
         }))?;
         match client.receive(GREETING)? {
-            ServerMessage::Welcome { session, .. } => {
+            ServerMessage::Welcome {
+                session, accepts, ..
+            } => {
                 client.session = session;
+                client.accepts = accepts;
                 Ok(client)
             }
             ServerMessage::Closed { reason } => Err(ClientError::Refused(reason)),
@@ -126,6 +131,11 @@ impl Client {
     /// The session this connection is for.
     pub fn session(&self) -> u64 {
         self.session
+    }
+
+    /// The requests beyond the first set that the server said it takes, such as `image`.
+    pub fn accepts(&self) -> &[String] {
+        &self.accepts
     }
 
     /// Sends a request and returns its number.

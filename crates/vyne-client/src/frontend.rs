@@ -315,6 +315,10 @@ impl Frontend {
             Event::PasteImage { bytes, .. } if bytes.len() > PASTE / 2 => {
                 self.model.error = Some("too big an image to paste".to_owned());
             }
+            // A server older than pasted pictures would refuse the request it has no name for.
+            Event::PasteImage { .. } if !self.connection.accepts("image") => {
+                self.model.error = Some("this server takes no pasted pictures".to_owned());
+            }
             Event::PasteImage { bytes, extension } => {
                 self.send(Request::Image { bytes, extension });
             }
