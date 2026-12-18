@@ -394,6 +394,35 @@ impl Context<'_> {
                            "stopped": stopped.as_ref().map(|(run, _)| run)}),
                 )?;
                 effects.extend(stopped.map(|(_, effect)| effect));
+                // A master waits at its prompt once it proposed: the plan the user sends back is
+                // typed in to it, note and all (a live test, 2026-12-18: it sat idle).
+                if card.kind == NodeKind::Plan
+                    && action == NodeAction::SendBack
+                    && actor == Actor::User
+                    && let Some(master) = crate::master::live_master(tx, Some(&card))?
+                {
+                    let goal = card.deliverable.clone().unwrap_or_default();
+                    let said = note
+                        .as_deref()
+                        .map(|note| format!(": {note}"))
+                        .unwrap_or_default();
+                    let id = tx.add_message(&NewMessage {
+                        project: card.project.clone(),
+                        task: goal.clone(),
+                        from_run: None,
+                        to_run: Some(master.id),
+                        body: format!("The user sent your plan back{said}. Revise it and call submit_plan again."),
+                        at_ms: self.now,
+                    })?;
+                    tx.log(
+                        self.now,
+                        node::events::MESSAGE,
+                        None,
+                        Some(card.id),
+                        &json!({"goal": goal, "message": id, "from_run": null, "to_run": master.id}),
+                    )?;
+                    effects.push(Effect::Deliver(id));
+                }
                 Ok(
                     json!({ "node": card_json(&card), "made": made.iter().map(|id| id.0).collect::<Vec<_>>() }),
                 )

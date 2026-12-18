@@ -620,8 +620,12 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     assert_ne!(focus(&s, goal), None);
 
     // Five workers in a window too short for their cards: one line says so, and where to see them.
-    let ids: Vec<i64> = engine.call("board.goal_view", json!({"project": project, "goal": "long-chain"})).unwrap()
-        ["layout"]["order"]
+    let ids: Vec<i64> = engine
+        .call(
+            "board.goal_view",
+            json!({"project": project, "goal": "long-chain"}),
+        )
+        .unwrap()["layout"]["order"]
         .as_array()
         .unwrap()
         .iter()
@@ -633,7 +637,9 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
         }
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them"));
+    until(&mut s, |s| {
+        screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them")
+    });
 }
 
 /// The owner's goal (2026-12-18): the master replaced a node, and a worker asked, then sat idle

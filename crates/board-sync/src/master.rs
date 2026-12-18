@@ -874,6 +874,19 @@ mod tests {
             goal(&engine)["nodes"][0]["review"],
             "split login and logout"
         );
+        // It waits at its prompt, so the plan sent back is typed in to it as a message.
+        let told = engine
+            .call("board.goal_view", json!({"project": "/p", "goal": "auth"}))
+            .unwrap();
+        assert!(
+            told["timeline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["kind"] == "message"
+                    && event["data"]["to_run"] == told["master"]["run"]),
+            "{told}"
+        );
         let second = json!([
             {"title": "Schema", "agent": "codex", "model": "gpt-5", "files": ["src/db.rs"]},
             {"title": "Login", "after": [0]},

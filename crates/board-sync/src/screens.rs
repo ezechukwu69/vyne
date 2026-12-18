@@ -599,7 +599,10 @@ impl Engine {
                 let shown = peek(Path::new(dir), PEEK_ROWS, size);
                 // A dialog sends no hook (Claude Code's trust prompt): its screen says it waits.
                 if shown.as_deref().is_some_and(at_prompt)
-                    && matches!(run["live"].as_str(), Some("starting" | "working" | "thinking" | "quiet"))
+                    && matches!(
+                        run["live"].as_str(),
+                        Some("starting" | "working" | "thinking" | "quiet")
+                    )
                 {
                     run["live"] = json!("needs you");
                     run["at_prompt"] = json!(true);
@@ -941,7 +944,13 @@ mod tests {
         );
         assert_eq!(wide["layout"]["node_width"], 40);
         assert_eq!(view["layout"]["node_width"], 24);
-        let node = |view: &Value| view["layout"]["lines"][0][0][0].as_str().unwrap().chars().count();
+        let node = |view: &Value| {
+            view["layout"]["lines"][0][0][0]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count()
+        };
         assert_eq!((node(&view), node(&wide)), (24, 40));
 
         // With no master, a message to it is refused; a run that is not there too.
