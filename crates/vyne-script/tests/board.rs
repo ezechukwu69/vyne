@@ -914,3 +914,112 @@ fn a_paste_in_the_new_goal_form_goes_in_its_field_and_a_picture_in_its_context()
     assert_eq!(goal["context"][0]["kind"], "image", "{goal}");
     assert_eq!(goal["context"][0]["body"], "/kept/pasted/1.png");
 }
+
+/// The header names what needs the user and its keys, the goal opens on it, n goes to the
+/// next, and g brings the focus back from a node that needs nothing.
+#[test]
+fn a_goal_names_what_needs_you_and_opens_on_it() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-needs", &["loans/src/lib.rs"]);
+    let root = directory.0.join("loans");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loans API"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let waiting = add("Write the client");
+    let review = add("Check unified-loans");
+    let failed = add("Load the fixtures");
+    seed(&store, |tx| {
+        go(
+            tx,
+            review,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+            ],
+        );
+        go(
+            tx,
+            failed,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Fail, Actor::Agent),
+            ],
+        );
+    });
+    // The goals list counts both, as the header names them.
+    let listed = engine.call("board.goals", json!({})).unwrap();
+    assert_eq!(listed["goals"][0]["need_you"], 2, "{listed}");
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loans API"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    // RET on a goal that needs you opens it on what does, not on its first node.
+    until(&mut s, |s| focus(s, &goal) == Some(review));
+    let shown = screen(&s, &goal);
+    let named = format!("#{review} Check unified-loans to review");
+    assert!(shown.contains(&named), "{shown}");
+    for key in [" a \n", " accept  \n", " b \n", " send back  \n", "+1 more", " n \n"] {
+        assert!(shown.contains(key), "{key:?} in {shown}");
+    }
+    assert!(!shown.contains(&format!("#{waiting} Write the client to")), "{shown}");
+    s.run("n");
+    until(&mut s, |s| focus(s, &goal) == Some(failed));
+    assert!(
+        screen(&s, &goal).contains(&format!("#{failed} Load the fixtures failed")),
+        "{}",
+        screen(&s, &goal)
+    );
+    // Moved to a node that needs nothing, g brings the focus back to what does.
+    s.run("k");
+    s.run("k");
+    until(&mut s, |s| focus(s, &goal) == Some(waiting));
+    s.run("g");
+    until(&mut s, |s| focus(s, &goal) != Some(waiting));
+    assert!(
+        [review, failed].contains(&focus(&s, &goal).unwrap()),
+        "{:?}",
+        focus(&s, &goal)
+    );
+}

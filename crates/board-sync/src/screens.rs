@@ -163,8 +163,10 @@ impl Context<'_> {
                     .filter(|n| n["kind"] != "plan" && n["shown"] != "removed")
                     .count()
             });
+            // As the goal's screen names them: a failed node waits for r too.
             let needs = shown("blocked")
                 + shown("needs_review")
+                + shown("failed")
                 + usize::from(picture["master"]["needs_you"] == true);
             need_you += needs;
             // A goal with no master yet waits for the user to start one (R).

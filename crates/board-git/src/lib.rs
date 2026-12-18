@@ -401,6 +401,12 @@ pub fn remove_node(repo: &Path, goal: &str, node: i64) -> Result<()> {
 /// The files a node's worktree changed since it left the goal's branch, committed or not.
 pub fn node_files(repo: &Path, goal: &str, node: i64) -> Result<Vec<String>> {
     let path = node_dir(repo, goal, node);
+    // A folder left where the worktree was (an agent still writing there after it was
+    // removed) is no checkout: git would answer for the project's own checkout instead,
+    // and list everything the user's branch changed.
+    if !path.join(".git").exists() {
+        return Err(Error::NoRepo(path));
+    }
     let fork = run(&path, &["merge-base", &goal_branch(goal), "HEAD"])?
         .trim()
         .to_owned();
@@ -527,6 +533,18 @@ mod tests {
         assert_eq!(merge_node(here.path(), "auth", 4).unwrap(), Merged::Clean);
         let files = run(here.path(), &["ls-tree", "--name-only", "task/auth"]).unwrap();
         assert!(files.contains("c.txt"), "{files}");
+    }
+
+    #[test]
+    fn a_folder_left_where_a_nodes_worktree_was_lists_none_of_the_projects_files() {
+        let repo = repo();
+        // The user works on another branch, ahead of the default one the goal starts from.
+        commit(repo.path(), &["checkout", "-q", "-b", "develop"]);
+        save(repo.path(), "README.md", "mine\n", "the user's own work");
+        ensure_goal(repo.path(), "auth").unwrap();
+        let dir = node_dir(repo.path(), "auth", 1);
+        std::fs::create_dir_all(dir.join(".claude_tmp")).unwrap();
+        assert!(node_files(repo.path(), "auth", 1).is_err());
     }
 
     #[test]

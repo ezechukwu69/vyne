@@ -347,8 +347,11 @@
                                   (if (%g answer "host") (string-append "; an agent's host: " (%s answer "host")) ""))))
     (%board-refresh-all! cx)))
 
-(%board-command "board-refresh" "board" "Read the board again." "g"
-  (lambda (cx) (%board-refresh-all! cx)))
+(%board-command "board-refresh" "board" "Read the board again; in a goal, the focus goes to what needs you if the node in focus needs nothing." "g"
+  (lambda (cx)
+    (define here (%board-here cx))
+    (when here (ui-update! cx (car here) (lambda (state) (hash-insert state 'seek #t))))
+    (%board-refresh-all! cx)))
 
 (define-major-mode "board-goals-mode" "Goals"
   "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes."
@@ -661,8 +664,9 @@
   (set! %board-goal-of (hash-insert %board-goal-of buffer (list project goal)))
   (%board-show! cx "board-goal" buffer)
   (if fresh
-      (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0 'region "graph" 'timeline 0))
-      (when node (ui-update! cx buffer (lambda (state) (hash-insert state 'focus node)))))
+      (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek (not node) 'need 0))
+      ;; Opened again (RET in the goals): on the node asked for, else on what needs the user.
+      (ui-update! cx buffer (lambda (state) (if node (hash-insert state 'focus node) (hash-insert state 'seek #t)))))
   (ui-every! cx buffer %board-seconds "tick")
   (%board-goal-refresh! cx buffer))
 
@@ -705,8 +709,14 @@
                        (lambda (state)
                          (define order (%l (%g view "layout") "order"))
                          (define focus (hash-ref state 'focus))
-                         (hash-insert (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))
-                                      'focus (if (or (member focus order) (null? order)) focus (car order))))))]
+                         (define kept (hash-insert (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))
+                                                   'focus (if (or (member focus order) (null? order)) focus (car order))))
+                         ;; Opened, or g: the focus goes to what needs the user, once; a tick
+                         ;; never moves it.
+                         (if (equal? (hash-try-get state 'seek) #t)
+                             (let ([sought (%board-sought kept view)])
+                               (%board-scrolled (hash-insert (hash-insert (hash-insert kept 'seek #f) 'need (car sought)) 'focus (cadr sought)) view))
+                             kept))))]
         [(pair? rest) (message! cx (%board-why (cadr rest)))]))))
 
 (define (%board-goal-choice g) (string-append (%s g "title") " · " (%board-folder (%s g "project"))))
@@ -907,7 +917,7 @@
       [else (loop (cdr pairs) (cons (car pairs) line) (+ used (wide (car pairs))) out)])))
 
 (define %board-goal-key-pairs
-  (list (list "TAB" "master · graph") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
+  (list (list "TAB" "master · graph") (list "n" "next need") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
         (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
         (list "p" "pause") (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
         (list "+ = -" "edit graph") (list "e" "edit") (list "H" "hold") (list "R" "replace") (list "g" "refresh")))
@@ -1226,22 +1236,40 @@
                             (map (lambda (spans) (text spans)) (%board-detail-lines view focus width (hash-ref geo 'tight)))))))
 
 ;; Removed nodes are left out of the count: the master took them out of the graph.
-(define (%board-goal-header view)
+(define (%board-goal-header view state geo)
   (define all (filter (lambda (n) (not (equal? (%s n "kind") "plan"))) (%l view "nodes")))
   (define nodes (filter (lambda (n) (not (equal? (%s n "shown") "removed"))) all))
   (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
-  ;; The title and the counts come first: the branch, last, is what is cut when the row is narrow.
+  ;; The title, what needs you and the counts come first: the branch, last, is what is cut
+  ;; when the row is narrow.
   (define removed (- (length all) (length nodes)))
-  (row (list 'gap 2)
-       (text (%board-goal-title view) 'face 'ui-heading)
-       (text (list (%board-chip (%s view "status"))))
-       (text (string-append (%board-n (length nodes) "node") ": " (number->string (count "done")) " done, "
+  (define needs (%board-needs view))
+  (define need (%board-need-at state view))
+  (define chip (%board-chip (%s view "status")))
+  (define counts (string-append (%board-n (length nodes) "node") ": " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (count "needs_review")) " to review, "
                             (number->string (count "blocked")) " blocked"
-                            (if (> removed 0) (string-append ", " (number->string removed) " removed") ""))
-             'face 'ui-muted)
-       (ui-fill)
-       (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))
+                            (if (> removed 0) (string-append ", " (number->string removed) " removed") "")))
+  ;; What needs the user, after the chip: its words cut to what the row leaves (RET shows the
+  ;; node whole), its keys, and n to the next when there are more.
+  (define keys (if need (append (caddr need) (if (> (length needs) 1) (list (list "n" "next")) (list))) (list)))
+  (define more (if (> (length needs) 1) (string-append "+" (number->string (- (length needs) 1)) " more") ""))
+  ;; It comes before the counts, which the row cuts after the branch: the panels count too.
+  (define room (- (hash-ref geo 'inner) (string-length (%board-goal-title view)) (string-length (car chip))
+                  (string-length more)
+                  (apply + (map (lambda (k) (+ (string-length (car k)) (string-length (cadr k)) 5)) keys))
+                  10 10))
+  (apply row (list 'gap 2)
+         (append
+          (list (text (%board-goal-title view) 'face 'ui-heading) (text (list chip)))
+          (if need
+              (list (text (append (list (list (%board-cut (cadr need) (max 16 room)) "warning") (list "  " "ui-muted"))
+                                  (%board-keys (caddr need))
+                                  (if (equal? more "") (list) (cons (list (string-append more " ") "ui-muted") (%board-keys (list (list "n" "next"))))))))
+              (list))
+          (list (text counts 'face 'ui-muted)
+                (ui-fill)
+                (text (string-append "⎇ " (%s view "branch")) 'face 'ui-muted)))))
 
 (define (%board-goal-title view) (%s view "goal"))
 
@@ -1250,6 +1278,56 @@
   (or (equal? (%s view "status") "proposed")
       (equal? (%s (%g view "plan") "status") "needs_review")))
 
+;; What waits for the user, in the order the header names them: each (node words keys), node
+;; the one n puts the focus on (#f for the plan and the master). One item a node: its dialog,
+;; its question, its review, or why it stopped.
+(define (%board-needs view)
+  (define master (%g view "master"))
+  (define dialogs (filter (lambda (r) (%g r "at_prompt")) (%l view "runs")))
+  (define (dialog? id) (pair? (filter (lambda (r) (and (equal? (%g r "node") id) (not (equal? (%s r "role") "master")))) dialogs)))
+  (define (question-of id)
+    (define found (filter (lambda (q) (equal? (%g q "node") id)) (%l view "questions")))
+    (and (pair? found) (car found)))
+  (define (item id)
+    (define node (%board-node view id))
+    (define shown (and node (%s node "shown")))
+    (define q (question-of id))
+    (define worker (%board-run-of view id))
+    (define (said words) (string-append "#" (%board-number id) " " (%s node "title") words))
+    (cond
+      [(or (not node) (equal? (%s node "kind") "plan") (%board-item? id)) #f]
+      [(dialog? id) (list id (said " waits at a dialog") (list (list "o" "its terminal") (list "SPC" "peek")))]
+      [q (list id (said (string-append " asks: " (%s q "question")))
+               (list (list "m" (if worker "answer" "tell the master")) (list "RET" "detail")))]
+      [(equal? shown "needs_review") (list id (said " to review") (list (list "a" "accept") (list "b" "send back")))]
+      [(equal? shown "blocked") (list id (said " blocked") (list (list "RET" "why") (list "m" (if worker "message" "tell the master"))))]
+      [(equal? shown "failed") (list id (said " failed") (list (list "r" "retry") (list "RET" "why")))]
+      [else #f]))
+  (append
+   (if (%board-proposed? view) (list (list #f "Plan proposed by the master" (list (list "A" "approve")))) (list))
+   (if (and master (%g master "needs_you")) (list (list #f "The master stopped after its restarts" (list (list "R" "start it again")))) (list))
+   (if (pair? (filter (lambda (r) (equal? (%s r "role") "master")) dialogs))
+       (list (list #f "The master waits at a dialog" (list (list "C-c b a" "agents, then RET its terminal"))))
+       (list))
+   (filter (lambda (x) x) (map item (%l (%g view "layout") "order")))))
+
+;; The item the header names: the one n last went to, or the first.
+(define (%board-need-at state view)
+  (define needs (%board-needs view))
+  (and (pair? needs) (list-ref needs (%board-clamp (%board-state-number state 'need 0) 0 (- (length needs) 1)))))
+
+;; The focus the screen opens on: kept if it needs the user or nothing does, else the first
+;; node that does. (need focus)
+(define (%board-sought state view)
+  (define needs (%board-needs view))
+  (define focus (hash-ref state 'focus))
+  (define (index-where ok) (let loop ([l needs] [i 0]) (cond [(null? l) #f] [(ok (car l)) i] [else (loop (cdr l) (+ i 1))])))
+  (define here (and focus (index-where (lambda (n) (equal? (car n) focus)))))
+  (define first (index-where car))
+  (cond [here (list here focus)]
+        [first (list first (car (list-ref needs first)))]
+        [else (list 0 focus)]))
+
 ;; The master panel, as tall as the main row: its state, its counts, and as much of the timeline
 ;; as fits from the entry kept at its top ('timeline), which j and k move when TAB gave it the keys.
 (define (%board-master-panel state view geo)
@@ -1257,10 +1335,7 @@
   (define run (%board-master-run view))
   (define held (%g view "held"))
   (define workers (length (%board-workers view)))
-  (define need (+ (length (%l view "questions"))
-                  (length (filter (lambda (n) (member (%s n "shown") (list "blocked" "needs_review"))) (%l view "nodes")))
-                  ;; An agent at a dialog in its terminal (o answers it).
-                  (length (filter (lambda (r) (%g r "at_prompt")) (%l view "runs")))))
+  (define need (length (%board-needs view)))
   (define keyed (equal? (hash-ref state 'region) "master"))
   (define entries (%board-timeline-rows view))
   ;; Less the card's border and padding, the state, the counts, the timeline's head, the line of
@@ -1357,7 +1432,7 @@
           (apply framed
                  (list 'border 'none 'padding 1 'gap (hash-ref geo 'gap))
                  (append
-                  (list (%board-goal-header view))
+                  (list (%board-goal-header view state geo))
                   ;; Only with a banner: an empty item would still take a gap, a row the geometry
                   ;; does not count (a live test: the keys went below a 640 by 480 window).
                   (if (%board-proposed? view)
@@ -1375,10 +1450,10 @@
     (if (equal? (ui-event-name event) "tick")
         (begin (%board-goal-refresh! (ui-event-context) (hash-ref state 'buffer)) state)
         state))
-  (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0))
+  (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #t 'need 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: h and l follow edges, j and k move in a layer, RET shows the node (with TAB on the master, the whole timeline), t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: the header names what needs you and its keys; n goes to the next. h and l follow edges, j and k move in a layer, RET shows the node (with TAB on the master, the whole timeline), t the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -1437,6 +1512,20 @@
   (lambda (cx)
     (%board-in-goal cx (lambda (buffer project goal view focus)
                          (ui-update! cx buffer (lambda (state) (hash-insert state 'region (if (equal? (hash-ref state 'region) "master") "graph" "master"))))))))
+
+(%board-command "board-goal-next-need" "board" "Go to the next thing that needs you, which the header names with its keys." "n"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (define needs (if view (%board-needs view) (list)))
+       (if (null? needs)
+           (message! cx "Nothing needs you here")
+           (ui-update! cx buffer
+                       (lambda (state)
+                         (define next (modulo (+ 1 (%board-state-number state 'need 0)) (length needs)))
+                         (define node (car (list-ref needs next)))
+                         (define moved (hash-insert state 'need next))
+                         (if node (%board-scrolled (hash-insert moved 'focus node) view) moved))))))))
 
 (%board-command "board-goal-left" "board" "Go to a node the node in focus needs." "h"
   (lambda (cx) (%board-goal-move! cx "left")))
@@ -1662,6 +1751,8 @@
                     (append (list (string-append "#" (%s card "id") " " (%s card "title"))
                                   (string-append "status: " (%s card "node") " · kind: " (%s card "kind"))
                                   "" (%s card "detail"))
+                            (let ([open (filter (lambda (q) (not (string? (%g q "answer")))) (%l answer "questions"))])
+                              (if (null? open) (list) (cons "" (cons "ASKS" (map (lambda (q) (%s q "text")) open)))))
                             (if (equal? (%s card "handoff") "") (list) (list "" "HANDOFF" (%s card "handoff")))
                             (if (equal? (%s card "review") "") (list) (list "" "REVIEW NOTE" (%s card "review")))
                             (let ([diff (%s (%g answer "worktree") "diff")])
@@ -1715,7 +1806,7 @@
   (lambda (cx) (%board-set-needs! cx (lambda (needs id) (filter (lambda (n) (not (equal? n id))) needs)) "It no longer needs: " "board-goal-remove-edge")))
 
 (for-each (lambda (binding) (bind-key-in "board-goal-mode" (car binding) (cadr binding)))
-          (list (list "TAB" "board-goal-region") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
+          (list (list "TAB" "board-goal-region") (list "n" "board-goal-next-need") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
                 (list "k" "board-goal-up") (list "v" "board-goal-outline") (list "a" "board-goal-accept")
                 (list "b" "board-goal-send-back") (list "r" "board-goal-retry") (list "A" "board-goal-approve")
                 (list "H" "board-goal-hold") (list "R" "board-goal-replace") (list "m" "board-goal-message")
