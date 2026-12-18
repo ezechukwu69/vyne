@@ -82,7 +82,8 @@ Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It h
   approve it, or `b` to ask the master again, with a note.
 - The **master panel** at the left. It shows whether the master runs, how long it has,
   and a **timeline**, newest first: decisions the master made, what you did, messages,
-  merges, conflicts, overlaps of files, and runs starting and ending.
+  merges, conflicts, overlaps of files, and runs starting and ending. The panel keeps its
+  width; an event too long for it ends in …, and `t` shows the whole timeline in full.
 - The **graph** at the right: each node is a box, joined to the nodes it needs by lines.
   A node shows its status and, when a worker runs, the agent and what it does now.
   The node in focus is highlighted.
@@ -100,6 +101,7 @@ A goal is also planning, plan proposed, or needs you.
 | `h` `l` | Go to a node the node in focus needs, or one that needs it |
 | `j` `k` | Go to the next or earlier node in the layer |
 | `RET` | Show the node: its detail, handoff, review note and changes |
+| `t` | Show the whole timeline, each event in full (the master card cuts long ones with …) |
 | `SPC` | Peek at the worker's screen: its last 40 rows |
 | `o` | Open the agent's own terminal |
 | `v` | Graph or outline |

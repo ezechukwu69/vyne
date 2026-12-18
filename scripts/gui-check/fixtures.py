@@ -864,13 +864,28 @@ def board_approved(base):
     return fx
 
 
+def board_long_decision(base):
+    """The goal under way, with a decision of the master hundreds of characters long."""
+    fx = board_approved(base)
+    db = sqlite3.connect(Path(base) / "state" / "board" / "board.db")
+    reason = ("Node 2 is running, so it can't be removed. Its worker reports the snapshot format is settled and "
+              "the serializer depends on it; removing it now would orphan node 4 and lose an hour of work, so the "
+              "graph keeps it and adds a check after node 6 instead, which covers the round trip the user asked for.")
+    db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, 'decision', 4, ?)",
+               (int(time.time() * 1000) - 300_000, json.dumps({"tool": "revise_graph", "reason": reason})))
+    db.commit()
+    db.close()
+    return fx
+
+
 FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "session-kept": session_kept, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved,
+            "board-long-decision": board_long_decision}
 
 
 def make(name, base):
