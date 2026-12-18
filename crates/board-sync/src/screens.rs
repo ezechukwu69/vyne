@@ -149,6 +149,14 @@ impl Context<'_> {
                     .as_array()
                     .map_or(0, |all| all.iter().filter(|n| n["shown"] == word).count())
             };
+            // The plan node is not work: done and running count the goal's other nodes.
+            let work = |word: &str| {
+                picture["nodes"].as_array().map_or(0, |all| {
+                    all.iter()
+                        .filter(|n| n["kind"] != "plan" && n["shown"] == word)
+                        .count()
+                })
+            };
             let total = picture["nodes"].as_array().map_or(0, |all| {
                 all.iter()
                     .filter(|n| n["kind"] != "plan" && n["shown"] != "removed")
@@ -166,8 +174,8 @@ impl Context<'_> {
             };
             goals.push(json!({
                 "project": row.project.0, "goal": row.slug, "title": title,
-                "status": status, "nodes": total, "done": shown("done"),
-                "running": shown("running"), "need_you": needs,
+                "status": status, "nodes": total, "done": work("done"),
+                "running": work("running"), "need_you": needs,
                 "master": picture["master"]["run"], "updated_ms": row.updated_ms,
             }));
         }

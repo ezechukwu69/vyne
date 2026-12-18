@@ -1284,7 +1284,7 @@
   (define width (if (> shown 0) (quotient (- (hash-ref geo 'inner) (- shown 1)) shown) 0))
   (cond
     [(null? runs) (text "SWARM · no workers running" 'face 'ui-muted)]
-    [(= shown 0) (text (string-append "SWARM · " (number->string (length runs)) " workers running: C-c b a lists them, SPC peeks at the node in focus")
+    [(= shown 0) (text (string-append "SWARM · " (number->string (length runs)) (if (= (length runs) 1) " worker" " workers") " running: C-c b a lists them, SPC peeks at the node in focus")
                        'face 'ui-muted)]
     [else
      (column (list 'gap 1)

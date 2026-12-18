@@ -300,11 +300,11 @@ pub(crate) fn stop_for_retry(
     Ok(Some((run.id, Effect::Stop { dir: run.dir })))
 }
 
-/// A node just accepted: its worker, if still there, is stopped, its worktree kept. Claude Code
-/// waits after `complete_card` rather than exit, and a live run holds one of *Agents at once*,
-/// so nodes done would keep the rest from starting.
+/// A node just accepted or removed: its worker, if still there, is stopped, its worktree kept.
+/// Claude Code waits after `complete_card` rather than exit, and a live run holds one of *Agents
+/// at once*, so nodes done or removed would keep the rest from starting.
 pub(crate) fn stop_when_done(tx: &Tx<'_>, card: &Card) -> Result<Option<Effect>> {
-    if card.node != NodeStatus::Done {
+    if !matches!(card.node, NodeStatus::Done | NodeStatus::Removed) {
         return Ok(None);
     }
     Ok(live_run(tx, card.id)?.map(|run| Effect::Stop { dir: run.dir }))
@@ -848,8 +848,15 @@ impl Context<'_> {
                 needs,
             } => {
                 let master = self.acting(tx, session_id, &reason)?;
-                let said = self.revise(tx, &master, &reason, add, remove, needs)?;
-                Ok((said, none))
+                let said = self.revise(tx, &master, &reason, add, remove.clone(), needs)?;
+                // A removed node's worker is stopped, as an accepted one's is.
+                let mut stops = Vec::new();
+                for id in remove {
+                    if let Some(card) = tx.read().card(id)? {
+                        stops.extend(stop_when_done(tx, &card)?);
+                    }
+                }
+                Ok((said, stops))
             }
             SwarmCommand::AcceptNode {
                 session_id,
@@ -1299,5 +1306,38 @@ mod tests {
         assert!(!except.by_master(&touched), "a listed path is the user's");
         assert!(except.by_master(&["src/authority.rs".to_owned()]));
         assert!(except.by_master(&[]));
+    }
+
+    /// A live test (2026-12-18): the master replaced a node whose worker waited after
+    /// `complete_card`, and the worker went on holding a slot of *Agents at once*.
+    #[test]
+    fn a_removed_nodes_worker_is_stopped_as_a_done_ones_is() {
+        let mut store = board_store::Store::in_memory().unwrap();
+        let stop = store
+            .transaction(|tx| {
+                let project = ProjectId("/p".to_owned());
+                let mut card = tx.new_card(&project, "Usage", "", 1)?;
+                let run = tx.new_run(&board_store::NewRun {
+                    node: card.id,
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: "/runs/4".to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                assert!(
+                    stop_when_done(tx, &card)?.is_none(),
+                    "an open node keeps its worker"
+                );
+                card.node_go(NodeAction::Cancel, Actor::Master { held: false }, true, 2)
+                    .unwrap();
+                assert_eq!(card.node, NodeStatus::Removed);
+                stop_when_done(tx, &card)
+            })
+            .unwrap();
+        assert!(matches!(stop, Some(Effect::Stop { dir }) if dir == "/runs/4"));
     }
 }

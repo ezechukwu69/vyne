@@ -907,6 +907,9 @@ mod tests {
         assert_eq!(made.len(), 4);
         let shown = goal(&engine);
         assert_eq!(shown["status"], "running");
+        // The approved plan node is not counted as a node done (a live test, 2026-12-18).
+        let listed = engine.call("board.goals", json!({})).unwrap();
+        assert_eq!(listed["goals"][0]["done"], 0, "{listed}");
         let node = |id: i64| {
             shown["nodes"]
                 .as_array()
