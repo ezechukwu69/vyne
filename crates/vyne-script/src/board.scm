@@ -703,7 +703,8 @@
 (define (%board-event-look kind data)
   (cond
     [(equal? kind "decision") (list "→" "accent" (string-append (%s data "tool") ": " (%s data "reason")))]
-    [(equal? kind "user_action") (list "◆" "keyword" (string-append "You: " (string-downcase (%s data "action"))))]
+    [(equal? kind "user_action") (list "◆" "keyword" (string-append "You: " (string-downcase (%board-words (%s data "action")))))]
+    [(equal? kind "master.replaced") (list "↻" "warning" "Master started again")]
     [(equal? kind "message") (list "✉" "info" (if (%g data "from_run") "Message from an agent" "Message to an agent"))]
     [(equal? kind "node.merged") (list "✓" "success" "Merged into the goal's branch")]
     [(equal? kind "node.conflict") (list "⇄" "error" "Merge conflict")]
@@ -714,7 +715,19 @@
     [(equal? kind "plan.approved") (list "◆" "success" "Plan approved")]
     [(starts-with? kind "run.") (list "↻" "subtle" (string-append "Run " (substring kind 4 (string-length kind))))]
     [(equal? kind "dispatch.failed") (list "✖" "error" "A worker did not start")]
-    [else (list "·" "subtle" kind)]))
+    ;; Any other kind in words: step.reported reads "Step reported".
+    [else (let ([words (%board-words kind)])
+            (list "·" "subtle" (if (equal? words "") kind
+                                   (string-append (string-upcase (substring words 0 1)) (substring words 1 (string-length words))))))]))
+
+;; A name in words: its dots and underscores as spaces, a space before each capital but the
+;; first (SendBack reads "Send Back").
+(define (%board-words name)
+  (let loop ([cs (string->list name)] [first #t] [out (list)])
+    (cond [(null? cs) (list->string (reverse out))]
+          [(or (char=? (car cs) #\.) (char=? (car cs) #\_)) (loop (cdr cs) #f (cons #\space out))]
+          [(and (not first) (let ([one (list->string (list (car cs)))]) (not (equal? one (string-downcase one))))) (loop (cdr cs) #f (cons (car cs) (cons #\space out)))]
+          [else (loop (cdr cs) #f (cons (car cs) out))])))
 
 (define (%board-timeline-rows view)
   (map (lambda (event)

@@ -411,6 +411,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     until(&mut s, |_| {
         node_of(&engine, &project, "session-restore", "Snapshot")["review"] == "add a test"
     });
+    // The timeline says it in words, not as the action's name (a live test, 2026-12-18).
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("You: send back"));
     seed(&store, |tx| {
         let card = tx.read().card(CardId(snapshot)).unwrap().unwrap();
         if card.node != board_core::node::NodeStatus::Running {
