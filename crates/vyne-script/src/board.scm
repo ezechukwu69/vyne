@@ -886,7 +886,8 @@
                            (member (%s r "state") (list "starting" "running"))))
           (%l view "runs")))
 
-;; How the screen's rows and columns are shared out.
+;; How the screen's rows and columns are shared out. The panels take at least 5 rows: more, and
+;; a window of 14 rows would lose its keys below the last row (a live test, 2026-12-18).
 (define %board-swarm-card-rows 10)
 (define %board-peek-rows 3)
 (define (%board-geometry state view)
@@ -906,7 +907,7 @@
   ;; The swarm's cards when the master and the graph keep 14 rows; else its one line says it.
   (define cards (and (> fits 0) (>= (- rows base (length keys) 1 %board-swarm-card-rows) 14)))
   (hash 'cols cols 'inner inner 'keys keys 'workers workers 'shown (if cards fits 0) 'tight tight
-        'main (max 8 (- rows base (length keys) (if cards (+ 1 %board-swarm-card-rows) 0)))
+        'main (max 5 (- rows base (length keys) (if cards (+ 1 %board-swarm-card-rows) 0)))
         'master-w (%board-master-width cols) 'graph-cols (%board-graph-cols cols)))
 
 ;; Where a node is in the layout's slots: (layer slot), or #f.

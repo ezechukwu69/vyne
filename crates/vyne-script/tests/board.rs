@@ -537,6 +537,15 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     let _turn = ONE_ENGINE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A window of 14 rows (a 640x480 window): the header, the panels, the swarm's line and a
+    // row of keys all fit, so nothing is left below the last row.
+    let mut tiny = Server::new();
+    tiny.eval(
+        "(let ([g (%board-geometry (hash 'rows 14 'cols 80) (hash))])
+           (unless (<= (+ 7 (length (hash-ref g 'keys)) (hash-ref g 'main)) 14)
+             (error \"the panels push the keys out\")))",
+    )
+    .unwrap();
     let directory = Directory::with("board-small", &["shop/src/lib.rs"]);
     let root = directory.0.join("shop");
     std::fs::create_dir(root.join(".git")).unwrap();
