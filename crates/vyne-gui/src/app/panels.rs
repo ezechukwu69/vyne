@@ -7,7 +7,7 @@
 
 use gpui::{
     AnyElement, Div, Entity, Font, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
-    StyledText, div, prelude::*, px, relative, rgb, rgba, svg,
+    StyledText, canvas, div, prelude::*, px, relative, rgb, rgba, svg,
 };
 use vyne_client::icons::Icon;
 use vyne_client::look::{LineLook, Metrics, Palette};
@@ -868,7 +868,7 @@ impl Painter<'_> {
                         }
                         Some(shown) => {
                             let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
-                            super::surface::draw(
+                            let drawn = super::surface::draw(
                                 &self.drawing,
                                 self.pages,
                                 shown,
@@ -878,7 +878,21 @@ impl Painter<'_> {
                                     editor: &self.editor,
                                     window: id,
                                 },
-                            )
+                            );
+                            // No text area is here to tell the server the columns there are.
+                            let (editor, cell) = (self.editor.clone(), self.drawing.cell);
+                            let measure = canvas(
+                                move |_, window, cx| {
+                                    let room = (window.viewport_size().width / cell).floor() as u32;
+                                    editor.update(cx, |editor, _| {
+                                        let now = std::time::Instant::now();
+                                        editor.frontend.handle(Event::Width(room), now);
+                                        editor.frontend.handle(Event::Columns(id, columns, 0), now);
+                                    });
+                                },
+                                |_, (), _, _| (),
+                            );
+                            div().child(drawn).child(measure).into_any_element()
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
                     })

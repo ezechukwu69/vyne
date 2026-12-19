@@ -670,6 +670,7 @@ impl Painter<'_> {
         }
         // A window that shows a surface that has come shows it in place of text.
         if let Some(surface) = window.surface.and_then(|id| self.surfaces.get(&id)) {
+            self.measures.push((window.id, room.width as u32, 0));
             self.surface(surface, room, true);
             return;
         }
