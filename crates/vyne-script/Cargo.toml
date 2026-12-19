@@ -41,6 +41,7 @@ keyring = { version = "3.6.3", default-features = false, features = ["linux-nati
 # The soak counts collections from Steel's log.
 log = "0.4"
 # The board's screens are tested against an engine of their own (tests/board.rs).
+board-git = { path = "../board-git" }
 board-store = { path = "../board-store" }
 board-sync = { path = "../board-sync" }
 # The goal screen is laid out as a client lays it out, to see that it fits a small window.

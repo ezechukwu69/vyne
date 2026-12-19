@@ -3579,6 +3579,16 @@ terminal.
       Fixed 2026-12-18: `D` refused any goal with nodes; it now says how many agents stop and
       nodes go, and `board.remove_deliverable` stops the goal's runs, removes its nodes (let go
       of the goal), context and messages in one transaction; branches and worktrees are kept
+- [x] Worktrees left behind (S). Done 2026-12-19: a completed goal's master checkout is removed
+      when its master's end is recorded, if it is clean, and made again if `R` starts another.
+      `W` in the goals (`board-worktrees`) lists the leftovers of every project in
+      `*board: worktrees*`: under `.vyne/worktrees`, with no live run, of a goal dropped or
+      completed or a node done or removed, each with its branch and what it holds. `m`
+      chooses, `a` chooses the clean ones, `x` removes after asking (`board.worktrees`,
+      `board.remove_worktrees`, `board_git::remove_worktree`). Nothing is forced: one with
+      uncommitted or new files, or with commits on no branch, is kept and named; branches are
+      kept. Dropping a goal says how many worktrees it left and names `W`. The one worktree of
+      a goal with no master (`deliv/<slug>`) is listed too
 - [x] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the

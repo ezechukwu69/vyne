@@ -923,13 +923,35 @@ def board_long_decision(base):
     return fx
 
 
+def board_worktrees(base):
+    """The goal under way, and the worktrees its done nodes left: one clean, one of a title too
+    long for its column with changes not committed, and one with a commit not merged."""
+    fx = board_approved(base)
+    root = Path(fx["cwd"])
+    db = sqlite3.connect(Path(base) / "state" / "board" / "board.db")
+    db.execute("UPDATE cards SET title = 'Save on quit, and when the window closes, and every few minutes between' WHERE id = 3")
+    db.execute("UPDATE cards SET node_status = 'removed' WHERE id = 11")
+    db.commit()
+    db.close()
+    git(root, "branch", "task/session-restore")
+    for node in (2, 3, 11):
+        tree = root / ".vyne/worktrees/session-restore.nodes" / str(node)
+        git(root, "worktree", "add", "-q", "-b", f"task/session-restore-node-{node}", str(tree), "task/session-restore")
+    trees = root / ".vyne/worktrees/session-restore.nodes"
+    write(trees / "3" / "draft.txt", "draft\n")
+    write(trees / "11" / "notes.txt", "notes\n")
+    git(trees / "11", "add", "-A")
+    git(trees / "11", "commit", "-q", "-m", "Notes")
+    return fx
+
+
 FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "session-kept": session_kept, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved, "board-long-decision": board_long_decision, "board-long": board_long}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved, "board-long-decision": board_long_decision, "board-long": board_long, "board-worktrees": board_worktrees}
 
 
 def make(name, base):

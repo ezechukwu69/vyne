@@ -125,6 +125,7 @@
   (define open (buffer-names cx))
   (when (member %board-goals-buffer open) (%board-goals-refresh! cx))
   (when (member %board-agents-buffer open) (%board-agents-refresh! cx))
+  (when (member %board-trees-buffer open) (%board-trees-refresh! cx))
   (for-each (lambda (name) (%board-goal-refresh! cx name))
             (filter (lambda (name) (hash-try-get %board-goal-of name)) open)))
 
@@ -343,7 +344,11 @@
       (ui-close! cx (%board-goal-buffer (%s goal "goal")))
       (message! cx (string-append "Dropped goal " (%s goal "title") ": "
                                   (%board-n (%n answer "agents") "agent") " stopped, "
-                                  (%board-n (%n answer "nodes") "node") " removed; branches and worktrees are kept"
+                                  (%board-n (%n answer "nodes") "node") " removed; "
+                                  (if (> (%n answer "worktrees") 0)
+                                      (string-append "branches and " (%board-n (%n answer "worktrees") "worktree")
+                                                     " kept: W in the goals cleans up")
+                                      "branches are kept")
                                   (if (%g answer "host") (string-append "; an agent's host: " (%s answer "host")) ""))))
     (%board-refresh-all! cx)))
 
@@ -354,12 +359,261 @@
     (%board-refresh-all! cx)))
 
 (define-major-mode "board-goals-mode" "Goals"
-  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes."
+  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, W lists the worktrees left behind, a the agents, g refreshes."
   (list %board-goals-buffer))
 (for-each (lambda (binding) (bind-key-in "board-goals-mode" (car binding) (cadr binding)))
           (list (list "j" "board-goals-next") (list "k" "board-goals-previous")
                 (list "n" "board-new-goal") (list "A" "board-goals-approve")
-                (list "D" "board-goals-drop") (list "R" "board-goals-start") (list "a" "board-agents") (list "g" "board-refresh")))
+                (list "D" "board-goals-drop") (list "W" "board-worktrees") (list "R" "board-goals-start") (list "a" "board-agents") (list "g" "board-refresh")))
+
+;;; The worktrees left behind (`W` in the goals): of goals dropped or completed, and of nodes
+;;; done or removed, in every project the board knows. m chooses (a table keeps SPC to itself), x removes after asking.
+
+(define %board-trees-buffer "*board: worktrees*")
+(define %board-trees (list))
+(define %board-trees-chosen (list))
+;; What the last removal kept, each a name and why: shown in the box until the next move or choice.
+(define %board-trees-kept (list))
+
+(define (%board-tree-name tree)
+  (string-append (%s tree "goal") " · "
+                 (cond [(%g tree "node") (string-append "#" (%s tree "node") " " (%s tree "title"))]
+                       [(%g tree "master") "master"]
+                       [else "shared by its nodes"])))
+
+;; What it holds: text and face. Only a clean one is removed.
+(define (%board-tree-state tree)
+  (define unmerged (%g tree "unmerged"))
+  (define commits
+    (cond [(not unmerged) "commits not known"]
+          [(> unmerged 0) (string-append (number->string unmerged) " unmerged commit" (if (= unmerged 1) "" "s"))]
+          [else #f]))
+  (cond [(%board-tree-clean? tree) (if commits (list commits "warning") (list "clean" "success"))]
+        [else (list (string-append (if (equal? (%s tree "holds") "uncommitted") "uncommitted changes" "changes not known")
+                                   (if commits (string-append ", " commits) ""))
+                    "error")]))
+
+(define (%board-tree-clean? tree) (equal? (%s tree "holds") "clean"))
+
+(define (%board-tree-branch tree)
+  (if (equal? (%s tree "branch") "") "detached" (%s tree "branch")))
+
+(define (%board-tree-row tree)
+  (define (plain text) (list text "ui-text"))
+  (define chosen (member (%s tree "path") %board-trees-chosen))
+  (list (%s tree "path") "" (if chosen "✓" " ") "" #f "success"
+        (plain (%board-tree-name tree))
+        (list (%s tree "why") "ui-muted")
+        (%board-tree-state tree)
+        (plain (%board-folder (%s tree "project")))
+        (plain (%board-tree-branch tree))))
+
+(define-component "board-worktrees"
+  (lambda (state)
+    (framed
+     (list 'border 'none 'padding 1 'gap 1)
+     (row (list 'gap 3)
+          (text "Worktrees left behind" 'face 'ui-heading)
+          (text (hash-ref state 'summary) 'face 'ui-muted))
+     (if (= (hash-ref state 'count) 0)
+         (ui-card (list)
+                  (text (hash-ref state 'empty) 'face 'ui-text)
+                  (text "Those of goals dropped or completed, and of nodes done or removed, show here once no agent runs in them."
+                        'face 'subtle 'wrap #t))
+         (framed (list 'border 'rounded)
+                 (ui-table "worktrees" (list "" "Goal · node" "Why" "Holds" "Project" "Branch")
+                           'label "Worktrees left behind" 'rows (min (hash-ref state 'room) (hash-ref state 'count))
+                           'on-activate "board-worktrees-choose" 'on-select "%board-worktrees-show")))
+     ;; The one at the cursor in full: the table cuts what does not fit.
+     (if (null? (hash-ref state 'detail))
+         (spacer 0)
+         (framed (list 'border 'rounded)
+                 (apply column (list 'gap 0)
+                        (map (lambda (line) (text line 'wrap #t)) (hash-ref state 'detail)))))))
+  (lambda (state event) state)
+  (hash 'summary "reading…" 'count 0 'room 16 'detail (list) 'empty "Reading the worktrees…"))
+
+(define (%board-trees-refresh! cx)
+  (%board-ask! cx %board-trees-buffer "board.worktrees" (hash) "%board-worktrees-read"))
+
+(define (%board-tree-of key)
+  (define found (filter (lambda (tree) (equal? (%s tree "path") key)) %board-trees))
+  (cond [(pair? found) (car found)] [(pair? %board-trees) (car %board-trees)] [else #f]))
+
+;; The worktree (a hash of the last read) whose row the cursor, or the event, is on, or #f.
+(define (%board-tree-at cx)
+  (define data (command-data cx))
+  (%board-tree-of (if (and (pair? data) (pair? (cdr data)) (string? (list-ref data 1)))
+                      (list-ref data 1)
+                      (ui-model-cursor cx %board-trees-buffer "worktrees"))))
+
+(define (%board-trees-draw! cx tree)
+  (define chosen (length %board-trees-chosen))
+  ;; The rows a short window leaves once the heading, the frames and the box below have theirs.
+  (define room (max 2 (min 16 (- (or (window-height cx (current-window cx)) 31) 15))))
+  (ui-model-set! cx %board-trees-buffer "worktrees" (map %board-tree-row %board-trees))
+  (ui-update! cx %board-trees-buffer
+              (lambda (state)
+                (hash-insert
+                 (hash-insert
+                  (hash-insert
+                   (hash-insert (hash-insert state 'count (length %board-trees)) 'room room)
+                   'empty "No worktrees left behind")
+                  'summary (string-append (%board-n (length %board-trees) "worktree") " · "
+                                          (number->string chosen) " chosen"))
+                 'detail (cond [(pair? %board-trees-kept) (%board-trees-kept-lines room)]
+                                [tree (%board-tree-detail tree)]
+                                [else (list)])))))
+
+;; As many as the box has room for: the rest are still chosen in the list, which says what each holds.
+(define (%board-trees-kept-lines room)
+  (define shown (min (if (> room 8) 2 1) (length %board-trees-kept)))
+  (define more (- (length %board-trees-kept) shown))
+  (append (map (lambda (one) (list (list (string-append "Kept " (car one) ": " (cadr one)) "ui-text")))
+               (take %board-trees-kept shown))
+          (if (> more 0)
+              (list (list (list (string-append "and " (number->string more) " more, still chosen above") "ui-muted")))
+              (list))))
+
+;; One run of text a line: a line of several faces is measured wrong when it wraps, and cut.
+(define (%board-tree-detail tree)
+  (list (list (list (%board-tree-name tree) "ui-text"))
+        (list (list (string-append (%s tree "why") " · " (car (%board-tree-state tree)) " · branch " (%board-tree-branch tree)) "ui-muted"))
+        (list (list (%s tree "path") "ui-muted"))))
+
+(%board-command "%board-worktrees-read" "board"
+  "Show the worktrees left behind as the task that asked the board read them."
+  "M-x b o a r d - w o r k t r e e s - r e a d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when (and answer (member %board-trees-buffer (buffer-names cx)))
+      (set! %board-trees (%l answer "worktrees"))
+      (define paths (map (lambda (tree) (%s tree "path")) %board-trees))
+      (set! %board-trees-chosen (filter (lambda (path) (member path paths)) %board-trees-chosen))
+      (%board-trees-draw! cx (%board-tree-of (ui-model-cursor cx %board-trees-buffer "worktrees"))))))
+
+(%board-command "%board-worktrees-show" "board"
+  "Show in full the worktree the cursor moved to."
+  "M-x b o a r d - w o r k t r e e s - s h o w RET"
+  (lambda (cx)
+    (define tree (%board-tree-at cx))
+    (when tree
+      (set! %board-trees-kept (list))
+      (ui-update! cx %board-trees-buffer
+                  (lambda (state) (hash-insert state 'detail (%board-tree-detail tree)))))))
+
+(%board-command "board-worktrees" "board"
+  "List the worktrees the board left behind, of goals dropped or completed and of nodes done or removed, in every project: what each holds, and keys to remove them. With C-u, in another window."
+  "W"
+  (lambda (cx)
+    (if (not %board?)
+        (message! cx "The Board is off in this build")
+        (begin
+          (set! %board-trees-kept (list))
+          (%board-show! cx "board-worktrees" %board-trees-buffer)
+          (%board-trees-refresh! cx)))))
+
+(define (%board-trees-move! cx step)
+  (define paths (map (lambda (tree) (%s tree "path")) %board-trees))
+  (define at (ui-model-cursor cx %board-trees-buffer "worktrees"))
+  (define (index-of key items n) (cond [(null? items) -1] [(equal? (car items) key) n] [else (index-of key (cdr items) (+ n 1))]))
+  (when (pair? paths)
+    (define next (list-ref paths (max 0 (min (- (length paths) 1) (+ (max 0 (index-of at paths 0)) step)))))
+    (set! %board-trees-kept (list))
+    (ui-model-view! cx %board-trees-buffer "worktrees" next (list))
+    (ui-update! cx %board-trees-buffer
+                (lambda (state) (hash-insert state 'detail (%board-tree-detail (%board-tree-of next)))))))
+
+(%board-command "board-worktrees-next" "board" "Move to the next worktree." "j"
+  (lambda (cx) (%board-trees-move! cx 1)))
+(%board-command "board-worktrees-previous" "board" "Move to the worktree before." "k"
+  (lambda (cx) (%board-trees-move! cx -1)))
+
+(%board-command "board-worktrees-choose" "board"
+  "Choose the worktree at the cursor to be removed, or leave it out again." "m"
+  (lambda (cx)
+    (define tree (%board-tree-at cx))
+    (if (not tree)
+        (message! cx "No worktree here")
+        (let ([path (%s tree "path")])
+          (set! %board-trees-chosen
+                (if (member path %board-trees-chosen)
+                    (filter (lambda (one) (not (equal? one path))) %board-trees-chosen)
+                    (cons path %board-trees-chosen)))
+          (set! %board-trees-kept (list))
+          (%board-trees-draw! cx tree)))))
+
+(%board-command "board-worktrees-choose-clean" "board"
+  "Choose every clean worktree, its commits merged too, or none if they are chosen." "a"
+  (lambda (cx)
+    (define clean (map (lambda (tree) (%s tree "path")) (filter (lambda (tree) (equal? (car (%board-tree-state tree)) "clean")) %board-trees)))
+    (define all? (null? (filter (lambda (path) (not (member path %board-trees-chosen))) clean)))
+    (set! %board-trees-chosen (if all? (list) clean))
+    (set! %board-trees-kept (list))
+    (%board-trees-draw! cx (%board-tree-at cx))))
+
+(define %board-trees-removing (list))
+(%board-command "board-worktrees-remove" "board"
+  "Remove the chosen worktrees, or the one at the cursor if none is chosen, after asking. Their branches are kept, and so is one with uncommitted changes."
+  "x"
+  (lambda (cx)
+    (define tree (%board-tree-at cx))
+    (if (not tree)
+        (message! cx "No worktree here")
+        (begin
+          (set! %board-trees-removing
+                (if (null? %board-trees-chosen) (list (%s tree "path")) %board-trees-chosen))
+          ;; The box shows the one at the cursor again, which "this" names.
+          (set! %board-trees-kept (list))
+          (%board-trees-draw! cx tree)
+          ;; One line, short enough for a narrow window: the minibuffer cuts a longer one.
+          (prompt! cx (string-append "Remove "
+                                     (if (null? %board-trees-chosen)
+                                         "this worktree"
+                                         (%board-n (length %board-trees-removing) "chosen worktree"))
+                                     "? Branches and uncommitted changes stay; ignored files go. ")
+                   "%board-worktrees-remove-chosen" (list "Keep" "Remove"))))))
+
+(%board-command "%board-worktrees-remove-chosen" "board"
+  "Remove the worktrees if the user said so."
+  "M-x b o a r d - w o r k t r e e s - r e m o v e - c h o s e n RET"
+  (lambda (cx)
+    (when (and (pair? %board-trees-removing) (equal? (prompt-answer cx) "Remove"))
+      (message! cx (string-append "Removing " (%board-n (length %board-trees-removing) "worktree") "…"))
+      (%board-ask! cx #f "board.remove_worktrees" (hash "paths" %board-trees-removing) "%board-worktrees-removed"))
+    (set! %board-trees-removing (list))))
+
+(%board-command "%board-worktrees-removed" "board"
+  "Say how many worktrees were removed, and name those kept and why."
+  "M-x b o a r d - w o r k t r e e s - r e m o v e d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (when answer
+      (set! %board-trees-kept
+            (map (lambda (one)
+                   (define tree (filter (lambda (tree) (equal? (%s tree "path") (%s one "path"))) %board-trees))
+                   (list (if (null? tree) (%s one "path") (%board-tree-name (car tree))) (%s one "why")))
+                 (%l answer "kept")))
+      (define kept (length %board-trees-kept))
+      ;; The message line cuts a long one, so the box names them.
+      (message! cx (string-append "Removed " (%board-n (length (%l answer "removed")) "worktree")
+                                  (if (> kept 0) (string-append ", kept " (number->string kept)) "")
+                                  (if (= kept 1) (string-append ": " (cadr (car %board-trees-kept))) ""))))
+    (%board-refresh-all! cx)))
+
+(%board-command "board-worktrees-refresh" "board" "Read the worktrees left behind again." "g"
+  (lambda (cx) (%board-trees-refresh! cx)))
+
+(define-key-row! %board-trees-buffer
+  (list (list "m" "choose") (list "a" "choose clean") (list "x" "remove") (list "g" "refresh")))
+
+(define-major-mode "board-worktrees-mode" "Worktrees"
+  "The worktrees the board left behind: j and k move, m or RET chooses one, a every clean one, x removes the chosen (asking), or the one at the cursor, g refreshes."
+  (list %board-trees-buffer))
+(for-each (lambda (binding) (bind-key-in "board-worktrees-mode" (car binding) (cadr binding)))
+          (list (list "j" "board-worktrees-next") (list "k" "board-worktrees-previous")
+                (list "m" "board-worktrees-choose") (list "a" "board-worktrees-choose-clean")
+                (list "x" "board-worktrees-remove") (list "g" "board-worktrees-refresh")))
 
 ;;; A new goal (`C-c b n`): a form, and context taken from where you came from.
 
@@ -695,7 +949,7 @@
                         (string-append "Made goal " (%s answer "goal") "; its master did not start: " (%s answer "error") " (R starts it)")
                         (string-append "Made goal " (%s answer "goal") "; its master is planning")))])))
 
-;; Six keys fit the row on one line; the rest (g refresh, and the agents' p, g and x) are in
+;; Six keys fit the row on one line; the rest (g refresh, W worktrees, and the agents' p, g and x) are in
 ;; the modes' help.
 (define-key-row! %board-goals-buffer
   (list (list "RET" "open") (list "n" "new goal") (list "A" "approve plan") (list "R" "start master")

@@ -630,6 +630,7 @@ fn run_example(command: &Command) {
             | "board-goal"
             | "board-goals"
             | "board-open-link"
+            | "board-worktrees"
             | "board-open"
             | "board-dock-board"
             | "board-dock-needs-you"

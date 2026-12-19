@@ -223,6 +223,7 @@ Buffers in the editor, every one worked from the keyboard alone (the keys are in
 - **Goals** (`*board: goals*`): each goal with its status, nodes and agents; new goal, open, approve, drop.
 - **New goal** (`*board: new goal*`): a form with a title, notes, files, links and the master's agent.
 - **A goal** (`*NAME · goal*`): its header, the master panel with the timeline, the graph drawn from the engine's layout (or an outline, `v`), and swarm cards with a peek at each live run's screen.
+- **Worktrees left behind** (`*board: worktrees*`): those no goal needs any more, removed after asking.
 - **Agents** (`*board: agents*`): every run with its node and goal, and hosts with no run (orphans).
 - **The mode line** counts masters, workers and what needs you.
 - **Settings** stay in the engine (`board.settings`), set from the screens and `M-x` commands such as `board-notifications`.

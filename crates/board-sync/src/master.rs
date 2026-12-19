@@ -371,6 +371,10 @@ impl Engine {
                     old.id
                 ))
             })?;
+        // A completed goal's checkout went when its master ended: it is made again.
+        if !run.cwd.exists() {
+            self.remake_checkout(old)?;
+        }
         let mut env = run.env.clone();
         env.remove("VYNE_BOARD_RUN");
         let mut args = if resume {
@@ -418,6 +422,21 @@ impl Engine {
             Ok::<_, Error>(())
         })?;
         Ok(id)
+    }
+
+    fn remake_checkout(&self, old: &RunRow) -> Result<()> {
+        let context = self.context();
+        let card = self.lock().read().card(old.node)?;
+        if let Some(card) = card
+            && let (Some(goal), Some(root)) = (&card.deliverable, context.root_of(&card.project))
+        {
+            board_git::ensure_master(&root, goal, None).map_err(|error| {
+                Error::refused(format!(
+                    "no checkout of goal {goal} for its master: {error}"
+                ))
+            })?;
+        }
+        Ok(())
     }
 
     /// Starts again every goal's master that was lost, resuming it, up to [`MASTER_RESTARTS`]

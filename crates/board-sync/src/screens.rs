@@ -78,6 +78,12 @@ pub enum ScreenCommand {
     /// false where the project is not a git repository.
     #[serde(rename = "board.branches")]
     Branches { project: String },
+    /// The worktrees nothing needs any more, of every project, with what each holds.
+    #[serde(rename = "board.worktrees")]
+    Worktrees {},
+    /// Removes the leftover worktrees at these paths; one that holds work is kept.
+    #[serde(rename = "board.remove_worktrees")]
+    RemoveWorktrees { paths: Vec<String> },
     /// The user's message to a run of the goal, the master when none is named.
     #[serde(rename = "board.say")]
     Say {
@@ -111,7 +117,7 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 10] = [
+    pub(crate) const TOOLS: [&'static str; 12] = [
         "board.answer_node",
         "board.branches",
         "board.edit_node",
@@ -122,6 +128,8 @@ impl ScreenCommand {
         "board.run_action",
         "board.agents",
         "board.orphan",
+        "board.remove_worktrees",
+        "board.worktrees",
     ];
 }
 
@@ -645,6 +653,8 @@ impl Engine {
                     Err(_) => json!({"git": false, "default": null, "branches": []}),
                 })
             }
+            ScreenCommand::Worktrees {} => self.list_worktrees(),
+            ScreenCommand::RemoveWorktrees { paths } => self.remove_worktrees(&paths),
             ScreenCommand::Say {
                 project,
                 goal,

@@ -130,6 +130,7 @@ command board-goals-mode
 command board-new-goal-mode
 command board-open
 command board-open-link
+command board-worktrees-mode
 command bookmark-delete
 command bookmark-jump
 command bookmark-list
@@ -2553,6 +2554,7 @@ mode board-agents-mode major
 mode board-goal-mode major
 mode board-goals-mode major
 mode board-new-goal-mode major
+mode board-worktrees-mode major
 mode bookmark-list-mode major
 mode bovex-mode major
 mode c++-mode major

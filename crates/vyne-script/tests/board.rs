@@ -1446,3 +1446,110 @@ fn a_new_goal_starts_from_the_branch_chosen_in_its_form() {
         .unwrap();
     assert_eq!(view["base"], "release");
 }
+
+/// Dropping a goal names the key that lists what it left; there, the clean worktree goes and
+/// the one with changes is kept and named.
+#[test]
+fn the_worktrees_a_dropped_goal_left_are_listed_and_the_clean_ones_removed() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-worktrees", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap();
+    let goal = json!({"project": project, "deliverable": {"title": "Auth", "slug": "auth"}});
+    engine.call("board.set_deliverable", goal).unwrap();
+    let tree = |title: &str| {
+        let node = json!({"project": project, "goal": "auth", "title": title});
+        let made = engine.call("board.add_node", node).unwrap();
+        board_git::ensure_node(&root, "auth", made["node"]["id"].as_i64().unwrap()).unwrap()
+    };
+    let told = |s: &Server| {
+        let lines: Vec<&str> = s.said.iter().map(|(_, text)| text.as_str()).collect();
+        lines.join("\n")
+    };
+    let clean = tree("Login");
+    let dirty = tree("Logout");
+    std::fs::write(dirty.join("draft.txt"), "draft\n").unwrap();
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        !rows(s, "*board: goals*", "table", "goals").is_empty()
+    });
+    s.run("D");
+    answer(&mut s, "Drop it");
+    until(&mut s, |s| {
+        told(s).contains("2 worktrees kept: W in the goals")
+    });
+    // With no goal left, W still lists them.
+    s.run("W");
+    let list = "*board: worktrees*";
+    until(&mut s, |s| rows(s, list, "table", "worktrees").len() == 2);
+    assert_eq!(showing(&s), list);
+    let listed = rows(&s, list, "table", "worktrees");
+    assert!(
+        listed[0].contains("Login") && listed[0].contains("clean"),
+        "{listed:?}"
+    );
+    assert!(listed[1].contains("uncommitted changes"), "{listed:?}");
+    s.run("j");
+    until(&mut s, |s| {
+        screen(s, list).contains(dirty.file_name().unwrap().to_str().unwrap())
+    });
+    assert!(
+        screen(&s, list).contains("auth · #"),
+        "{}",
+        screen(&s, list)
+    );
+    s.run("a");
+    until(&mut s, |s| screen(s, list).contains("1 chosen"));
+    s.run("m");
+    until(&mut s, |s| screen(s, list).contains("2 chosen"));
+    // Asked first: kept unless the answer says so.
+    s.run("x");
+    answer(&mut s, "Keep");
+    assert!(clean.exists());
+    s.run("x");
+    answer(&mut s, "Remove");
+    until(&mut s, |s| {
+        told(s).contains("Removed 1 worktree, kept 1: it has uncommitted changes")
+    });
+    assert!(!clean.exists());
+    assert!(dirty.join("draft.txt").exists());
+    until(&mut s, |s| rows(s, list, "table", "worktrees").len() == 1);
+    // The kept one is named on the screen, until the next move.
+    let shown = screen(&s, list);
+    assert!(shown.contains("Kept auth · #"), "{shown}");
+    assert!(
+        shown.contains("Logout: it has uncommitted changes"),
+        "{shown}"
+    );
+    s.run("j");
+    until(&mut s, |s| !screen(s, list).contains("Kept auth"));
+}

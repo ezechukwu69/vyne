@@ -372,6 +372,12 @@ impl Engine {
                 remotes.let_go(host, dir);
             }
         }
+        let ended = decided
+            .iter()
+            .filter(|(_, action, ..)| !matches!(action, Action::Wait | Action::Reattach));
+        self.tidy_masters(&crate::worktrees::master_folders(
+            ended.map(|(run, ..)| run),
+        ))?;
         self.strays()
     }
 
