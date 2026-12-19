@@ -842,6 +842,7 @@ dependencies = [
  "board-integrations",
  "board-ipc",
  "board-store",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
@@ -7564,6 +7565,7 @@ dependencies = [
 name = "vyne-cli"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "board-core",
  "board-exec",
  "board-host",

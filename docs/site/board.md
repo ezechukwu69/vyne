@@ -228,7 +228,8 @@ master's terminal and `c` goes back to the goal.
 
 The master's text appears when each of its messages is finished, not word by word: it is read
 from the transcript its agent writes on this machine. With Claude Code this needs nothing
-installed. Codex does not let Vyne choose its session, so its words show only with Vyne's hooks in
+installed. With OpenCode it is read from the database it keeps its sessions in, and needs nothing
+installed either. Codex does not let Vyne choose its session, so its words show only with Vyne's hooks in
 Codex (`vyne integrations install`). Without the words, the chat has the major actions, your messages,
 the steps the master reported, its status and the last rows of its screen, and says why; `o` opens
 the terminal. Vyne keeps no copy of the transcript, and leaves
@@ -272,10 +273,33 @@ Codex agents are given the tools only. Codex asks you to trust every new hook be
 which an agent working alone cannot answer. For Codex's hooks, run `vyne integrations install
 --agent codex` and trust them with `/hooks`.
 
-OpenCode agents are given the tools only too, added to your own OpenCode configuration for that run
-(through `OPENCODE_CONFIG_CONTENT`). It uses the model you set in OpenCode. Its chat shows the steps
-it reports and the last rows of its screen, not its words, and a master started again begins a new
-session that reads where the goal is. OpenCode workers run on this machine only.
+OpenCode agents are given the tools too, added to your own OpenCode configuration for that run
+(through `OPENCODE_CONFIG_CONTENT`; one you set yourself is kept, if it is plain JSON). It uses the
+model you set in OpenCode, unless the node names one. OpenCode has no hooks, so Vyne starts it with
+its own server on, on this computer only (127.0.0.1) and behind a password made for that run, and
+reads from it whether the agent works, waits at its prompt or waits for your answer. Nothing is
+shared or published.
+
+#### OpenCode beside Claude Code
+
+Checked with OpenCode 1.19.6 alone. Any other 1.19 or later 1.x is asked for live state too. An
+older one, or OpenCode 2 (not tried), is started without it: the chat says so, what it does is
+read from its screen, and a master started again begins a new session.
+
+| | OpenCode | |
+|---|---|---|
+| Master of a goal, worker on a node | Works | |
+| Worker on another machine | Works | `opencode` must be installed there |
+| The master's words in its chat | Works | A message at a time, as with Claude Code |
+| A master started again goes on with its session | Works | A new one if its session is gone; `R` always starts a new one |
+| Working, waiting for you, at its prompt | Works | From its server; a subagent's question counts too |
+| Messages wait while it asks you something | Works | |
+| The board's tools, for that run alone | Works | Your own configuration files are not written |
+| Pause, resume, stop, `y`, notifications | Works | The same for every agent |
+| Model of a node or a card | Works | `provider/model`, as `opencode models` lists them |
+| A card outside goals starts an agent | Works | In a new tab each time: without hooks an idle one is not used again |
+| The steps of sessions you start yourself | Missing | OpenCode takes hooks only as a plugin, which it installs from the network before it starts. With `vyne integrations install --agent opencode` it has the board's tools and reports its steps itself |
+| Remote Control | Not possible | It is Claude Code's own. OpenCode's `opencode web` and session sharing are other things, and Vyne turns neither on |
 
 To try another build beside the installed one, see
 [a second instance](running.md#a-second-instance).

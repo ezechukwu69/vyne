@@ -122,7 +122,8 @@ All agents call the same `vyne` binary.
 | Agents in Vyne terminals | `VyneTerminal` | `vyne mcp` | per tool | Vyne pre-configures them when launching, and tags the session with its terminal tab. |
 | Claude Code (desktop + CLI) | `External` | `vyne mcp` | `vyne hook` (SessionStart, PostToolUse, Stop, …) | One config covers both. |
 | ChatGPT desktop / Codex CLI | `External` | `vyne mcp` | check | They share one MCP config, so one adapter covers both. |
-| Gemini CLI, Copilot CLI, Cursor, OpenCode, Amp, Goose | `External` | `vyne mcp` | check per tool | Falls back to a managed block in the tool's instructions file. |
+| OpenCode | `External` | `vyne mcp` | in the board's own runs, from its server (`board-host/src/opencode.rs`); none elsewhere | A master, or a worker here or on another machine. |
+| Gemini CLI, Copilot CLI, Cursor, Amp, Goose | `External` | `vyne mcp` | check per tool | Falls back to a managed block in the tool's instructions file. |
 | Aider | `External` | ✗ | — | Progress comes from watching the worktree and git log. |
 | Any ACP agent | `External` | via ACP | — | Generic adapter. |
 | HTTP-only MCP clients | `External` | `http://127.0.0.1:<port>/mcp` + token | — | — |

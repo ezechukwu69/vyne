@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
 use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId};
+use board_host::is_opencode;
 use board_integrations::claude_code::{INJECTED, run_hooks};
 use board_store::{RunRow, RunState, Tx};
 use serde::Deserialize;
@@ -175,6 +176,12 @@ pub(crate) fn is_claude(program: &str) -> bool {
 /// the master needs no hook. One that goes on with a session (`--resume`) has that one.
 // shortcut: with no hooks, a `/clear` typed in its terminal begins a session that is not seen.
 pub(crate) fn with_session(program: &str, mut args: Vec<String>) -> (Vec<String>, Option<String>) {
+    // OpenCode names its session itself, unless it goes on with one.
+    if is_opencode(program) {
+        let at = args.iter().position(|arg| arg == "--session");
+        let own = at.and_then(|at| args.get(at + 1).cloned());
+        return (args, own);
+    }
     if !is_claude(program) || args.iter().any(|arg| arg == "--continue") {
         return (args, None);
     }
@@ -189,6 +196,11 @@ pub(crate) fn with_session(program: &str, mut args: Vec<String>) -> (Vec<String>
 
 /// `args` without the session an earlier start gave them: Claude Code refuses one in use.
 fn without_session(program: &str, mut args: Vec<String>) -> Vec<String> {
+    if is_opencode(program) {
+        while let Some(at) = args.iter().position(|arg| arg == "--session") {
+            args.drain(at..(at + 2).min(args.len()));
+        }
+    }
     if is_claude(program) {
         while let Some(at) = args
             .iter()
@@ -418,15 +430,10 @@ pub(crate) fn with_board(
     }
 }
 
-pub(crate) fn is_opencode(program: &str) -> bool {
-    Path::new(program)
-        .file_name()
-        .is_some_and(|name| name == "opencode")
-}
-
 /// The board's tools for OpenCode, which takes them in a variable and not on its command line:
-/// configuration added to the user's own for this run alone.
-// shortcut: it replaces an `OPENCODE_CONFIG_CONTENT` the user set themself; merge them if one does.
+/// configuration added to the user's own for this run alone. What the variable says already is
+/// kept; one the user has set outside the board is added where the agent is started, by its
+/// host, so that it is not written to the run's directory.
 pub(crate) fn with_board_env(
     program: &str,
     vyne: &Path,
@@ -438,12 +445,17 @@ pub(crate) fn with_board_env(
         return;
     }
     let (vyne, socket) = (vyne.to_string_lossy(), socket.to_string_lossy());
-    // It gives a tool 5 seconds unless told otherwise, and `wait_events` takes up to 60.
-    let config = json!({"mcp": {"vyne-board": {
-        "type": "local", "enabled": true, "timeout": 120_000,
-        "command": [vyne, "mcp", "--socket", socket, "--project", project],
-    }}});
-    env.insert("OPENCODE_CONFIG_CONTENT".to_owned(), config.to_string());
+    let ours =
+        board_host::opencode_tools(&[&vyne, "mcp", "--socket", &socket, "--project", project]);
+    let config = match env
+        .get(board_host::OPENCODE_CONFIG)
+        .and_then(|given| serde_json::from_str::<Value>(given).ok())
+        .filter(Value::is_object)
+    {
+        Some(given) => board_host::merged(given, ours),
+        None => ours,
+    };
+    env.insert(board_host::OPENCODE_CONFIG.to_owned(), config.to_string());
 }
 
 /// Takes each `flag` whose value holds `holding` out of `args`, with its value.
@@ -456,15 +468,18 @@ fn drop_pairs(args: &mut Vec<String>, flag: &str, holding: &str) {
     }
 }
 
-/// Whether the engine gave `run` hooks of its own ([`with_board`]): then only those count, and
+/// Whether the engine gave `run` hooks of its own ([`with_board`], or for OpenCode those its host
+/// runs): then only those count, and
 /// the user's installed ones, which fire as well, do not. Read from its `run.json`, so it holds
 /// after the engine restarts, and for runs started before there were any.
 pub(crate) fn has_own_hooks(run: &RunRow) -> bool {
     board_host::read_json::<board_host::Run>(&Path::new(&run.dir).join(board_host::RUN))
         .is_some_and(|run| {
-            run.args
-                .windows(2)
-                .any(|pair| pair[0] == "--settings" && pair[1].contains(INJECTED))
+            !run.hook.is_empty()
+                || run
+                    .args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--settings" && pair[1].contains(INJECTED))
         })
 }
 
@@ -493,6 +508,12 @@ impl Engine {
                 Some(own) if is_claude(&run.program) => {
                     if crate::chat::open(old, self.agent_home.as_deref()).is_ok() {
                         args.splice(0..0, ["--resume".to_owned(), own.clone()]);
+                    }
+                }
+                // The last it had, where its database still has it.
+                _ if is_opencode(&run.program) => {
+                    if let Ok((_, own)) = crate::opencode::open(old, self.agent_home.as_deref()) {
+                        args.splice(0..0, ["--session".to_owned(), own]);
                     }
                 }
                 _ => args = resumed(&run.program, args),
@@ -1048,6 +1069,13 @@ mod tests {
         for (program, args) in [("codex", ["plan"]), ("claude", ["--continue"])] {
             assert_eq!(with_session(program, words(&args)), (words(&args), None));
         }
+        // OpenCode has one only when it goes on with it.
+        let bare = words(&["--prompt", "plan"]);
+        assert_eq!(with_session("opencode", bare.clone()), (bare.clone(), None));
+        let on = words(&["--session", "ses_1", "--prompt", "plan"]);
+        let (args, own) = with_session("opencode", on.clone());
+        assert_eq!((&args, own.as_deref()), (&on, Some("ses_1")));
+        assert_eq!(without_session("opencode", on), bare);
     }
 
     /// OpenCode reads a bare word as a folder, and its tools from a variable.
@@ -1072,13 +1100,112 @@ mod tests {
         with_board_env("claude", vyne, socket, "/p", &mut env);
         assert!(env.is_empty());
         with_board_env("/bin/opencode", vyne, socket, "/p", &mut env);
+        // What the variable said is kept, and the board's is put in once.
+        let given = json!({"model": "a/b", "mcp": {"mine": {"enabled": true}, "vyne-board": 1}});
+        env.insert("OPENCODE_CONFIG_CONTENT".to_owned(), given.to_string());
+        with_board_env("/bin/opencode", vyne, socket, "/p", &mut env);
         let config: Value = serde_json::from_str(&env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        assert_eq!(config["model"], "a/b");
+        assert_eq!(config["mcp"]["mine"]["enabled"], true);
         let board = &config["mcp"]["vyne-board"];
         assert_eq!(
             board["command"],
             json!(["/b/vyne", "mcp", "--socket", "/s/v.sock", "--project", "/p"])
         );
         assert!(board["timeout"].as_u64().unwrap() > 60_000, "wait_events");
+    }
+
+    /// Lost, it goes on with its session where that is still there; `R` begins a new one.
+    #[test]
+    fn an_opencode_master_goes_on_with_its_session_and_a_new_one_does_not() {
+        use crate::opencode::tests::{begin, made, say};
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let (mut engine, plan, _) = with_master();
+        engine.runs = Some(root.join("runs"));
+        engine.vyne = Some("/usr/bin/true".into());
+        engine.server_socket = Some(root.join("v.sock"));
+        let engine = engine.with_agent_home(root.clone());
+        let lose = |run: i64| {
+            engine
+                .lock()
+                .transaction(|tx| tx.set_run_state(run, RunState::Lost, 9, None))
+                .unwrap()
+        };
+        let live: Vec<i64> = {
+            let store = engine.lock();
+            let runs = store.read().live_runs().unwrap();
+            runs.iter().map(|run| run.id).collect()
+        };
+        for run in live {
+            lose(run);
+        }
+        let started = engine
+            .start_run(&RunStart {
+                node: plan.0,
+                program: "/bin/opencode".to_owned(),
+                args: ["--model", "a/b", "--prompt", "plan"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                cwd: root.to_string_lossy().into_owned(),
+                env: BTreeMap::new(),
+                role: Some(MASTER.to_owned()),
+                agent: Some("opencode".to_owned()),
+                model: None,
+                host: None,
+                goal: None,
+            })
+            .unwrap();
+        let first = started["run"].as_i64().unwrap();
+        let row = |id: i64| engine.lock().read().run(id).unwrap().unwrap();
+        let args = |id: i64| {
+            let path = Path::new(&row(id).dir).join(board_host::RUN);
+            let run: board_host::Run = board_host::read_json(&path).unwrap();
+            assert_eq!(run.hook[..2], ["--injected", "--socket"]);
+            assert!(has_own_hooks(&row(id)));
+            run.args
+        };
+        let bare = ["--model", "a/b", "--prompt", "plan"];
+        assert_eq!(args(first), bare);
+        let chat = |engine: &Engine| {
+            engine
+                .call("board.goal_chat", json!({"project": "/p", "goal": "auth"}))
+                .unwrap()
+        };
+        assert!(chat(&engine)["why"].as_str().unwrap().contains("not begun"));
+
+        let db = made(&root);
+        begin(&db, "ses_1", None, &root, i64::MAX / 4);
+        let done = json!({"type": "text", "text": "I plan it", "time": {"end": 5}});
+        say(&db, "ses_1", json!({"role": "assistant"}), &[done]);
+        // Its host says why its state is not known.
+        std::fs::write(
+            Path::new(&row(first).dir).join(board_host::NOTE),
+            "no\u{1b} server",
+        )
+        .unwrap();
+        let said = chat(&engine);
+        assert_eq!(said["entries"][0]["text"], "I plan it", "{said}");
+        assert_eq!(said["session"], "ses_1");
+        assert_eq!(said["note"], "no server");
+
+        lose(first);
+        let second = engine.start_again(&row(first), true).unwrap();
+        assert_eq!(args(second)[..2], ["--session", "ses_1"]);
+        assert_eq!(args(second)[2..], bare);
+        assert_eq!(row(second).resume.as_deref(), Some("ses_1"));
+        assert_eq!(chat(&engine)["entries"], said["entries"]);
+        // Its session is gone: a new one, with its prompt.
+        db.execute("DELETE FROM session", []).unwrap();
+        lose(second);
+        let third = engine.start_again(&row(second), true).unwrap();
+        assert_eq!(args(third), bare);
+        assert_eq!(row(third).resume, None);
+        // `R`: a new one, though the old is there.
+        begin(&db, "ses_1", None, &root, 5);
+        lose(third);
+        let fourth = engine.start_again(&row(second), false).unwrap();
+        assert_eq!(args(fourth), bare);
     }
 
     /// A message is typed with Enter after it, which at a permission prompt would say yes.
@@ -1152,6 +1279,55 @@ mod tests {
         assert_eq!(typed.load(Ordering::SeqCst), 2, "the words, then Enter");
         engine.deliver(id).unwrap();
         assert_eq!(typed.load(Ordering::SeqCst), 2, "once");
+
+        // OpenCode says itself that it waits: so it is, whatever its screen shows or paints.
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let plan = tx.read().cards(None)?.remove(0);
+                let run = tx.new_run(&NewRun {
+                    node: plan.id,
+                    role: "worker".to_owned(),
+                    agent: "opencode".to_owned(),
+                    model: None,
+                    dir: dir.to_str().unwrap().to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, RunState::Running, 1, None)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let hook = |event: &str| {
+            let payload = json!({"vyne_agent": "opencode", "vyne_run": run.to_string(),
+                                 "cwd": "/p", "session_id": "ses_1"});
+            engine
+                .call("board.hook", json!({"event": event, "payload": payload}))
+                .unwrap();
+        };
+        let live = || {
+            let row = engine.lock().read().run(run).unwrap().unwrap();
+            assert_eq!(row.resume.as_deref(), Some("ses_1"));
+            crate::runs::live_of(&row, None, row.hook_ms.unwrap() + 1000)
+        };
+        hook("PermissionRequest");
+        engine
+            .lock()
+            .transaction(|tx| tx.set_run_output(run, u64::MAX / 4))
+            .unwrap();
+        assert_eq!(live(), board_core::node::LiveState::WaitingForPermission);
+        let said = engine
+            .call(
+                "board.say",
+                json!({"project": "/p", "goal": "auth", "to_run": run, "body": "go on"}),
+            )
+            .unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 2, "nothing at its question");
+        hook("PreToolUse");
+        assert_eq!(live(), board_core::node::LiveState::Working);
+        engine.deliver(said["id"].as_i64().unwrap()).unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 4, "once it is answered");
         std::fs::remove_file(dir.join(board_host::SOCKET)).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }

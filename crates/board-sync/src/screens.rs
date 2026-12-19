@@ -899,16 +899,33 @@ impl Engine {
         let (run, mut chat) = self
             .lock()
             .transaction(|tx| context.goal_chat(tx, project, goal))?;
-        let own = run.as_ref().and_then(|run| run.resume.clone());
-        let from = from.filter(|_| own.is_some() && own.as_deref() == session);
+        let mut own = run.as_ref().and_then(|run| run.resume.clone());
+        let on = |own: Option<&str>| from.filter(|_| own.is_some() && own == session);
         let page = match &run {
             None => Err("no master has run yet"),
+            Some(run) if run.agent == "opencode" => {
+                crate::opencode::open(run, self.agent_home.as_deref()).and_then(|(db, its)| {
+                    let page = crate::opencode::read(&db, &its, on(Some(&its)));
+                    own = Some(its);
+                    page.map_err(|_| "its session could not be read")
+                })
+            }
             Some(run) => crate::chat::open(run, self.agent_home.as_deref()).and_then(|mut file| {
-                crate::chat::read(&mut file, own.as_deref().unwrap_or_default(), from)
-                    .map_err(|_| "its transcript could not be read")
+                crate::chat::read(
+                    &mut file,
+                    own.as_deref().unwrap_or_default(),
+                    on(own.as_deref()),
+                )
+                .map_err(|_| "its transcript could not be read")
             }),
         };
         chat["run"] = json!(run.as_ref().map(|run| run.id));
+        // Why its live state is not known (OpenCode's host says so).
+        if let Some(run) = run.as_ref().filter(|run| run.state.is_live())
+            && let Ok(note) = std::fs::read_to_string(Path::new(&run.dir).join(board_host::NOTE))
+        {
+            chat["note"] = json!(crate::chat::clean(&note));
+        }
         match page {
             Ok(mut page) => {
                 let sent: BTreeSet<String> = chat["messages"]
@@ -1140,6 +1157,11 @@ impl Engine {
             let started = run["started_ms"].as_u64().unwrap_or(now);
             let ended = run["ended_ms"].as_u64().unwrap_or(now);
             run["up_s"] = json!(ended.saturating_sub(started) / 1000);
+            // Said by the agent itself, which is the same to the user as a dialog seen.
+            if run["live"] == node::LiveState::WaitingForPermission.as_str() {
+                run["live"] = json!("needs you");
+                run["at_prompt"] = json!(true);
+            }
         }
         let Some(peek) = &self.peek else { return };
         for run in runs.as_array_mut().into_iter().flatten() {
@@ -1644,12 +1666,15 @@ mod tests {
             {"state": "running", "dir": "/trust", "live": "thinking"},
             {"state": "running", "dir": "/work", "live": "working"},
             {"state": "running", "dir": "/trust", "live": "paused"},
+            {"state": "running", "dir": "/work", "live": "waiting_for_permission"},
         ]);
         engine.add_peeks(&mut runs, None);
         assert_eq!(runs[0]["live"], "needs you");
         assert_eq!(runs[0]["at_prompt"], true);
         assert_eq!(runs[1]["live"], "working");
         assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
+        assert_eq!(runs[3]["live"], "needs you", "it said so itself");
+        assert_eq!(runs[3]["at_prompt"], true);
     }
 
     /// A master whose words cannot be read, as no hook told its session: the chat says why, and

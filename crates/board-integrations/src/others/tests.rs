@@ -278,7 +278,7 @@ fn opencode_writes_its_own_shape_and_leaves_commented_jsonc_alone() {
     let written: Value = serde_json::from_str(&fixture.read("work/opencode.json")).unwrap();
     assert_eq!(
         written["mcp"]["vyne-board"],
-        json!({ "type": "local", "command": ["/opt/vyne", "mcp"], "enabled": true })
+        json!({ "type": "local", "command": ["/opt/vyne", "mcp"], "enabled": true, "timeout": 120_000 })
     );
 
     let jsonc = "home/.config/opencode/opencode.jsonc";

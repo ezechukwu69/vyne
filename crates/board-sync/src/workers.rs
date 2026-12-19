@@ -23,7 +23,7 @@ use board_store::Tx;
 use serde_json::{Value, json};
 
 use crate::goals::{nodes, ready};
-use crate::master::{MASTER, is_opencode, plan_node, planned_files, with_board, with_board_env};
+use crate::master::{MASTER, plan_node, planned_files, with_board, with_board_env};
 use crate::runs::RunStart;
 use crate::{Context, Engine, Error, Result, max_agents};
 
@@ -114,6 +114,22 @@ struct Start {
     program: String,
     /// The machine it runs on, empty for this one (M57).
     host: String,
+}
+
+impl Start {
+    /// Its model, if one was chosen, and its first prompt.
+    fn args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(model) = self.model.as_deref().filter(|model| !model.is_empty()) {
+            args.extend(["--model".to_owned(), model.to_owned()]);
+        }
+        // Its bare word is a folder.
+        if board_host::is_opencode(&self.program) {
+            args.push("--prompt".to_owned());
+        }
+        args.push(prompt(&self.goal, &self.node));
+        args
+    }
 }
 
 /// Pairs of a goal's nodes that may run side by side (neither needs the other, however far)
@@ -523,11 +539,7 @@ impl Engine {
                     continue;
                 }
             };
-            let mut args = Vec::new();
-            if let Some(model) = start.model.as_deref().filter(|model| !model.is_empty()) {
-                args.extend(["--model".to_owned(), model.to_owned()]);
-            }
-            args.push(prompt(&start.goal, &start.node));
+            let mut args = start.args();
             let mut env = BTreeMap::new();
             if let (Some(vyne), Some(socket)) =
                 (self.vyne.as_deref(), self.server_socket.as_deref())
@@ -560,17 +572,7 @@ impl Engine {
     /// `Remotes::start` makes from the goal's branch sent there (M58), with the board's tools.
     fn start_remote_worker(&self, start: &Start) -> Result<Option<i64>> {
         let id = start.node.id;
-        if is_opencode(&start.program) {
-            let why =
-                "OpenCode workers run on this machine only: choose another agent for the node";
-            self.note_failed(id, &start.goal, why)?;
-            return Ok(None);
-        }
-        let mut args = Vec::new();
-        if let Some(model) = start.model.as_deref().filter(|model| !model.is_empty()) {
-            args.extend(["--model".to_owned(), model.to_owned()]);
-        }
-        args.push(prompt(&start.goal, &start.node));
+        let args = start.args();
         let mut env = BTreeMap::new();
         env.insert("VYNE_BOARD_ROLE".to_owned(), "worker".to_owned());
         match self.start_run(&RunStart {
@@ -724,5 +726,23 @@ mod tests {
         // that names its files; 5 is after 2, and so after 1.
         assert_eq!(pairs, [(1, 3), (2, 3)]);
         assert_eq!(found[0].2, ["src/db.rs"]);
+    }
+
+    #[test]
+    fn a_worker_is_given_its_model_and_its_prompt_as_its_agent_takes_them() {
+        let mut start = Start {
+            node: node(7, &[], &[]),
+            goal: "auth".to_owned(),
+            root: PathBuf::new(),
+            agent: "opencode".to_owned(),
+            model: Some("a/b".to_owned()),
+            program: "/x/opencode".to_owned(),
+            host: "ssh:devbox".to_owned(),
+        };
+        let args = start.args();
+        assert_eq!(args[..3], ["--model", "a/b", "--prompt"]);
+        assert!(args[3].starts_with("You are a worker on node #7"));
+        start.program = "codex".to_owned();
+        assert_eq!(start.args()[1..3], ["a/b".to_owned(), args[3].clone()]);
     }
 }
