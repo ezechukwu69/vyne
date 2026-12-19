@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
 use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId};
+use board_integrations::claude_code::{INJECTED, run_hooks};
 use board_store::{RunRow, RunState, Tx};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -280,7 +281,9 @@ impl Engine {
 
 /// `args` of `program` with the board's MCP server added, as Claude Code and Codex are told of
 /// one on their command line: the owner keeps `vyne-board` out of the agents' own settings.
-/// Any other program is left as it is.
+/// Claude Code gets the board's hooks too (Codex would stop to ask that they be trusted). What
+/// an earlier start added is replaced, so a run started again has this engine's. Any other
+/// program is left as it is.
 pub(crate) fn with_board(
     program: &str,
     vyne: &Path,
@@ -292,6 +295,10 @@ pub(crate) fn with_board(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(program);
+    let hooks = vyne
+        .to_str()
+        .zip(socket.to_str())
+        .and_then(|(vyne, socket)| run_hooks(vyne, socket, false));
     let vyne = vyne.to_string_lossy();
     let relay = [
         "mcp",
@@ -303,6 +310,7 @@ pub(crate) fn with_board(
     .map(str::to_owned);
     match name {
         "codex" => {
+            drop_pairs(&mut args, "-c", "mcp_servers.vyne-board.");
             // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
             let mut told = vec![
                 "-c".to_owned(),
@@ -314,6 +322,12 @@ pub(crate) fn with_board(
             told
         }
         "claude" => {
+            drop_pairs(&mut args, "--settings", INJECTED);
+            drop_pairs(&mut args, "--mcp-config", "\"vyne-board\"");
+            // An agent that cannot be given the hooks starts without them.
+            if let Some(hooks) = hooks {
+                args.extend(["--settings".to_owned(), hooks]);
+            }
             // Last: `--mcp-config` takes every word after it, so the prompt comes before.
             let config = json!({"mcpServers": {"vyne-board": {"command": vyne, "args": relay}}});
             args.extend(["--mcp-config".to_owned(), config.to_string()]);
@@ -321,6 +335,28 @@ pub(crate) fn with_board(
         }
         _ => args,
     }
+}
+
+/// Takes each `flag` whose value holds `holding` out of `args`, with its value.
+fn drop_pairs(args: &mut Vec<String>, flag: &str, holding: &str) {
+    while let Some(at) = args
+        .windows(2)
+        .position(|pair| pair[0] == flag && pair[1].contains(holding))
+    {
+        args.drain(at..at + 2);
+    }
+}
+
+/// Whether the engine gave `run` hooks of its own ([`with_board`]): then only those count, and
+/// the user's installed ones, which fire as well, do not. Read from its `run.json`, so it holds
+/// after the engine restarts, and for runs started before there were any.
+pub(crate) fn has_own_hooks(run: &RunRow) -> bool {
+    board_host::read_json::<board_host::Run>(&Path::new(&run.dir).join(board_host::RUN))
+        .is_some_and(|run| {
+            run.args
+                .windows(2)
+                .any(|pair| pair[0] == "--settings" && pair[1].contains(INJECTED))
+        })
 }
 
 impl Engine {
@@ -337,11 +373,17 @@ impl Engine {
             })?;
         let mut env = run.env.clone();
         env.remove("VYNE_BOARD_RUN");
-        let args = if resume {
+        let mut args = if resume {
             resumed(&run.program, run.args.clone())
         } else {
             run.args.clone()
         };
+        let card = self.lock().read().card(old.node)?;
+        if let (Some(vyne), Some(socket), Some(card)) =
+            (self.vyne.as_deref(), self.server_socket.as_deref(), card)
+        {
+            args = with_board(&run.program, vyne, socket, &card.project.0, args);
+        }
         let started = self.start_run(&RunStart {
             node: old.node.0,
             program: run.program.clone(),
@@ -857,8 +899,13 @@ mod tests {
         let prompt = vec!["plan goal auth".to_owned()];
         let (vyne, socket) = (Path::new("/b/vyne"), Path::new("/s/v.sock"));
         let claude = with_board("/usr/bin/claude", vyne, socket, "/p", prompt.clone());
-        assert_eq!(claude[..2], ["plan goal auth", "--mcp-config"]);
-        let config: Value = serde_json::from_str(&claude[2]).unwrap();
+        assert_eq!(claude[..2], ["plan goal auth", "--settings"]);
+        for event in board_integrations::claude_code::EVENTS {
+            let hook = format!("/b/vyne hook {event} --injected --socket /s/v.sock\"");
+            assert!(claude[2].contains(&hook), "{}", claude[2]);
+        }
+        assert_eq!(claude[3], "--mcp-config");
+        let config: Value = serde_json::from_str(&claude[4]).unwrap();
         assert_eq!(
             config["mcpServers"]["vyne-board"]["args"],
             json!(["mcp", "--socket", "/s/v.sock", "--project", "/p"])
@@ -866,6 +913,25 @@ mod tests {
         let codex = with_board("codex", vyne, socket, "/p", prompt.clone());
         assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/b/vyne\"");
         assert_eq!(codex.last().unwrap(), "plan goal auth");
+        assert_eq!(codex.len(), 5, "no hooks: Codex would stop to ask");
+        // Started again by a newer engine: its own, once, and the rest as it was.
+        let newer = Path::new("/new/vyne");
+        let again = with_board(
+            "claude",
+            newer,
+            socket,
+            "/p",
+            resumed("claude", claude.clone()),
+        );
+        assert_eq!(again[0], "--continue");
+        assert_eq!(
+            again[1..],
+            with_board("claude", newer, socket, "/p", prompt.clone())
+        );
+        assert_eq!(
+            with_board("codex", newer, socket, "/p", codex.clone()),
+            with_board("codex", newer, socket, "/p", prompt.clone())
+        );
         assert_eq!(
             with_board("/bin/sh", vyne, socket, "/p", prompt.clone()),
             prompt

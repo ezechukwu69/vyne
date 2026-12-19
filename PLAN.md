@@ -3850,6 +3850,16 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       click on an agent's row or a timeline step, in the window. A button's new `'click-only`
       option runs on a click and never takes the keyboard, so the mode keeps RET, TAB and
       `j k`. Not done: clicks in the terminal, which sends a surface no mouse*
+- [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
+      for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
+      the installed app's. Claude Code agents are now started with `--settings` holding the
+      installer's hooks, with the engine's own binary and socket, and nothing else; a master
+      started again gets this engine's. The user's installed hooks fire too and are not counted
+      for such a run ([how](docs/board/wiring.md#hooks-and-tools-of-one-run)). An agent on another
+      machine uses the `vyne` there, over the forwarded socket. Not done: Codex, which stops to
+      ask that each new hook be trusted. [A second
+      instance](docs/site/running.md#a-second-instance) says how to run a build beside the
+      installed app.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

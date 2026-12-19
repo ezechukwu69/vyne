@@ -23,7 +23,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne board [--socket PATH] [--project FOLDER] [--goal NAME]
        vyne mcp [--project ID] [--http PORT] [--rotate-token]
        vyne vyne://board[/PROJECT[/CARD]]
-       vyne hook EVENT [codex]
+       vyne hook EVENT [codex] [--injected [--remote]]
        vyne engine --background
        vyne relay --remote [--project PATH]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
@@ -67,7 +67,9 @@ mcp     The board's MCP server on standard input and output, which goes in an ag
 engine  `--background`: run the engine, kept up with no window open, and a menu-bar icon
         showing its sessions, with Open Board, Pause sync and Quit.
 hook    Claude Code's hook: reads the event's JSON on standard input, hands it to the
-        engine and prints the answer. Never fails the agent.
+        engine and prints the answer. Never fails the agent. The engine itself gives the
+        agents it starts this hook with `--injected` (and `--remote` on another machine, with
+        the forwarded socket): then the installed ones are not counted as well.
 integrations
         `install`, `uninstall` or `status` of an agent's config (`--agent`: claude-code, the
         default, codex, gemini, copilot, cursor, amp, goose, opencode, aider, or all; `--scope user`,
@@ -154,6 +156,10 @@ enum Asked {
     Hook {
         event: String,
         agent: Option<String>,
+        /// The engine gave it to a run of its own.
+        injected: bool,
+        /// The run is on another machine than the engine.
+        remote: bool,
     },
     /// Puts `vyne mcp` and `vyne hook` in an agent's configuration, or takes them out.
     Integrations {
@@ -257,6 +263,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let mut goal = None;
     let (mut scope, mut dry_run, mut editor) = (None, false, false);
     let (mut agent, mut http, mut rotate) = (None, None::<u16>, false);
+    let mut injected = false;
     let mut files: Vec<PathBuf> = Vec::new();
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
@@ -285,7 +292,8 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             "--http" if verb == "mcp" && http.is_none() => http = Some(rest.next()?.parse().ok()?),
             "--rotate-token" if verb == "mcp" => rotate = true,
             "--background" if verb == "engine" => flag = true,
-            "--remote" if verb == "relay" => flag = true,
+            "--remote" if matches!(verb.as_str(), "relay" | "hook") => flag = true,
+            "--injected" if verb == "hook" => injected = true,
             other if verb == "hook" && word.is_some() && other == "codex" && agent.is_none() => {
                 agent = Some(argument);
             }
@@ -321,6 +329,8 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "hook" if word.is_some() => Asked::Hook {
             event: word?.to_owned(),
             agent: agent.cloned(),
+            injected,
+            remote: flag,
         },
         "engine" if flag => Asked::Engine,
         "relay" if flag => Asked::Relay { project },
@@ -505,7 +515,12 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
             rotate_token,
         } => engine::mcp(&socket()?, project, http, rotate_token)?,
         Asked::Engine => engine::background(&socket()?)?,
-        Asked::Hook { event, agent } => engine::hook(&socket()?, &event, agent.as_deref())?,
+        Asked::Hook {
+            event,
+            agent,
+            injected,
+            remote,
+        } => engine::hook(&socket()?, &event, agent.as_deref(), injected, remote)?,
         Asked::Integrations {
             action,
             scope,
@@ -685,14 +700,28 @@ mod tests {
                 Asked::Hook {
                     event: "SessionStart".to_owned(),
                     agent: None,
+                    injected: false,
+                    remote: false,
                 },
                 None,
+            ),
+            (
+                "hook Stop --injected --remote --socket /s",
+                Asked::Hook {
+                    event: "Stop".to_owned(),
+                    agent: None,
+                    injected: true,
+                    remote: true,
+                },
+                Some("/s".into()),
             ),
             (
                 "hook Stop codex",
                 Asked::Hook {
                     event: "Stop".to_owned(),
                     agent: Some("codex".to_owned()),
+                    injected: false,
+                    remote: false,
                 },
                 None,
             ),

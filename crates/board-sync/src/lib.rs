@@ -1176,16 +1176,22 @@ impl Context<'_> {
         // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
         // agents working side by side in one project are not taken for one.
         let tab = payload["vyne_tab"].as_str();
-        // An agent the board started says which run it is (`vyne hook` passes it): its hook
-        // events feed its live state.
+        // An agent the board started says which run it is (`vyne hook` passes it).
+        let run = match payload["vyne_run"].as_str().map(str::parse) {
+            Some(Ok(run)) => tx.read().run(run)?,
+            _ => None,
+        };
+        // One given hooks by the engine is heard through those alone: the user's installed ones
+        // fire too, perhaps from an older Vyne, and would count everything twice.
+        if payload["vyne_injected"] != true && run.as_ref().is_some_and(master::has_own_hooks) {
+            return Ok(json!({}));
+        }
+        // Its hook events feed its live state.
         if let Some(hook) =
             board_core::node::Hook::of_event(event, payload["message"].as_str().unwrap_or_default())
-            && let Some(run) = payload["vyne_run"]
-                .as_str()
-                .and_then(|run| run.parse().ok())
-            && tx.read().run(run)?.is_some_and(|row| row.state.is_live())
+            && let Some(run) = run.filter(|run| run.state.is_live())
         {
-            tx.set_run_hook(run, hook.as_str(), self.now)?;
+            tx.set_run_hook(run.id, hook.as_str(), self.now)?;
         }
         let mine: Vec<Session> = tx
             .read()

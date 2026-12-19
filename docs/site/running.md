@@ -107,6 +107,31 @@ syncing agents ("keep syncing in background", on unless you turn it off). `vyne 
 it, and `vyne server --no-keep`, or `VYNE_NO_KEEP` set to anything, starts one that quits as
 above.
 
+## A second instance
+
+A build of your own, such as one of a branch, runs beside the Vyne you use every day when it
+has folders and a socket of its own:
+
+```sh
+mkdir -p ~/.vyne-try && chmod 700 ~/.vyne-try
+export VYNE_CONFIG_DIR=~/.vyne-try/config VYNE_STATE_DIR=~/.vyne-try/state
+export VYNE_DATA_DIR=~/.vyne-try/data VYNE_SOCKET=~/.vyne-try/s.sock VYNE_NO_TRAY=1
+target/release/vyne
+```
+
+| Variable | Keeps apart |
+|---|---|
+| `VYNE_CONFIG_DIR` | Your `init.scm` |
+| `VYNE_STATE_DIR` | The [Board's](board.md) goals and agents, recovery copies and history |
+| `VYNE_DATA_DIR` | Packages and builds |
+| `VYNE_SOCKET` | Which server answers. Its folder must be yours alone (mode 700), and its path short: see [below](#the-server) |
+| `VYNE_NO_TRAY=1` | Nothing in this version, which has no menu-bar icon. A build from before its removal starts without one |
+
+Set all of them: one left out is shared with your everyday Vyne. The agents its Board starts use
+this build's [hooks and tools](board.md#hooks-and-tools) and reach this instance. Stop it with
+`target/release/vyne stop` in the same terminal; agents still running go on without it, so stop
+them on the Board first. To be rid of it, delete the folder.
+
 ## The server
 
 | Command | Does |

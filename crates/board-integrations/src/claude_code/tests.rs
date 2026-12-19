@@ -262,3 +262,18 @@ fn the_editors_entry_sits_beside_the_boards_and_goes_alone() {
     editor.uninstall(Scope::User).unwrap();
     assert_eq!(read(), alone);
 }
+
+#[test]
+fn a_runs_own_hooks_are_the_installers_marked_and_nothing_else() {
+    let settings = run_hooks("/my apps/vyne", "/s's/v.sock", false).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(settings.as_object().unwrap().len(), 1, "{settings}");
+    assert_eq!(settings["hooks"].as_object().unwrap().len(), EVENTS.len());
+    for event in EVENTS {
+        let want = format!("'/my apps/vyne' hook {event} --injected --socket '/s'\\''s/v.sock'");
+        let handler = json!({ "type": "command", "command": want, "timeout": 10 });
+        assert_eq!(settings["hooks"][event], json!([{ "hooks": [handler] }]));
+    }
+    let there = run_hooks("/h/vyne", "/h/e.sock", true).unwrap();
+    assert!(there.contains("/h/vyne hook Stop --injected --remote --socket /h/e.sock"));
+}

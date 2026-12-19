@@ -1696,3 +1696,93 @@ fn an_agent_started_under_a_host_is_bound_to_its_run_and_reports_its_live_state(
         .unwrap_err();
     assert!(refused.contains("board started"), "{refused}");
 }
+
+#[test]
+fn a_run_given_hooks_of_its_own_counts_those_alone_and_other_sessions_count_as_before() {
+    let rig = Rig::new();
+    let dir = tempfile::tempdir().unwrap();
+    let run_in = |name: &str, args: Vec<String>| {
+        let dir = dir.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        let run = board_host::Run {
+            program: "claude".to_owned(),
+            args,
+            cwd: "/p".into(),
+            env: Default::default(),
+            cols: 1,
+            rows: 1,
+        };
+        board_host::write_json(&dir.join(board_host::RUN), &run).unwrap();
+        let card = rig.card(Some("claude-code"));
+        let run = rig
+            .engine
+            .lock()
+            .transaction(|tx| {
+                tx.new_run(&board_store::NewRun {
+                    node: CardId(card),
+                    role: "worker".to_owned(),
+                    agent: "claude-code".to_owned(),
+                    model: None,
+                    dir: dir.to_string_lossy().into_owned(),
+                    worktree: format!("/{name}"),
+                    started_ms: 1_000,
+                    host: None,
+                })
+            })
+            .unwrap();
+        (card, run)
+    };
+    let steps = |card: i64| {
+        let said = rig.ok("board.card", json!({ "card_id": card }));
+        said["steps"].as_array().unwrap().len()
+    };
+    let used = |name: &str, run: Option<i64>, injected: bool| {
+        let mut payload = json!({
+            "cwd": format!("/{name}"), "tool_name": "Edit", "tool_input": { "file_path": "a.rs" },
+        });
+        if let Some(run) = run {
+            payload["vyne_run"] = json!(run.to_string());
+        }
+        if injected {
+            payload["vyne_injected"] = json!(true);
+        }
+        let hook = json!({ "event": "PostToolUse", "payload": payload });
+        assert_eq!(rig.ok("board.hook", hook), json!({}));
+    };
+    let start = |name: &str, run: Option<i64>| {
+        let started = rig.ok(
+            "sync_start",
+            json!({ "agent": "claude-code", "cwd": format!("/{name}"), "project": "/p", "run": run }),
+        );
+        started["session_id"].as_i64().unwrap()
+    };
+    let vyne = std::path::Path::new("/b/vyne");
+    let given =
+        crate::master::with_board("claude", vyne, "/s.sock".as_ref(), "/p", vec!["go".into()]);
+
+    // Given hooks: the user's installed one fires too, before or after, and is not counted.
+    let (card, run) = run_in("given", given);
+    start("given", Some(run));
+    used("given", Some(run), false);
+    assert_eq!(steps(card), 0);
+    assert_eq!(
+        rig.engine.lock().read().run(run).unwrap().unwrap().hook,
+        None
+    );
+    used("given", Some(run), true);
+    used("given", Some(run), false);
+    assert_eq!(steps(card), 1);
+
+    // A run from before the engine gave any has only the installed ones.
+    let (card, run) = run_in("older", vec!["go --injected".into()]);
+    start("older", Some(run));
+    used("older", Some(run), false);
+    assert_eq!(steps(card), 1);
+
+    // And so has a session the user started.
+    let card = rig.card(Some("claude-code"));
+    let session = start("own", None);
+    rig.ok("claim", json!({ "session_id": session, "card_id": card }));
+    used("own", None, false);
+    assert_eq!(steps(card), 1);
+}
