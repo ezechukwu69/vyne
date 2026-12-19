@@ -282,8 +282,8 @@ shared or published.
 
 #### OpenCode beside Claude Code
 
-Checked with OpenCode 1.19.6. Another version has live state if it is 1.19 or a later 1.x. An
-older one, or OpenCode 2, runs as a master or worker without it: the chat says so, what it does is
+Checked with OpenCode 1.19.6 alone. Any other 1.19 or later 1.x is asked for live state too. An
+older one, or OpenCode 2 (not tried), is started without it: the chat says so, what it does is
 read from its screen, and a master started again begins a new session.
 
 | | OpenCode | |

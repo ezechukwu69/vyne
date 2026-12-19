@@ -3906,7 +3906,7 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       start it too. Missing: steps of sessions the user starts, which need a plugin
       ([the table](docs/site/board.md#opencode-beside-claude-code), [how and
       why](docs/board/wiring.md#hooks-and-tools-of-one-run)). Tried with OpenCode 1.19.6 on a
-      stand-in model; OpenCode 2 runs without live state*
+      stand-in model; OpenCode 2 is started without live state, and was not tried*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the
