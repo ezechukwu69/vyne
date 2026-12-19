@@ -489,7 +489,7 @@ as a menu.
 | `board-goals-approve` | `A` | Approve the plan the master of the goal at the cursor proposed: its nodes are made and the swarm starts. |
 | `board-goals-drop` | `D` | Drop the goal at the cursor, after asking: it and its context go; its branches are kept. |
 | `board-goals-menu` | `?` | Show every key of the list of goals as a menu. |
-| `board-goals-mode` |  | The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes; ? shows them as a menu. |
+| `board-goals-mode` |  | The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, W lists the worktrees left behind, a the agents, g refreshes; ? shows them as a menu. |
 | `board-goals-next` | `j` | Move to the next goal. |
 | `board-goals-previous` | `k` | Move to the goal before. |
 | `board-goals-start` | `R` | Start the master of the goal at the cursor, which plans it: for a goal that waits for one. |
@@ -512,6 +512,15 @@ as a menu.
 | `board-open-link` |  | Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals. |
 | `board-refresh` | `g` | Read the board again; in a goal, the focus goes to what needs you if the node in focus needs nothing. |
 | `board-who-accepts` |  | Choose who accepts a finished node: you, the master, or the master but for nodes that touch paths you name. |
+| `board-worktrees` | `W` | List the worktrees the board left behind, of goals dropped or completed and of nodes done or removed, in every project: what each holds, and keys to remove them. With C-u, in another window. |
+| `board-worktrees-choose` | `m` | Choose the worktree at the cursor to be removed, or leave it out again. |
+| `board-worktrees-choose-clean` | `a` | Choose every clean worktree, its commits merged too, or none if they are chosen. |
+| `board-worktrees-menu` | `?` | Show every key of the worktrees left behind as a menu. |
+| `board-worktrees-mode` |  | The worktrees the board left behind: j and k move, m or RET chooses one, a every clean one, x removes the chosen (asking), or the one at the cursor, g refreshes; ? shows them as a menu. |
+| `board-worktrees-next` | `j` | Move to the next worktree. |
+| `board-worktrees-previous` | `k` | Move to the worktree before. |
+| `board-worktrees-refresh` | `g` | Read the worktrees left behind again. |
+| `board-worktrees-remove` | `x` | Remove the chosen worktrees, or the one at the cursor if none is chosen, after asking. Their branches are kept, and so is one with uncommitted changes. |
 | `%board-accept-paths` |  | Keep the paths typed, and let the master accept the other nodes. |
 | `%board-acted` |  | Say what the board did for a key, or why it did not, and refresh the board's buffers. |
 | `%board-agent-kill-chosen` |  | Kill the orphan if the user said so. |
@@ -534,6 +543,10 @@ as a menu.
 | `%board-run-on-host` |  | Keep the host typed and ask for the folder there. |
 | `%board-run-on-root` |  | Set where the goals' workers run. |
 | `%board-stop-chosen` |  | Stop the run if the user said so. |
+| `%board-worktrees-read` |  | Show the worktrees left behind as the task that asked the board read them. |
+| `%board-worktrees-remove-chosen` |  | Remove the worktrees if the user said so. |
+| `%board-worktrees-removed` |  | Say how many worktrees were removed, and name those kept and why. |
+| `%board-worktrees-show` |  | Show in full the worktree the cursor moved to. |
 
 ## Start screen
 

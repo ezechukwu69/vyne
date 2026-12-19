@@ -344,9 +344,13 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
             json!({"project": path, "deliverable": {"title": "Auth", "slug": "auth"}}),
         )
         .unwrap();
+    // By its name, it is given what Claude Code is.
+    let claude = project.join("claude");
     let script = "echo role=$VYNE_BOARD_ROLE; pwd; while :; do sleep 1; done";
-    let start = json!({"project": path, "goal": "auth", "program": "/bin/sh",
-                       "args": ["-c", script], "agent": "fake"});
+    fs::write(&claude, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let start = json!({"project": path, "goal": "auth", "program": claude,
+                       "args": ["plan it"], "agent": "fake"});
     let started = engine.call("board.start_master", start.clone()).unwrap();
     let run = started["run"].as_i64().unwrap();
     let found = wait_for_state(&mut engine, run, "running");
@@ -354,6 +358,11 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
         place.leftovers.push(proc_of(&found, key));
     }
     assert_eq!(found["role"], "master", "{found}");
+    let first = given_hooks(&place, &found);
+    assert_eq!(
+        (&*first[0], &first[2..]),
+        ("--session-id", &["plan it".to_owned()][..])
+    );
     let checkout = started["checkout"].as_str().unwrap().to_owned();
     assert!(
         checkout.ends_with(".vyne/worktrees/auth.master"),
@@ -403,6 +412,13 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
         place.leftovers.push(proc_of(&again, key));
     }
     assert_eq!(again["role"], "master");
+    // The fake wrote no conversation to go on with, so it has a session of its own.
+    let next = given_hooks(&place, &again);
+    assert_eq!(
+        (&*next[0], &next[2..]),
+        ("--session-id", &["plan it".to_owned()][..])
+    );
+    assert_ne!(next[1], first[1]);
     let goal = engine
         .call("board.goal", json!({"project": path, "goal": "auth"}))
         .unwrap();
@@ -505,6 +521,32 @@ fn the_chat_has_the_words_of_a_master_that_sends_no_hook() {
     kill_hard(&mut server);
 }
 
+/// Checks that `run` was started with the hooks and tools of this build and of `place`'s
+/// engine, once, and that its hooks find that engine; the rest of its arguments.
+fn given_hooks(place: &Place, run: &Value) -> Vec<String> {
+    let dir = PathBuf::from(run["dir"].as_str().unwrap());
+    let started: board_host::Run = board_host::read_json(&dir.join(board_host::RUN)).unwrap();
+    let socket = place.socket().to_str().unwrap().to_owned();
+    assert_eq!(started.env["VYNE_SOCKET"], socket);
+    let at = started.args.len() - 4;
+    let (rest, given) = started.args.split_at(at);
+    assert_eq!((&*given[0], &*given[2]), ("--settings", "--mcp-config"));
+    let hooks: Value = serde_json::from_str(&given[1]).unwrap();
+    for event in [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PostToolUse",
+        "Stop",
+        "SessionEnd",
+    ] {
+        let want = format!("{VYNE} hook {event} --injected --socket {socket}");
+        assert_eq!(hooks["hooks"][event][0]["hooks"][0]["command"], want);
+    }
+    let tools: Value = serde_json::from_str(&given[3]).unwrap();
+    assert_eq!(tools["mcpServers"]["vyne-board"]["command"], VYNE);
+    rest.to_vec()
+}
+
 /// A fake worker (M54): commits a file in its node's worktree (`shared.txt` for the nodes
 /// titled left and right, which so overlap and conflict), says so, and waits for the test to
 /// let it exit. Run again on a node it committed to, it is the fixer: it brings the goal's
@@ -542,10 +584,11 @@ fn workers_run_side_by_side_pass_results_down_and_the_goals_branch_holds_them_al
     fs::write(project.join("README"), "goal\n").unwrap();
     git(&["add", "README"]);
     git(&["commit", "-q", "-m", "first"]);
-    let worker = project.join("fake-worker");
+    // By its name, it is given what Claude Code is.
+    let worker = project.join("claude");
     fs::write(&worker, format!("#!/bin/sh\n{WORKER}\n")).unwrap();
     fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
-    git(&["add", "fake-worker"]);
+    git(&["add", "claude"]);
     git(&["commit", "-q", "-m", "worker"]);
     let path = project.to_str().unwrap().to_owned();
     let call = |engine: &mut Client, tool: &str, args: Value| {
@@ -654,6 +697,8 @@ fn workers_run_side_by_side_pass_results_down_and_the_goals_branch_holds_them_al
         for key in ["agent_pid", "host_pid"] {
             place.leftovers.push(proc_of(&found, key));
         }
+        let prompt = given_hooks(place, &found);
+        assert!(prompt.len() == 1 && prompt[0].starts_with("You are a worker on node #"));
         let session = engine
             .call(
                 "sync_start",

@@ -839,6 +839,7 @@ dependencies = [
  "board-core",
  "board-git",
  "board-host",
+ "board-integrations",
  "board-ipc",
  "board-store",
  "serde",
@@ -7636,6 +7637,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "board-core",
+ "board-git",
  "board-store",
  "board-sync",
  "keyring",
@@ -7663,6 +7665,7 @@ dependencies = [
  "board-exec",
  "board-git",
  "board-host",
+ "board-integrations",
  "board-ipc",
  "board-orchestrator",
  "board-store",

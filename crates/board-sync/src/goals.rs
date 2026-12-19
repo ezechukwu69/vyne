@@ -133,7 +133,7 @@ fn goal_status(completed: bool, nodes: &[Card]) -> GoalStatus {
 impl Context<'_> {
     /// Drops a goal: its master and workers are stopped, its nodes cancelled and let go of the
     /// goal (so a new goal of the same name starts empty), its context, messages and row
-    /// removed. Its branches and worktrees are kept. Says how many agents and nodes went.
+    /// removed. Its branches and worktrees are kept (`board.worktrees` lists those). Says how many agents and nodes went.
     pub(crate) fn drop_goal(
         &self,
         tx: &Tx<'_>,

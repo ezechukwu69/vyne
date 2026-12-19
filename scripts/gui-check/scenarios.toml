@@ -1243,6 +1243,21 @@ about = "C-c b a: the agents of the board, none running"
 keys = "wait:2000 ctrl-c b a wait:1500"
 
 [[scenario]]
+name = "board-worktrees"
+design = "BoardAgents.dc.html"
+about = "W in the goals: the worktrees the board left behind, a row each with what it holds, the clean one chosen with a, and the one at the cursor in full below"
+fixture = "board-worktrees"
+keys = "wait:2000 ctrl-c b t wait:2500 shift-w wait:2500 a wait:300 j wait:600"
+
+[[scenario]]
+name = "board-worktrees-narrow"
+design = "BoardAgents.dc.html"
+about = "The same in a narrow, short window: the box below wraps the title, the branch and the folder"
+fixture = "board-worktrees"
+size = "820x560"
+keys = "wait:2000 ctrl-c b t wait:2500 shift-w wait:2500 j j wait:600"
+
+[[scenario]]
 name = "field-caret-wrap"
 about = "C-c b n: the new goal form, its Description (four rows) typed into: a long word wrapped at the field's width, a hard line break, and the caret, moved back three characters, in the accent colour"
 fixture = "project"

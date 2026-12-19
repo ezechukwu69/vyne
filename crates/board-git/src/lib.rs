@@ -16,6 +16,12 @@ pub enum Error {
     Git { args: String, stderr: String },
     #[error("{} is not a git repository with a commit", .0.display())]
     NoRepo(PathBuf),
+    #[error("it is not a worktree of the board's")]
+    Foreign,
+    #[error("it has uncommitted changes")]
+    Uncommitted,
+    #[error("it has {0} commits that are on no branch")]
+    Stray(usize),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -424,6 +430,79 @@ pub fn remove_node(repo: &Path, goal: &str, node: i64) -> Result<()> {
     Ok(())
 }
 
+/// A worktree the board made, and what it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worktree {
+    /// As git records it: every link in it followed.
+    pub path: PathBuf,
+    /// Its name under `.vyne/worktrees`, such as `auth.master` or `auth.nodes/3`.
+    pub name: String,
+    /// None when it is detached, as a master's checkout is.
+    pub branch: Option<String>,
+}
+
+/// The worktrees of `repo` that are under its `.vyne/worktrees`, and no others.
+pub fn worktrees(repo: &Path) -> Result<Vec<Worktree>> {
+    // Git records paths with their links followed, so the folder they are under is too.
+    let under = repo.canonicalize()?.join(".vyne/worktrees");
+    let listed = run(repo, &["worktree", "list", "--porcelain"])?;
+    Ok(listed
+        .split("\n\n")
+        .filter_map(|entry| {
+            let field = |name: &str| entry.lines().find_map(|line| line.strip_prefix(name));
+            let path = PathBuf::from(field("worktree ")?);
+            let name = path.strip_prefix(&under).ok()?.to_str()?.to_owned();
+            // One whose folder was deleted by hand holds nothing: `git worktree prune` forgets it.
+            path.join(".git").exists().then(|| Worktree {
+                name,
+                branch: field("branch refs/heads/").map(str::to_owned),
+                path,
+            })
+        })
+        .collect())
+}
+
+/// Whether a worktree holds changes not committed, new files among them, whatever the
+/// repository's settings say of showing those.
+pub fn uncommitted(path: &Path) -> Result<bool> {
+    let args = ["status", "--porcelain", "--untracked-files=normal"];
+    Ok(!run(path, &args)?.trim().is_empty())
+}
+
+fn count(dir: &Path, range: &[&str]) -> Result<usize> {
+    let said = run(dir, &[&["rev-list", "--count"], range].concat())?;
+    Ok(said.trim().parse().unwrap_or(usize::MAX))
+}
+
+/// How many commits of a worktree its goal's branch lacks (the default branch, when the
+/// goal's is gone).
+pub fn unmerged(repo: &Path, goal: &str, path: &Path) -> Result<usize> {
+    let mut base = goal_branch(goal);
+    if !has_branch(repo, &base) {
+        base = default_branch(repo)?;
+    }
+    count(path, &["HEAD", "--not", &base, "--"])
+}
+
+/// Removes a worktree of the board's, keeping its branch. One that holds work which would go
+/// with it is kept: changes not committed, or commits made while detached, on no branch.
+/// What git ignores in it (build output) goes.
+pub fn remove_worktree(repo: &Path, path: &Path) -> Result<()> {
+    if !worktrees(repo)?.iter().any(|one| one.path == path) {
+        return Err(Error::Foreign);
+    }
+    if uncommitted(path)? {
+        return Err(Error::Uncommitted);
+    }
+    match count(
+        path,
+        &["HEAD", "--not", "--branches", "--remotes", "--tags"],
+    )? {
+        0 => run(repo, &["worktree", "remove", &path.to_string_lossy()]).map(drop),
+        stray => Err(Error::Stray(stray)),
+    }
+}
+
 /// The files a node's worktree changed since it left the goal's branch, committed or not.
 pub fn node_files(repo: &Path, goal: &str, node: i64) -> Result<Vec<String>> {
     let path = node_dir(repo, goal, node);
@@ -630,6 +709,62 @@ mod tests {
         remove_node(repo.path(), "auth", 4).unwrap();
         assert!(!four.exists());
         assert_eq!(run(repo.path(), &["status", "--porcelain"]).unwrap(), "");
+    }
+
+    #[test]
+    fn a_worktree_is_removed_only_when_it_is_the_boards_and_holds_no_work() {
+        let repo = repo();
+        let root = repo.path();
+        let master = ensure_master(root, "auth", None).unwrap();
+        let clean = ensure_node(root, "auth", 1).unwrap();
+        let edited = ensure_node(root, "auth", 2).unwrap();
+        let fresh = ensure_node(root, "auth", 3).unwrap();
+        // The user's own, beside the project's folder.
+        let foreign = Dir(root.with_extension("foreign"));
+        let args = ["worktree", "add", "-q", "-b", "mine"];
+        commit(root, &[&args[..], &[&foreign.0.to_string_lossy()]].concat());
+
+        let found = worktrees(root).unwrap();
+        let names: Vec<&str> = found.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "auth.master",
+                "auth.nodes/1",
+                "auth.nodes/2",
+                "auth.nodes/3"
+            ]
+        );
+        assert_eq!(found[0].branch, None);
+        assert_eq!(found[1].branch.as_deref(), Some("task/auth-node-1"));
+
+        save(&clean, "b.txt", "work\n", "not merged");
+        assert_eq!(unmerged(root, "auth", &clean).unwrap(), 1);
+        remove_worktree(root, &clean).unwrap();
+        assert!(!clean.exists());
+        assert!(has_branch(root, "task/auth-node-1"), "its commit is kept");
+
+        std::fs::write(edited.join("a.txt"), "changed\n").unwrap();
+        // The user's setting hides new files from git's own check.
+        commit(root, &["config", "status.showUntrackedFiles", "no"]);
+        std::fs::write(fresh.join("new.txt"), "new\n").unwrap();
+        for dirty in [&edited, &fresh] {
+            let refused = remove_worktree(root, dirty).unwrap_err();
+            assert!(matches!(refused, Error::Uncommitted), "{refused}");
+            assert!(dirty.exists());
+        }
+        for other in [&foreign.0, root] {
+            let refused = remove_worktree(root, other).unwrap_err();
+            assert!(matches!(refused, Error::Foreign), "{refused}");
+            assert!(other.exists());
+        }
+        // A commit made on the detached checkout would be lost with it.
+        save(&master, "c.txt", "notes\n", "on no branch");
+        let refused = remove_worktree(root, &master).unwrap_err();
+        assert!(matches!(refused, Error::Stray(1)), "{refused}");
+        commit(&master, &["reset", "-q", "--hard", "HEAD~1"]);
+        remove_worktree(root, &master).unwrap();
+        assert!(!master.exists());
     }
 
     #[test]

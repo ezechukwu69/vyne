@@ -11,7 +11,7 @@ their own.
 
 **Removed 2026-12-17.** The old Board window, its docked panels and the `board-ui` crate are gone: the board is buffers in the editor's own window (M56).
 
-**The screens (M56).** `crates/vyne-script/src/board.scm` draws `*board: goals*`, `*board: new goal*`, `*NAME · goal*` and `*board: agents*` (`C-c b t n g a`, `C-c b m` messages a master). Each asks the engine on a task through `%board-call` (the user's `board.` tools only, set by `launch.rs`) and reads the JSON with `%board-read`; a task's command may not take the window, so a buffer is opened by the key's own command. The engine's screen tools are in `board-sync/src/screens.rs`; the graph's layout is `board_core::layout`. `vyne board`, `C-c v`, `board-open!`, the start screen's Board controls and `vyne://board/<folder>/<goal>` links go through the server's `open_window`: it keeps the link (`set_board_link`, its project found among the goals) and runs `board-open-link` in a session with a window, or has the window process open one that runs it; `vyne board` starts the window when none runs. `vyne-server/src/board.rs`'s watcher reads `board.goals` every 2 s for the mode line's count (`set_board_summary`) and for desktop notifications (macOS; Linux through `notify-send`), which the engine's `notify` setting turns off (`M-x board-notifications`).
+**The screens (M56).** `crates/vyne-script/src/board.scm` draws `*board: goals*`, `*board: new goal*`, `*NAME · goal*`, `*board: agents*` and `*board: worktrees*` (`C-c b t n g a`, `W` in the goals, `C-c b m` messages a master). Each asks the engine on a task through `%board-call` (the user's `board.` tools only, set by `launch.rs`) and reads the JSON with `%board-read`; a task's command may not take the window, so a buffer is opened by the key's own command. The engine's screen tools are in `board-sync/src/screens.rs`; the graph's layout is `board_core::layout`. `vyne board`, `C-c v`, `board-open!`, the start screen's Board controls and `vyne://board/<folder>/<goal>` links go through the server's `open_window`: it keeps the link (`set_board_link`, its project found among the goals) and runs `board-open-link` in a session with a window, or has the window process open one that runs it; `vyne board` starts the window when none runs. `vyne-server/src/board.rs`'s watcher reads `board.goals` every 2 s for the mode line's count (`set_board_summary`) and for desktop notifications (macOS; Linux through `notify-send`), which the engine's `notify` setting turns off (`M-x board-notifications`).
 
 **Also removed 2026-12-17**, at the owner's word: `board-tray` (the menu-bar icon), the launcher
 entries (`vyne launchers`, `Vyne Board.app`, `vyne-board.desktop`), `board-import` with the
@@ -344,7 +344,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
 (`<vyne> mcp`) to `~/.claude.json` and hooks to `~/.claude/settings.json`, project scope to
 `.mcp.json` and `.claude/settings.local.json`, and the desktop app's
 `claude_desktop_config.json` gets the MCP entry if it exists. Hooks: `SessionStart`,
-`PostToolUse`, `Stop`, `SessionEnd`, each `<vyne> hook <Event>`.
+`PostToolUse`, `Stop`, `SessionEnd`, each `<vyne> hook <Event>`. Agents the board starts do not
+need the install ([below](#hooks-and-tools-of-one-run)).
 
 - **`vyne integrations install|uninstall|status [--scope user|project] [--dry-run]`**
   prints the diff, then writes. Files keep their order, indentation and final newline;
@@ -433,9 +434,45 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `s` starts no agent.
 - `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
   [M39's](#board-ui-m39).
-- **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
-  are from the documentation, whose hooks page was only partly readable. Whether the
+- **Not verified.** The install was not run against a live `claude` or the desktop app; its
+  formats are from the documentation, whose hooks page was only partly readable. The same hooks
+  given to one run were, with 2.1.353 ([below](#hooks-and-tools-of-one-run)). Whether the
   desktop app's Code tab reads `~/.claude.json` and `settings.json` is assumed.
+
+### Hooks and tools of one run
+
+An agent the engine starts gets the hooks and tools of the engine's own build, whatever the
+user has installed, so a build of a branch runs its own.
+
+- **What it is given.** `with_board` (`board-sync/src/master.rs`) adds to Claude Code's command
+  line `--settings` with the installer's hooks (`claude_code::run_hooks`, from `EVENTS` and
+  `edit_hooks`, and no other setting), then `--mcp-config`, last. A hook reads
+  `<vyne> hook <Event> --injected --socket <the engine's socket>`, shell-quoted. Workers and
+  first masters get it as they start; `start_again` (a master resumed or replaced) takes out
+  what the old start added and adds this engine's. A path that is not UTF-8 leaves the hooks
+  out, and the agent starts.
+- **Counted once.** Claude Code adds `--settings` hooks to the user's, so installed ones fire as
+  well, perhaps from an older `vyne`. `vyne hook --injected` marks its payload
+  (`vyne_injected`); for a run whose `run.json` holds injected hooks (`master::has_own_hooks`),
+  `board.hook` answers an unmarked event with `{}` and does nothing else. Runs started before
+  this, and sessions the user starts, count as before. A run's hook starts no session: its
+  first comes before the `sync_start` that binds one, and would leave a second.
+- **Which engine.** The socket is in the command, and `start_run` sets `VYNE_SOCKET` on a run
+  here, so that installed hooks reach the same engine, not the installed app's, where the run's
+  number would be another run's. Left: if that engine is down, the first hook to fire
+  starts it, and an installed one starts the installed build on that socket and store.
+- **Which tools win.** Tried with Claude Code 2.1.353: a `vyne-board` of `--mcp-config` wins over
+  one of the user's or the local scope, and their other servers stay. A project's `.mcp.json`
+  with one was there too, but unapproved, so that case was not seen.
+- **Another machine.** `remote_board::add_hooks` gives the `vyne` installed there and the
+  forwarded socket, with `--remote`: that socket is the engine's own, and no engine is started
+  there.
+- **Codex gets none.** Tried with Codex 0.160.0: it takes hooks from `-c hooks.<Event>=[...]`
+  (its docs do not name this way), but they need the user's trust, by hash. Its screen stops at
+  *Hooks need review* before the first prompt, where a worker would wait with nobody there, and
+  `codex exec` skips them. Only `--dangerously-bypass-hook-trust` gets past it, which the board
+  never uses. Codex's hooks come from `vyne integrations install --agent codex`; its tools are
+  per run, as Claude Code's are.
 
 ## Knowledge (M44)
 

@@ -39,6 +39,7 @@ mod master;
 mod screens;
 mod swarm;
 mod workers;
+mod worktrees;
 pub use master::{MASTER, MasterStart};
 pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 pub use workers::AGENT_PROGRAM;
@@ -734,7 +735,9 @@ impl Engine {
                     context.expire_leases(tx)?;
                     context.drop_goal(tx, project, slug)
                 })?;
-                return Ok(self.applied(said, effects));
+                let mut said = self.applied(said, effects);
+                said["worktrees"] = json!(self.worktrees_of(project, slug));
+                return Ok(said);
             }
             Command::RunTail {
                 run,
@@ -1186,23 +1189,30 @@ impl Context<'_> {
         // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
         // agents working side by side in one project are not taken for one.
         let tab = payload["vyne_tab"].as_str();
-        // An agent the board started says which run it is (`vyne hook` passes it): its hook
-        // events feed its live state.
+        // An agent the board started says which run it is (`vyne hook` passes it).
+        let run = match payload["vyne_run"].as_str().map(str::parse) {
+            Some(Ok(run)) => tx.read().run(run)?,
+            _ => None,
+        };
+        // One given hooks by the engine is heard through those alone: the user's installed ones
+        // fire too, perhaps from an older Vyne, and would count everything twice.
+        if payload["vyne_injected"] != true && run.as_ref().is_some_and(master::has_own_hooks) {
+            return Ok(json!({}));
+        }
+        let of_run = run.is_some();
+        // Its hook events feed its live state.
         if let Some(hook) =
             board_core::node::Hook::of_event(event, payload["message"].as_str().unwrap_or_default())
-            && let Some(run) = payload["vyne_run"]
-                .as_str()
-                .and_then(|run| run.parse().ok())
-            && tx.read().run(run)?.is_some_and(|row| row.state.is_live())
+            && let Some(run) = run.filter(|run| run.state.is_live())
         {
-            tx.set_run_hook(run, hook.as_str(), self.now)?;
+            tx.set_run_hook(run.id, hook.as_str(), self.now)?;
             if let (Some(own), Some(path)) = (
                 payload["session_id"].as_str(),
                 payload["transcript_path"].as_str(),
             ) && own.len() <= 128
                 && path.len() <= 4096
             {
-                tx.set_run_transcript(run, own, Some(path))?;
+                tx.set_run_transcript(run.id, own, Some(path))?;
             }
         }
         let mine: Vec<Session> = tx
@@ -1219,7 +1229,8 @@ impl Context<'_> {
         for session in &mine {
             tx.heard_from(session.id, self.now)?;
         }
-        if mine.is_empty() && event != "SessionEnd" {
+        // A run's session is the one its `sync_start` binds: its first hook comes before that.
+        if mine.is_empty() && event != "SessionEnd" && !of_run {
             let project = self
                 .registry
                 .and_then(|registry| registry.project_for_path(Path::new(cwd)))

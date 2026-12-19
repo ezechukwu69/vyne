@@ -23,6 +23,7 @@ board-core = { path = "../board-core", optional = true }
 board-exec = { path = "../board-exec", optional = true }
 board-git = { path = "../board-git", optional = true }
 board-host = { path = "../board-host", optional = true }
+board-integrations = { path = "../board-integrations", optional = true }
 board-ipc = { path = "../board-ipc", optional = true }
 board-sync = { path = "../board-sync", optional = true }
 board-orchestrator = { path = "../board-orchestrator", optional = true }
@@ -44,6 +45,7 @@ board = [
     "dep:board-exec",
     "dep:board-git",
     "dep:board-host",
+    "dep:board-integrations",
     "dep:board-ipc",
     "dep:board-sync",
     "dep:board-orchestrator",

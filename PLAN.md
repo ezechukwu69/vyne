@@ -3579,6 +3579,16 @@ terminal.
       Fixed 2026-12-18: `D` refused any goal with nodes; it now says how many agents stop and
       nodes go, and `board.remove_deliverable` stops the goal's runs, removes its nodes (let go
       of the goal), context and messages in one transaction; branches and worktrees are kept
+- [x] Worktrees left behind (S). Done 2026-12-19: a completed goal's master checkout is removed
+      when its master's end is recorded, if it is clean, and made again if `R` starts another.
+      `W` in the goals (`board-worktrees`) lists the leftovers of every project in
+      `*board: worktrees*`: under `.vyne/worktrees`, with no live run, of a goal dropped or
+      completed or a node done or removed, each with its branch and what it holds. `m`
+      chooses, `a` chooses the clean ones, `x` removes after asking (`board.worktrees`,
+      `board.remove_worktrees`, `board_git::remove_worktree`). Nothing is forced: one with
+      uncommitted or new files, or with commits on no branch, is kept and named; branches are
+      kept. Dropping a goal says how many worktrees it left and names `W`. The one worktree of
+      a goal with no master (`deliv/<slug>`) is listed too
 - [x] The board in the editor, in buffers (S), asked for by the owner on 2026-12-17. There is no
       Board window. `*board: goals*`, `*board: new goal*`, `*goal: NAME*` and `*board: agents*` open
       in the current window (`C-c b t`, `C-c b n`, `C-c b g`, `C-c b a`, or `M-x board-goals` and the
@@ -3872,6 +3882,16 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       saw that it was held. `SPC` peeks in the agents list, where the table took the key, and
       `RET` and `SPC` act on a list just opened, whose first row is now chosen. Every board
       command is in docs/site/keys.md, and the prefixes `T` and `C-c t` have names*
+- [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
+      for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
+      the installed app's. Claude Code agents are now started with `--settings` holding the
+      installer's hooks, with the engine's own binary and socket, and nothing else; a master
+      started again gets this engine's. The user's installed hooks fire too and are not counted
+      for such a run ([how](docs/board/wiring.md#hooks-and-tools-of-one-run)). An agent on another
+      machine uses the `vyne` there, over the forwarded socket. Not done: Codex, which stops to
+      ask that each new hook be trusted. [A second
+      instance](docs/site/running.md#a-second-instance) says how to run a build beside the
+      installed app.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
