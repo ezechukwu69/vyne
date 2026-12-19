@@ -178,17 +178,18 @@ fn wake_idle_agents(engine: PathBuf, server: PathBuf, connector: crate::server::
                     ) else {
                         continue;
                     };
-                    // shortcut: the two agents the Board's `s` starts too; others are left.
+                    // The agents the engine asks for (`Context::starts`); others are left.
                     let (title, program) = match agent {
                         "claude-code" => ("Claude Code", "claude"),
                         "codex" => ("Codex", "codex"),
+                        "opencode" => ("OpenCode", "opencode"),
                         _ => continue,
                     };
                     if !Path::new(directory).is_dir() {
                         continue;
                     }
                     let model = start["model"].as_str();
-                    let mut args = agent_args(model, prompt);
+                    let mut args = agent_args(program, model, prompt);
                     // The Agents run on setting: the folder there, and the Board's tools.
                     let host = start["host"].as_str().unwrap_or_default();
                     let mut there = directory.to_owned();
@@ -489,12 +490,16 @@ pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, Str
     }
 }
 
-/// The arguments of an agent's command: its model, if one was chosen (Claude Code and Codex
-/// both take `--model`), then the first prompt.
-pub fn agent_args(model: Option<&str>, prompt: &str) -> Vec<String> {
+/// The arguments of an agent's command: its model, if one was chosen (Claude Code, Codex and
+/// OpenCode all take `--model`), then the first prompt, which OpenCode must have named: a bare
+/// word is a folder to it.
+pub fn agent_args(program: &str, model: Option<&str>, prompt: &str) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(model) = model.filter(|m| !m.is_empty()) {
         args.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    if program == "opencode" {
+        args.push("--prompt".to_owned());
     }
     args.push(prompt.to_owned());
     args
@@ -519,8 +524,15 @@ mod tests {
 
     #[test]
     fn an_agent_is_given_its_model_before_its_prompt() {
-        assert_eq!(agent_args(None, "go"), ["go"]);
-        assert_eq!(agent_args(Some(""), "go"), ["go"]);
-        assert_eq!(agent_args(Some("opus"), "go"), ["--model", "opus", "go"]);
+        assert_eq!(agent_args("claude", None, "go"), ["go"]);
+        assert_eq!(agent_args("codex", Some(""), "go"), ["go"]);
+        assert_eq!(
+            agent_args("claude", Some("opus"), "go"),
+            ["--model", "opus", "go"]
+        );
+        assert_eq!(
+            agent_args("opencode", Some("a/b"), "go"),
+            ["--model", "a/b", "--prompt", "go"]
+        );
     }
 }
