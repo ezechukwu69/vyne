@@ -708,7 +708,7 @@ helpers! {
         "(map car (local-history-list \"/home/ada/notes.txt\"))";
     crate::local_history::local_history_read => "local-history-read", "files", "path stamp",
         "Return the text of the snapshot of the file at a whole path that has a stamp, as local-history-list gives it, or an error if there is none.",
-        "(local-history-read \"/home/ada/notes.txt\" \"1795176000000\")";
+        "(map (lambda (one) (local-history-read \"/home/ada/notes.txt\" (car one))) (local-history-list \"/home/ada/notes.txt\"))";
     crate::local_history::local_history_recent => "local-history-recent", "files", "",
         "Return the files that have snapshots, the one saved last first, each as its whole path, the stamp, size and time of its newest snapshot, and how many snapshots it has.",
         "(map car (local-history-recent))";

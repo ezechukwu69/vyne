@@ -1047,10 +1047,10 @@ fn goto(s: &mut Server, line: &str) {
         .unwrap_or_else(|| panic!("no line {line:?} in {text}"));
     s.command(
         "probe-to",
-        "C-c t",
+        "C-c 9",
         &format!("(let ([at (line-start cx {at})]) (select! cx (list (list at at)) 0))"),
     );
-    s.run("C-c t");
+    s.run("C-c 9");
 }
 
 /// Answers the request to read the file the command asked to open, with what it holds.

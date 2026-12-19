@@ -2400,7 +2400,7 @@ Send a request as http-request does, in a task, and return strings: ok, the stat
 Example:
 
 ```scheme
-(%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30 "/tmp")
+(lambda () (%http-send "GET" "http://127.0.0.1:8080/" (list) "" 30 "/tmp"))
 ```
 
 ## `%http-set-variable`

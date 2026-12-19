@@ -167,7 +167,7 @@ Return the text of the snapshot of the file at a whole path that has a stamp, as
 Example:
 
 ```scheme
-(local-history-read "/home/ada/notes.txt" "1795176000000")
+(map (lambda (one) (local-history-read "/home/ada/notes.txt" (car one))) (local-history-list "/home/ada/notes.txt"))
 ```
 
 ## `local-history-recent`

@@ -86,7 +86,12 @@ fn every_command_is_documented_and_every_key_runs_one() {
         assert!(registry.get(helper).is_some(), "{helper}");
     }
     for (_, keys, command) in bindings(&s.editor) {
-        assert!(registry.get(command).is_some(), "{keys:?} runs {command}");
+        // A build without the board keeps its modes' keys and has none of its commands.
+        let off = !cfg!(feature = "board") && command.contains("board-");
+        assert!(
+            off || registry.get(command).is_some(),
+            "{keys:?} runs {command}"
+        );
     }
 }
 

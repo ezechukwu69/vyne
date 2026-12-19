@@ -33,7 +33,7 @@
             "internal"
             "method url headers body seconds directory"
             "Send a request as http-request does, in a task, and return strings: ok, the status, the milliseconds, the body's size in bytes, json, text or binary, the body as it is shown (a JSON one laid out), and each header's name and value. A body line < ./file is the file's bytes, read from the directory; a multipart form's lines end in CRLF, and a urlencoded form's are joined and encoded. The bytes are kept for %http-save."
-            "(%http-send \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" 30 \"/tmp\")")
+            "(lambda () (%http-send \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" 30 \"/tmp\"))")
 (%document! "%http-create-environment"
             "internal"
             "file"

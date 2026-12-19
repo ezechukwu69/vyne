@@ -1522,7 +1522,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     until(&mut s, |s| {
         screen(s, goal).contains("Steps only: no master has run yet")
     });
-    assert!(screen(&s, goal).contains("0 of 1 node done"));
+    until(&mut s, |s| screen(s, goal).contains("0 of 1 node done"));
 
     // The goal's master, as its host would have started it, then its first hook and its words.
     let mut run = 0;

@@ -2169,13 +2169,10 @@
 (define-major-mode "recent-keys-mode" "Recent keys"
   "Read the keys pressed lately and the commands they ran." (list %recent-keys-buffer))
 
-(define (%recent-keys-show cx)
-  (refresh-buffer-text-at! cx %recent-keys-buffer (recent-keys cx) 100000))
-
 (define-command "view-recent-keys" "help"
   "Show the last three hundred keys pressed and the commands they ran, as they are pressed. Keys typed into a password prompt are left out."
   "C-h l"
   (lambda (cx)
-    (%recent-keys-show cx)
+    (refresh-buffer-text-at! cx %recent-keys-buffer (recent-keys cx) 100000)
     (display-buffer cx %recent-keys-buffer)))
 (bind-key "C-h l" "view-recent-keys")

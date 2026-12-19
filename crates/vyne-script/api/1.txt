@@ -120,6 +120,7 @@ command bitbake-mode
 command blade-mode
 command blueprint-mode
 command board-agents-mode
+command board-chat-mode
 command board-dock-board
 command board-dock-deliverables
 command board-dock-knowledge
@@ -2132,6 +2133,7 @@ function (menu-destructive entry . note)
 function (menu-option keys description argument)
 function (menu-submenu keys description name)
 function (menu-switch keys description argument)
+function (menu-unavailable entry why)
 function (message! cx text)
 function (minimize-window! cx side)
 function (minor-modes cx)
@@ -2559,6 +2561,7 @@ mode bitbake-mode major
 mode blade-mode major
 mode blueprint-mode major
 mode board-agents-mode major
+mode board-chat-mode major
 mode board-goal-mode major
 mode board-goals-mode major
 mode board-new-goal-mode major
