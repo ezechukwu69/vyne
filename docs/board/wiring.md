@@ -413,8 +413,9 @@ need the install ([below](#hooks-and-tools-of-one-run)).
   `s` starts no agent.
 - `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
   [M39's](#board-ui-m39).
-- **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
-  are from the documentation, whose hooks page was only partly readable. Whether the
+- **Not verified.** The install was not run against a live `claude` or the desktop app; its
+  formats are from the documentation, whose hooks page was only partly readable. The same hooks
+  given to one run were, with 2.1.353 ([below](#hooks-and-tools-of-one-run)). Whether the
   desktop app's Code tab reads `~/.claude.json` and `settings.json` is assumed.
 
 ### Hooks and tools of one run
@@ -433,7 +434,8 @@ user has installed, so a build of a branch runs its own.
   well, perhaps from an older `vyne`. `vyne hook --injected` marks its payload
   (`vyne_injected`); for a run whose `run.json` holds injected hooks (`master::has_own_hooks`),
   `board.hook` answers an unmarked event with `{}` and does nothing else. Runs started before
-  this, and sessions the user starts, count as before.
+  this, and sessions the user starts, count as before. A run's hook starts no session: its
+  first comes before the `sync_start` that binds one, and would leave a second.
 - **Which engine.** The socket is in the command, and `start_run` sets `VYNE_SOCKET` on a run
   here, so that installed hooks reach the same engine, not the installed app's, where the run's
   number would be another run's. Left: if that engine is down, the first hook to fire

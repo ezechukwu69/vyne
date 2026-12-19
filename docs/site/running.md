@@ -113,9 +113,9 @@ A build of your own, such as one of a branch, runs beside the Vyne you use every
 has folders and a socket of its own:
 
 ```sh
-mkdir -p ~/.vyne-try && chmod 700 ~/.vyne-try
-export VYNE_CONFIG_DIR=~/.vyne-try/config VYNE_STATE_DIR=~/.vyne-try/state
-export VYNE_DATA_DIR=~/.vyne-try/data VYNE_SOCKET=~/.vyne-try/s.sock VYNE_NO_TRAY=1
+mkdir -p "$HOME"/.vyne-try && chmod 700 "$HOME"/.vyne-try
+export VYNE_CONFIG_DIR="$HOME"/.vyne-try/config VYNE_STATE_DIR="$HOME"/.vyne-try/state
+export VYNE_DATA_DIR="$HOME"/.vyne-try/data VYNE_SOCKET="$HOME"/.vyne-try/s.sock VYNE_NO_TRAY=1
 target/release/vyne
 ```
 

@@ -1762,12 +1762,33 @@ fn a_run_given_hooks_of_its_own_counts_those_alone_and_other_sessions_count_as_b
 
     // Given hooks: the user's installed one fires too, before or after, and is not counted.
     let (card, run) = run_in("given", given);
+    let heard = |event: &str| {
+        let payload = json!({
+            "cwd": "/given", "vyne_run": run.to_string(), "vyne_injected": true,
+        });
+        rig.ok("board.hook", json!({ "event": event, "payload": payload }));
+    };
+    // Its first hook comes before it is bound, and makes no second session.
+    heard("SessionStart");
     start("given", Some(run));
+    heard("Stop");
+    let events = rig.engine.lock().read().events(0, 500).unwrap();
+    for once in ["session.started", "agent.idle"] {
+        let count = events.iter().filter(|event| event.2 == once).count();
+        assert_eq!(count, 1, "{once}");
+    }
     used("given", Some(run), false);
     assert_eq!(steps(card), 0);
     assert_eq!(
-        rig.engine.lock().read().run(run).unwrap().unwrap().hook,
-        None
+        rig.engine
+            .lock()
+            .read()
+            .run(run)
+            .unwrap()
+            .unwrap()
+            .hook
+            .as_deref(),
+        Some("stop")
     );
     used("given", Some(run), true);
     used("given", Some(run), false);

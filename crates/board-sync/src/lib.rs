@@ -1186,6 +1186,7 @@ impl Context<'_> {
         if payload["vyne_injected"] != true && run.as_ref().is_some_and(master::has_own_hooks) {
             return Ok(json!({}));
         }
+        let of_run = run.is_some();
         // Its hook events feed its live state.
         if let Some(hook) =
             board_core::node::Hook::of_event(event, payload["message"].as_str().unwrap_or_default())
@@ -1207,7 +1208,8 @@ impl Context<'_> {
         for session in &mine {
             tx.heard_from(session.id, self.now)?;
         }
-        if mine.is_empty() && event != "SessionEnd" {
+        // A run's session is the one its `sync_start` binds: its first hook comes before that.
+        if mine.is_empty() && event != "SessionEnd" && !of_run {
             let project = self
                 .registry
                 .and_then(|registry| registry.project_for_path(Path::new(cwd)))
