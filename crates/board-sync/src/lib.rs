@@ -2023,7 +2023,11 @@ impl Context<'_> {
                 self.save(tx, &card, "card.completed", Some(session.id))?;
                 // A card less for its agent: another that waited for room may go.
                 self.wake(tx, Some(&card.project))?;
-                Ok(json!({ "card": card_json(&card) }))
+                let mut said = json!({ "card": card_json(&card) });
+                if workers::mastered(tx, &card)?.is_some() {
+                    said["reviewed_by"] = json!(self.reviewer(tx, &card)?);
+                }
+                Ok(said)
             }
             Command::FailCard {
                 session_id,
@@ -2259,8 +2263,17 @@ impl Context<'_> {
                     (Some(slug), Some(root)) => board_git::changes(&root, slug).ok(),
                     _ => None,
                 };
+                let who = match &card.deliverable {
+                    Some(goal) => {
+                        let master = master::master_json(tx, &card.project, goal)?;
+                        self.reviewer_why(tx, &swarm::Accepts::read(tx)?, &master, &card)?
+                    }
+                    None => None,
+                };
                 Ok(json!({
                     "card": card_json(&card),
+                    "reviewer": who.as_ref().map(|why| if why.is_some() { "user" } else { "master" }),
+                    "reviewer_why": who.flatten(),
                     "steps": read.steps(card.id)?,
                     "questions": read.questions(card.id)?,
                     "attachments": read.attachments(&card)?,
@@ -2298,8 +2311,10 @@ impl Context<'_> {
                     let model = read.setting(key)?.unwrap_or_default();
                     settings.insert((*key).to_owned(), Value::String(model));
                 }
-                for (key, default) in [(MASTER_AGENT, "claude-code"), (swarm::WHO_ACCEPTS, "user")]
-                {
+                for (key, default) in [
+                    (MASTER_AGENT, "claude-code"),
+                    (swarm::WHO_ACCEPTS, "master"),
+                ] {
                     let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
                     settings.insert(key.to_owned(), Value::String(value));
                 }

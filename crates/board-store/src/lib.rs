@@ -333,6 +333,22 @@ UPDATE cards SET node_status = 'removed'
     // The file the run's agent writes its conversation to, as its hook said. Its words are
     // never stored: only where they are.
     "ALTER TABLE agent_runs ADD COLUMN transcript TEXT;",
+    // Nodes the user reviews; the master accepts the others. Goals made before the mark were
+    // approved knowing every node stopped for the user, so they go on so: their unfinished nodes
+    // are marked, and those to come (`review_all:`), unless the user had let the master accept.
+    "
+ALTER TABLE cards ADD COLUMN user_review INTEGER NOT NULL DEFAULT 0;
+UPDATE cards SET user_review = 1
+    WHERE deliverable IS NOT NULL AND kind != 'plan'
+    AND node_status NOT IN ('done', 'removed')
+    AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'who_accepts'
+                    AND value IN ('master', 'master_except'));
+INSERT OR REPLACE INTO settings (key, value)
+    SELECT 'review_all:' || project || ':' || slug, '1' FROM deliverables
+    WHERE completed_ms IS NULL
+    AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'who_accepts'
+                    AND value IN ('master', 'master_except'));
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -475,7 +491,7 @@ fn stored(value: u64) -> i64 {
 const CARD: &str = "SELECT id, project, status, title, detail, assignee, claim_session, \
     claim_until, files, attempt, created_ms, updated_ms, deliverable, \
     (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id), host, \
-    node_status, kind, review, handoff FROM cards";
+    node_status, kind, review, handoff, user_review FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let status: String = row.get(2)?;
@@ -511,6 +527,7 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         },
         review: row.get(17)?,
         handoff: row.get(18)?,
+        user_review: row.get(19)?,
     })
 }
 
@@ -1183,7 +1200,8 @@ impl Tx<'_> {
         self.0.execute(
             "UPDATE cards SET status = ?2, title = ?3, detail = ?4, assignee = ?5, \
              claim_session = ?6, claim_until = ?7, files = ?8, attempt = ?9, updated_ms = ?10, deliverable = ?11, host = ?12, \
-             node_status = ?13, kind = ?14, review = ?15, handoff = ?16 WHERE id = ?1",
+             node_status = ?13, kind = ?14, review = ?15, handoff = ?16, \
+             user_review = ?17 WHERE id = ?1",
             params![
                 card.id.0,
                 card.status.as_str(),
@@ -1201,6 +1219,7 @@ impl Tx<'_> {
                 card.kind.as_str(),
                 card.review,
                 card.handoff,
+                card.user_review,
             ],
         )?;
         Ok(())
@@ -1811,7 +1830,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 17);
+        assert_eq!(MIGRATIONS.len(), 18);
     }
 
     #[test]
@@ -1914,6 +1933,54 @@ mod tests {
                     .map(drop)
             })
             .unwrap();
+    }
+
+    #[test]
+    fn nodes_made_before_the_review_mark_go_on_waiting_for_the_user() {
+        for (who, marked) in [(None, 1), (Some("user"), 1), (Some("master"), 0)] {
+            let conn = Connection::open_in_memory().unwrap();
+            for sql in &MIGRATIONS[..17] {
+                conn.execute_batch(sql).unwrap();
+            }
+            for (status, kind) in [
+                ("needs_review", "work"),
+                ("open", "work"),
+                ("done", "work"),
+                ("done", "plan"),
+            ] {
+                conn.execute(
+                    "INSERT INTO cards (project, status, title, detail, attempt, created_ms, \
+                     updated_ms, node_status, kind, deliverable) \
+                     VALUES ('/p', 'queued', 'T', 'd', 0, 1, 1, ?1, ?2, 'g')",
+                    params![status, kind],
+                )
+                .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms, completed_ms) \
+                     VALUES ('/p', 'g', '{}', 1, 1, NULL), ('/p', 'old', '{}', 1, 1, 2);",
+            )
+            .unwrap();
+            if let Some(who) = who {
+                conn.execute("INSERT INTO settings VALUES ('who_accepts', ?1)", [who])
+                    .unwrap();
+            }
+            conn.pragma_update(None, "user_version", 17).unwrap();
+            let store = Store::migrated(conn).unwrap();
+            let read = store.read();
+            let marks: Vec<bool> = read
+                .cards(None)
+                .unwrap()
+                .iter()
+                .map(|card| card.user_review)
+                .collect();
+            assert_eq!(marks, [marked == 1, marked == 1, false, false], "{who:?}");
+            assert_eq!(
+                read.setting("review_all:/p:g").unwrap().is_some(),
+                marked == 1
+            );
+            assert!(read.setting("review_all:/p:old").unwrap().is_none());
+        }
     }
 
     #[test]

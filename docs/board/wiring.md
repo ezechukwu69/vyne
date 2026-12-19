@@ -216,6 +216,18 @@ node. `board.tick` takes the engine's `beat` lock, reconciles, restarts lost mas
   `when: "running"`, told once per engine. Approving a plan logs the planned overlaps
   (`when: "plan"`).
 
+Who accepts a node is decided in one place, `Context::users_to_accept`: the user, if the node is
+marked (`cards.user_review`, the mark; `review` is the note of a send-back) or the `who_accepts`
+setting says so (`user`, or `master_except` and its files match `accept_paths`); else the master.
+`reviewer_why` adds that finished work is the user's while the master is held, paused or gone.
+`board.goal` gives each unfinished node its `reviewer` (`user` or `master`) and `reviewer_why`, and
+the counts, the header and the notifications read only that. `board.mark_review {project, goal,
+node, on}` is the user's alone: a node, item N of a proposed plan as -N, or no node for the whole
+goal, kept as the setting `review_all:<project>:<goal>` for nodes to come. The master marks
+(`submit_plan`, `revise_graph`) and can neither take a mark off nor remove a marked node or the need
+of one. On each tick a master at its prompt is told once of the nodes that wait for it
+(`remind_masters`).
+
 Accepting a mastered node (`accept_node`, or `board.node_action` accept) first runs
 `board_git::merge_node`, in a short-lived worktree `<goal>.merge` of `task/<goal>`. A clean
 merge removes the node's worktree and is a `node.merged` event. A conflict is aborted and

@@ -432,7 +432,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
             .unwrap();
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    until(&mut s, |s| {
+        screen(s, goal).contains("the master reviews it")
+    });
     s.run("b");
     answer(&mut s, "add a test");
     until(&mut s, |_| {
@@ -449,7 +451,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         go(tx, snapshot, &[(NodeAction::Complete, Actor::Agent)]);
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    until(&mut s, |s| {
+        screen(s, goal).contains("the master reviews it")
+    });
     s.run("a");
     until(&mut s, |_| {
         node_of(&engine, &project, "session-restore", "Snapshot")["node"] == "done"
@@ -2034,4 +2038,153 @@ fn the_worktrees_a_dropped_goal_left_are_listed_and_the_clean_ones_removed() {
     );
     s.run("j");
     until(&mut s, |s| !screen(s, list).contains("Kept auth"));
+}
+
+/// `w` marks the node in focus for the user's review and takes the mark off, `W` every node, the
+/// second question of `e` too; what waits for the master is not counted as needing the user.
+#[test]
+fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-review", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    // The New goal form says who accepts, and its key marks every node of the goal.
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Loans");
+    s.run("C-c w");
+    s.run("C-c C-c");
+    until(&mut s, |_| {
+        engine.call("board.goals", json!({})).unwrap()["goals"][0]["goal"] == "loans"
+    });
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let view = || {
+        engine
+            .call(
+                "board.goal_view",
+                json!({"project": project, "goal": "loans"}),
+            )
+            .unwrap()
+    };
+    assert_eq!(view()["review_all"], true);
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": "loans", "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let schema = add("Schema");
+    let push = add("Push");
+    let plan = view()["plan"]["id"].as_i64().unwrap();
+    seed(&store, |tx| {
+        for run in tx.read().live_runs().unwrap() {
+            tx.set_run_state(run.id, RunState::Killed, 1, None).unwrap();
+        }
+        running(tx, plan, "master");
+        go(
+            tx,
+            schema,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+            ],
+        );
+    });
+    let marked = |title: &str| node_of(&engine, &project, "loans", title)["user_review"].clone();
+    let goal = "*loans · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains(&format!("#{schema} Schema to review"))
+    });
+    assert!(screen(&s, goal).contains("1 to review"));
+    assert!(screen(&s, goal).contains("◆ you review · ready"));
+
+    // W asks before the marks go, as they are the goal's gate.
+    s.run("W");
+    answer(&mut s, "Keep them waiting for me");
+    assert_eq!(marked("Push"), true);
+    s.run("W");
+    answer(&mut s, "Let the master accept them");
+    until(&mut s, |_| {
+        marked("Push") == false && marked("Schema") == false
+    });
+    until(&mut s, |s| screen(s, goal).contains("1 with the master"));
+    let shown = screen(&s, goal);
+    assert!(shown.contains("the master reviews it"), "{shown}");
+    assert!(shown.contains("0 to review"), "{shown}");
+    assert!(!shown.contains("Schema to review"), "{shown}");
+    assert!(!shown.contains("◆ you review ·"), "{shown}");
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    assert_eq!(goals["goals"][0]["need_you"], 0, "{goals}");
+
+    // w on the node in focus, and again.
+    let on = |s: &mut Server, id: i64| {
+        s.command(
+            "goal-focus",
+            "C-c 7",
+            &format!(r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert st 'focus {id})))"#),
+        );
+        s.run("C-c 7");
+    };
+    on(&mut s, push);
+    s.run("w");
+    until(&mut s, |_| marked("Push") == true);
+    until(&mut s, |s| screen(s, goal).contains("◆ you review · ready"));
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open
+                    .buffer()
+                    .text()
+                    .to_string()
+                    .contains("when done: waits for you: marked for your review")
+        })
+    });
+    assert_eq!(showing(&s), goal);
+    on(&mut s, push);
+    s.run("w");
+    until(&mut s, |_| marked("Push") == false);
+
+    // e asks for the title, then who accepts the node.
+    until(&mut s, |s| !screen(s, goal).contains("◆ you review ·"));
+    s.run("e");
+    s.run("RET");
+    answer(&mut s, "It waits for my review");
+    until(&mut s, |_| marked("Push") == true);
+
+    // The user may accept what waits for the master too.
+    on(&mut s, schema);
+    s.run("a");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "loans", "Schema")["shown"] == "done"
+    });
+    s.run("w");
+    assert!(
+        s.heard().last().unwrap().contains("is done: it is not"),
+        "a done node has no review"
+    );
 }

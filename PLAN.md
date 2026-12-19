@@ -3882,6 +3882,15 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       saw that it was held. `SPC` peeks in the agents list, where the table took the key, and
       `RET` and `SPC` act on a list just opened, whose first row is now chosen. Every board
       command is in docs/site/keys.md, and the prefixes `T` and `C-c t` have names*
+- [x] The master accepts a finished node unless it is marked for the user's review (S) *Done
+      2026-12-19, at the owner's word. `w` marks the node in focus (a proposed one too) or takes the
+      mark off, `W` every node of the goal, `C-c w` in the New goal form all it will have, and `e`
+      asks for it after the title. The master may mark, is told to mark the node before any step
+      that leaves the machine or cannot be undone, and can neither take a mark off nor get round one.
+      An explicit *Who accepts nodes* still holds; only its unset default is now the master. A node
+      that waits for the master is not "needs you", unless the master is held, paused or gone, and a
+      master at its prompt is told of it. Goals made before go on waiting for the user (migration 18
+      marks their unfinished nodes and those to come; `W` ends it)*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the

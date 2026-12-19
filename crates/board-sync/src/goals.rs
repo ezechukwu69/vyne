@@ -9,7 +9,7 @@ use board_store::{NewMessage, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::swarm::{Effect, stop_for_retry, stop_when_done};
+use crate::swarm::{Accepts, Effect, REVIEW_ALL, reviews_all, stop_for_retry, stop_when_done};
 use crate::{Context, Error, Result, card_json, set_needs, text};
 
 /// The most a message, a note or a context item holds.
@@ -117,15 +117,21 @@ pub(crate) fn ready(card: &Card, all: &[Card]) -> bool {
 }
 
 /// A goal's status: done once completed, proposed while its plan node waits for review, and
-/// otherwise as its work nodes are.
-fn goal_status(completed: bool, nodes: &[Card]) -> GoalStatus {
+/// otherwise as its work nodes are; one in review that the master accepts is still under way.
+fn goal_status(completed: bool, nodes: &[Card], masters: &[CardId]) -> GoalStatus {
     let proposed = nodes
         .iter()
         .any(|card| card.kind == NodeKind::Plan && card.node == NodeStatus::NeedsReview);
     let work: Vec<NodeStatus> = nodes
         .iter()
         .filter(|card| card.kind != NodeKind::Plan)
-        .map(|card| card.node)
+        .map(|card| {
+            if masters.contains(&card.id) {
+                NodeStatus::Running
+            } else {
+                card.node
+            }
+        })
         .collect();
     node::goal_status(completed, proposed, &work)
 }
@@ -163,6 +169,7 @@ impl Context<'_> {
         tx.forget_goal(&project, goal)?;
         // A new goal of the same name is not approved at once unless it is made so.
         tx.delete_setting(&format!("{}{}:{goal}", crate::screens::AT_ONCE, project.0))?;
+        tx.delete_setting(&format!("{REVIEW_ALL}{}:{goal}", project.0))?;
         // The plan node is not work: the goals list counts the others, and so does this.
         let work = cards
             .iter()
@@ -233,14 +240,23 @@ impl Context<'_> {
                 let all = nodes(tx, &project, &goal)?;
                 let read = tx.read();
                 let completed = read.goal_completed(&project, &goal)?;
-                let shown: Vec<Value> = all
-                    .iter()
-                    .map(|card| {
-                        let mut value = card_json(card);
-                        value["shown"] = json!(Shown::of(card.node, ready(card, &all)).as_str());
-                        value
-                    })
-                    .collect();
+                let master = crate::master::master_json(tx, &project, &goal)?;
+                let accepts = Accepts::read(tx)?;
+                // Nodes in review that the master accepts: they do not need the user.
+                let mut masters = Vec::new();
+                let mut shown: Vec<Value> = Vec::with_capacity(all.len());
+                for card in &all {
+                    let mut value = card_json(card);
+                    value["shown"] = json!(Shown::of(card.node, ready(card, &all)).as_str());
+                    if let Some(why) = self.reviewer_why(tx, &accepts, &master, card)? {
+                        if why.is_none() && card.node == NodeStatus::NeedsReview {
+                            masters.push(card.id);
+                        }
+                        value["reviewer"] = json!(if why.is_some() { "user" } else { "master" });
+                        value["reviewer_why"] = json!(why);
+                    }
+                    shown.push(value);
+                }
                 let context: Vec<Value> = read
                     .context(&project, &goal)?
                     .into_iter()
@@ -258,9 +274,8 @@ impl Context<'_> {
                                "at_ms": message.at_ms, "delivered_ms": message.delivered_ms})
                     })
                     .collect();
-                let master = crate::master::master_json(tx, &project, &goal)?;
                 // A master past its restarts leaves the goal to the user.
-                let status = match goal_status(completed.is_some(), &all) {
+                let status = match goal_status(completed.is_some(), &all, &masters) {
                     node::GoalStatus::Done => node::GoalStatus::Done,
                     _ if master["needs_you"] == true => node::GoalStatus::NeedsYou,
                     status => status,
@@ -273,6 +288,7 @@ impl Context<'_> {
                     "context": context,
                     "messages": messages,
                     "master": master,
+                    "review_all": reviews_all(tx, &project, &goal)?,
                 }))
             }
             GoalCommand::AddNode {
@@ -304,6 +320,7 @@ impl Context<'_> {
                 let mut card = tx.new_card(&project, &title, &detail, self.now)?;
                 card.deliverable = Some(goal.clone());
                 card.kind = kind;
+                card.user_review = reviews_all(tx, &project, &goal)?;
                 tx.save_card(&card)?;
                 set_needs(tx, &card, &needs)?;
                 let card = tx
@@ -401,6 +418,14 @@ impl Context<'_> {
                     return Err(Error::refused(
                         "the plan's node holds the goal's plan: drop the goal to be rid of it",
                     ));
+                }
+                if action == NodeAction::Accept
+                    && matches!(actor, Actor::Master { .. })
+                    && self
+                        .users_to_accept(tx, &Accepts::read(tx)?, &card)?
+                        .is_some()
+                {
+                    return Err(Error::refused("the user accepts this node, not the master"));
                 }
                 let all = match &card.deliverable {
                     Some(goal) => nodes(tx, &card.project, goal)?,

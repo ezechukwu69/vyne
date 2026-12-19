@@ -95,7 +95,8 @@ fn prompt(goal: &str, card: &Card) -> String {
          with report_status and report_step. If you are stuck, ask_user: the master answers. \
          Work you find outside your node goes to report_new_work. If you need what other nodes \
          merged since you started, call update_from_goal. When you are done, call complete_card \
-         with a summary and a handoff for the nodes after yours; if you cannot do it, fail_card. \
+         with a summary and a handoff for the nodes after yours: the goal's master, or the user \
+         where the node is marked for their review, then checks it. If you cannot do it, fail_card. \
          Then exit.",
         id = card.id.0,
         title = card.title,
@@ -346,9 +347,19 @@ impl Context<'_> {
             "goal_context": context,
             "needs": needs,
             "review": card.review,
+            "reviewed_by": self.reviewer(tx, card)?,
             "messages": messages,
             "branch": board_git::node_branch(&goal, card.id.0),
         })))
+    }
+
+    /// Who looks at the node's work once it is done, in words for its worker.
+    pub(crate) fn reviewer(&self, tx: &Tx<'_>, card: &Card) -> Result<&'static str> {
+        let accepts = crate::swarm::Accepts::read(tx)?;
+        Ok(match self.users_to_accept(tx, &accepts, card)? {
+            Some(_) => "the user",
+            None => "the goal's master",
+        })
     }
 
     /// What a master on its goal's plan node `card` is told by `get_context`: the goal, its

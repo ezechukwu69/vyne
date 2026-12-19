@@ -123,6 +123,9 @@ pub struct PlanItem {
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Whether the user reviews the node (else its goal's master does). None: as its goal says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_review: Option<bool>,
 }
 
 /// `submit_plan`'s arguments: a deliverable and its ordered items.
@@ -241,6 +244,13 @@ pub fn plan_schema() -> Value {
                         },
                         "agent": text(100),
                         "model": text(100),
+                        "user_review": {
+                            "type": "boolean",
+                            "description": "true: the user reviews this node, and nothing \
+                                 that needs it starts before they accept it. Set it on the \
+                                 node before any step that leaves this machine or cannot be \
+                                 undone (push, deploy, migration, deleting data).",
+                        },
                     },
                 },
             },
