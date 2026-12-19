@@ -372,6 +372,8 @@
 (define %board-trees-buffer "*board: worktrees*")
 (define %board-trees (list))
 (define %board-trees-chosen (list))
+;; What the last removal kept, each a name and why: shown in the box until the next move or choice.
+(define %board-trees-kept (list))
 
 (define (%board-tree-name tree)
   (string-append (%s tree "goal") " · "
@@ -423,7 +425,7 @@
                            'label "Worktrees left behind" 'rows (min (hash-ref state 'room) (hash-ref state 'count))
                            'on-activate "board-worktrees-choose" 'on-select "%board-worktrees-show")))
      ;; The one at the cursor in full: the table cuts what does not fit.
-     (if (= (hash-ref state 'count) 0)
+     (if (null? (hash-ref state 'detail))
          (spacer 0)
          (framed (list 'border 'rounded)
                  (apply column (list 'gap 0)
@@ -459,12 +461,24 @@
                    'empty "No worktrees left behind")
                   'summary (string-append (%board-n (length %board-trees) "worktree") " · "
                                           (number->string chosen) " chosen"))
-                 'detail (if tree (%board-tree-detail tree) (list))))))
+                 'detail (cond [(pair? %board-trees-kept) (%board-trees-kept-lines room)]
+                                [tree (%board-tree-detail tree)]
+                                [else (list)])))))
 
+;; As many as the box has room for: the rest are still chosen in the list, which says what each holds.
+(define (%board-trees-kept-lines room)
+  (define shown (min (if (> room 8) 2 1) (length %board-trees-kept)))
+  (define more (- (length %board-trees-kept) shown))
+  (append (map (lambda (one) (list (list (string-append "Kept " (car one) ": " (cadr one)) "ui-text")))
+               (take %board-trees-kept shown))
+          (if (> more 0)
+              (list (list (list (string-append "and " (number->string more) " more, still chosen above") "ui-muted")))
+              (list))))
+
+;; One run of text a line: a line of several faces is measured wrong when it wraps, and cut.
 (define (%board-tree-detail tree)
   (list (list (list (%board-tree-name tree) "ui-text"))
-        (list (list (string-append (%s tree "why") " · ") "ui-muted") (%board-tree-state tree)
-              (list (string-append " · branch " (%board-tree-branch tree)) "ui-muted"))
+        (list (list (string-append (%s tree "why") " · " (car (%board-tree-state tree)) " · branch " (%board-tree-branch tree)) "ui-muted"))
         (list (list (%s tree "path") "ui-muted"))))
 
 (%board-command "%board-worktrees-read" "board"
@@ -484,6 +498,7 @@
   (lambda (cx)
     (define tree (%board-tree-at cx))
     (when tree
+      (set! %board-trees-kept (list))
       (ui-update! cx %board-trees-buffer
                   (lambda (state) (hash-insert state 'detail (%board-tree-detail tree)))))))
 
@@ -494,6 +509,7 @@
     (if (not %board?)
         (message! cx "The Board is off in this build")
         (begin
+          (set! %board-trees-kept (list))
           (%board-show! cx "board-worktrees" %board-trees-buffer)
           (%board-trees-refresh! cx)))))
 
@@ -503,6 +519,7 @@
   (define (index-of key items n) (cond [(null? items) -1] [(equal? (car items) key) n] [else (index-of key (cdr items) (+ n 1))]))
   (when (pair? paths)
     (define next (list-ref paths (max 0 (min (- (length paths) 1) (+ (max 0 (index-of at paths 0)) step)))))
+    (set! %board-trees-kept (list))
     (ui-model-view! cx %board-trees-buffer "worktrees" next (list))
     (ui-update! cx %board-trees-buffer
                 (lambda (state) (hash-insert state 'detail (%board-tree-detail (%board-tree-of next)))))))
@@ -523,6 +540,7 @@
                 (if (member path %board-trees-chosen)
                     (filter (lambda (one) (not (equal? one path))) %board-trees-chosen)
                     (cons path %board-trees-chosen)))
+          (set! %board-trees-kept (list))
           (%board-trees-draw! cx tree)))))
 
 (%board-command "board-worktrees-choose-clean" "board"
@@ -531,6 +549,7 @@
     (define clean (map (lambda (tree) (%s tree "path")) (filter (lambda (tree) (equal? (car (%board-tree-state tree)) "clean")) %board-trees)))
     (define all? (null? (filter (lambda (path) (not (member path %board-trees-chosen))) clean)))
     (set! %board-trees-chosen (if all? (list) clean))
+    (set! %board-trees-kept (list))
     (%board-trees-draw! cx (%board-tree-at cx))))
 
 (define %board-trees-removing (list))
@@ -544,11 +563,15 @@
         (begin
           (set! %board-trees-removing
                 (if (null? %board-trees-chosen) (list (%s tree "path")) %board-trees-chosen))
+          ;; The box shows the one at the cursor again, which "this" names.
+          (set! %board-trees-kept (list))
+          (%board-trees-draw! cx tree)
+          ;; One line, short enough for a narrow window: the minibuffer cuts a longer one.
           (prompt! cx (string-append "Remove "
-                                     (if (= (length %board-trees-removing) 1)
-                                         (string-append "the worktree of " (%board-tree-name (%board-tree-of (car %board-trees-removing))))
-                                         (%board-n (length %board-trees-removing) "worktree"))
-                                     "? Files git ignores there go too; branches and uncommitted changes are kept. ")
+                                     (if (null? %board-trees-chosen)
+                                         "this worktree"
+                                         (%board-n (length %board-trees-removing) "chosen worktree"))
+                                     "? Branches and uncommitted changes stay; ignored files go. ")
                    "%board-worktrees-remove-chosen" (list "Keep" "Remove"))))))
 
 (%board-command "%board-worktrees-remove-chosen" "board"
@@ -566,12 +589,16 @@
   (lambda (cx)
     (define answer (%board-answer cx))
     (when answer
-      (define kept
-        (map (lambda (one)
-               (define tree (filter (lambda (tree) (equal? (%s tree "path") (%s one "path"))) %board-trees))
-               (string-append "; kept " (if (null? tree) (%s one "path") (%board-tree-name (car tree))) ": " (%s one "why")))
-             (%l answer "kept")))
-      (message! cx (apply string-append "Removed " (%board-n (length (%l answer "removed")) "worktree") kept)))
+      (set! %board-trees-kept
+            (map (lambda (one)
+                   (define tree (filter (lambda (tree) (equal? (%s tree "path") (%s one "path"))) %board-trees))
+                   (list (if (null? tree) (%s one "path") (%board-tree-name (car tree))) (%s one "why")))
+                 (%l answer "kept")))
+      (define kept (length %board-trees-kept))
+      ;; The message line cuts a long one, so the box names them.
+      (message! cx (string-append "Removed " (%board-n (length (%l answer "removed")) "worktree")
+                                  (if (> kept 0) (string-append ", kept " (number->string kept)) "")
+                                  (if (= kept 1) (string-append ": " (cadr (car %board-trees-kept))) ""))))
     (%board-refresh-all! cx)))
 
 (%board-command "board-worktrees-refresh" "board" "Read the worktrees left behind again." "g"

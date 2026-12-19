@@ -1538,11 +1538,18 @@ fn the_worktrees_a_dropped_goal_left_are_listed_and_the_clean_ones_removed() {
     s.run("x");
     answer(&mut s, "Remove");
     until(&mut s, |s| {
-        let said = told(s);
-        said.contains("Removed 1 worktree; kept auth · #")
-            && said.contains("Logout: it has uncommitted changes")
+        told(s).contains("Removed 1 worktree, kept 1: it has uncommitted changes")
     });
     assert!(!clean.exists());
     assert!(dirty.join("draft.txt").exists());
     until(&mut s, |s| rows(s, list, "table", "worktrees").len() == 1);
+    // The kept one is named on the screen, until the next move.
+    let shown = screen(&s, list);
+    assert!(shown.contains("Kept auth · #"), "{shown}");
+    assert!(
+        shown.contains("Logout: it has uncommitted changes"),
+        "{shown}"
+    );
+    s.run("j");
+    until(&mut s, |s| !screen(s, list).contains("Kept auth"));
 }

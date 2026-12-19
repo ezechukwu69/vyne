@@ -69,8 +69,8 @@ one at the cursor in full.
 | `g` | Read the list again |
 
 Branches are always kept, so commits that were not merged are still on them. A worktree with
-uncommitted or new files is kept, and the message names it. Files that git ignores, such as
-build output, go with the worktree.
+uncommitted or new files is kept: the message says why, and the box names it until your next
+move. Files that git ignores, such as build output, go with the worktree.
 
 ## A new goal
 
