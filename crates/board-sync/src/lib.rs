@@ -43,6 +43,7 @@ mod worktrees;
 pub use master::{MASTER, MasterStart};
 pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 pub use workers::AGENT_PROGRAM;
+mod opencode;
 mod orchestrator;
 mod polish;
 mod remote_control;
@@ -103,13 +104,13 @@ pub const MAX_AGENTS: &str = "max_agents";
 pub const DEFAULT_MAX_AGENTS: u64 = 3;
 /// The settings of the model each agent Vyne starts runs with, unless its card names one;
 /// blank (the default) for the agent's own.
-const MODELS: &[&str] = &["model.claude-code", "model.codex"];
+const MODELS: &[&str] = &["model.claude-code", "model.codex", "model.opencode"];
 /// The host the Board's `s` starts a card's agent on over ssh ("" for this machine), as
 /// Vyne's agent picker takes one, and the folder there projects are cloned into.
 const AGENT_HOST: &str = "agent_host";
 const AGENT_ROOT: &str = "agent_root";
 /// The agent a new goal's master is, unless the goal names one (M58): `claude-code` (the
-/// default) or `codex`.
+/// default), `codex` or `opencode`.
 pub const MASTER_AGENT: &str = "master_agent";
 /// The most `max_agents` may be.
 const MOST_AGENTS: u64 = 20;
@@ -1190,7 +1191,7 @@ impl Context<'_> {
         }))
     }
 
-    /// A hook of Claude Code, or of Codex (`vyne_agent`). Hooks carry the agent's own session
+    /// A hook of Claude Code, or of Codex or OpenCode (`vyne_agent`). Hooks carry the agent's own session
     /// id, which the board does not keep: a hook is matched to the live session of that
     /// agent in its directory (the
     /// one `vyne mcp` made, if the agent has the board's tools), and starts one if there
@@ -1200,6 +1201,7 @@ impl Context<'_> {
     fn hook(&self, tx: &Tx<'_>, event: &str, payload: &Value) -> Result<Value> {
         let agent = match payload["vyne_agent"].as_str() {
             Some("codex") => "codex",
+            Some("opencode") => "opencode",
             _ => "claude-code",
         };
         let cwd = payload["cwd"].as_str().unwrap_or_default();
@@ -1230,13 +1232,13 @@ impl Context<'_> {
             && let Some(run) = run.filter(|run| run.state.is_live())
         {
             tx.set_run_hook(run.id, hook.as_str(), self.now)?;
-            if let (Some(own), Some(path)) = (
-                payload["session_id"].as_str(),
-                payload["transcript_path"].as_str(),
-            ) && own.len() <= 128
-                && path.len() <= 4096
+            let path = payload["transcript_path"].as_str();
+            // OpenCode keeps its sessions in a database: the session is enough.
+            if let Some(own) = payload["session_id"].as_str()
+                && own.len() <= 128
+                && path.map_or(agent == "opencode", |path| path.len() <= 4096)
             {
-                tx.set_run_transcript(run.id, own, Some(path))?;
+                tx.set_run_transcript(run.id, own, path)?;
             }
         }
         let mine: Vec<Session> = tx
@@ -1422,7 +1424,7 @@ impl Context<'_> {
     /// projects that have an idle agent to reuse (`idle`), while the `spawn_agents` setting
     /// is on: up to `room`, less the agents started in the last
     /// [`OFFER_MS`] that have not claimed yet, each card once in that time. An agent is started
-    /// for a card of Claude Code or Codex, or nobody's (Claude Code), as `{card, agent,
+    /// for a card of Claude Code, Codex or OpenCode, or nobody's (Claude Code), as `{card, agent,
     /// directory, prompt}`; the directory is the card's project.
     fn starts(&self, tx: &Tx<'_>, room: u64, idle: Vec<ProjectId>) -> Result<Vec<Value>> {
         let read = tx.read();
@@ -1467,7 +1469,7 @@ impl Context<'_> {
                 };
             if !waiting
                 || !takeable(&card, &cards_now)
-                || !matches!(agent.as_str(), "claude-code" | "codex")
+                || !matches!(agent.as_str(), "claude-code" | "codex" | "opencode")
                 || working.contains(&card.project)
                 || recent(read.last_card_event(card.id, SPAWNED)?)
             {

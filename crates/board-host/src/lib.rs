@@ -11,6 +11,7 @@
 //! | `output.log` | the host | all the agent printed, capped at 8 MiB and rotated once to `output.1.log` |
 //! | `exit.json` | the host, when the agent ends | [`Exit`] |
 //! | `host.err` | the host, if it could not start the agent | why, as text |
+//! | `agent.note` | the host | why OpenCode's live state is not known, as text |
 //!
 //! Every JSON file is written whole, to a temporary name and then renamed, so a reader never
 //! sees half of one. After the agent ends the host keeps its socket for a minute, so an engine
@@ -43,6 +44,9 @@ use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+mod opencode;
+pub use opencode::{CONFIG as OPENCODE_CONFIG, NOTE, is_opencode, merged, tools as opencode_tools};
 
 /// The subcommand of `vyne` that is the host.
 pub const SUBCOMMAND: &str = "agent-host";
@@ -94,6 +98,10 @@ pub struct Run {
     pub cols: u16,
     #[serde(default = "rows")]
     pub rows: u16,
+    /// How the host is to tell the board what an agent does that runs no hooks itself
+    /// (OpenCode): the words after `vyne hook EVENT opencode`. Empty for any other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook: Vec<String>,
 }
 
 fn cols() -> u16 {
@@ -362,8 +370,13 @@ fn locked(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 fn serve(dir: &Path, helper: &str) -> io::Result<()> {
     setsid()?;
     write_json(&dir.join(HOST_PID), &Proc::of(std::process::id()))?;
-    let run: Run = read_json(&dir.join(RUN))
+    let mut run: Run = read_json(&dir.join(RUN))
         .ok_or_else(|| io::Error::other(format!("there is no readable {RUN}")))?;
+    let inherited = std::env::var(opencode::CONFIG).ok();
+    let ready = opencode::prepare(&mut run, inherited.as_deref());
+    if let Some(note) = &ready.note {
+        let _ = fs::write(dir.join(NOTE), note);
+    }
 
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;
     fcntl_setfd(&master, FdFlags::CLOEXEC)?;
@@ -386,6 +399,7 @@ fn serve(dir: &Path, helper: &str) -> io::Result<()> {
             .args(&run.args)
             .current_dir(&run.cwd)
             .envs(&run.env)
+            .envs(ready.env)
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .env("TERM_PROGRAM", "vyne")
@@ -422,6 +436,11 @@ fn serve(dir: &Path, helper: &str) -> io::Result<()> {
     let reader = File::from(rustix::io::dup(&*master)?);
     let (theirs, logs) = (shared.clone(), dir.to_owned());
     thread::spawn(move || read_output(reader, &logs, &theirs));
+    if let Some(server) = ready.server {
+        let (theirs, dir) = (shared.clone(), dir.to_owned());
+        let gone = move || locked(&theirs).exit.is_some();
+        thread::spawn(move || opencode::follow(server, &run, &dir, &gone));
+    }
     let (theirs, exits) = (shared.clone(), dir.join(EXIT));
     thread::spawn(move || {
         let status = child.wait();

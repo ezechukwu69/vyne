@@ -207,7 +207,7 @@ node. `board.tick` takes the engine's `beat` lock, reconciles, restarts lost mas
   every open, ready, unclaimed node with no live run gets a worker, up to *Agents at once*
   (non-master live runs count). Its agent and model are the node's assignment (else
   `claude-code`). The program is the setting `agent_program:<kind>` (an absolute path), else
-  `claude`, `codex` or `opencode` (this machine only). A kind with neither is left for an external agent of that kind, which
+  `claude`, `codex` or `opencode`. A kind with neither is left for an external agent of that kind, which
   `next_work` offers the node to. The run is started in `board_git::ensure_node(root, goal,
   node)`, which is `.vyne/worktrees/<goal>.nodes/<id>` on `task/<goal>-node-<id>`, made from
   `task/<goal>`. Its role is `worker`, with `VYNE_BOARD_ROLE=worker` and, for claude or codex,
@@ -296,6 +296,18 @@ steps to `actions`, and a live run's `report` and `screen` (its peek).
 folder (`~/.claude/projects` or `CLAUDE_CONFIG_DIR`, `~/.codex/sessions` or `CODEX_HOME`), named by
 that session, and begun in the run's worktree. It reads at most 1 MiB a call, with no lock held; a
 line still being written waits. `%board-chat-take` in `board.scm` decides which words stay.
+
+OpenCode keeps its sessions in SQLite (`~/.local/share/opencode/opencode.db`, or under
+`XDG_DATA_HOME`, or `OPENCODE_DB`), not in a file each. `board-sync/src/opencode.rs` reads them there:
+opened to read only, the session that its server named (`agent_runs.resume`) or else the newest
+begun in the run's worktree since it started, which must be one of that worktree. `from` and `to`
+are the row of its last `part` read. SQLite is asked for a part's text or its tool's name alone, so
+thinking and what tools were given and printed stay in it; at most 200 parts a call, none over
+4 MiB, and a text still being written waits. The words are read from there and not from the agent's
+server because they stay after the agent ends, and because the server gives a message only whole,
+with all its tools printed. Text as it is written is in the server's events, but the host reads
+those, and to pass every word on to the engine is more than a chat read every 2 seconds is worth:
+it is not shown. `note` is why a live run's state is not known (`agent.note`, below).
 
 ## Agents on other machines, and the cut-over (M57)
 
@@ -492,6 +504,35 @@ user has installed, so a build of a branch runs its own.
 - **Another machine.** `remote_board::add_hooks` gives the `vyne` installed there and the
   forwarded socket, with `--remote`: that socket is the engine's own, and no engine is started
   there.
+- **OpenCode, through its server.** It takes hooks only from a plugin. A plugin was tried (1.19.6):
+  in each new folder OpenCode first installs its plugin package from the network, 47 to over 80 s
+  at full load, and every node has a new worktree. Its terminal UI serves an HTTP API when it is given
+  `--port`, so the run's host uses that (`board-host/src/opencode.rs`). It is the host and not the
+  engine, so that the same works on another machine, the engine's beat never waits for a server, and the
+  password stays in the memory of the host and the environment of the agent.
+  - *Start.* `start_run` puts the words of the hook in `run.json` (`hook`: `--injected --socket S`, with
+    `--remote` on another machine). The host asks `opencode --version`; for 1.19 or a later 1.x it
+    adds `--port` (a free one) and `--hostname 127.0.0.1`, which win over a `server` in the user's
+    configuration (tried with `mdns` and `0.0.0.0`), and sets `OPENCODE_SERVER_PASSWORD`, 16 bytes
+    of `/dev/urandom`. An agent's own commands can read that variable, as it is theirs.
+  - *Listening.* It opens `/event` (HTTP/1.0, so the stream is not chunked), then asks
+    `/permission`, `/question` and `/session/status` for what waits already. Every read has a limit
+    and 30 s at most; the stream has a heartbeat each 10 s. Lost, it is opened again each second.
+  - *Telling.* A turn begun is `UserPromptSubmit`, ended `Stop`, a permission or question asked
+    `PermissionRequest` and its answer `PreToolUse`, a finished tool `PostToolUse` with its name and
+    its command or file, and never its output: `vyne hook <Event> opencode --injected …`, the
+    same way in as Claude Code's. A subagent's counts as its session's. While the board cannot be
+    reached only the last is kept, and tried each 10 s.
+  - *Waiting.* For OpenCode a permission holds until an answer comes, whatever is painted meanwhile
+    (`runs::asks`), and `deliver` types nothing then, nor at a dialog seen on the screen.
+  - *Session.* A master started again has `--session <id>` if the database still has it. OpenCode
+    drops a `--prompt` given with it, so the host sends the prompt to `/session/<id>/prompt_async`.
+  - *Configuration.* `run.json` holds the board's part of `OPENCODE_CONFIG_CONTENT`. One the user
+    set is in the environment the host has, and is merged where the agent starts, as it may hold keys.
+  - *Failing.* Another version, or no answer for 60 s, leaves the agent running as before, with the
+    reason in the run's `agent.note`, which the chat shows. Without a server a master started again
+    begins a new session, as its prompt could not be sent.
+  - *OpenCode 2* has other plugins and another API (opencode.ai/docs describes it); not tried.
 - **Codex gets none.** Tried with Codex 0.160.0: it takes hooks from `-c hooks.<Event>=[...]`
   (its docs do not name this way), but they need the user's trust, by hash. Its screen stops at
   *Hooks need review* before the first prompt, where a worker would wait with nobody there, and
@@ -523,7 +564,7 @@ user has installed, so a build of a branch runs its own.
   block in `~/.config/amp/AGENTS.md`), Goose (`~/.config/goose/config.yaml`, inside
   `extensions:`), OpenCode (`~/.config/opencode/opencode.jsonc` if there is one, else
   `opencode.json`, or `opencode.json` in the project; key `mcp`, an entry of `type: "local"`
-  with the command as one list; a `.jsonc` with comments is refused), Aider (nothing to
+  with the command as one list and a timeout over `wait_events`' 60 s; a `.jsonc` with comments is refused), Aider (nothing to
   write). JSON files are merged like Claude Code's;
   TOML, YAML and Markdown are not parsed: Vyne owns a block between marker lines, and
   uninstall gives back the original bytes. A JSON file is re-rendered with its own indent,

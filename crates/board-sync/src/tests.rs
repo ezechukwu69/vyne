@@ -1497,10 +1497,26 @@ fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings
     // And where the engine's own starts go.
     rig.ok(
         "board.set_setting",
-        json!({"key": "max_agents", "value": "4"}),
+        json!({"key": "max_agents", "value": "5"}),
     );
     let there = card("/d");
+    let open = card("/e");
+    rig.ok(
+        "board.assign",
+        json!({"card_id": open, "agent": "opencode"}),
+    );
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "model.opencode", "value": "a/b"}),
+    );
     let started = starts();
+    let opencode = started
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["card"] == open);
+    assert_eq!(opencode.unwrap()["agent"], "opencode");
+    assert_eq!(opencode.unwrap()["model"], "a/b");
     let found = started
         .as_array()
         .unwrap()
@@ -1705,6 +1721,7 @@ fn a_run_given_hooks_of_its_own_counts_those_alone_and_other_sessions_count_as_b
         let dir = dir.path().join(name);
         std::fs::create_dir(&dir).unwrap();
         let run = board_host::Run {
+            hook: Vec::new(),
             program: "claude".to_owned(),
             args,
             cwd: "/p".into(),

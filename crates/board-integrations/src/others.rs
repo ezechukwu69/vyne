@@ -261,7 +261,8 @@ impl Tool {
             }),
             Kind::OpenCode => {
                 let command: Vec<&str> = [vyne].into_iter().chain(args).collect();
-                json!({ "type": "local", "command": command, "enabled": true })
+                // It gives a tool 5 seconds unless told otherwise, and the board's may take 60.
+                json!({ "type": "local", "command": command, "enabled": true, "timeout": 120_000 })
             }
             _ => json!({ "command": vyne, "args": args }),
         })

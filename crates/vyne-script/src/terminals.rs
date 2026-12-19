@@ -261,8 +261,7 @@ pub(crate) fn agent_terminal_launch_on(
     let here = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
     // The agent's tools there report this tab, as `vyne mcp` does here.
     let tab = agent_terminal_launch_with(format!("{title} @ {}", remote.host), |tab| {
-        let mut there = vec![format!("{TAB_ENV}={tab}"), program.clone()];
-        there.extend(args.iter().cloned());
+        let there = remote_words(tab, &program, &args);
         let script = vyne_acp::remote::in_tmux_or_folder(&directory, "env", &there, &session);
         // A terminal can ask for a password, so no BatchMode.
         let mut argv = remote.argv(true, false, &["-o", "ControlMaster=no"], &script);
@@ -271,6 +270,20 @@ pub(crate) fn agent_terminal_launch_on(
     })?;
     tabs().hosts.insert(tab.clone(), remote.host.clone());
     Ok(tab)
+}
+
+/// What `env` is given on the other machine: the tab, the variable OpenCode has its tools in
+/// (its first argument, as it takes none for them), then the program and its arguments.
+fn remote_words(tab: &str, program: &str, args: &[String]) -> Vec<String> {
+    let vars = usize::from(
+        args.first()
+            .is_some_and(|arg| arg.starts_with("OPENCODE_CONFIG_CONTENT=")),
+    );
+    let mut words = vec![format!("{TAB_ENV}={tab}")];
+    words.extend_from_slice(&args[..vars]);
+    words.push(program.to_owned());
+    words.extend_from_slice(&args[vars..]);
+    words
 }
 
 /// What waits to be started, as rows of the tab, the directory and the command, and forgets it.
@@ -363,6 +376,22 @@ mod tests {
         let taken = agent_terminal_take();
         let ours = taken.iter().find(|r| r[0] == codex).unwrap();
         assert_eq!(ours[4..], ["codex", "--no-daemon", "go"]);
+        // On another machine: OpenCode's tools are a variable, before its name.
+        let args = ["OPENCODE_CONFIG_CONTENT={}", "--prompt", "go"].map(str::to_owned);
+        assert_eq!(
+            remote_words("*t*", "opencode", &args),
+            [
+                "VYNE_BOARD_TERMINAL=*t*",
+                "OPENCODE_CONFIG_CONTENT={}",
+                "opencode",
+                "--prompt",
+                "go"
+            ]
+        );
+        assert_eq!(
+            remote_words("*t*", "claude", &args[2..]),
+            ["VYNE_BOARD_TERMINAL=*t*", "claude", "go"]
+        );
         agent_terminal_ended(codex, false);
         // A second launch of the same title gets another tab.
         let second =

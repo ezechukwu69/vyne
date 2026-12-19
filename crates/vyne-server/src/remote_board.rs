@@ -130,6 +130,9 @@ impl board_sync::Remotes for Agents {
             .map(|session| (session.installed.path.clone(), session.socket.clone()))
             .ok_or("the build there is gone")?;
         run.args = add_hooks(&program, &vyne, &socket, run.args);
+        if board_host::is_opencode(&program) {
+            opencode_there(&mut run, &socket);
+        }
         run.program = program;
         run.cwd = PathBuf::from(&worktree);
         let dir = format!(
@@ -334,7 +337,26 @@ fn add_hooks(program: &str, vyne: &str, socket: &str, mut args: Vec<String>) -> 
     args
 }
 
-/// The agent's own way of being told of an MCP server on its command line.
+/// What OpenCode needs beside its arguments in a run on another machine: its tools in its
+/// environment, where the host there adds that machine's own configuration to them, and the
+/// words its host tells this engine with.
+fn opencode_there(run: &mut board_host::Run, socket: &str) {
+    let told = format!("{}=", board_host::OPENCODE_CONFIG);
+    if let Some(config) = run.args.first().and_then(|arg| arg.strip_prefix(&told)) {
+        let config = config.to_owned();
+        run.args.remove(0);
+        run.env
+            .insert(board_host::OPENCODE_CONFIG.to_owned(), config);
+    }
+    run.hook = ["--injected", "--remote", "--socket", socket]
+        .map(str::to_owned)
+        .to_vec();
+}
+
+/// The agent's own way of being told of an MCP server on its command line. OpenCode has none:
+/// its first argument is then the variable it reads, for whoever starts it to put before it.
+// shortcut: in a terminal there (not a run) it replaces an OPENCODE_CONFIG_CONTENT set on that
+// machine; run it under `vyne agent-host` there if one is ever met.
 fn add_server(
     program: &str,
     vyne: &str,
@@ -360,6 +382,11 @@ fn add_server(
         ];
         told.append(&mut args);
         told
+    } else if board_host::is_opencode(program) {
+        let command: Vec<&str> = [vyne].into_iter().chain(relay).collect();
+        let config = board_host::opencode_tools(&command);
+        args.insert(0, format!("{}={config}", board_host::OPENCODE_CONFIG));
+        args
     } else {
         // Last: `--mcp-config` takes every word after it, so the prompt comes before.
         let config = serde_json::json!({
@@ -515,5 +542,38 @@ mod tests {
         assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/h/vyne\"");
         assert!(codex[3].starts_with("mcp_servers.vyne-board.args=[\"relay\""));
         assert_eq!(codex.last().unwrap(), "do card 3");
+        // OpenCode's tools are in its environment, and its host tells this engine of it.
+        let named = vec!["--prompt".to_owned(), "do card 3".to_owned()];
+        let mut run = board_host::Run {
+            program: "opencode".to_owned(),
+            args: add_server("opencode", "/h/vyne", "/h/e.sock", "/p", named.clone()),
+            cwd: "/w".into(),
+            env: Default::default(),
+            cols: 80,
+            rows: 24,
+            hook: Vec::new(),
+        };
+        assert!(run.args[0].starts_with("OPENCODE_CONFIG_CONTENT={"));
+        assert_eq!(run.args[1..], named);
+        opencode_there(&mut run, "/h/e.sock");
+        assert_eq!(run.args, named);
+        let config: serde_json::Value =
+            serde_json::from_str(&run.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        assert_eq!(
+            config["mcp"]["vyne-board"]["command"],
+            serde_json::json!([
+                "/h/vyne",
+                "relay",
+                "--remote",
+                "--socket",
+                "/h/e.sock",
+                "--project",
+                "/p"
+            ])
+        );
+        assert_eq!(
+            run.hook,
+            ["--injected", "--remote", "--socket", "/h/e.sock"]
+        );
     }
 }

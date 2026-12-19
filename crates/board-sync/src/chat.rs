@@ -359,13 +359,46 @@ fn at_ms(text: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
 
     use board_core::CardId;
     use board_store::RunState;
 
     use super::*;
+
+    /// A live master's run in `tree`.
+    pub(crate) fn run_in(tree: &Path) -> RunRow {
+        RunRow {
+            id: 1,
+            node: CardId(1),
+            role: "master".into(),
+            cursor: None,
+            agent: "claude-code".into(),
+            model: None,
+            host: None,
+            dir: String::new(),
+            worktree: tree.to_string_lossy().into_owned(),
+            state: RunState::Running,
+            host_pid: None,
+            agent_pid: None,
+            agent_started: None,
+            resume: Some("s1".into()),
+            exit_code: None,
+            exit_signal: None,
+            started_ms: 1,
+            ended_ms: None,
+            session: None,
+            report: None,
+            report_ms: None,
+            hook: None,
+            hook_ms: None,
+            output_ms: None,
+            paused_ms: None,
+            transcript: None,
+            remote: None,
+        }
+    }
 
     fn said(text: &str) -> String {
         json!({"type": "assistant", "sessionId": "s1", "timestamp": "2026-12-19T08:30:01.250Z",
@@ -509,35 +542,7 @@ mod tests {
         let begin = |cwd: &Path, session: &str| {
             json!({"type": "user", "sessionId": session, "cwd": cwd}).to_string() + "\n"
         };
-        let mut run = RunRow {
-            id: 1,
-            node: CardId(1),
-            role: "master".into(),
-            cursor: None,
-            agent: "claude-code".into(),
-            model: None,
-            host: None,
-            dir: String::new(),
-            worktree: tree.to_string_lossy().into_owned(),
-            state: RunState::Running,
-            host_pid: None,
-            agent_pid: None,
-            agent_started: None,
-            resume: Some("s1".into()),
-            exit_code: None,
-            exit_signal: None,
-            started_ms: 1,
-            ended_ms: None,
-            session: None,
-            report: None,
-            report_ms: None,
-            hook: None,
-            hook_ms: None,
-            output_ms: None,
-            paused_ms: None,
-            transcript: None,
-            remote: None,
-        };
+        let mut run = run_in(&tree);
         let mut try_path = |path: &Path| {
             run.transcript = Some(path.to_string_lossy().into_owned());
             open(&run, Some(home.path())).is_ok()

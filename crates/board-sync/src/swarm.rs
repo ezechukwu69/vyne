@@ -1432,7 +1432,7 @@ impl Engine {
         let near = crate::runs::near(self.remotes.as_deref(), &run);
         // Enter would choose what a trust or permission prompt has marked: the message waits,
         // and the next beat after the user answered it types it in.
-        if self.at_dialog(Path::new(&near)) {
+        if crate::runs::asks(&run) || self.at_dialog(Path::new(&near)) {
             return Ok(());
         }
         if self.type_in(Path::new(&near), &row.body).is_ok() {
