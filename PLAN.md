@@ -3544,6 +3544,17 @@ terminal.
       GUI checks `board-new-goal` and `board-new-goal-notice`. The goals and agents screens
       took the canvases' foot key rows, an empty state in place of an empty table, and a peek
       that fills the screen (GUI checks `board-goals` and `board-agents`)
+- [x] A goal's base branch (S): the new goal's form chooses the branch the goal starts from.
+      Done 2026-12-18: START FROM lists the project's local and remote-tracking branches
+      (`board.branches`, `board_git::branches`), the default one chosen; the field shows the
+      chosen one (a long name cut), and `C-c r` or `RET` on it asks in the minibuffer among all
+      of them, the chosen one first (the owner's change, 2026-12-18: no ‹ › cycling). A
+      folder that is no git repository says so instead. `board.new_goal` refuses a branch that
+      is not there and keeps the one chosen as the deliverable's `base`; the master's
+      `ensure_master` (through `ensure_goal_from`) cuts `task/<goal>` from it, and the goal's
+      header shows `⎇ task/<goal> from <base>`. A goal without `base` starts from the default
+      branch. The old deliverable worktrees (`ensure`, `commits`, `changes`, the commit
+      watcher) still compare against the default branch: goals never use them
 - [x] Paste in forms (S): a paste reaches the focused ui field, and a picture becomes context.
       Done 2026-12-18 (live report: "evil-paste-after did nothing: the buffer is read-only"):
       pasted text (Cmd-V, bracketed paste) and the paste commands (`C-y`, which a field takes

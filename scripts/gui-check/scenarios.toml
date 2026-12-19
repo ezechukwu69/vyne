@@ -1220,14 +1220,14 @@ keys = "wait:1500 C-c @ C-c <down> C-c @ C-c wait:400"
 [[scenario]]
 name = "board-new-goal"
 design = "BoardNewTask.dc.html"
-about = "C-c b n from a file: the *board: new goal* form, its fields under their labels, the context, the master and start choices, the buttons, and what happens next beside it"
+about = "C-c b n from a file: the *board: new goal* form, its fields under their labels, the context, the branch it starts from, the master and start choices, the buttons, and what happens next beside it"
 appearances = ["dark", "light"]
 keys = "wait:2000 ctrl-c b n wait:800 type(Session) space type(restore) wait:400"
 
 [[scenario]]
 name = "board-new-goal-notice"
 design = "BoardNewTask.dc.html"
-about = "C-c C-c on a new goal with no title: the notice of why it is not made stands above the buttons, in the warning face with its mark, and the keyboard moved on to the master's choice"
+about = "C-c C-c on a new goal with no title: the notice of why it is not made stands above the buttons, in the warning face with its mark, and the keyboard moved on to the branch it starts from"
 keys = "wait:2000 ctrl-c b n wait:800 ctrl-c ctrl-c wait:400 tab tab wait:400"
 
 [[scenario]]

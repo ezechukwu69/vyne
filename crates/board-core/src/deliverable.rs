@@ -19,6 +19,8 @@ pub struct Deliverable {
     /// The machine the agents of its cards run on, over the Agents run on setting; `local`
     /// is this machine.
     pub host: Option<String>,
+    /// The branch a goal's branch starts from; none, the project's default branch.
+    pub base: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -29,6 +31,8 @@ pub enum DeliverableError {
     Title,
     #[error("the host may not start with -, hold a space or a control character")]
     Host,
+    #[error("the base branch may not start with -, hold a space or a control character")]
+    Base,
     #[error("the description is at most 16 KiB, and there are at most 50 criteria and 20 tags")]
     Size,
 }
@@ -52,6 +56,12 @@ impl Deliverable {
             && !valid_host(host)
         {
             return Err(DeliverableError::Host);
+        }
+        // Handed to git as an argument: the host's rule keeps it from being an option.
+        if let Some(base) = &self.base
+            && (base.is_empty() || !valid_host(base))
+        {
+            return Err(DeliverableError::Base);
         }
         Ok(())
     }

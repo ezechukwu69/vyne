@@ -118,15 +118,15 @@ pub fn ensure(repo: &Path, name: &str) -> Result<PathBuf> {
 /// The goal's master's checkout (M53), `<project>/.vyne/worktrees/<goal>.master`: detached,
 /// so the goal's branch stays free for the worktrees that merge into it, and beside the
 /// goal's node worktrees rather than around them. It starts at the goal's branch if that is
-/// there, else at the default branch. Calling it again changes nothing.
-pub fn ensure_master(repo: &Path, goal: &str) -> Result<PathBuf> {
+/// there, else at `base` (the default branch if none). Calling it again changes nothing.
+pub fn ensure_master(repo: &Path, goal: &str, base: Option<&str>) -> Result<PathBuf> {
     slug(goal)?;
     let path = repo.join(".vyne/worktrees").join(format!("{goal}.master"));
     if path.join(".git").exists() {
         return Ok(path);
     }
     // At the goal's branch (M54), which holds every node merged so far.
-    let base = ensure_goal(repo, goal)?;
+    let base = ensure_goal_from(repo, goal, base)?;
     let target = path.to_string_lossy().into_owned();
     run(repo, &["worktree", "add", "--detach", &target, &base])?;
     hide(repo)?;
@@ -235,13 +235,39 @@ pub fn node_dir(repo: &Path, goal: &str, node: i64) -> PathBuf {
 
 /// Makes the goal's branch from the default branch, if it is not there. Returns its name.
 pub fn ensure_goal(repo: &Path, goal: &str) -> Result<String> {
+    ensure_goal_from(repo, goal, None)
+}
+
+/// Makes the goal's branch from `base` (the default branch if none), if it is not there.
+/// The master makes it first (`ensure_master`), from the base the goal was made with; the
+/// nodes' calls after find it there.
+pub fn ensure_goal_from(repo: &Path, goal: &str, base: Option<&str>) -> Result<String> {
     slug(goal)?;
     let branch = goal_branch(goal);
     if !has_branch(repo, &branch) {
-        let base = default_branch(repo)?;
-        run(repo, &["branch", &branch, &base])?;
+        let base = match base {
+            Some(base) => base.to_owned(),
+            None => default_branch(repo)?,
+        };
+        run(repo, &["branch", "--no-track", &branch, &base])?;
     }
     Ok(branch)
+}
+
+/// The branches a goal can start from: the local ones, then the remote-tracking ones
+/// (`origin/x`), each sorted, without the remotes' `HEAD`.
+pub fn branches(repo: &Path) -> Result<Vec<String>> {
+    let mut all = Vec::new();
+    for refs in ["refs/heads", "refs/remotes"] {
+        let found = run(repo, &["for-each-ref", "--format=%(refname:short)", refs])?;
+        all.extend(
+            found
+                .lines()
+                .filter(|name| !name.is_empty() && !name.ends_with("/HEAD") && *name != "origin")
+                .map(str::to_owned),
+        );
+    }
+    Ok(all)
 }
 
 /// Makes a node's worktree on its own branch, started from the goal's branch as it stands
@@ -607,9 +633,25 @@ mod tests {
     }
 
     #[test]
+    fn a_goal_started_from_a_named_base_is_at_that_commit() {
+        let repo = repo();
+        commit(repo.path(), &["checkout", "-q", "-b", "release"]);
+        save(repo.path(), "r.txt", "release\n", "on release");
+        commit(repo.path(), &["checkout", "-q", "main"]);
+        assert_eq!(branches(repo.path()).unwrap(), ["main", "release"]);
+        let master = ensure_master(repo.path(), "fix", Some("release")).unwrap();
+        let at = |what: &str| run(repo.path(), &["rev-parse", what]).unwrap();
+        assert_eq!(at("task/fix"), at("release"));
+        assert!(master.join("r.txt").is_file());
+        // Without a base, the default branch.
+        ensure_goal(repo.path(), "plain").unwrap();
+        assert_eq!(at("task/plain"), at("main"));
+    }
+
+    #[test]
     fn a_masters_checkout_is_detached_and_leaves_the_goals_branch_free() {
         let repo = repo();
-        let path = ensure_master(repo.path(), "auth").unwrap();
+        let path = ensure_master(repo.path(), "auth", None).unwrap();
         assert_eq!(path, repo.path().join(".vyne/worktrees/auth.master"));
         assert!(path.join("a.txt").is_file());
         assert_eq!(
@@ -620,7 +662,7 @@ mod tests {
         );
         // The goal's own worktree and branch can still be made, and the master's is kept.
         ensure(repo.path(), "auth").unwrap();
-        assert_eq!(ensure_master(repo.path(), "auth").unwrap(), path);
+        assert_eq!(ensure_master(repo.path(), "auth", None).unwrap(), path);
         assert_eq!(run(repo.path(), &["status", "--porcelain"]).unwrap(), "");
     }
 
