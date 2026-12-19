@@ -346,9 +346,19 @@ the text registers. Recording and
 | `[a` `]a` `[A` `]A` | Files of the argument list: before, after, first, last |
 | `[c` `]c` | [Changed lines](git.md#going-between-changes), or changed parts of a diff |
 | `za` `zo` `zc` `zR` `zM` | Fold and unfold |
+| `zf` `zF` `zd` `zE` | Make a [fold of your own](#folds), and forget one or all |
 | `zA` | `fold-cycle`: all folded, one level, all open |
 | `[s` `]s` | [Misspelled words](spelling.md): before, after |
 | `z=` `zg` `zG` | Correct the word at the cursor; keep it in your dictionary; ignore it until Vyne stops |
+
+## Folds
+
+`zf` is an operator: `zfap` folds a paragraph, `zfj` this line and the next, `3zfj` this
+one and three more, `zfG` the rest of the text, and `zf` on a selection of any kind the
+lines it touches. `3zF` folds three lines. A fold takes whole lines, whatever the motion,
+and leaves the cursor on its first. It [is remembered](syntax.md#folding-by-hand) when it
+is opened, so `za` and `zc` close it again, until `zd` forgets the one at the cursor or
+`zE` all in the window. `zR` opens them and `zM` closes them, with the parts of the syntax.
 
 ## Location lists
 
@@ -446,6 +456,9 @@ listing's names (`C-x C-q`) gives normal state.
 
 - Spelling is [Vyne's own](spelling.md): `]s`, `[s`, `z=`, `zg` and `zG`, not `zw`, `zug`, `:spellgood`, or `:set spell`, which is the setting `spell-check`.
 - `C-k` and `C-l` do nothing outside insert state.
+- A fold of one line is not made, so `zF` needs a number; `zd` and `zE` forget only folds
+  made by hand, as the others come from the text. There is no `zD`, `zj`, `zk`, `:fold`,
+  `foldmethod` or `foldlevel`.
 - `C-x` and `C-c` are Vyne's, so no number is taken one down, and `C-c` does not leave
   insert state. `C-h` outside insert state is help.
 - `:w file` makes the buffer visit that file. Commands of Vim's not in the table above

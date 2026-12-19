@@ -15,13 +15,6 @@
 
 (define (%line-width cx line) (%column-at cx (line-end cx line)))
 
-;; The last line there is something to be on: not the empty one after a final newline.
-(define (%last-line cx)
-  (define lines (line-count cx))
-  (if (and (> lines 1) (= (line-start cx (- lines 1)) (buffer-size cx)))
-      (- lines 2)
-      (- lines 1)))
-
 (define (%repeated count text)
   (if (<= count 0) "" (string-append text (%repeated (- count 1) text))))
 

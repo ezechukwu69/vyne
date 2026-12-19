@@ -772,6 +772,13 @@ def folds(base):
     return {"file": path, "cwd": d, "init": "(set-setting! 'fold-markers #t)\n(set-setting! 'spell-check #f)\n"}
 
 
+def folds_evil(base):
+    """The same with Evil's keys."""
+    fx = folds(base)
+    fx["init"] += "(set-setting! 'evil #t)\n"
+    return fx
+
+
 def names(base):
     """A file that uses one name in several places, and columns that line up."""
     d = base / "names"
@@ -991,7 +998,7 @@ def board_worktrees(base):
     return fx
 
 
-FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
+FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "folds-evil": folds_evil, "names": names, "themed": themed, "long-line": long_lines(False), "long-line-wrapped": long_lines(True),
             "scrolled": scrolled, "spelling": spelling, "popup-words": popup_words, "ui-gallery": ui_gallery, "nofile": nofile, "session-kept": session_kept, "forge": forge(), "forge-signed-out": forge(token=False), "forge-suggest": forge(mode="suggest"), "forge-agent": forge_agent, "http-client": http_client,
             "agent-plan": agent(["plan"]), "agent-picker": agent_picker, "agent-picker-remote": agent_picker_remote, "agent-picker-browse": agent_picker_browse, "remote-hosts": remote_hosts, "project-known": project_known, "agent-ask": agent(["ask"]), "agent-write": agent(["write {w}"]), "agent-steps": agent(["steps {f}"]),
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,

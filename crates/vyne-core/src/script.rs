@@ -59,6 +59,8 @@ pub struct ScriptCall {
     /// What the window folds away of the buffer: each the line some lines are folded
     /// under and the last of them.
     pub folds: Vec<(usize, usize)>,
+    /// The folds made by hand there, open or closed, as `folds`.
+    pub made_folds: Vec<(usize, usize)>,
     /// The names of the open buffers, oldest first.
     pub buffers: Vec<String>,
     /// The commands a user may be offered, by name.
@@ -271,6 +273,10 @@ pub enum Action {
     /// Make these the window's folds, each the line some are folded under and the last
     /// of them, in the text as the command leaves it.
     Fold(Vec<(usize, usize)>),
+    /// Fold these away too, and remember each as made by hand: see `Fold`.
+    MakeFolds(Vec<(usize, usize)>),
+    /// Forget these folds made by hand, and show their lines: see `Fold`.
+    ForgetFolds(Vec<(usize, usize)>),
     /// Keep a place by name in the buffer, in the text as the command leaves it.
     SetMarker { name: String, position: usize },
     /// Say that the command scrolled around the cursor, as this step of its round.

@@ -1095,6 +1095,7 @@ impl Editor {
             snippet: None,
             rings: Default::default(),
             folds: Default::default(),
+            made_folds: Default::default(),
             previous: old.previous.clone(),
             tabs: old.tabs.clone(),
             preview: None,
@@ -1111,6 +1112,7 @@ impl Editor {
             .expect("a window shows an open buffer");
         // It folds what the one it is made from does.
         let folds = old.folds_of(open);
+        super::folds::copy_made(old, &mut new, open, &mut self.next_view);
         super::folds::put(&mut new, open, &folds, &mut self.next_view);
         let buffer = &mut open.buffer;
         for (from, to) in [(old.view, new.view), (old.anchor, new.anchor)] {
@@ -1862,6 +1864,13 @@ impl Editor {
         for (id, &view) in &window.folds {
             if let Some(open) = self.buffers.get_mut(id) {
                 open.buffer.detach_view(view);
+            }
+        }
+        for (id, made) in &window.made_folds {
+            if let Some(open) = self.buffers.get_mut(id) {
+                for &(view, _) in made {
+                    open.buffer.detach_view(view);
+                }
             }
         }
         for (id, ring) in &window.rings {

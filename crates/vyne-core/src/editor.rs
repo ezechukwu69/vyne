@@ -1195,6 +1195,8 @@ pub struct Window {
     /// For each buffer that has lines folded away here, a view whose selection holds
     /// them. See the `folds` module.
     pub(crate) folds: BTreeMap<BufferId, ViewId>,
+    /// For each buffer, a view of each fold made by hand here, and whether it is closed.
+    pub(crate) made_folds: BTreeMap<BufferId, Vec<(ViewId, bool)>>,
     /// The buffers shown before this one that are still open, the latest last.
     pub(crate) previous: Vec<BufferId>,
     /// The buffers of the window's tab line, in order. See the `tabs` module.
@@ -4003,7 +4005,7 @@ impl Editor {
         // The buffer may no longer be the one the window shows.
         // What needs the whole editor comes after the rest.
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
-        let mut folding = None;
+        let mut folding = Vec::new();
         let mut revert = false;
         let mut at_line = None;
         let mut question = None;
@@ -4391,12 +4393,12 @@ impl Editor {
                     cursor_row = Some(row);
                     continue;
                 }
-                Action::Fold(folds) => {
+                Action::Fold(_) | Action::MakeFolds(_) | Action::ForgetFolds(_) => {
                     if prompting || window.buffer != buffer_id {
                         let text = format!("{command} cannot fold this buffer");
                         effects.push(Effect::Message { session, text });
                     } else {
-                        folding = Some(folds);
+                        folding.push(action);
                     }
                     continue;
                 }
@@ -4573,6 +4575,8 @@ impl Editor {
                 | Action::Recentered(_)
                 | Action::ShowCursorAt(_)
                 | Action::Fold(_)
+                | Action::MakeFolds(_)
+                | Action::ForgetFolds(_)
                 | Action::SaveBuffer(_)
                 | Action::RevertBuffer(_)
                 | Action::KillBuffer { .. }
@@ -4905,13 +4909,20 @@ impl Editor {
             }
         }
         // After the edits, whose lines these are.
-        if let Some(folds) = folding
+        if !folding.is_empty()
             && self
                 .sessions
                 .get(&session)
                 .is_some_and(|state| state.window.buffer == buffer_id)
         {
-            self.set_folds(session, &folds);
+            for action in folding {
+                match action {
+                    Action::Fold(folds) => self.set_folds(session, &folds),
+                    Action::MakeFolds(folds) => self.make_folds(session, &folds),
+                    Action::ForgetFolds(folds) => self.forget_folds(session, &folds),
+                    _ => unreachable!("only these are kept"),
+                }
+            }
         }
         match cursor_row {
             Some(row) => self.show_cursor_at(session, row),
@@ -5023,6 +5034,7 @@ impl Editor {
             snippet: None,
             rings: BTreeMap::new(),
             folds: BTreeMap::new(),
+            made_folds: BTreeMap::new(),
             previous: Vec::new(),
             tabs: Vec::new(),
             preview: None,
@@ -5177,6 +5189,7 @@ impl Editor {
             snippet: None,
             rings: BTreeMap::new(),
             folds: BTreeMap::new(),
+            made_folds: BTreeMap::new(),
             previous: Vec::new(),
             tabs: Vec::new(),
             preview: None,
@@ -6543,6 +6556,7 @@ impl Editor {
                     rows: window.rows,
                     windows,
                     folds: window.folds_of(open),
+                    made_folds: window.made_folds_of(open),
                     keep: keeps_indent(&self.locals, &self.style, open).map(str::to_owned),
                     locals: owned(self.locals.of(open)),
                     workspaces: spaces,

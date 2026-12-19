@@ -921,7 +921,8 @@ fn fold_signs(editor: &Editor, window: &Window, signs: &mut Vec<Sign>, lines: Ra
         return;
     }
     let hidden = editor.hidden(window);
-    for &(under, _) in editor.foldable(window.buffer).iter() {
+    let parts = editor.foldable(window.buffer);
+    for &(under, _) in parts.iter().chain(&editor.made_folds(window)) {
         let taken = signs.iter().any(|sign| sign.line == under as u64);
         if !lines.contains(&under) || hidden.holding(under).is_some() || taken {
             continue;

@@ -320,5 +320,13 @@ fn indented_lines_fold_and_the_margin_marks_the_folds() {
     client.until(|client| client.window().lines.len() == 3);
     client.run("C-c @ C-M-s");
     client.until(|client| client.window().lines.len() == 6);
+    // One made by hand is marked as the rest are, closed and open, and only once.
+    client.run("M-< C-n C-u 2 C-c @ C-r");
+    client.until(|client| client.window().lines[1].folded == 1);
+    let open = |line| (line, "▾".to_owned());
+    assert_eq!(marks(&client), [open(0), (1, "▸".to_owned()), open(3)]);
+    client.run("C-c @ C-c");
+    client.until(|client| client.window().lines.len() == 6);
+    assert_eq!(marks(&client), [open(0), open(1), open(3)]);
     server.stop().unwrap();
 }

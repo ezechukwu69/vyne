@@ -166,6 +166,7 @@ impl Editor {
                 snapshot,
                 tree: open.tree().cloned(),
                 folds: state.window.folds_of(open),
+                made_folds: state.window.made_folds_of(open),
                 selection: selection.clone(),
                 buffers: self
                     .buffers

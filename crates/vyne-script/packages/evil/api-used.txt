@@ -48,7 +48,6 @@ evil-leader-bind
 evil-local-leader-bind
 feed-keys!
 find-bookmark
-folds
 join-undo!
 jump-to-bookmark!
 key-count
@@ -104,7 +103,6 @@ selections
 send-to-process!
 set-bookmark!
 set-buffer-text!
-set-folds!
 set-history-order!
 set-mark-active!
 set-marker!
