@@ -1766,6 +1766,8 @@
   (define own (if (and need (%board-need-acts? state need)) (caddr need) (list (list "n" "go to it"))))
   (define next (if (and need (%board-need-acts? state need) (> (length needs) 1)) (list (list "n" "next")) (list)))
   (define chip (%board-chip (%s view "status")))
+  ;; A window too short for the Remote Control line still says that it is on: ? has its keys.
+  (define remote (if (and (not (hash-ref geo 'remote)) (equal? (%s (%g view "remote") "state") "on")) " ◉ remote on " ""))
   (define counts (string-append (%board-n (length nodes) "node") ": " (number->string (count "done")) " done, "
                             (number->string (count "running")) " running, " (number->string (length (filter %board-to-review? nodes))) " to review, "
                             (let ([n (length (filter %board-with-master? nodes))])
@@ -1779,11 +1781,13 @@
   ;; It comes before the counts, which the row cuts after the branch: the panels count too.
   (define room (- (hash-ref geo 'inner) (string-length (%board-goal-title view)) (string-length (car chip))
                   (string-length more)
+                  (if (equal? remote "") 0 (+ 2 (string-length remote)))
                   (apply + (map (lambda (k) (+ (string-length (car k)) (string-length (cadr k)) 5)) keys))
                   10 10))
   (apply row (list 'gap 2)
          (append
           (list (text (%board-goal-title view) 'face 'ui-heading) (text (list chip)))
+          (if (equal? remote "") (list) (list (text (list (list remote "chip-info")))))
           (if need
               (list (text (append (list (list (%board-cut (cadr need) (max 16 room)) "warning") (list "  " "ui-muted"))
                                   (%board-keys own)

@@ -241,7 +241,8 @@ mobile app, with Claude Code's own Remote Control. It is off until you turn it o
 the session reachable through your claude.ai account.
 
 - `C c` on the goal's screen turns it on, under the goal's name. A line under the header then has the
-  link: `C y` copies it, `C o` opens it, `C s` shows it in full.
+  link: `C y` copies it, `C o` opens it, `C s` shows it in full. A window too short for the line
+  says "remote on" beside the goal's status.
 - `C c` again opens Claude Code's panel in the master's terminal. Choose *Disconnect this session*
   there: Claude Code has no other way to turn it off.
 - `M-x board-remote-control` starts every new master with it.

@@ -2134,13 +2134,16 @@ fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
     s.run("C c");
     let heard = s.heard();
     assert!(
-        heard.last().unwrap().contains("has no Remote Control"),
+        heard.iter().any(|m| m.contains("has no Remote Control")),
         "{heard:?}"
     );
     s.run("C y");
-    assert_eq!(
-        s.heard().last().unwrap(),
-        "Remote Control is off: C c turns it on"
+    let heard = s.heard();
+    assert!(
+        heard
+            .iter()
+            .any(|m| m == "Remote Control is off: C c turns it on"),
+        "{heard:?}"
     );
     // On: the link is on the screen, whole in its buffer, and copied and opened by its keys.
     let link = "https://claude.ai/code/session_01MadeUp";
@@ -2151,8 +2154,25 @@ fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
     s.run("g");
     until(&mut s, |s| screen(s, goal).contains(link));
     assert!(screen(&s, goal).contains("Remote Control on"));
+    // A window too short for the link still says that it is on.
+    // (A late refresh measures the window again, so its size is sent until it holds.)
+    for (rows, whole) in [(16, false), (50, true)] {
+        s.command(
+            "goal-rows",
+            "C-c 9",
+            &format!(r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert st 'rows {rows})))"#),
+        );
+        let held = (0..20).any(|_| {
+            s.run("C-c 9");
+            let shown = screen(&s, goal);
+            shown.contains(link) == whole && shown.contains("◉ remote on") != whole
+        });
+        assert!(held, "{rows} rows: {}", screen(&s, goal));
+    }
     s.run("C y");
-    assert_eq!(s.heard().last().unwrap(), "The link is copied");
+    // (How the goal's master start ended may be said late, after it.)
+    let heard = s.heard();
+    assert!(heard.iter().any(|m| m == "The link is copied"), "{heard:?}");
     s.run("C o");
     let asked = s.editor.session(A).unwrap().prompt().expect("where to");
     assert!(asked.label().contains(link), "{}", asked.label());
