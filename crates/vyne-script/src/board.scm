@@ -77,6 +77,11 @@
                   (list "ok" (%board-call tool args)))))
 
 ;; Args with the size of the window the answer is shown in, for the peeks of its agents.
+;; A table drops RET and SPC while no row of it is chosen: the first is, when the cursor is on none.
+(define (%board-choose-first! cx buffer model keys)
+  (when (and (pair? keys) (not (member (ui-model-cursor cx buffer model) keys)))
+    (ui-model-view! cx buffer model (car keys) (list))))
+
 (define (%board-sized cx args)
   (define window (current-window cx))
   (define cols (window-width cx window))
@@ -212,6 +217,7 @@
       (set! %board-goal-rows goals)
       (when (member %board-goals-buffer (buffer-names cx))
         (ui-model-set! cx %board-goals-buffer "goals" (map %board-goal-row goals))
+        (%board-choose-first! cx %board-goals-buffer "goals" (map %board-goal-key goals))
         (ui-update! cx %board-goals-buffer
                     (lambda (state)
                       (hash-insert
@@ -354,12 +360,13 @@
     (%board-refresh-all! cx)))
 
 (define-major-mode "board-goals-mode" "Goals"
-  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes."
+  "The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, a the agents, g refreshes; ? shows them as a menu."
   (list %board-goals-buffer))
 (for-each (lambda (binding) (bind-key-in "board-goals-mode" (car binding) (cadr binding)))
           (list (list "j" "board-goals-next") (list "k" "board-goals-previous")
                 (list "n" "board-new-goal") (list "A" "board-goals-approve")
-                (list "D" "board-goals-drop") (list "R" "board-goals-start") (list "a" "board-agents") (list "g" "board-refresh")))
+                (list "D" "board-goals-drop") (list "R" "board-goals-start") (list "a" "board-agents") (list "g" "board-refresh")
+                (list "?" "board-goals-menu")))
 
 ;;; A new goal (`C-c b n`): a form, and context taken from where you came from.
 
@@ -695,15 +702,14 @@
                         (string-append "Made goal " (%s answer "goal") "; its master did not start: " (%s answer "error") " (R starts it)")
                         (string-append "Made goal " (%s answer "goal") "; its master is planning")))])))
 
-;; Six keys fit the row on one line; the rest (g refresh, and the agents' p, g and x) are in
-;; the modes' help.
+;; Six keys fit the row on one line; ? shows the rest.
 (define-key-row! %board-goals-buffer
-  (list (list "RET" "open") (list "n" "new goal") (list "A" "approve plan") (list "R" "start master")
-        (list "D" "drop") (list "a" "agents")))
+  (list (list "RET" "open") (list "n" "new goal") (list "A" "approve plan")
+        (list "D" "drop") (list "a" "agents") (list "?" "all keys")))
 
 (define-key-row! %board-agents-buffer
   (list (list "RET" "terminal") (list "SPC" "peek") (list "m" "message") (list "K" "stop")
-        (list "r" "restart") (list "a" "adopt")))
+        (list "r" "restart") (list "?" "all keys")))
 
 (define-key-row! %board-new-buffer
   (list (list "TAB" "next field") (list "C-c f" "add file") (list "C-c s" "add selection")
@@ -866,7 +872,7 @@
 (define (%board-event-look kind data)
   (cond
     [(equal? kind "decision") (list "→" "accent" (string-append (%s data "tool") ": " (%s data "reason")))]
-    [(equal? kind "user_action") (list "◆" "keyword" (string-append "You: " (string-downcase (%board-words (%s data "action")))))]
+    [(equal? kind "user_action") (list "◆" "keyword" (string-append "You: " (if (equal? (%s data "action") "Cancel") "remove" (string-downcase (%board-words (%s data "action"))))))]
     [(equal? kind "master.replaced") (list "↻" "warning" "Master started again")]
     [(equal? kind "message") (list "✉" "info" (if (%g data "from_run") "Message from an agent" "Message to an agent"))]
     [(equal? kind "node.merged") (list "✓" "success" "Merged into the goal's branch")]
@@ -925,6 +931,8 @@
                                          (member (%s r "state") (list "starting" "running"))))
                         (%l view "runs")))
   (if (null? found) #f (car found)))
+;; The engine says it of the master (master_json), not of the goal.
+(define (%board-held? view) (%g (%g view "master") "held"))
 (define (%board-master-run view)
   (define found (filter (lambda (r) (and (equal? (%s r "role") "master") (member (%s r "state") (list "starting" "running"))))
                         (%l view "runs")))
@@ -1058,16 +1066,34 @@
        (loop pairs (list) 0 (cons (%board-keys (reverse line)) out))]
       [else (loop (cdr pairs) (cons (car pairs) line) (+ used (wide (car pairs))) out)])))
 
-;; A panel's key and whether it is shown.
-(define (%board-panel-key key name)
-  (list key (string-append name (if (%board-shown? name) " ✓" " (hidden)"))))
-
-(define (%board-goal-key-pairs)
-  (list (list "TAB" "graph · master · agents") (list "n" "next need") (list "y" "answer") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
-        (list "i" "type to the master") (list "c" "chat") (list "G" "newest") (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
-        (list "p" "pause") (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
-        (list "+ = -" "edit graph") (list "e" "edit") (list "H" "hold") (list "R" "replace") (list "g" "refresh")
-        (%board-panel-key "T t" "timeline") (%board-panel-key "T g" "graph") (%board-panel-key "T a" "agents")))
+;; The keys at the foot: ? for all of them, then the few that fit what is in focus.
+;; While the chat's field is typed in, its own: the others would be typed.
+(define %board-field-pairs (list (list "RET" "send to the master") (list "ESC" "leave the field") (list "PgUp PgDn" "scroll")))
+(define (%board-foot-pairs state view)
+  (if (equal? (hash-try-get state 'typing) #t) %board-field-pairs (%board-focus-pairs state view)))
+(define (%board-focus-pairs state view)
+  (define focus (hash-try-get state 'focus))
+  (define node (and focus (%board-node view focus)))
+  (define shown (if node (%s node "shown") ""))
+  (define region (hash-try-get state 'region))
+  (append
+   (list (list "?" "all keys"))
+   ;; A hidden panel says how it comes back.
+   (map (lambda (name) (list (string-append "T " (substring name 0 1)) (string-append name " (hidden)")))
+        (filter (lambda (name) (not (%board-shown? name))) %board-all-panels))
+   (cond
+     [(equal? region "master") (list (list "j k" "scroll") (list "RET" "go to its node") (list "t" "the whole timeline"))]
+     [(equal? region "agents") (list (list "j k" "choose") (list "RET" "go to its node") (list "o" "terminal") (list "m" "message"))]
+     [(or (not node) (%board-item? focus)) (list (list "RET" "detail"))]
+     [else
+      (append
+       (if (%board-question-of view focus) (list (list "y" "answer")) (list))
+       (cond [(equal? shown "needs_review") (list (list "a" "accept") (list "b" "send back"))]
+             [(member shown (list "failed" "blocked")) (list (list "r" "retry"))]
+             [else (list)])
+       (if (%board-run-of view focus) (list (list "o" "terminal") (list "m" "message")) (list))
+       (list (list "RET" "detail") (list "h j k l" "move")))])
+   (list (list "i" "type to the master") (list "n" "next need") (list "TAB" "next panel"))))
 
 (define (%board-workers view)
   (filter (lambda (r) (and (not (equal? (%s r "role") "master"))
@@ -1084,8 +1110,6 @@
   (define runs (%board-agent-runs view))
   (define main? (or (%board-shown? "timeline") (%board-shown? "graph")))
   (define agents? (%board-shown? "agents"))
-  (define pairs (%board-goal-key-pairs))
-  (define all-keys (%board-key-lines pairs inner))
   (define banner (if (%board-proposed? view) 1 0))
   ;; The agents' line (or the line that says every panel is hidden) is there unless the main
   ;; row is and the agents are hidden.
@@ -1094,9 +1118,9 @@
   (define gaps (+ banner (if main? 1 0) line 1))
   ;; The padding, the header, the proposal's banner and the agents' line.
   (define fixed (+ 2 1 banner line))
-  ;; A short window keeps one line of keys, C-h m first, so that the panels keep their rows.
-  ;; It also leaves out the gaps between the header, the panels, the agents and the keys: the
-  ;; master's card needs 8 rows, which a 640 by 480 window has only without them.
+  ;; The keys are one line; ? shows them all. A short window also leaves out the gaps between
+  ;; the header, the panels, the agents and the keys: the master's card needs 8 rows, which a
+  ;; 640 by 480 window has only without them.
   ;; The same for the chat with the master, which takes up to about half of what is left when the
   ;; main row keeps 12 rows and it has 9: beside the agents' list in a wide window, under it in a
   ;; narrow one.
@@ -1104,11 +1128,9 @@
   (define side (>= inner 100))
   (define least (- (if side 9 (+ 11 want)) 1))
   (define (chat-fits? left) (and agents? (>= (if main? (- left 12) left) least)))
-  (define loose (- rows fixed gaps (length all-keys)))
+  (define loose (- rows fixed gaps 1))
   (define tight (and main? (or (< loose 12) (and (not (chat-fits? loose)) (chat-fits? (- rows fixed 1))))))
-  (define keys (if tight
-                   (list (car (%board-key-lines (cons (list "C-h m" "all keys") pairs) inner)))
-                   all-keys))
+  (define keys (list (car (%board-key-lines (%board-foot-pairs state view) inner))))
   (define gap (if tight 0 1))
   (define left (- rows fixed (* gap gaps) (length keys)))
   ;; The agents' panel: its border and a line an agent when the main row keeps 14 rows (all
@@ -1526,7 +1548,7 @@
 (define (%board-master-panel state view geo)
   (define master (%g view "master"))
   (define run (%board-master-run view))
-  (define held (%g view "held"))
+  (define held (%board-held? view))
   (define workers (length (%board-workers view)))
   (define need (+ (length (%board-needs view)) (if (%board-proposed? view) 1 0)))
   (define keyed (equal? (hash-ref state 'region) "master"))
@@ -1573,7 +1595,7 @@
                            shown)))
            (if more? (text out-of-view 'face 'subtle) (spacer 0))
            (if keys?
-               (text (%board-keys (list (list "M" "message") (list "H" "hold") (list "R" "replace"))))
+               (text (%board-keys (list (list "M" "message") (list "H" (if held "let go" "hold")) (list "R" "replace"))))
                (spacer 0))))
 
 ;; The master card's rows inside its border and padding go to its state, its counts and the
@@ -1829,6 +1851,7 @@
             (cond [(equal? did "Accept") (string-append "You accepted " about)]
                   [(equal? did "SendBack") (string-append "You sent back " about)]
                   [(equal? did "Retry") (string-append "You retried " about)]
+                  [(equal? did "Cancel") (string-append "You removed " about)]
                   [(equal? did "answer") (string-append "You answered " about)]
                   [(equal? did "edit") (string-append "You edited " about)]
                   [(equal? did "hold") "You held the master"]
@@ -1947,9 +1970,9 @@
 (define (%board-chat-keys state width)
   (define all
     (%board-key-lines (if (equal? (hash-try-get state 'typing) #t)
-                          (list (list "RET" "send to the master") (list "ESC" "leave the field") (list "PgUp PgDn" "scroll"))
-                          (list (list "i" "type to the master") (list "j k" "scroll") (list "PgUp PgDn" "a page") (list "G" "newest")
-                                (list "o" "its terminal") (list "c" "the goal") (list "g" "refresh")))
+                          %board-field-pairs
+                          (list (list "?" "all keys") (list "i" "type to the master") (list "j k" "scroll") (list "PgUp PgDn" "a page")
+                                (list "G" "newest") (list "o" "its terminal") (list "c" "the goal")))
                       width))
   (if (< (%board-state-number state 'rows 40) 18) (list (car all)) all))
 
@@ -1999,8 +2022,9 @@
       [(hash-ref chat 'why) (list (string-append "○ Steps" (if run " and screen" "") " only: " (hash-ref chat 'why) (if run ". o opens its terminal" "")) "ui-muted")]
       [(not view) (list "Reading the goal…" "ui-muted")]
       [(not run) (list "○ The master is not running: R on the goal starts it" "ui-muted")]
-      [doing (list (string-append "⟳ " (%s run "live") ": " (last (split-many doing "__")) " · its text comes a message at a time") "info")]
-      [else (list (string-append (if (equal? (%s run "live") "working") "⟳ " "○ ") (%s run "live") " · its text comes a message at a time") "ui-muted")]))
+      ;; No ⟳: the window's font draws it wider than a cell, which cut the line's last words.
+      [doing (list (string-append (%s run "live") ": " (last (split-many doing "__")) " · its text comes a message at a time") "info")]
+      [else (list (string-append (if (equal? (%s run "live") "working") "" "○ ") (%s run "live") " · its text comes a message at a time") "ui-muted")]))
   (text (list (list (string-append (if (%board-large? state) "" " ") (%board-cut (car line) (max 1 (- width 1)))) (cadr line)))))
 
 ;; The text, the state and the field: exactly as many rows as the place has. The field is there
@@ -2026,10 +2050,11 @@
                                       (if (equal? draft "") "ui-muted" "ui-text"))))))
   (append shown
           (map (lambda (n) (text (list (list " " "ui-text")))) (%board-count (- room (length shown))))
-          (list (%board-chat-state state view chat lines first room width)
-                (if (= (caddr place) 3)
-                    (framed (list 'border 'rounded 'face (if (equal? (hash-try-get state 'typing) #t) 'accent 'border)) field)
-                    field))))
+          (list (%board-chat-state state view chat lines first room width))
+          (cond [(not (= (caddr place) 3)) (list field)]
+                ;; The field typed in draws its own box.
+                [(equal? (hash-try-get state 'typing) #t) (list (spacer 1) field (spacer 1))]
+                [else (list (framed (list 'border 'rounded) field))])))
 (define (%board-chat-text state key) (let ([v (hash-try-get state key)]) (if (string? v) v "")))
 
 ;; The chat beside or under the agents' list.
@@ -2092,7 +2117,6 @@
                         [(hash-ref geo 'main?) (list)]
                         [else (list (text (append (list (list "Every panel is hidden: " "ui-muted"))
                                                   (%board-keys (list (list "T t" "timeline") (list "T g" "graph") (list "T a" "agents"))))))])
-                  ;; The keys, on as many lines as the width needs.
                   (list (apply column (list 'gap 0) (map (lambda (spans) (text spans)) (hash-ref geo 'keys)))))))]))
   (lambda (state event)
     (define cx (ui-event-context))
@@ -2116,7 +2140,7 @@
   (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #t 'need 0 'agent 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: the header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: ? shows every key as a menu, with what cannot be done to the node in focus said. The header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, D removes the node (asking), v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -2348,7 +2372,7 @@
   (lambda (cx)
     (%board-in-goal cx
      (lambda (buffer project goal view focus)
-       (define held (and view (%g view "held")))
+       (define held (%board-held? view))
        (%board-act! cx "board.hold_master" (hash "project" project "goal" goal "held" (not held))
                     (if held "Let the master go" "Held the master: workers go on, nothing new starts"))))))
 
@@ -2593,6 +2617,216 @@
 (%board-command "board-goal-remove-edge" "board" "Take a node out of what the node in focus needs." "-"
   (lambda (cx) (%board-set-needs! cx (lambda (needs id) (filter (lambda (n) (not (equal? n id))) needs)) "It no longer needs: " "board-goal-remove-edge")))
 
+;; D: the node is removed (cancelled) once the user says so; what it is and who waits on it are
+;; in the question.
+(define %board-removing #f)
+(define (%board-remove-question view node)
+  (define id (%g node "id"))
+  (define (gone? need) (let ([n (%board-node view need)]) (or (not n) (member (%s n "shown") (list "done" "removed")))))
+  (define waiting (filter (lambda (n) (and (equal? (%s n "shown") "pending") (member id (%l n "needs")))) (%l view "nodes")))
+  (define freed (filter (lambda (n) (null? (filter (lambda (need) (not (or (equal? need id) (gone? need)))) (%l n "needs")))) waiting))
+  (define (named nodes) (string-join (map (lambda (n) (string-append "#" (%board-number (%g n "id")))) nodes) ", "))
+  (string-append "Remove #" (%board-number id) " " (%board-cut (%s node "title") 32) "? "
+                 (if (%board-run-of view id) "Its worker is stopped. " "")
+                 (cond [(null? waiting) "No node waits on it. "]
+                       [(null? freed) (string-append (named waiting) " still " (if (null? (cdr waiting)) "waits" "wait") " for others. ")]
+                       [else (string-append (named freed) " can then start. ")])
+                 "Its branch and worktree are kept. "))
+
+(%board-command "board-goal-remove" "board"
+  "Remove the node in focus from the goal, after asking: its worker is stopped, and nodes that waited on it no longer do. Its branch and worktree are kept. A done node stays, as its work is merged."
+  "D"
+  (lambda (cx)
+    (%board-in-node cx
+     (lambda (buffer project goal view focus)
+       (define node (and view focus (%board-node view focus)))
+       (define why (and node (%board-keeps node)))
+       (cond [(not node) (message! cx "No node in focus")]
+             [why (message! cx (string-append "#" (%board-number focus) " stays: " why))]
+             [else
+              (define around (%g (%g (%g view "layout") "around") (number->string focus)))
+              (define near (filter number? (append (list (%g around "down") (%g around "up")) (%l around "needs") (%l around "needed_by"))))
+              (set! %board-removing (list buffer focus (if (null? near) #f (car near))))
+              (prompt! cx (%board-remove-question view node) "%board-goal-remove-chosen" (list "Keep it" "Remove it"))])))))
+
+;; Why a node cannot be removed, or #f.
+(define (%board-keeps node)
+  (cond [(equal? (%s node "kind") "plan") "it is the goal's plan"]
+        [(equal? (%s node "shown") "done") "its work is merged"]
+        [(equal? (%s node "shown") "removed") "it is removed already"]
+        [else #f]))
+
+(%board-command "%board-goal-remove-chosen" "board" "Remove the node if the user said so." "M-x b o a r d - g o a l - r e m o v e - c h o s e n RET"
+  (lambda (cx)
+    (if (and %board-removing (equal? (prompt-answer cx) "Remove it"))
+        (%board-ask! cx #f "board.node_action" (hash "node" (cadr %board-removing) "action" "cancel" "by" "user") "%board-goal-removed")
+        (set! %board-removing #f))))
+
+(%board-command "%board-goal-removed" "board" "Say the node is removed, put the focus on the one beside it, and refresh the board." "M-x b o a r d - g o a l - r e m o v e d RET"
+  (lambda (cx)
+    (define answer (%board-answer cx))
+    (define it %board-removing)
+    (set! %board-removing #f)
+    (when (and answer it)
+      (when (member (car it) (buffer-names cx))
+        (ui-update! cx (car it) (lambda (state) (if (equal? (hash-ref state 'focus) (cadr it)) (hash-insert state 'focus (list-ref it 2)) state))))
+      (message! cx (string-append "Removed node #" (number->string (cadr it)) "; its branch and worktree are kept"
+                                  (if (%g answer "host") (string-append "; the agent's host: " (%s answer "host")) ""))))
+    (%board-refresh-all! cx)))
+
+;;; `?`: every key of a screen as a menu, made as it is opened, so that what cannot be done to
+;;; what is in focus is said. A test holds each menu to its mode's bindings.
+
+;; An entry that runs a command, with why it cannot now (#f when it can).
+(define (%board-entry keys words command . why)
+  (define entry (menu-action keys words (lambda (cx arguments) (run-command! cx command))))
+  (if (and (pair? why) (car why)) (menu-unavailable entry (car why)) entry))
+(define (%board-asking-entry keys words command . why)
+  (define entry (apply %board-entry (cons keys (cons words (cons command why)))))
+  (if (and (pair? why) (car why)) entry (menu-destructive entry)))
+
+(define (%board-goal-groups cx)
+  (define here (%board-here cx))
+  (define buffer (car here))
+  (define view (list-ref here 3))
+  (define focus (list-ref here 4))
+  (%board-measure! cx buffer)
+  (define state (ui-state buffer))
+  (define node (and view focus (%board-node view focus)))
+  (define item (and node (%board-item? focus)))
+  (define shown (if node (%s node "shown") ""))
+  (define run (and node (%board-run-of view focus)))
+  (define master (and view (%board-master-run view)))
+  (define chosen (and view (%board-chosen-run buffer view)))
+  ;; What o and m act on: the agent chosen with the agents' keys, else the node's worker.
+  (define worker (if chosen (not (equal? (%s chosen "role") "master")) run))
+  (define proposed (and view (%board-proposed? view)))
+  (define around (and node (%g (%g (%g view "layout") "around") (number->string focus))))
+  (define no-chat (if (and view (%board-chat-place state view)) #f "no room"))
+  ;; Why not, for what acts on the node: none, a proposed item, or its status.
+  (define no-node (cond [(not view) "reading the goal"] [(not node) "no node"] [item "only proposed"] [else #f]))
+  (define (unless-node why) (or no-node why))
+  (define no-run (if run #f "no worker"))
+  (define (panel key name) (%board-entry key (string-append (if (%board-shown? name) "Hide the " "Show the ") name) (string-append "board-goal-toggle-" name)))
+  (list
+   (list (if node (string-append "Node #" (%board-number focus) (if item " (proposed)" (string-append " · " (caddr (%board-status shown))))) "Node")
+         (%board-entry "RET" "Show in full" "board-goal-detail" (if (or node (not (equal? (hash-ref state 'region) "graph"))) #f "no node"))
+         (%board-entry "a" "Accept" "board-goal-accept" (unless-node (if (equal? shown "needs_review") #f "not in review")))
+         (%board-entry "b" "Send back, with a note" "board-goal-send-back" (if (and item proposed) #f (unless-node (if (equal? shown "needs_review") #f "not in review"))))
+         (%board-entry "r" "Retry" "board-goal-retry" (unless-node (if (member shown (list "running" "failed" "blocked")) #f "it did not fail")))
+         (%board-entry "e" "Change its title" "board-goal-edit" no-node)
+         (%board-asking-entry "D" "Remove" "board-goal-remove" (unless-node (and node (%board-keeps node)))))
+   (list "Agent"
+         (%board-entry "SPC" "See its screen" "board-goal-peek" no-run)
+         (%board-entry "o" (if (or worker (not master)) "Open its terminal" "Open the master's terminal") "board-goal-terminal" (if (or chosen run master) #f "none runs"))
+         (%board-entry "m" (if worker "Message it" "Message the master") "board-goal-message")
+         (%board-entry "y" "Answer a worker" "board-goal-answer" (if (and view (pair? (%l view "questions"))) #f "none asked"))
+         (%board-entry "p" (if (and run (%g run "paused")) "Resume" "Pause") "board-goal-pause" no-run)
+         (%board-asking-entry "K" "Stop" "board-goal-stop" no-run))
+   (list "Master"
+         (%board-entry "i" "Type to it in the chat" "board-chat-type")
+         (%board-entry "M" "Message it" "board-goal-message-master")
+         (%board-entry "A" "Approve its plan" "board-goal-approve" (if proposed #f "none waits"))
+         (%board-entry "P" "Plan the node again" "board-goal-replan" no-node)
+         (%board-entry "F" "Fix its conflict" "board-goal-fix" (unless-node (if (equal? shown "blocked") #f "not blocked")))
+         (%board-entry "H" (if (%board-held? view) "Let it go" "Hold it") "board-goal-hold")
+         (%board-entry "R" "Start it again" "board-goal-replace"))
+   (list "Chat"
+         (%board-entry "c" "Open it large" "board-chat")
+         (%board-entry "G" "Go to its newest" "board-chat-newest" no-chat)
+         (%board-entry "<prior>" "Page up" "board-chat-page-up" no-chat)
+         (%board-entry "<next>" "Page down" "board-chat-page-down" no-chat)
+         (%board-entry "M-v" "Page up" "board-chat-page-up" no-chat)
+         (%board-entry "C-v" "Page down" "board-chat-page-down" no-chat)
+         (%board-entry "ESC" "Leave its field" "board-chat-leave" (if (equal? (hash-try-get state 'typing) #t) #f "not typing")))
+   (list "Graph"
+         (%board-entry "+" "Add a node after it" "board-goal-add-node" (and item "only proposed"))
+         (%board-entry "=" "Make it need a node" "board-goal-add-edge" no-node)
+         (%board-entry "-" "Drop a need" "board-goal-remove-edge" (unless-node (if (and node (pair? (%l node "needs"))) #f "needs nothing")))
+         (%board-entry "v" (if (hash-ref state 'outline) "As a graph" "As an outline") "board-goal-outline"))
+   (list "Go to"
+         (%board-entry "n" "What needs you next" "board-goal-next-need" (if (and view (pair? (%board-needs view))) #f "nothing does"))
+         (%board-entry "h" "A node it needs" "board-goal-left" (if (and around (pair? (%l around "needs"))) #f "none"))
+         (%board-entry "l" "A node that needs it" "board-goal-right" (if (and around (pair? (%l around "needed_by"))) #f "none"))
+         (%board-entry "j" "Down, or scroll" "board-goal-down")
+         (%board-entry "k" "Up, or scroll" "board-goal-up")
+         (%board-entry "TAB" "The next panel" "board-goal-region")
+         (%board-entry "t" "The whole timeline" "board-goal-timeline" (if view #f "reading the goal"))
+         (%board-entry "g" "Read it again" "board-refresh"))
+   (list "Panels" (panel "T t" "timeline") (panel "T g" "graph") (panel "T a" "agents"))))
+
+(%board-command "board-goal-menu" "board" "Show every key of the goal's screen as a menu: a key runs its action on the node in focus, and what cannot be done to it says why." "?"
+  (lambda (cx)
+    (if (%board-here cx)
+        (%menu-fresh cx "board-goal-menu" "Goal" (lambda () (%board-goal-groups cx)))
+        (message! cx "This is not a goal's buffer"))))
+
+(%board-command "board-chat-menu" "board" "Show every key of the large chat as a menu." "?"
+  (lambda (cx)
+    (%menu-fresh cx "board-chat-menu" "Chat with the master"
+      (lambda ()
+        (define here (%board-here cx))
+        (define master (and here (list-ref here 3) (%board-master-run (list-ref here 3))))
+        (list (list "Master"
+                    (%board-entry "i" "Type to it" "board-chat-type")
+                    (%board-entry "ESC" "Leave the field" "board-chat-leave" "not typing")
+                    (%board-entry "o" "Open its terminal" "board-goal-terminal" (if master #f "not running"))
+                    (%board-entry "c" "Back to the goal" "board-chat")
+                    (%board-entry "g" "Read it again" "board-refresh"))
+              (list "Scroll"
+                    (%board-entry "j" "Down a line" "board-chat-down")
+                    (%board-entry "k" "Up a line" "board-chat-up")
+                    (%board-entry "<next>" "Page down" "board-chat-page-down")
+                    (%board-entry "<prior>" "Page up" "board-chat-page-up")
+                    (%board-entry "C-v" "Page down" "board-chat-page-down")
+                    (%board-entry "M-v" "Page up" "board-chat-page-up")
+                    (%board-entry "G" "The newest" "board-chat-newest")))))))
+
+(%board-command "board-goals-menu" "board" "Show every key of the list of goals as a menu." "?"
+  (lambda (cx)
+    (%menu-fresh cx "board-goals-menu" "Goals"
+      (lambda ()
+        (define goal (%board-goal-at cx))
+        (define none (if goal #f "no goal"))
+        (define status (if goal (%s goal "status") ""))
+        (list (list (if goal (%board-cut (%s goal "title") 40) "Goal")
+                    (%board-entry "RET" "Open" "board-goal-open-at" none)
+                    (%board-entry "A" "Approve its plan" "board-goals-approve" (or none (if (equal? status "proposed") #f "none waits")))
+                    (%board-entry "R" "Start its master" "board-goals-start" (or none (if (equal? status "waiting") #f "it has one")))
+                    (%board-asking-entry "D" "Drop" "board-goals-drop" none))
+              (list "Goals"
+                    (%board-entry "n" "New goal" "board-new-goal")
+                    (%board-entry "j" "Next" "board-goals-next" none)
+                    (%board-entry "k" "Previous" "board-goals-previous" none)
+                    (%board-entry "a" "The agents" "board-agents")
+                    (%board-entry "g" "Read again" "board-refresh")))))))
+
+(%board-command "board-agents-menu" "board" "Show every key of the agents' screen as a menu." "?"
+  (lambda (cx)
+    (%menu-fresh cx "board-agents-menu" "Agents"
+      (lambda ()
+        (define row (%board-agent-at cx))
+        (define orphan (and row (equal? (cadr row) "orphan")))
+        (define run (and row (not orphan) (caddr row)))
+        (define none (cond [(not row) "no agent"] [orphan "an orphan"] [else #f]))
+        (define live (and run (member (%s run "state") (list "starting" "running"))))
+        (define not-live (or none (if live #f "it ended")))
+        (list (list "Agent"
+                    (%board-entry "RET" "Open its terminal" "board-agent-open" none)
+                    (%board-entry "SPC" "Peek at its screen" "board-agent-peek" none)
+                    (%board-entry "m" "Message it" "board-agent-message" not-live)
+                    (%board-entry "p" (if (and run (%g run "paused")) "Resume" "Pause") "board-agent-pause" not-live)
+                    (%board-entry "r" "Start it again" "board-agent-restart" none)
+                    (%board-asking-entry "K" "Stop" "board-agent-stop" (if orphan #f not-live))
+                    (%board-entry "x" "Dismiss" "board-agent-dismiss" (or none (if live "it runs" #f)))
+                    (%board-entry "a" "Adopt" "board-agent-adopt" (if orphan #f "not an orphan")))
+              (list "Go to"
+                    (%board-entry "g" "Its goal, on its node" "board-agent-goto" none)
+                    (%board-entry "j" "Next" "board-agents-next" (if row #f "no agent"))
+                    (%board-entry "k" "Previous" "board-agents-previous" (if row #f "no agent"))))))))
+
+;; What the key hints call the prefix.
+(bind-key-in "board-goal-mode" "T" "+show or hide a panel")
 (for-each (lambda (binding) (bind-key-in "board-goal-mode" (car binding) (cadr binding)))
           (list (list "TAB" "board-goal-region") (list "n" "board-goal-next-need") (list "y" "board-goal-answer")
                 (list "T t" "board-goal-toggle-timeline") (list "T g" "board-goal-toggle-graph") (list "T a" "board-goal-toggle-agents") (list "h" "board-goal-left") (list "l" "board-goal-right") (list "j" "board-goal-down")
@@ -2606,7 +2840,7 @@
                 (list "i" "board-chat-type") (list "ESC" "board-chat-leave") (list "c" "board-chat") (list "G" "board-chat-newest")
                 (list "<prior>" "board-chat-page-up") (list "M-v" "board-chat-page-up")
                 (list "<next>" "board-chat-page-down") (list "C-v" "board-chat-page-down")
-                (list "g" "board-refresh")))
+                (list "D" "board-goal-remove") (list "?" "board-goal-menu") (list "g" "board-refresh")))
 
 ;;; The chat's keys, on the goal's screen and in its own buffer.
 
@@ -2697,14 +2931,14 @@
 (%board-command "board-chat-down" "board" "Scroll the chat down a line." "j" (lambda (cx) (%board-chat-scroll! cx 1)))
 
 (define-major-mode "board-chat-mode" "Goal chat"
-  "The chat with a goal's master: what it says, what you said to it, and the goal's major actions, with a summary on top. It opens ready to type: RET sends to the master, and ESC or TAB leaves the field for the keys: i types again, j and k scroll a line, PageUp and PageDown a page, G goes to the newest and follows it, o opens the master's terminal, c goes back to the goal, g refreshes. The master's text comes when each of its messages is finished; the goal's timeline has every step."
+  "The chat with a goal's master: what it says, what you said to it, and the goal's major actions, with a summary on top. It opens ready to type: RET sends to the master, and ESC or TAB leaves the field for the keys: i types again, j and k scroll a line, PageUp and PageDown a page, G goes to the newest and follows it, o opens the master's terminal, c goes back to the goal, g refreshes, ? shows them as a menu. The master's text comes when each of its messages is finished; the goal's timeline has every step."
   (list "* · chat*"))
 (for-each (lambda (binding) (bind-key-in "board-chat-mode" (car binding) (cadr binding)))
           (list (list "i" "board-chat-type") (list "ESC" "board-chat-leave") (list "c" "board-chat") (list "G" "board-chat-newest")
                 (list "j" "board-chat-down") (list "k" "board-chat-up")
                 (list "<prior>" "board-chat-page-up") (list "M-v" "board-chat-page-up")
                 (list "<next>" "board-chat-page-down") (list "C-v" "board-chat-page-down")
-                (list "o" "board-goal-terminal") (list "g" "board-refresh")))
+                (list "o" "board-goal-terminal") (list "g" "board-refresh") (list "?" "board-chat-menu")))
 
 ;; `C-c b m` from anywhere: message the master of the goal you are in, or choose the goal.
 (%board-command "board-message-master" "board"
@@ -2742,7 +2976,9 @@
                         'face 'subtle 'wrap #t))
          (framed (list 'border 'rounded)
                  (ui-table "agents" (list "State" "Agent" "Goal · node" "Up" "Now")
-                           'label "Agents" 'rows (min 16 (hash-ref state 'count)) 'on-activate "board-agent-open")))
+                           'label "Agents" 'rows (min 16 (hash-ref state 'count)) 'on-activate "board-agent-open"
+                           ;; SPC is the table's before it is the mode's.
+                           'on-toggle "board-agent-peek")))
      (ui-card (list 'grow #t)
               (text (append (list (list (string-append "PEEK · " (hash-ref state 'peek-title) "  ") "subtle"))
                             (if (equal? (hash-ref state 'peek-title) "none")
@@ -2801,6 +3037,7 @@
                     (map (lambda (o) (list (string-append "orphan:" (%s o "dir")) "orphan" o)) orphans)))
       (when (member %board-agents-buffer (buffer-names cx))
         (ui-model-set! cx %board-agents-buffer "agents" (map %board-agent-cells %board-agent-rows))
+        (%board-choose-first! cx %board-agents-buffer "agents" (map car %board-agent-rows))
         (define live (length (filter live? runs)))
         (ui-update! cx %board-agents-buffer
                     (lambda (state)
@@ -2908,13 +3145,13 @@
 (%board-command "board-agents-previous" "board" "Move to the agent before." "k" (lambda (cx) (%board-agents-move! cx -1)))
 
 (define-major-mode "board-agents-mode" "Agents"
-  "The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan."
+  "The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan; ? shows them as a menu."
   (list %board-agents-buffer))
 (for-each (lambda (binding) (bind-key-in "board-agents-mode" (car binding) (cadr binding)))
           (list (list "j" "board-agents-next") (list "k" "board-agents-previous") (list "SPC" "board-agent-peek")
                 (list "m" "board-agent-message") (list "p" "board-agent-pause") (list "g" "board-agent-goto")
                 (list "K" "board-agent-stop") (list "r" "board-agent-restart") (list "x" "board-agent-dismiss")
-                (list "a" "board-agent-adopt")))
+                (list "a" "board-agent-adopt") (list "?" "board-agents-menu")))
 
 ;;; Links: `vyne board` and `vyne://board/PROJECT/GOAL` open the goal, or the goals. The
 ;;; server keeps what the link asked for, with the project's folder found, until this takes it.

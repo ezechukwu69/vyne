@@ -611,6 +611,7 @@ mod tests {
             value: value.into(),
             active,
             danger: String::new(),
+            off: false,
         };
         let menu = Menu {
             title: "Greet\u{1b}".into(),

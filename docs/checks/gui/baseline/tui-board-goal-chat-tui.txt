@@ -4,7 +4,7 @@
 
  session-restore   ⏸ needs you   #6 Restore on s…   a  accept   b  send back  +1 more  n  next…
 
- ╭─ ◉ MASTER claude-code ─╮  ╭─ GRAPH · ◂ 1 left · 1 right ▸ · 1 below ▾ ─────────────────────╮
+ ╭─ ◉ MASTER claude-code ─╮  ╭─ GRAPH · ◂ 1 left · 1 right ▸ ─────────────────────────────────╮
  │                        │  │✓  Save on quit ──┬──◆  Restore on s…┄┄┬┄┄○  Docs page          │
  │ held: workers go on, … │  │  done            │    waits for revi  ┆    pending             │
  │ 10 nodes  0 workers  … │  │                  │                    ┆                        │
@@ -17,7 +17,7 @@
  │ ◆ 1 h   #1 Plan appr…  │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ done ✖ failed …│
  │ ◆ 1 h   #1 Plan prop…  │  │#6 Restore on start                                             │
  │                        │  │◆ needs review ·  waits for review: a / b                       │
- │  M  message   H  hold… │  │                                                                │
+ │  M  message   H  let … │  │                                                                │
  │                        │  │                                                                │
  ╰────────────────────────╯  ╰────────────────────────────────────────────────────────────────╯
 
@@ -26,6 +26,9 @@
  ╰──────────────────────────────────────────────────────────────────────────────────╯
  ╭─ CHAT · the master · i type  c large ────────────────────────────────────────────╮
  │ 2 of 10 nodes done · 1 running · 1 to review · 1 blocked · 2 need you            │
+ │ ✓ #3 Save on quit merged into the goal's branch                                  │
+ │ ⇄ #8 Window layout conflicts with the goal's branch: src/layout.rs, src/window.rs│
+ │                                                                                  │
  │ MASTER                                                                           │
  │ Window layout conflicts with what Save on quit merged. Both change how a split is│
  │ stored, so I will send its worker back with the merged branch rather than resolve│
@@ -39,12 +42,9 @@
  │╰────────────────────────────────────────────────────────────────────────────────╯│
  ╰──────────────────────────────────────────────────────────────────────────────────╯
 
-  TAB  graph · master · agents   n  next need   y  answer   h l  edges
-  j k  layer, or timeline   RET  detail   t  timeline   i  type to the master
-  c  chat   G  newest   m  message   M  master   a  accept   b  send back   r  retry
-  p  pause   o  terminal   SPC  peek   K  stop   v  outline   + = -  edit graph
-  e  edit   H  hold   R  replace   g  refresh   T t  timeline ✓   T g  graph ✓
-  T a  agents ✓
+  ?  all keys   a  accept   b  send back   RET  detail   h j k l  move
+
+
 
 
 

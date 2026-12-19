@@ -3862,6 +3862,16 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       hooks. Without the words it says why, and has the master's steps, status and screen. A surface can now take the wheel (the root's `wheel`), and a field of one
       row leaves the page keys to the mode. Not done: a master on another machine, and Codex
       was not tried live*
+- [x] `D` removes a node, and `?` shows every key of a board screen as a menu (S) *Done 2026-12-19,
+      at the owner's word. `D` asks first, naming the node, whether its worker is stopped and what
+      can then start; its branch and worktree are kept; a done node and the goal's plan are refused.
+      `?` is a transient menu on the goal, the goals, the agents and the large chat, made for what is
+      in focus, with what cannot act muted and why (`menu-unavailable`). The goal's foot has one line
+      of keys, and the panels its other rows. A menu taller than its window scrolls with the chosen
+      row, in the window and the terminal. `H` lets a held master go again: the screen never
+      saw that it was held. `SPC` peeks in the agents list, where the table took the key, and
+      `RET` and `SPC` act on a list just opened, whose first row is now chosen. Every board
+      command is in docs/site/keys.md, and the prefixes `T` and `C-c t` have names*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

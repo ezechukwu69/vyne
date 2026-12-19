@@ -46,6 +46,7 @@ you, and whether its master runs. The list reads again every 5 seconds.
 | `D` | Drop the goal, after asking. Its branches are kept |
 | `a` | The agents |
 | `g` | Read the Board again |
+| `?` | Every key, as a menu |
 
 ## A new goal
 
@@ -101,17 +102,22 @@ and `k` scroll it (`TAB` again gives them back to the graph). Cards are as wide 
 panel's share for a layer, and a long title takes two lines. A graph wider or taller than its
 panel scrolls to keep the node in focus in view, and its title says how many layers are left
 or right of what shows and how many rows are above or below. Under the graph, the node in
-focus is written out whole: its title, its status and its worker. In a short window the
-keys are one row, with `C-h m` for all of them; in a shorter one the agents are one line and the
-chat is only in its own buffer (`c`).
+focus is written out whole: its title, its status and its worker. At the foot are the
+few keys that fit what is in focus; `?` shows them all. In a short window the agents are one line
+and the chat is only in its own buffer (`c`).
 
 A node's status is one of: pending, ready, running, blocked, needs review, done, failed,
-removed. A node the master takes out of the graph is removed: it is not drawn, holds up no
+removed. A node that you (`D`) or the master takes out of the graph is removed: it is not drawn, holds up no
 other node and does not count toward the goal's status; the timeline says why it went.
 A goal is also planning, plan proposed, or needs you.
 
+`?` opens a [menu](menus.md) of every key of the screen, in groups. A key runs its action on the
+node in focus. What cannot be done to it now is muted, with why beside it; its key says why and
+leaves the menu open. The goals list, the agents screen and the large chat have the same menu.
+
 | Key | Does |
 |-----|------|
+| `?` | Every key, as a menu |
 | `h` `l` | Go to a node the node in focus needs, or one that needs it |
 | `j` `k` | Go to the next or earlier node in the layer; with the timeline's keys, scroll it |
 | `TAB` | Give the keys to the master's timeline, or back to the graph |
@@ -140,7 +146,12 @@ A goal is also planning, plan proposed, or needs you.
 | `+` | Add a node, which needs the node in focus |
 | `=` | Make the node need another node |
 | `-` | Take a node out of what the node needs |
+| `D` | Remove the node, after asking |
 | `g` | Read again |
+
+`D` asks before it removes a node: it names the node, says whether a worker is stopped, and which
+nodes can start without it. The node's branch and worktree are kept. A done node cannot be removed,
+as its work is merged, nor can the goal's plan; drop the goal (`D` in the list) for that.
 
 When the master is held, workers go on and nothing new starts. `RET` and `SPC` show their
 text in a buffer of its own, `*board: node*` and `*board: peek*`.
@@ -165,6 +176,7 @@ An **orphan** is an agent still running that no node owns. It is marked with a w
 | `r` | Start it again |
 | `x` | Take an ended agent out of the list |
 | `a` | Adopt an orphan onto a node of its own |
+| `?` | Every key, as a menu |
 
 ## The chat with the master
 

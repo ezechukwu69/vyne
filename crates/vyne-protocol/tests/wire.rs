@@ -249,6 +249,7 @@ fn messages() -> Vec<ServerMessage> {
                     value: "é".into(),
                     active: true,
                     danger: "asks first".into(),
+                    off: true,
                 }],
                 selected: 3,
             }),

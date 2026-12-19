@@ -444,7 +444,7 @@
  (lambda (named) (bind-key (car named) (cadr named)))
  (list (list "C-c" "+tools") (list "C-c @" "+folding") (list "C-c a" "+agent")
        (list "C-c b" "+board") (list "C-c c" "+code") (list "C-c d" "+debug")
-       (list "C-c n" "+notes") (list "C-h" "+help") (list "C-x" "+files and windows")
+       (list "C-c n" "+notes") (list "C-c t" "+test") (list "C-h" "+help") (list "C-x" "+files and windows")
        (list "C-x 4" "+other window") (list "C-x C-k" "+macros") (list "C-x c" "+cursors")
        (list "C-x p" "+project") (list "C-x r" "+registers, rectangles")
        (list "C-x t" "+workspaces") (list "C-x v" "+version control")

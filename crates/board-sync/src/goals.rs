@@ -397,6 +397,11 @@ impl Context<'_> {
                     .read()
                     .card(node)?
                     .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+                if action == NodeAction::Cancel && card.kind == NodeKind::Plan {
+                    return Err(Error::refused(
+                        "the plan's node holds the goal's plan: drop the goal to be rid of it",
+                    ));
+                }
                 let all = match &card.deliverable {
                     Some(goal) => nodes(tx, &card.project, goal)?,
                     None => vec![card.clone()],

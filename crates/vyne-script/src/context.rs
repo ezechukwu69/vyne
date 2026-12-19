@@ -2918,8 +2918,8 @@ impl Context {
         self.act(Action::Matched(rules))
     }
 
-    /// Each entry is a list of its group, keys, description, value, anything if it is
-    /// set, and what it says of a destructive entry (empty for the others).
+    /// Each entry is a list of its group, keys, description, value, "off" if it cannot act
+    /// now or anything else if it is set, and what it says of a destructive entry (empty for the others).
     pub(crate) fn open_menu(
         self,
         command: String,
@@ -2938,8 +2938,9 @@ impl Context {
                     keys,
                     description,
                     value,
-                    active: !active.is_empty(),
+                    active: !matches!(active.as_str(), "" | "off"),
                     danger,
+                    off: active == "off",
                 })
             })
             .collect::<Result<_, String>>()?;

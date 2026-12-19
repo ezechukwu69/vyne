@@ -1329,6 +1329,31 @@ appearances = ["dark", "light"]
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 i type(Add one) wait:600"
 
 [[scenario]]
+name = "board-goal-menu"
+design = "TransientMenu.dc.html"
+about = "? on a goal: every key of its screen in groups, three to a row, with what cannot be done to the node in focus muted and why, and Remove and Stop in red with asks first"
+fixture = "board-chat"
+size = "1440x900"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 ? wait:800"
+
+[[scenario]]
+name = "board-goal-menu-small"
+design = "TransientMenu.dc.html"
+about = "The same menu in a window of 640 by 480, moved down by ctrl-n: the rows about the chosen one, and how many are out of view above and below"
+fixture = "board-chat"
+size = "640x480"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 ? wait:600 ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n wait:500"
+
+[[scenario]]
+name = "board-goal-remove"
+design = "BoardGraph.dc.html"
+about = "D on a node: the question names it and the nodes that can then start, with Keep it first"
+fixture = "board-chat"
+size = "1440x900"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 D wait:800"
+
+[[scenario]]
 name = "board-goal-chat-small"
 design = "AgentPanel.dc.html"
 about = "c on the same goal in a window of 640 by 480, too short for the chat beside the graph: the chat alone, its field on one row, its keys on one line"
@@ -1343,6 +1368,14 @@ about = "c, escape and the page key: the chat alone, scrolled up, with how much 
 fixture = "board-chat"
 size = "1000x620"
 keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 c wait:1500 escape wait:300 pageup wait:800"
+
+[[scenario]]
+name = "tui-board-goal-menu"
+kind = "tui"
+about = "TUI: ? on a goal: as many of the menu's lines as fit, how many more there are in its lower edge, and what cannot act muted with why"
+fixture = "board-chat"
+size = "50x96"
+keys = "wait:1500 C-c b t wait:2500 j wait:300 RET wait:3000 ? wait:800"
 
 [[scenario]]
 name = "tui-board-goal-chat"

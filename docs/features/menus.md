@@ -13,7 +13,8 @@ users, see [menus](../site/menus.md).
 
 The core knows nothing of switches or actions (decision
 [0009](../decisions/0009-features-in-scheme.md)). `Action::Menu` gives a session a title,
-entries (a heading, keys, a description, a value and whether it is set), the command to
+entries (a heading, keys, a description, a value, whether it is set, and whether it cannot
+act now), the command to
 run, and strings to give back to it. While the menu is open, keys are matched against the
 entries: a prefix waits for more, another key says it is not in the menu, `C-g` closes it.
 A match closes the menu and runs the command, whose `command-data` is the keys and then
@@ -23,6 +24,10 @@ So Scheme holds the state, as those strings: the menus gone through, whether hel
 asked for, and each value set. Every choice runs Scheme once, which shows the menu again
 if it is to stay. A menu therefore waits for Scheme between keys, and keys typed meanwhile
 wait their turn as for any command.
+
+A menu whose entries depend on what is shown is made anew each time it opens (`%menu-fresh`),
+as the Board's `?` is (`board.scm`); `vyne-script/tests/board.rs` holds each of those to its
+mode's bindings, so a key bound later cannot be left out.
 
 Entries that could not be chosen are refused when made (`%make-entry`, `%check-apart`).
 Hooks that become due wait while a menu is open or a key sequence is half typed

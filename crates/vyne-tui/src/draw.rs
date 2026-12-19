@@ -1664,6 +1664,14 @@ impl Painter<'_> {
         let inside = inside.max(width(&menu.title) + 2) + 2;
         let across = (inside + 2).min(self.width);
         let high = (lines.len() + 2).min(above.max(3));
+        // More lines than rows: those about the chosen one, and how many are out of view.
+        let room = high - 2;
+        let at = lines
+            .iter()
+            .position(|(_, entry)| entry.is_some_and(|(n, _)| n as u64 == menu.selected))
+            .unwrap_or(0);
+        let first = vyne_client::menu::first_line(lines.len(), room, at);
+        let after = lines.len() - first - room;
         let (left, top) = (self.width - across, message.saturating_sub(high));
         let back = self.raised();
         let plain = self.colours(self.palette.text(), back);
@@ -1691,9 +1699,14 @@ impl Painter<'_> {
         };
         let title = format!(" {} ", one_line(&menu.title));
         self.grid.put(left + 2, top, &title, heading, 0, self.width);
+        if let Some(more) = vyne_client::menu::out_of_view(first, after) {
+            let more = format!(" {more} ");
+            self.grid
+                .put(left + 2, top + high - 1, &more, edge, 0, self.width);
+        }
         let key = self.palette.either_foreground("key", "number");
         let chosen = self.palette.either_background("menu-selected", "selection");
-        for (line, (heading, entry)) in lines.iter().take(high.saturating_sub(2)).enumerate() {
+        for (line, (heading, entry)) in lines.iter().skip(first).take(room).enumerate() {
             let y = top + 1 + line;
             let x = left + 2;
             if let Some(heading) = heading {
@@ -1724,8 +1737,9 @@ impl Painter<'_> {
             } else {
                 plain
             };
+            let off = entry.off.then(|| self.palette.foreground("muted"));
             let key_style = Style {
-                foreground: Some(key),
+                foreground: Some(off.unwrap_or(key)),
                 ..row
             };
             self.grid
@@ -1735,6 +1749,7 @@ impl Painter<'_> {
                 bold: entry.active,
                 foreground: danger
                     .then(|| self.palette.foreground("error"))
+                    .or(off)
                     .or(row.foreground),
                 ..row
             };
