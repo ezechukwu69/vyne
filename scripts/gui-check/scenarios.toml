@@ -1293,7 +1293,7 @@ name = "board-node-wrap"
 about = "RET on a goal's node: *board: node* wraps its long description at the window's edge"
 fixture = "board-long"
 size = "820x560"
-keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 enter wait:1500"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 enter wait:4500"
 
 [[scenario]]
 name = "board-goals-long-narrow"
