@@ -697,6 +697,31 @@ fn major(event: &EventRow) -> bool {
 }
 
 impl Engine {
+    /// What the chat has in place of a master's words: the steps it reported, among the actions,
+    /// and of a live one its status and the last rows of its screen.
+    fn add_instead(&self, chat: &mut Value, run: &RunRow) -> Result<()> {
+        let steps = self.lock().read().steps(run.node)?;
+        if let Some(actions) = chat["actions"].as_array_mut() {
+            // Below zero, as an event may have the same number.
+            actions.extend(steps.iter().rev().take(CHAT).map(|step| {
+                json!({"id": -step.id.0, "at_ms": step.at_ms, "kind": "step",
+                       "title": crate::chat::clean(&step.title),
+                       "text": crate::chat::clean(&step.detail)})
+            }));
+            actions.sort_by_key(|action| action["at_ms"].as_u64());
+        }
+        if run.state.is_live() {
+            chat["report"] = json!(run.report.as_deref().map(crate::chat::clean));
+            chat["screen"] = json!(
+                self.peek
+                    .as_ref()
+                    .and_then(|peek| peek(Path::new(&run.dir), PEEK_ROWS, None))
+                    .map(|rows| crate::chat::clean(&rows))
+            );
+        }
+        Ok(())
+    }
+
     /// The chat with a goal's master. Its transcript is read with no lock held.
     fn goal_chat(
         &self,
@@ -746,7 +771,12 @@ impl Engine {
                 chat["more"] = json!(page.more);
                 chat["entries"] = json!(page.entries);
             }
-            Err(why) => chat["why"] = json!(why),
+            Err(why) => {
+                chat["why"] = json!(why);
+                if let Some(run) = &run {
+                    self.add_instead(&mut chat, run)?;
+                }
+            }
         }
         Ok(chat)
     }
@@ -1427,6 +1457,115 @@ mod tests {
         assert_eq!(runs[0]["at_prompt"], true);
         assert_eq!(runs[1]["live"], "working");
         assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
+    }
+
+    /// A master whose words cannot be read, as no hook told its session: the chat says why, and
+    /// has its steps, its status and its screen. Once its session is known it has its words, and
+    /// a hook that tells another session later is followed.
+    #[test]
+    fn the_chat_of_a_master_with_no_transcript_has_its_steps_and_its_screen() {
+        let home = tempfile::tempdir().unwrap();
+        let tree = home.path().canonicalize().unwrap().join("tree");
+        let projects = home.path().join(".claude/projects/some-name");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(&projects).unwrap();
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_agent_home(home.path())
+        .with_peek(Arc::new(|_, _, _| {
+            Some("Reading src/db.rs\u{1b}".to_owned())
+        }));
+        ok(
+            &engine,
+            "board.set_deliverable",
+            json!({"project": "/p", "deliverable": {"title": "Auth", "slug": "auth"}}),
+        );
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.new_card(&ProjectId("/p".to_owned()), "Plan", "", 1)?;
+                card.deliverable = Some("auth".to_owned());
+                card.kind = NodeKind::Plan;
+                tx.save_card(&card)?;
+                let run = tx.new_run(&board_store::NewRun {
+                    node: card.id,
+                    role: MASTER.to_owned(),
+                    agent: "claude-code".to_owned(),
+                    model: None,
+                    dir: "/nowhere".to_owned(),
+                    worktree: tree.to_string_lossy().into_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                tx.set_run_report(run, "reading the store", 1)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let session = ok(
+            &engine,
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/p", "project": "/p", "run": run}),
+        )["session_id"]
+            .clone();
+        let card = engine.lock().read().run(run).unwrap().unwrap().node.0;
+        ok(
+            &engine,
+            "report_step",
+            json!({"session_id": session, "card_id": card, "title": "Read the schema",
+                   "kind": "command", "status": "done"}),
+        );
+        let chat = || {
+            ok(
+                &engine,
+                "board.goal_chat",
+                json!({"project": "/p", "goal": "auth"}),
+            )
+        };
+        let told = chat();
+        assert_eq!(told["why"], "its session is not known");
+        assert_eq!(told["report"], "reading the store");
+        assert_eq!(told["screen"], "Reading src/db.rs");
+        let actions = told["actions"].as_array().unwrap();
+        assert!(
+            actions
+                .iter()
+                .any(|a| a["kind"] == "step" && a["title"] == "Read the schema"),
+            "{told}"
+        );
+
+        engine
+            .lock()
+            .transaction(|tx| tx.set_run_transcript(run, "s1", None))
+            .unwrap();
+        assert_eq!(chat()["why"], "it has not begun its transcript yet");
+        let say = |session: &str, text: &str| {
+            let line = json!({"type": "assistant", "sessionId": session, "cwd": tree,
+                              "message": {"content": [{"type": "text", "text": text}]}});
+            let path = projects.join(format!("{session}.jsonl"));
+            std::fs::write(&path, format!("{line}\n")).unwrap();
+            path
+        };
+        say("s1", "First the store.");
+        let heard = chat();
+        assert_eq!(heard["entries"][0]["text"], "First the store.");
+        assert!(heard["why"].is_null() && heard["screen"].is_null());
+        assert!(
+            !heard["actions"].to_string().contains("Read the schema"),
+            "its words tell it"
+        );
+        let next = say("s2", "After a clear.");
+        ok(
+            &engine,
+            "board.hook",
+            json!({"event": "UserPromptSubmit", "payload": {"session_id": "s2",
+                   "transcript_path": next, "vyne_run": run.to_string(), "cwd": tree}}),
+        );
+        assert_eq!(chat()["entries"][0]["text"], "After a clear.");
     }
 
     /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there

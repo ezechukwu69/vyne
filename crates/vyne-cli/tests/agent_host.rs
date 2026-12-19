@@ -411,6 +411,100 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     kill_hard(&mut server);
 }
 
+/// As Claude Code does with `--session-id` and `--resume`: it writes its conversation to a file
+/// named by its session, and sends no hook.
+const HOOKLESS: &str = r#"#!/bin/sh
+case "$1" in --session-id|--resume) ;; *) echo "no session: $*"; exit 1 ;; esac
+d="$HOME/.claude/projects/any-name"; mkdir -p "$d"
+[ "$1" = --session-id ] && [ -f "$d/$2.jsonl" ] && exit 1
+printf '{"type":"assistant","sessionId":"%s","cwd":"%s","message":{"content":[{"type":"text","text":"said after %s"}]}}\n' "$2" "$(pwd)" "$1" >> "$d/$2.jsonl"
+while :; do sleep 1; done
+"#;
+
+/// The board works without Vyne's hooks in the agent's settings, and so does the chat.
+#[test]
+fn the_chat_has_the_words_of_a_master_that_sends_no_hook() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut place = Place::new("hookless");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let project = fs::canonicalize(&place.directory).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["commit", "-q", "--allow-empty", "-m", "first"],
+    ] {
+        let done = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&project)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+    }
+    let claude = project.join("claude");
+    fs::write(&claude, HOOKLESS).unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = project.to_str().unwrap().to_owned();
+    engine
+        .call("board.add_project", json!({"path": path}))
+        .unwrap();
+    engine
+        .call(
+            "board.set_deliverable",
+            json!({"project": path, "deliverable": {"title": "Auth", "slug": "auth"}}),
+        )
+        .unwrap();
+    let run = engine
+        .call(
+            "board.start_master",
+            json!({"project": path, "goal": "auth", "program": claude,
+                   "args": ["plan"], "agent": "claude-code"}),
+        )
+        .unwrap()["run"]
+        .as_i64()
+        .unwrap();
+    let first = wait_for_state(&mut engine, run, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&first, key));
+    }
+    let chat_with = |engine: &mut Client, words: &str| {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let chat = engine
+                .call("board.goal_chat", json!({"project": path, "goal": "auth"}))
+                .unwrap();
+            if chat["entries"].to_string().contains(words) {
+                return chat;
+            }
+            assert!(Instant::now() < deadline, "no {words:?} in {chat}");
+            sleep(Duration::from_millis(100));
+        }
+    };
+    let chat = chat_with(&mut engine, "said after --session-id");
+
+    // Lost and started again, it goes on with the same session, and the chat with it.
+    proc_of(&first, "host_pid").kill_group();
+    proc_of(&first, "agent_pid").kill_group();
+    let deadline = Instant::now() + PATIENCE;
+    let next = loop {
+        let beat = engine.call("board.tick", json!({})).unwrap();
+        if let Some(id) = beat["restarted"][0].as_i64() {
+            break id;
+        }
+        assert!(Instant::now() < deadline, "never started again");
+        sleep(Duration::from_millis(200));
+    };
+    let again = wait_for_state(&mut engine, next, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&again, key));
+    }
+    let after = chat_with(&mut engine, "said after --resume");
+    assert_eq!(after["session"], chat["session"]);
+    kill_hard(&mut server);
+}
+
 /// A fake worker (M54): commits a file in its node's worktree (`shared.txt` for the nodes
 /// titled left and right, which so overlap and conflict), says so, and waits for the test to
 /// let it exit. Run again on a node it committed to, it is the fixer: it brings the goal's

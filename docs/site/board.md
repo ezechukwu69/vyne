@@ -184,9 +184,11 @@ and `G` goes back. In the large chat (`*NAME · chat*`), `j` and `k` scroll a li
 master's terminal and `c` goes back to the goal.
 
 The master's text appears when each of its messages is finished, not word by word: it is read
-from the transcript its agent writes on this machine. That works for Claude Code and Codex. For
-another agent, or before the transcript is known, the chat has the major actions and your
-messages, and says why; `o` opens the terminal. Vyne keeps no copy of the transcript, and leaves
+from the transcript its agent writes on this machine. With Claude Code this needs nothing
+installed. Codex does not let Vyne choose its session, so its words show only with Vyne's hooks in
+Codex (`vyne integrations install`). Without the words, the chat has the major actions, your messages,
+the steps the master reported, its status and the last rows of its screen, and says why; `o` opens
+the terminal. Vyne keeps no copy of the transcript, and leaves
 out the agent's thinking and its tools' input and output.
 
 ## Talking to agents

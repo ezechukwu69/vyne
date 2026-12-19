@@ -1711,10 +1711,11 @@
 
 ;; What is kept of each goal's chat, by project and goal: 'session and 'to (how far its
 ;; transcript was read), 'said (the newest first: (at id how text)), 'since (nothing said since
-;; the user's last turn), 'doing (the tool it uses), 'messages, 'actions, 'why, 'version.
+;; the user's last turn), 'doing (the tool it uses), 'messages, 'actions, 'why (there are no words
+;; of its), 'instead (then its status and its screen's last rows, or ""), 'version.
 (define %board-chats (hash))
 (define %board-chat-none
-  (hash 'session #f 'to 0 'said (list) 'since #t 'doing #f 'count 0 'messages (list) 'actions (list) 'why #f 'version 0))
+  (hash 'session #f 'to 0 'said (list) 'since #t 'doing #f 'count 0 'messages (list) 'actions (list) 'why #f 'instead "" 'version 0))
 (define %board-chat-seconds 2)
 ;; shortcut: what the master said before its last 200 messages is dropped, read further back
 ;; from the transcript when that is asked for.
@@ -1773,13 +1774,16 @@
   (define (ids actions) (map (lambda (a) (%g a "id")) actions))
   (define messages (%l answer "messages"))
   (define actions (%l answer "actions"))
-  (define now (hash-insert (hash-insert (hash-insert told 'why why) 'messages messages) 'actions actions))
+  (define instead
+    (string-join (filter (lambda (part) (not (equal? (trim part) ""))) (list (%s answer "report") (%s answer "screen"))) "\n"))
+  (define now (hash-insert (hash-insert (hash-insert (hash-insert told 'why why) 'instead instead) 'messages messages) 'actions actions))
   (define placed (if late now (hash-insert now 'to (if why 0 (%n answer "to")))))
   (if (and (equal? (hash-ref chat 'said) (hash-ref placed 'said))
            (equal? (hash-ref chat 'doing) (hash-ref placed 'doing))
            (equal? (hash-ref chat 'messages) messages)
            (equal? (ids (hash-ref chat 'actions)) (ids actions))
            (equal? (hash-ref chat 'why) why)
+           (equal? (hash-ref chat 'instead) instead)
            (> (hash-ref chat 'version) 0))
       (hash-insert placed 'version (hash-ref chat 'version))
       (hash-insert placed 'version (+ 1 (hash-ref chat 'version)))))
@@ -1794,6 +1798,7 @@
   (define did (%s data "action"))
   (define tool (%s data "tool"))
   (cond
+    [(equal? kind "step") (list "·" "subtle" (string-append "The master: " (%s action "title") (more (%s action "text"))))]
     [(equal? kind "plan.submitted") (list "◆" "keyword" (string-append "The master proposed a plan of " (%board-n (%n data "nodes") "node") (more (%s data "title"))))]
     [(equal? kind "plan.approved") (list "◆" "success" (string-append "Plan approved" (if (null? (%l data "nodes")) "" (string-append ": " (%board-n (length (%l data "nodes")) "node")))))]
     [(equal? kind "plan.rejected") (list "◆" "warning" "Plan sent back")]
@@ -1832,8 +1837,8 @@
             (more (%s data "answer")) (more (%s data "note"))))]
     [else (list "·" "subtle" (string-append (%board-words kind) " " about))]))
 
-;; The chat's items, oldest first: each (at id who what), who being "master", "you" or
-;; "action", and what its text, or an action's look.
+;; The chat's items, oldest first: each (at id who what), who being "master", "you",
+;; "screen" (the master's, the last item, where there are no words of its) or "action", and what its text, or an action's look.
 (define (%board-chat-items chat)
   (define (merge a b)
     (let loop ([a a] [b b] [out (list)])
@@ -1842,11 +1847,15 @@
             [(< (car (car b)) (car (car a))) (loop a (cdr b) (cons (car b) out))]
             [else (loop (cdr a) b (cons (car a) out))])))
   (define (id letter one) (string-append letter (number->string (%n one "id"))))
-  (merge
-   (merge (map (lambda (m) (list (%n m "at_ms") (id "m" m) (if (%g m "delivered") "you" "unread") (%s m "text"))) (hash-ref chat 'messages))
-          (map (lambda (a) (list (%n a "at_ms") (id "a" a) "action" (%board-action-look a))) (hash-ref chat 'actions)))
-   (map (lambda (s) (list (car s) (cadr s) (if (equal? (list-ref s 2) "told") "you" "master") (list-ref s 3)))
-        (reverse (hash-ref chat 'said)))))
+  (define instead (hash-ref chat 'instead))
+  (append
+   (merge
+    (merge (map (lambda (m) (list (%n m "at_ms") (id "m" m) (if (%g m "delivered") "you" "unread") (%s m "text"))) (hash-ref chat 'messages))
+           (map (lambda (a) (list (%n a "at_ms") (id "a" a) "action" (%board-action-look a))) (hash-ref chat 'actions)))
+    (map (lambda (s) (list (car s) (cadr s) (if (equal? (list-ref s 2) "told") "you" "master") (list-ref s 3)))
+         (reverse (hash-ref chat 'said))))
+   ;; The last, at a time past any other's.
+   (if (equal? instead "") (list) (list (list 9000000000000 "screen" "screen" instead)))))
 
 ;; A text's lines wrapped to width, an indented line that fits kept as it is.
 (define (%board-chat-wrap text width)
@@ -1877,6 +1886,7 @@
                [label (cond [(equal? who "unread") (list (list (list (string-append in "YOU") "ui-muted") (list " · waits to be read" "subtle")))]
                             [(or (equal? side "action") (equal? side before)) (list)]
                             [(equal? side "you") (list (list (list (string-append in "YOU") "ui-muted")))]
+                            [(equal? side "screen") (list (list (list (string-append in "THE MASTER'S SCREEN, its last rows") "ui-muted")))]
                             [else (list (list (list (string-append in "MASTER") "ui-muted")))])]
                [body (if (equal? side "action")
                          (let ([lines (%board-wrap-at-most (caddr what) (max 1 (- width 4)) (if large 200 2))])
@@ -1986,11 +1996,11 @@
                             (if (equal? (hash-try-get state 'typing) #t) "PgDn" "G") " goes to the newest")
              (if newer "warning" "ui-muted"))]
       [(and run (%g run "at_prompt")) (list "⏸ The master waits at a dialog: o opens its terminal. Messages wait until it is answered" "warning")]
-      [(hash-ref chat 'why) (list (string-append "○ Major actions only: " (hash-ref chat 'why) (if run ". o opens its terminal" "")) "ui-muted")]
+      [(hash-ref chat 'why) (list (string-append "○ Steps" (if run " and screen" "") " only: " (hash-ref chat 'why) (if run ". o opens its terminal" "")) "ui-muted")]
       [(not view) (list "Reading the goal…" "ui-muted")]
       [(not run) (list "○ The master is not running: R on the goal starts it" "ui-muted")]
-      [doing (list (string-append "⟳ " (%s run "live") ": " (last (split-many doing "__")) " · its text comes when a message is finished") "info")]
-      [else (list (string-append (if (equal? (%s run "live") "working") "⟳ " "○ ") (%s run "live") " · its text comes when a message is finished") "ui-muted")]))
+      [doing (list (string-append "⟳ " (%s run "live") ": " (last (split-many doing "__")) " · its text comes a message at a time") "info")]
+      [else (list (string-append (if (equal? (%s run "live") "working") "⟳ " "○ ") (%s run "live") " · its text comes a message at a time") "ui-muted")]))
   (text (list (list (string-append (if (%board-large? state) "" " ") (%board-cut (car line) (max 1 (- width 1)))) (cadr line)))))
 
 ;; The text, the state and the field: exactly as many rows as the place has. The field is there

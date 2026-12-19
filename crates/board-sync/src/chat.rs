@@ -8,8 +8,8 @@
 //! that names the session. (Read from files on the owner's machine, 2026-12-19.)
 //!
 //! The file is the agent's, so nothing in it is trusted: it must be the run's own (under the
-//! agent's own folder, named by the session its hook gave, begun in the run's worktree), it is
-//! read in parts of at most [`PART`], and of all it holds only what the agent said and the
+//! agent's own folder, named by the session the engine chose or a hook gave, begun in the run's
+//! worktree), it is read in parts of at most [`PART`], and of all it holds only what the agent said and the
 //! names of its tools leave here. Thinking, tools' input and output are never read out, and
 //! nothing of it is stored.
 
@@ -65,11 +65,20 @@ pub(crate) fn open(run: &RunRow, home: Option<&Path>) -> Result<File, &'static s
         return Err("it runs on another machine");
     }
     let folder = folder(&run.agent, home).ok_or("this kind of agent has no transcript to read")?;
-    let (Some(session), Some(path)) = (&run.resume, &run.transcript) else {
-        return Err("its hooks have not said where its transcript is");
+    let path = match (&run.transcript, &run.resume) {
+        (Some(path), _) => PathBuf::from(path),
+        (None, Some(session)) if run.agent == "claude-code" => {
+            named(&folder, session).ok_or("it has not begun its transcript yet")?
+        }
+        // Codex names its session itself, and only a hook says which it is.
+        _ if run.agent == "codex" => {
+            return Err("Codex's words need Vyne's hooks");
+        }
+        _ => return Err("its session is not known"),
     };
+    let session = run.resume.as_deref().unwrap_or_default();
     let folder = folder.canonicalize().map_err(|_| NOT_ITS)?;
-    let path = Path::new(path).canonicalize().map_err(|_| NOT_ITS)?;
+    let path = path.canonicalize().map_err(|_| NOT_ITS)?;
     let stem = path.file_stem().and_then(|name| name.to_str());
     let named = !session.is_empty()
         && stem.is_some_and(|stem| stem == session || stem.ends_with(&format!("-{session}")));
@@ -85,6 +94,16 @@ pub(crate) fn open(run: &RunRow, home: Option<&Path>) -> Result<File, &'static s
         return Err(NOT_ITS);
     }
     Ok(file)
+}
+
+/// Claude Code's transcript of a session: a file of its name in the folder of the project, which
+/// is looked for, not worked out (the folder's name is Claude Code's to choose).
+fn named(folder: &Path, session: &str) -> Option<PathBuf> {
+    fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|project| project.path().join(format!("{session}.jsonl")))
+        .find(|path| path.is_file())
 }
 
 /// Whether the first line that names a folder names one in `worktree`, in this session.

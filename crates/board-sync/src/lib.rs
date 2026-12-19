@@ -1202,7 +1202,7 @@ impl Context<'_> {
             ) && own.len() <= 128
                 && path.len() <= 4096
             {
-                tx.set_run_transcript(run, own, path)?;
+                tx.set_run_transcript(run, own, Some(path))?;
             }
         }
         let mine: Vec<Session> = tx

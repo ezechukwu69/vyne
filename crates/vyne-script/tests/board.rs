@@ -1505,7 +1505,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     s.run("g");
     // No master: the chat has the goal's actions, says why not its words, and has its summary.
     until(&mut s, |s| {
-        screen(s, goal).contains("Major actions only: no master has run yet")
+        screen(s, goal).contains("Steps only: no master has run yet")
     });
     assert!(screen(&s, goal).contains("0 of 1 node done"));
 
@@ -1562,14 +1562,14 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
         &format!("You are the master agent of the goal shop. {}", "x"),
     );
     write("said", "I will plan the cart first.");
-    engine
-        .call(
-            "board.hook",
-            json!({"event": "UserPromptSubmit", "payload": {
-                "session_id": "s1", "transcript_path": transcript.to_str().unwrap(),
-                "vyne_run": run.to_string(), "cwd": root.to_str().unwrap()}}),
-        )
-        .unwrap();
+    // No hook: the session is the one the engine chose as it started the master.
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains("Steps and screen only: its session is not known")
+    });
+    seed(&store, |tx| {
+        tx.set_run_transcript(run, "s1", None).unwrap();
+    });
     s.run("g");
     until(&mut s, |s| {
         screen(s, goal).contains("I will plan the cart first.")

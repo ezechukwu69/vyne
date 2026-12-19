@@ -3857,8 +3857,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       the major actions and a summary, not every message or tool; `i` types and RET sends to the
       master. It follows its end, or stays where it is read and says when there is newer text
       (`G`). The words come from the transcript of Claude Code or Codex, a finished message at a
-      time (`board.goal_chat`, `board-sync/src/chat.rs`); for others it says why it has only the
-      major actions. A surface can now take the wheel (the root's `wheel`), and a field of one
+      time (`board.goal_chat`, `board-sync/src/chat.rs`). The engine chooses a Claude Code
+      master's session as it starts it, so no hook is needed; Codex's is known only from Vyne's
+      hooks. Without the words it says why, and has the master's steps, status and screen. A surface can now take the wheel (the root's `wheel`), and a field of one
       row leaves the page keys to the mode. Not done: a master on another machine, and Codex
       was not tried live*
 

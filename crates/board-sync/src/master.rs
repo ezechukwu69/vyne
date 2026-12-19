@@ -152,6 +152,60 @@ fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
     args
 }
 
+fn is_claude(program: &str) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| name == "claude")
+}
+
+/// A master's `args` with the session it will have, and that session, where its agent lets it
+/// be chosen: Claude Code does (`--session-id`, which names its transcript), so the chat with
+/// the master needs no hook. One that goes on with a session (`--resume`) has that one.
+// shortcut: with no hooks, a `/clear` typed in its terminal begins a session that is not seen.
+pub(crate) fn with_session(program: &str, mut args: Vec<String>) -> (Vec<String>, Option<String>) {
+    if !is_claude(program) || args.iter().any(|arg| arg == "--continue") {
+        return (args, None);
+    }
+    if let Some(at) = args.iter().position(|arg| arg == "--resume") {
+        let own = args.get(at + 1).cloned();
+        return (args, own);
+    }
+    let own = new_session();
+    args.splice(0..0, ["--session-id".to_owned(), own.clone()]);
+    (args, Some(own))
+}
+
+/// `args` without the session an earlier start gave them: Claude Code refuses one in use.
+fn without_session(program: &str, mut args: Vec<String>) -> Vec<String> {
+    if is_claude(program) {
+        while let Some(at) = args
+            .iter()
+            .position(|arg| arg == "--session-id" || arg == "--resume")
+        {
+            args.drain(at..(at + 2).min(args.len()));
+        }
+        args.retain(|arg| arg != "--continue");
+    }
+    args
+}
+
+/// A random UUID (version 4), from the standard library's randomly keyed hasher: it has to be
+/// new, not secret.
+fn new_session() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let half = || u128::from(RandomState::new().hash_one(std::time::SystemTime::now()));
+    let bits = (half() << 64 | half()) & !(0xf << 76) & !(0x3 << 62) | 0x4 << 76 | 0x2 << 62;
+    let hex = format!("{bits:032x}");
+    [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-")
+}
+
 /// Checks the graph of a plan: every `after` names another item that is there, and the
 /// edges make no cycle. An item with no `after` follows the one before it.
 pub(crate) fn edges(plan: &PlanOutput) -> Result<Vec<Vec<usize>>> {
@@ -337,11 +391,18 @@ impl Engine {
             })?;
         let mut env = run.env.clone();
         env.remove("VYNE_BOARD_RUN");
-        let args = if resume {
-            resumed(&run.program, run.args.clone())
-        } else {
-            run.args.clone()
-        };
+        let mut args = without_session(&run.program, run.args.clone());
+        if resume {
+            match &old.resume {
+                // Its very session, if it ever wrote one; else it starts as a new one.
+                Some(own) if is_claude(&run.program) => {
+                    if crate::chat::open(old, self.agent_home.as_deref()).is_ok() {
+                        args.splice(0..0, ["--resume".to_owned(), own.clone()]);
+                    }
+                }
+                _ => args = resumed(&run.program, args),
+            }
+        }
         let started = self.start_run(&RunStart {
             node: old.node.0,
             program: run.program.clone(),
@@ -744,6 +805,32 @@ mod tests {
         engine
             .call("board.goal", json!({"project": "/p", "goal": "auth"}))
             .unwrap()
+    }
+
+    #[test]
+    fn a_master_gets_a_session_of_its_own_and_goes_on_with_it() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let (args, own) = with_session("/usr/bin/claude", words(&["plan", "--mcp-config", "{}"]));
+        let own = own.unwrap();
+        assert_eq!(args[..3], ["--session-id", &own, "plan"]);
+        let parts: Vec<usize> = own.split('-').map(str::len).collect();
+        assert_eq!(parts, [8, 4, 4, 4, 12], "{own}");
+        assert_eq!(&own[14..15], "4", "{own}");
+        assert!("89ab".contains(&own[19..20]), "{own}");
+        assert_ne!(own, new_session());
+        // What an earlier start gave is taken off before the next: one in use is refused.
+        for old in [
+            &args[..],
+            &words(&["--resume", "s1", "plan", "--mcp-config", "{}"]),
+        ] {
+            let bare = without_session("claude", old.to_vec());
+            assert_eq!(bare, ["plan", "--mcp-config", "{}"]);
+        }
+        let (args, own) = with_session("claude", words(&["--resume", "s1", "plan"]));
+        assert_eq!((args.len(), own.as_deref()), (3, Some("s1")));
+        for (program, args) in [("codex", ["plan"]), ("claude", ["--continue"])] {
+            assert_eq!(with_session(program, words(&args)), (words(&args), None));
+        }
     }
 
     /// A message is typed with Enter after it, which at a permission prompt would say yes.

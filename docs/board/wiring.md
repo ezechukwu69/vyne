@@ -259,8 +259,14 @@ transcript has since `from`: `entries` of kind `said`, `told` (typed in its term
 turn began) and `tool` (its name only), with `session`, `from`, `to`, `more` (ask again at once) and
 `fresh` (read again from near the end). When there is none to read it has `why` instead.
 
-`board.hook` records the agent's own `session_id` and `transcript_path` on the run that
-`vyne_run` names (`agent_runs.resume` and `transcript`, migration 17); the latest hook wins.
+The engine needs no hook for this. It chooses the session of a Claude Code master as it starts it
+(`--session-id`, `with_session` in `master.rs`) and keeps it in `agent_runs.resume`; the transcript
+is the file of that name in a folder of `~/.claude/projects`. A lost master goes on with that session
+(`--resume`), or starts a new one if it never wrote. Codex has no such option, so its transcript is
+known only from a hook: `board.hook` records the agent's own `session_id` and `transcript_path` on
+the run that `vyne_run` names (`resume` and `transcript`, migration 17), and the latest wins, so that
+a `/clear` is followed where there are hooks. With no transcript, the answer adds the plan node's
+steps to `actions`, and a live run's `report` and `screen` (its peek).
 `board-sync/src/chat.rs` opens the file only for a run on this machine, under the agent's own
 folder (`~/.claude/projects` or `CLAUDE_CONFIG_DIR`, `~/.codex/sessions` or `CODEX_HOME`), named by
 that session, and begun in the run's worktree. It reads at most 1 MiB a call, with no lock held; a

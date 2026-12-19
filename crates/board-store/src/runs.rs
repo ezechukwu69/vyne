@@ -269,8 +269,9 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Its agent's own session and the file it writes it to, as its hook said; the latest wins.
-    pub fn set_run_transcript(&self, id: i64, session: &str, path: &str) -> Result<()> {
+    /// Its agent's own session, which the engine chose at its start or a hook told, and the
+    /// file it writes it to, if a hook told it; the latest wins.
+    pub fn set_run_transcript(&self, id: i64, session: &str, path: Option<&str>) -> Result<()> {
         self.0.execute(
             "UPDATE agent_runs SET resume = ?2, transcript = ?3 \
              WHERE id = ?1 AND (resume IS NOT ?2 OR transcript IS NOT ?3)",
