@@ -3899,6 +3899,14 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [x] OpenCode as a goal's master, and as a worker on this machine (S) *Done 2026-12-19, at the
       owner's word. The board's tools come in its environment, its prompt by `--prompt`, and nothing is
       typed at its permission prompt or its questions. Tried with OpenCode 1.19.6 on a stand-in model*
+- [x] OpenCode on a par with Claude Code as an agent of the board (L) *Done 2026-12-19, asked for by
+      the owner. Its master's words are in the chat, a master started again goes on with its session,
+      and whether it works or waits comes from its own server, on 127.0.0.1 behind a password of the
+      run. A configuration the user set is merged, workers run on other machines, and cards outside goals
+      start it too. Missing: steps of sessions the user starts, which need a plugin
+      ([the table](docs/site/board.md#opencode-beside-claude-code), [how and
+      why](docs/board/wiring.md#hooks-and-tools-of-one-run)). Tried with OpenCode 1.19.6 on a
+      stand-in model; OpenCode 2 runs without live state*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the
