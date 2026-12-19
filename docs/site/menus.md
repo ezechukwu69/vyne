@@ -63,10 +63,14 @@ or start, another's.
 `menu-destructive` marks an entry that destroys something: the menu draws its label in the
 error colour with a note beside it, "asks first" unless another is given, which only an
 action that does ask before it does anything should say.
+`menu-unavailable` marks one that cannot act now: the menu draws it muted with a reason beside
+it, and its keys say the reason and leave the menu open.
 
 In an open menu the arrow keys and `C-n` and `C-p` choose a row, which is drawn highlighted,
 and `RET` runs it as if its keys were typed. An entry keyed by one of those keys itself keeps
-it. The menu begins on its first action, below its arguments.
+it. The menu begins on the entry keyed `RET` if it has one, else on its first action, below its
+arguments. A menu taller than its window shows the rows about the chosen one and says how many
+more there are.
 
 Defining a menu again replaces it. To add to a menu that
 exists, such as a built-in one:

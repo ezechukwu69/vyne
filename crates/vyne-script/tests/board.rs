@@ -470,8 +470,6 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
             .iter()
             .any(|row| row.contains("Session restore"))
     });
-    s.run("j");
-    s.run("k");
     s.run("RET");
     until(&mut s, |s| {
         let state = s.editor.session(A).unwrap();
@@ -490,6 +488,12 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
     let listed = rows(&s, "*board: agents*", "table", "agents");
     assert!(listed[0].contains("exited 0"), "{listed:?}");
     assert!(listed[1].contains("master"), "{listed:?}");
+    // SPC reaches the peek, though the table has the keys and SPC is a key of its own.
+    assert!(screen(&s, "*board: agents*").contains("PEEK · none"));
+    s.run("SPC");
+    until(&mut s, |s| {
+        !screen(s, "*board: agents*").contains("PEEK · none")
+    });
     s.run("j");
     s.run("k");
     s.run("x");
@@ -1447,6 +1451,481 @@ fn a_new_goal_starts_from_the_branch_chosen_in_its_form() {
     assert_eq!(view["base"], "release");
 }
 
+#[test]
+fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with(
+        "board-chat",
+        &["shop/src/lib.rs", "agent/.claude/projects/shop/s1.jsonl"],
+    );
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let transcript = directory.0.join("agent/.claude/projects/shop/s1.jsonl");
+    // 08:00 on 2026-12-19, and the transcript's times after it.
+    let clock = Arc::new(AtomicU64::new(1_797_667_200_000));
+    let now = clock.clone();
+    let engine = Arc::new(
+        Engine::new(
+            Store::open(&store).unwrap(),
+            None,
+            Arc::new(move || now.load(Ordering::SeqCst)),
+            Timing::default(),
+        )
+        .with_agent_home(directory.0.join("agent")),
+    );
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 50,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Shop");
+    s.run("C-c C-c");
+    let goal = "*shop · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    let project = engine.call("board.goals", json!({})).unwrap()["goals"][0]["project"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    engine
+        .call(
+            "board.add_node",
+            json!({"project": project, "goal": "shop", "title": "Cart"}),
+        )
+        .unwrap();
+    s.run("g");
+    // No master: the chat has the goal's actions, says why not its words, and has its summary.
+    until(&mut s, |s| {
+        screen(s, goal).contains("Steps only: no master has run yet")
+    });
+    assert!(screen(&s, goal).contains("0 of 1 node done"));
+
+    // The goal's master, as its host would have started it, then its first hook and its words.
+    let mut run = 0;
+    seed(&store, |tx| {
+        let project = board_core::ProjectId(project.clone());
+        let mut plan = tx.read().cards(Some(&project)).unwrap().into_iter();
+        let plan = match plan.find(|card| card.kind == board_core::node::NodeKind::Plan) {
+            Some(plan) => plan.id,
+            None => {
+                let mut card = tx.new_card(&project, "Plan", "", 1).unwrap();
+                card.deliverable = Some("shop".to_owned());
+                card.kind = board_core::node::NodeKind::Plan;
+                tx.save_card(&card).unwrap();
+                card.id
+            }
+        };
+        run = tx
+            .new_run(&NewRun {
+                node: plan,
+                role: "master".to_owned(),
+                agent: "claude-code".to_owned(),
+                model: None,
+                dir: "/nowhere".to_owned(),
+                worktree: root.to_str().unwrap().to_owned(),
+                started_ms: 1_000,
+                host: None,
+            })
+            .unwrap();
+        tx.set_run_state(run, RunState::Running, 1_000, None)
+            .unwrap();
+    });
+    let second = std::cell::Cell::new(0);
+    let write = |kind: &str, text: &str| {
+        second.set(second.get() + 1);
+        let content = match kind {
+            "tool" => {
+                json!([{"type": "tool_use", "id": "t", "name": text, "input": {"k": "hidden-input"}}])
+            }
+            _ => json!([{"type": "text", "text": text}]),
+        };
+        let line = json!({"type": if kind == "user" { "user" } else { "assistant" }, "sessionId": "s1",
+                          "cwd": root.to_str().unwrap(), "message": {"content": content},
+                          "timestamp": format!("2026-12-19T08:{:02}:{:02}.000Z", second.get() / 60, second.get() % 60)});
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&transcript)
+            .unwrap();
+        writeln!(file, "{line}").unwrap();
+    };
+    write(
+        "user",
+        &format!("You are the master agent of the goal shop. {}", "x"),
+    );
+    write("said", "I will plan the cart first.");
+    // No hook: the session is the one the engine chose as it started the master.
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains("Steps and screen only: its session is not known")
+    });
+    seed(&store, |tx| {
+        tx.set_run_transcript(run, "s1", None).unwrap();
+    });
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains("I will plan the cart first.")
+    });
+    assert!(!screen(&s, goal).contains("You are the master agent"));
+
+    // While it works only the latest of what it says is kept, and what it uses is said: not
+    // each message, nor a tool's input.
+    write("tool", "Read");
+    write("said", "Reading the store.");
+    write("tool", "mcp__vyne-board__report_step");
+    s.run("g");
+    until(&mut s, |s| {
+        let shown = screen(s, goal);
+        shown.contains("Reading the store.") && shown.contains("report_step")
+    });
+    write("said", "The cart is planned.");
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("The cart is planned."));
+    let shown = screen(&s, goal);
+    assert!(!shown.contains("Reading the store."), "{shown}");
+    assert!(shown.contains("I will plan the cart first."), "{shown}");
+    assert!(!shown.contains("hidden-input"), "{shown}");
+
+    // i types to the master: the goal's keys (K, R, A, a, j) are text, a refresh keeps the
+    // field, its words and its caret, and ESC leaves it with the words kept.
+    let field = |s: &Server| s.editor.surfaces().by_name(goal).unwrap().focus.is_some();
+    let before = focus(&s, goal);
+    assert!(!field(&s));
+    s.run("i");
+    assert!(field(&s));
+    type_in(&mut s, "KRAaj smal");
+    s.run("<left>");
+    write("said", "Anything else?");
+    s.run("M-x b o a r d - r e f r e s h RET");
+    until(&mut s, |s| screen(s, goal).contains("Anything else?"));
+    s.run("<right>");
+    type_in(&mut s, "l");
+    assert!(screen(&s, goal).contains("KRAaj small"));
+    s.run("ESC");
+    assert!(!field(&s));
+    assert!(screen(&s, goal).contains("KRAaj small"));
+    assert_eq!(focus(&s, goal), before);
+    s.run("i");
+    clock.store(1_797_667_200_000 + 600_000, Ordering::SeqCst);
+    s.run("RET");
+    until(&mut s, |_| {
+        let mut kept = Store::open(&store).unwrap();
+        kept.transaction(|tx| {
+            Ok::<_, board_store::Error>(
+                tx.read()
+                    .messages(&board_core::ProjectId(project.clone()), "shop")?
+                    .iter()
+                    .any(|m| {
+                        m.body == "KRAaj small" && m.to_run == Some(run) && m.from_run.is_none()
+                    }),
+            )
+        })
+        .unwrap()
+    });
+    until(&mut s, |s| screen(s, goal).contains(" YOU\n"));
+    assert!(screen(&s, goal).contains("Message the master…"));
+    s.run("TAB");
+    assert!(!field(&s));
+
+    // Scrolled up, the text stays where it is read while more comes, which is said with the
+    // key that goes to it.
+    second.set(900);
+    write(
+        "said",
+        &(1..=60)
+            .map(|n| format!("line {n:02} of the plan"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("line 60 of the plan"));
+    s.run("<prior>");
+    s.run("<prior>");
+    let top = |s: &Server| {
+        screen(s, goal)
+            .lines()
+            .find(|line| line.contains(" of the plan"))
+            .map(str::to_owned)
+    };
+    let reading = top(&s);
+    assert!(reading.is_some() && !screen(&s, goal).contains("line 60"));
+    assert!(!screen(&s, goal).contains("newer text below"));
+    write("said", "Newest words.");
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("newer text below · G"));
+    assert_eq!(top(&s), reading);
+    assert!(!screen(&s, goal).contains("Newest words."));
+    s.run("G");
+    assert!(screen(&s, goal).contains("Newest words."));
+
+    // The wheel over the screen scrolls the chat.
+    s.send(Event::Scroll {
+        session: A,
+        window: None,
+        lines: -5,
+        offset: 0,
+    });
+    s.settle();
+    assert!(!screen(&s, goal).contains("Newest words."));
+
+    // c opens the same chat large, ready to type; from there c goes back.
+    s.run("c");
+    let chat = "*shop · chat*";
+    until(&mut s, |s| {
+        showing(s) == chat && screen(s, chat).contains("Newest words.")
+    });
+    assert!(s.editor.surfaces().by_name(chat).unwrap().focus.is_some());
+    s.run("ESC");
+    s.run("k");
+    assert!(screen(&s, chat).contains("1 line below"));
+    s.run("c");
+    until(&mut s, |s| showing(s) == goal);
+
+    // A window too short for the chat: i opens it large instead.
+    s.send(Event::Viewport {
+        session: A,
+        rows: 14,
+    });
+    s.run("i");
+    until(&mut s, |s| showing(s) == chat);
+}
+
+/// The open menu's entries: keys, words, and why not if it cannot act now.
+fn entries(s: &Server) -> Vec<(String, String, Option<String>)> {
+    let menu = s.editor.session(A).unwrap().menu().expect("a menu");
+    menu.entries
+        .iter()
+        .map(|one| {
+            let keys: Vec<String> = one.keys.iter().map(ToString::to_string).collect();
+            let why = one.off.then(|| one.value.clone());
+            (keys.join(" "), one.description.clone(), why)
+        })
+        .collect()
+}
+
+/// Why the menu's entry of these keys cannot act now; None if it can.
+fn why_not(s: &Server, keys: &str) -> Option<String> {
+    let all = entries(s);
+    let found = all.iter().find(|one| one.0 == keys);
+    found
+        .unwrap_or_else(|| panic!("no {keys} in {all:?}"))
+        .2
+        .clone()
+}
+
+/// Every key a mode binds is in the menu open now, which this leaves.
+fn lists_every_key(s: &mut Server, mode: &str) {
+    let shown: Vec<String> = entries(s)
+        .iter()
+        .map(|one| format!("[{}]", one.0))
+        .collect();
+    s.run("C-g");
+    s.command(
+        "mode-keys",
+        "C-c 8",
+        &format!(
+            r#"(message! cx (apply string-append (map (lambda (b) (string-append "[" (car b) "]")) (keymap-bindings cx "{mode}"))))"#
+        ),
+    );
+    s.heard();
+    s.run("C-c 8");
+    let bound = s.heard().pop().unwrap();
+    assert!(bound.matches('[').count() > 5, "{bound}");
+    let missing: Vec<&str> = bound
+        .split_inclusive(']')
+        // A prefix with a name runs nothing.
+        .filter(|key| *key != "[T]")
+        .filter(|key| !shown.iter().any(|one| one == key))
+        .collect();
+    assert!(missing.is_empty(), "{mode}: {missing:?} not in {shown:?}");
+}
+
+/// `D` removes the node in focus once the user says so, its worker stopped and what waited on
+/// it ready; a done node and "Keep it" change nothing. `?` shows every key of each screen, with
+/// what cannot be done to the node in focus and why.
+#[test]
+fn a_node_is_removed_after_asking_and_the_menu_has_every_key() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-remove", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": root.to_str().unwrap(), "title": "Loans"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let add = |title: &str, needs: &[i64]| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title, "needs": needs}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let schema = add("Schema", &[]);
+    let save = add("Save", &[schema]);
+    let load = add("Load", &[save]);
+    let check = add("Check", &[save, load]);
+    let spare = add("Spare", &[schema]);
+    seed(&store, |tx| {
+        go(
+            tx,
+            schema,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+                (NodeAction::Accept, Actor::User),
+            ],
+        );
+        go(tx, save, &[(NodeAction::Start, Actor::Engine)]);
+        running(tx, save, "worker");
+    });
+    let status = |title: &str| node_of(&engine, &project, &slug, title)["shown"].clone();
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loans"))
+    });
+    s.run("?");
+    assert_eq!(why_not(&s, "D"), None);
+    lists_every_key(&mut s, "board-goals-mode");
+    s.run("? RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| focus(s, &goal).is_some());
+    let on = |s: &mut Server, id: i64| {
+        s.command(
+            "goal-focus",
+            "C-c 7",
+            &format!(r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert st 'focus {id})))"#),
+        );
+        s.run("C-c 7");
+        assert_eq!(focus(s, &goal), Some(id));
+        s.heard();
+    };
+    let question = |s: &Server| {
+        let prompt = s.editor.session(A).unwrap().prompt().expect("a question");
+        prompt.label().to_owned()
+    };
+
+    // The foot has the key that shows the rest.
+    assert!(screen(&s, &goal).contains("all keys"));
+
+    // A done node stays, and says why; the menu says so too, stays open and changes nothing.
+    on(&mut s, schema);
+    s.run("D");
+    assert!(s.editor.session(A).unwrap().prompt().is_none());
+    assert_eq!(
+        s.heard().last().unwrap(),
+        &format!("#{schema} stays: its work is merged")
+    );
+    s.run("?");
+    assert_eq!(why_not(&s, "D").as_deref(), Some("its work is merged"));
+    assert_eq!(why_not(&s, "p").as_deref(), Some("no worker"));
+    assert_eq!(why_not(&s, "RET"), None);
+    s.run("D");
+    assert_eq!(s.heard().last().unwrap(), "Remove: its work is merged");
+    assert!(s.editor.session(A).unwrap().menu().is_some());
+    lists_every_key(&mut s, "board-goal-mode");
+    assert_eq!(status("Schema"), "done");
+
+    // A running node: the question says what goes and what can then start. Kept, it stays.
+    on(&mut s, save);
+    s.run("D");
+    let said = question(&s);
+    assert!(said.contains(&format!("Remove #{save} Save?")), "{said}");
+    assert!(said.contains("Its worker is stopped"), "{said}");
+    assert!(said.contains(&format!("#{load} can then start")), "{said}");
+    assert!(said.contains("branch and worktree are kept"), "{said}");
+    answer(&mut s, "Keep it");
+    assert_eq!(status("Save"), "running");
+    assert_eq!(status("Load"), "pending");
+
+    // From the menu, the key acts on the node in focus.
+    s.run("?");
+    assert_eq!(why_not(&s, "p"), None);
+    s.run("D");
+    answer(&mut s, "Remove it");
+    until(&mut s, |_| status("Save") == "removed");
+    // Its worker was asked to stop: there is no host at /nowhere, and the message says so.
+    until(&mut s, |s| {
+        s.said
+            .iter()
+            .any(|(_, one)| one.contains(&format!("Removed node #{save}")) && one.contains("host"))
+    });
+    assert_eq!(status("Load"), "ready");
+    assert_eq!(status("Check"), "pending");
+    until(&mut s, |s| !screen(s, &goal).contains(" Save"));
+    // The focus is on a node beside it, in the same layer.
+    assert_eq!(focus(&s, &goal), Some(spare));
+
+    // A ready one, with no worker.
+    on(&mut s, load);
+    s.run("D");
+    let said = question(&s);
+    assert!(!said.contains("worker is"), "{said}");
+    assert!(said.contains(&format!("#{check} can then start")), "{said}");
+    answer(&mut s, "Remove it");
+    until(&mut s, |_| status("Load") == "removed");
+    assert_eq!(status("Check"), "ready");
+
+    // The plan's node stays, whoever asks.
+    let view = engine
+        .call("board.goal_view", json!({"project": project, "goal": slug}))
+        .unwrap();
+    let refused = engine.call(
+        "board.node_action",
+        json!({"node": view["plan"]["id"], "action": "cancel", "by": "user"}),
+    );
+    assert!(refused.unwrap_err().to_string().contains("drop the goal"));
+
+    // The large chat and the agents have theirs.
+    s.run("c");
+    until(&mut s, |s| showing(s).ends_with("chat*"));
+    s.run("ESC ?");
+    lists_every_key(&mut s, "board-chat-mode");
+    s.run("C-c b a");
+    until(&mut s, |s| showing(s) == "*board: agents*");
+    s.run("?");
+    lists_every_key(&mut s, "board-agents-mode");
+}
+
 /// Dropping a goal names the key that lists what it left; there, the clean worktree goes and
 /// the one with changes is kept and named.
 #[test]
@@ -1518,6 +1997,9 @@ fn the_worktrees_a_dropped_goal_left_are_listed_and_the_clean_ones_removed() {
         "{listed:?}"
     );
     assert!(listed[1].contains("uncommitted changes"), "{listed:?}");
+    s.run("?");
+    assert_eq!(why_not(&s, "x"), None);
+    lists_every_key(&mut s, "board-worktrees-mode");
     s.run("j");
     until(&mut s, |s| {
         screen(s, list).contains(dirty.file_name().unwrap().to_str().unwrap())

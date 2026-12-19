@@ -124,7 +124,7 @@ pub(crate) fn master_json(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Resul
 }
 
 /// A plan node's master runs.
-fn master_runs(tx: &Tx<'_>, plan: CardId) -> Result<Vec<RunRow>> {
+pub(crate) fn master_runs(tx: &Tx<'_>, plan: CardId) -> Result<Vec<RunRow>> {
     Ok(tx
         .read()
         .runs()?
@@ -151,6 +151,60 @@ fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
         args.insert(0, "--continue".to_owned());
     }
     args
+}
+
+fn is_claude(program: &str) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| name == "claude")
+}
+
+/// A master's `args` with the session it will have, and that session, where its agent lets it
+/// be chosen: Claude Code does (`--session-id`, which names its transcript), so the chat with
+/// the master needs no hook. One that goes on with a session (`--resume`) has that one.
+// shortcut: with no hooks, a `/clear` typed in its terminal begins a session that is not seen.
+pub(crate) fn with_session(program: &str, mut args: Vec<String>) -> (Vec<String>, Option<String>) {
+    if !is_claude(program) || args.iter().any(|arg| arg == "--continue") {
+        return (args, None);
+    }
+    if let Some(at) = args.iter().position(|arg| arg == "--resume") {
+        let own = args.get(at + 1).cloned();
+        return (args, own);
+    }
+    let own = new_session();
+    args.splice(0..0, ["--session-id".to_owned(), own.clone()]);
+    (args, Some(own))
+}
+
+/// `args` without the session an earlier start gave them: Claude Code refuses one in use.
+fn without_session(program: &str, mut args: Vec<String>) -> Vec<String> {
+    if is_claude(program) {
+        while let Some(at) = args
+            .iter()
+            .position(|arg| arg == "--session-id" || arg == "--resume")
+        {
+            args.drain(at..(at + 2).min(args.len()));
+        }
+        args.retain(|arg| arg != "--continue");
+    }
+    args
+}
+
+/// A random UUID (version 4), from the standard library's randomly keyed hasher: it has to be
+/// new, not secret.
+fn new_session() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    let half = || u128::from(RandomState::new().hash_one(std::time::SystemTime::now()));
+    let bits = (half() << 64 | half()) & !(0xf << 76) & !(0x3 << 62) | 0x4 << 76 | 0x2 << 62;
+    let hex = format!("{bits:032x}");
+    [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-")
 }
 
 /// Checks the graph of a plan: every `after` names another item that is there, and the
@@ -377,11 +431,18 @@ impl Engine {
         }
         let mut env = run.env.clone();
         env.remove("VYNE_BOARD_RUN");
-        let mut args = if resume {
-            resumed(&run.program, run.args.clone())
-        } else {
-            run.args.clone()
-        };
+        let mut args = without_session(&run.program, run.args.clone());
+        if resume {
+            match &old.resume {
+                // Its very session, if it ever wrote one; else it starts as a new one.
+                Some(own) if is_claude(&run.program) => {
+                    if crate::chat::open(old, self.agent_home.as_deref()).is_ok() {
+                        args.splice(0..0, ["--resume".to_owned(), own.clone()]);
+                    }
+                }
+                _ => args = resumed(&run.program, args),
+            }
+        }
         let card = self.lock().read().card(old.node)?;
         if let (Some(vyne), Some(socket), Some(card)) =
             (self.vyne.as_deref(), self.server_socket.as_deref(), card)
@@ -805,6 +866,107 @@ mod tests {
         engine
             .call("board.goal", json!({"project": "/p", "goal": "auth"}))
             .unwrap()
+    }
+
+    #[test]
+    fn a_master_gets_a_session_of_its_own_and_goes_on_with_it() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let (args, own) = with_session("/usr/bin/claude", words(&["plan", "--mcp-config", "{}"]));
+        let own = own.unwrap();
+        assert_eq!(args[..3], ["--session-id", &own, "plan"]);
+        let parts: Vec<usize> = own.split('-').map(str::len).collect();
+        assert_eq!(parts, [8, 4, 4, 4, 12], "{own}");
+        assert_eq!(&own[14..15], "4", "{own}");
+        assert!("89ab".contains(&own[19..20]), "{own}");
+        assert_ne!(own, new_session());
+        // What an earlier start gave is taken off before the next: one in use is refused.
+        for old in [
+            &args[..],
+            &words(&["--resume", "s1", "plan", "--mcp-config", "{}"]),
+        ] {
+            let bare = without_session("claude", old.to_vec());
+            assert_eq!(bare, ["plan", "--mcp-config", "{}"]);
+        }
+        let (args, own) = with_session("claude", words(&["--resume", "s1", "plan"]));
+        assert_eq!((args.len(), own.as_deref()), (3, Some("s1")));
+        for (program, args) in [("codex", ["plan"]), ("claude", ["--continue"])] {
+            assert_eq!(with_session(program, words(&args)), (words(&args), None));
+        }
+    }
+
+    /// A message is typed with Enter after it, which at a permission prompt would say yes.
+    #[test]
+    fn a_message_waits_while_its_agent_is_at_a_dialog() {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        // Short: a socket's path may not pass about 100 bytes.
+        let dir = std::path::PathBuf::from(format!("/tmp/vyne-say-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_file(dir.join(board_host::SOCKET));
+        let listener =
+            std::os::unix::net::UnixListener::bind(dir.join(board_host::SOCKET)).unwrap();
+        let typed = Arc::new(AtomicUsize::new(0));
+        let count = typed.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut out = stream.try_clone().unwrap();
+                for _ in BufReader::new(stream)
+                    .lines()
+                    .map_while(std::result::Result::ok)
+                {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let reply = serde_json::to_string(&board_host::Reply::Ok).unwrap();
+                    writeln!(out, "{reply}").unwrap();
+                }
+            }
+        });
+        let asks = Arc::new(AtomicBool::new(true));
+        let dialog = asks.clone();
+        let (engine, _, _) = with_master();
+        let engine = engine.with_peek(Arc::new(move |_, _, _| {
+            Some(if dialog.load(Ordering::SeqCst) {
+                " ❯ 1. Yes\n   2. No\n Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "❯ ".to_owned()
+            })
+        }));
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let plan = tx.read().cards(None)?.remove(0);
+                let run = tx.new_run(&NewRun {
+                    node: plan.id,
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: dir.to_str().unwrap().to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, RunState::Running, 1, None)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let said = engine
+            .call(
+                "board.say",
+                json!({"project": "/p", "goal": "auth", "to_run": run, "body": "go on"}),
+            )
+            .unwrap();
+        assert_eq!(
+            typed.load(Ordering::SeqCst),
+            0,
+            "nothing is typed in a dialog"
+        );
+        let id = said["id"].as_i64().unwrap();
+        asks.store(false, Ordering::SeqCst);
+        engine.deliver(id).unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 2, "the words, then Enter");
+        engine.deliver(id).unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 2, "once");
+        std::fs::remove_file(dir.join(board_host::SOCKET)).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     #[test]

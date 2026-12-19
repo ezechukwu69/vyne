@@ -86,11 +86,6 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-terminal-start-queued` |  | Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last. |
 | `agent-terminal-start-quietly` |  | Start the agent terminals the Board asked for, for cards that wait, without showing them; C-c a o shows one. |
 | `agent-terminal-wake` |  | Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt. |
-| `board-dock-board` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
-| `board-dock-knowledge` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
-| `board-dock-needs-you` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
-| `board-dock-deliverables` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
-| `board-dock-settings` |  | Removed with the old Board: says that the board comes back as buffers in the editor. |
 | `newline` |  | Break the line at every cursor. |
 | `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
@@ -416,6 +411,143 @@ above, which apply only in it.
 | `explorer-next` | `j`, `n` | Move the cursor to the next row of the explorer. |
 | `explorer-previous` | `k`, `p` | Move the cursor to the row before it in the explorer. |
 
+## The Board
+
+See [the Board](board.md). Keys without `C-c` work only in its buffers; `?` in one shows them
+as a menu.
+
+| Command | Keys | Does |
+|---|---|---|
+| `board-agent-adopt` | `a` | Adopt the orphaned agent at the cursor onto a node of its own. |
+| `board-agent-dismiss` | `x` | Take an ended agent out of the list. |
+| `board-agent-goto` | `g` | Open the goal of the agent at the cursor, on its node. |
+| `board-agent-message` | `m` | Message the agent at the cursor. |
+| `board-agent-open` |  | Open the terminal of the agent at the cursor. |
+| `board-agent-pause` | `p` | Pause the agent at the cursor, or resume it. |
+| `board-agent-peek` | `SPC` | Show the last rows of the screen of the agent at the cursor. |
+| `board-agent-restart` | `r` | Start the agent at the cursor again. |
+| `board-agent-stop` | `K` | Stop the agent at the cursor, or kill an orphan, after asking. |
+| `board-agents` | `C-c b a`, `a` | Show every agent the board started, live or ended, and any orphaned host, with keys to open, peek, message, pause, stop, restart, dismiss and adopt them. With C-u, in another window. |
+| `board-agents-menu` | `?` | Show every key of the agents' screen as a menu. |
+| `board-agents-mode` |  | The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan; ? shows them as a menu. |
+| `board-agents-next` | `j` | Move to the next agent. |
+| `board-agents-previous` | `k` | Move to the agent before. |
+| `board-agents-run-on` |  | Choose the machine the goals' workers run on, such as ssh:devbox, or local for this one, and the folder there that holds the projects (empty for the home folder). |
+| `board-chat` | `c` | Open the chat with the goal's master large, in a buffer of its own; from there, go back to the goal. |
+| `board-chat-down` | `j` | Scroll the chat down a line. |
+| `board-chat-leave` | `ESC` | Leave the chat's field, keeping what is typed: the screen's keys work again. |
+| `board-chat-menu` | `?` | Show every key of the large chat as a menu. |
+| `board-chat-mode` |  | The chat with a goal's master: what it says, what you said to it, and the goal's major actions, with a summary on top. It opens ready to type: RET sends to the master, and ESC or TAB leaves the field for the keys: i types again, j and k scroll a line, PageUp and PageDown a page, G goes to the newest and follows it, o opens the master's terminal, c goes back to the goal, g refreshes, ? shows them as a menu. The master's text comes when each of its messages is finished; the goal's timeline has every step. |
+| `board-chat-newest` | `G` | Go to the newest text of the chat, and follow it. |
+| `board-chat-page-down` | `<next>`, `C-v` | Scroll the chat down a page. |
+| `board-chat-page-up` | `<prior>`, `M-v` | Scroll the chat up a page: it stays there while text is added, until G. |
+| `board-chat-type` | `i` | Type to the goal's master in its chat: RET sends, ESC or TAB leaves the field. |
+| `board-chat-up` | `k` | Scroll the chat up a line. |
+| `board-dock-board` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-deliverables` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-knowledge` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-needs-you` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-dock-settings` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
+| `board-goal` | `C-c b g` | Open a goal by name: its master and timeline, its graph and its swarm of workers. With C-u, in another window. Before the goals are read, it shows the list of them. |
+| `board-goal-accept` | `a` | Accept the node in focus: its work is merged into the goal's branch. |
+| `board-goal-add-edge` | `=` | Make the node in focus need another node. |
+| `board-goal-add-node` | `+` | Add a node to the goal, after the node in focus. |
+| `board-goal-answer` | `y` | Answer the question a worker asked: the node in focus's, else the first one asked. The worker is told, and runs on. |
+| `board-goal-approve` | `A` | Approve the plan the goal's master proposed. |
+| `board-goal-click` |  | Go to where the agent of a clicked row works: its node in the graph (its detail with the graph hidden), or the master's card. |
+| `board-goal-detail` | `RET` | Show the node in focus, or with the master in focus (TAB) the whole timeline. |
+| `board-goal-down` | `j` | Go to the next node of the layer. |
+| `board-goal-edit` | `e` | Change the title of the node in focus. |
+| `board-goal-fix` | `F` | Ask the master to fix the merge conflict of the node in focus. |
+| `board-goal-hold` | `H` | Hold the goal's master, or let it go: while it is held its workers go on and nothing new starts. |
+| `board-goal-left` | `h` | Go to a node the node in focus needs. |
+| `board-goal-menu` | `?` | Show every key of the goal's screen as a menu: a key runs its action on the node in focus, and what cannot be done to it says why. |
+| `board-goal-message` | `m` | Message the worker of the node in focus, or the master if none runs. |
+| `board-goal-message-master` | `M` | Message the goal's master. |
+| `board-goal-mode` |  | A goal: ? shows every key as a menu, with what cannot be done to the node in focus said. The header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, D removes the node (asking), v the outline, A approves the plan, H holds the master, R replaces it, g refreshes. |
+| `board-goal-next-need` | `n` | Go to the next thing that needs you, which the header names with its keys. |
+| `board-goal-open-at` |  | Open the goal whose row the cursor is on in the list of goals. |
+| `board-goal-outline` | `v` | Switch the goal between its graph and an outline of its nodes. |
+| `board-goal-pause` | `p` | Pause the worker of the node in focus, or resume it. |
+| `board-goal-peek` | `SPC` | Show the last rows of the screen of the worker of the node in focus. |
+| `board-goal-region` | `TAB` | Give the keys to the next panel shown: the graph, the master's timeline (j and k scroll it, RET goes to its top entry's node) or the agents (j and k choose one, RET goes to its node). |
+| `board-goal-remove` | `D` | Remove the node in focus from the goal, after asking: its worker is stopped, and nodes that waited on it no longer do. Its branch and worktree are kept. A done node stays, as its work is merged. |
+| `board-goal-remove-edge` | `-` | Take a node out of what the node in focus needs. |
+| `board-goal-replace` | `R` | Start the goal's master again, a new run in place of the old. |
+| `board-goal-replan` | `P` | Ask the master to plan the node in focus again. |
+| `board-goal-retry` | `r` | Retry the node in focus. |
+| `board-goal-right` | `l` | Go to a node that needs the node in focus. |
+| `board-goal-send-back` | `b` | Send the node in focus back to its worker, with a note. |
+| `board-goal-stop` | `K` | Stop the worker of the node in focus, after asking. |
+| `board-goal-terminal` | `o` | Open the terminal of the worker of the node in focus, or the master's. |
+| `board-goal-timeline` | `t` | Show the goal's whole timeline, each event in full. |
+| `board-goal-toggle-agents` | `T a` | Show or hide the agents' overview, on every goal. |
+| `board-goal-toggle-graph` | `T g` | Show or hide the graph, on every goal. |
+| `board-goal-toggle-timeline` | `T t` | Show or hide the master's card and its timeline, on every goal. |
+| `board-goal-up` | `k` | Go to the node before in the layer. |
+| `board-goals` | `C-c b t` | Show the board's goals in a buffer: each with its status, its nodes and what needs you. With C-u, in another window. |
+| `board-goals-approve` | `A` | Approve the plan the master of the goal at the cursor proposed: its nodes are made and the swarm starts. |
+| `board-goals-drop` | `D` | Drop the goal at the cursor, after asking: it and its context go; its branches are kept. |
+| `board-goals-menu` | `?` | Show every key of the list of goals as a menu. |
+| `board-goals-mode` |  | The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, W lists the worktrees left behind, a the agents, g refreshes; ? shows them as a menu. |
+| `board-goals-next` | `j` | Move to the next goal. |
+| `board-goals-previous` | `k` | Move to the goal before. |
+| `board-goals-start` | `R` | Start the master of the goal at the cursor, which plans it: for a goal that waits for one. |
+| `board-master-agent` |  | Choose the agent a new goal's master is, unless the New goal form picks another. |
+| `board-message-master` | `C-c b m` | Message the master of the goal whose buffer you are in, or of a goal you choose. |
+| `board-new-goal` | `C-c b n`, `n` | Start a goal: a form for its title, description, context and master agent; C-c C-c makes it and starts its master. The region of the buffer you came from is offered as context. With C-u, in another window. |
+| `board-new-goal-agent` | `C-c p`, `p` | Choose the next agent to be the new goal's master. |
+| `board-new-goal-branch` | `C-c r` | Choose in the minibuffer the branch the new goal starts from, among all the project's branches, the one chosen now first. |
+| `board-new-goal-cancel` | `C-c C-k` | Leave the new goal unmade. |
+| `board-new-goal-create` | `C-c C-c` | Make the goal of the form and start its master, which plans it. |
+| `board-new-goal-file` | `C-c f`, `f` | Add a file to the new goal's context. |
+| `board-new-goal-image` |  | Add a pasted picture to the new goal's context: paste one (Cmd-V in the window) while the form is shown. |
+| `board-new-goal-link` | `C-c l`, `l` | Add a link to the new goal's context. |
+| `board-new-goal-mode` |  | A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r, or RET on START FROM, chooses in the minibuffer the branch it starts from; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c. |
+| `board-new-goal-note` | `C-c n`, `n` | Add a note to the new goal's context. |
+| `board-new-goal-remove` | `x` | Take the context item at the cursor out of the new goal. |
+| `board-new-goal-selection` | `C-c s`, `s` | Add the region of the buffer you came from to the new goal's context. |
+| `board-notifications` |  | Turn the board's desktop notifications on or off: one when an agent needs you, and one when a goal is done. They never take the keyboard. |
+| `board-open` | `C-c v` | Show the board's goals, the same as running vyne board: C-c b t does too. |
+| `board-open-link` |  | Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals. |
+| `board-refresh` | `g` | Read the board again; in a goal, the focus goes to what needs you if the node in focus needs nothing. |
+| `board-who-accepts` |  | Choose who accepts a finished node: you, the master, or the master but for nodes that touch paths you name. |
+| `board-worktrees` | `W` | List the worktrees the board left behind, of goals dropped or completed and of nodes done or removed, in every project: what each holds, and keys to remove them. With C-u, in another window. |
+| `board-worktrees-choose` | `m` | Choose the worktree at the cursor to be removed, or leave it out again. |
+| `board-worktrees-choose-clean` | `a` | Choose every clean worktree, its commits merged too, or none if they are chosen. |
+| `board-worktrees-menu` | `?` | Show every key of the worktrees left behind as a menu. |
+| `board-worktrees-mode` |  | The worktrees the board left behind: j and k move, m or RET chooses one, a every clean one, x removes the chosen (asking), or the one at the cursor, g refreshes; ? shows them as a menu. |
+| `board-worktrees-next` | `j` | Move to the next worktree. |
+| `board-worktrees-previous` | `k` | Move to the worktree before. |
+| `board-worktrees-refresh` | `g` | Read the worktrees left behind again. |
+| `board-worktrees-remove` | `x` | Remove the chosen worktrees, or the one at the cursor if none is chosen, after asking. Their branches are kept, and so is one with uncommitted changes. |
+| `%board-accept-paths` |  | Keep the paths typed, and let the master accept the other nodes. |
+| `%board-acted` |  | Say what the board did for a key, or why it did not, and refresh the board's buffers. |
+| `%board-agent-kill-chosen` |  | Kill the orphan if the user said so. |
+| `%board-agents-read` |  | Show the agents as the task that asked the board read them. |
+| `%board-approve-read` |  | Approve the plan of the goal just read, if one is proposed. |
+| `%board-chat-read` |  | Show the chat with a goal's master as the task that asked the board read it. |
+| `%board-chat-sent` |  | Say whether the board took what was typed to a goal's master. |
+| `%board-detail-read` |  | Show a node's detail as the task read it. |
+| `%board-goal-dropped` |  | Say what dropping the goal stopped and removed, close its buffer, and refresh the board. |
+| `%board-goal-read` |  | Show a goal as the task that asked the board read it. |
+| `%board-goal-remove-chosen` |  | Remove the node if the user said so. |
+| `%board-goal-removed` |  | Say the node is removed, put the focus on the one beside it, and refresh the board. |
+| `%board-goals-drop-chosen` |  | Drop the goal if the user said so. |
+| `%board-goals-read` |  | Show the goals as the task that asked the board read them. |
+| `%board-message-send` |  | Send the message typed to the agent it was asked for. |
+| `%board-new-goal-branches` |  | Fill the New goal form's branches in. |
+| `%board-new-goal-made` |  | Say whether the goal the form asked for was made and its master started, and show it. |
+| `%board-new-goal-master` |  | Choose the master agent of the settings in the New goal form. |
+| `%board-peek-read` |  | Show a run's screen as the task read it. |
+| `%board-run-on-host` |  | Keep the host typed and ask for the folder there. |
+| `%board-run-on-root` |  | Set where the goals' workers run. |
+| `%board-stop-chosen` |  | Stop the run if the user said so. |
+| `%board-worktrees-read` |  | Show the worktrees left behind as the task that asked the board read them. |
+| `%board-worktrees-remove-chosen` |  | Remove the worktrees if the user said so. |
+| `%board-worktrees-removed` |  | Say how many worktrees were removed, and name those kept and why. |
+| `%board-worktrees-show` |  | Show in full the worktree the cursor moved to. |
+
 ## Start screen
 
 See [the start screen](start-screen.md). The digit keys and `q` work only in it.
@@ -427,18 +559,6 @@ See [the start screen](start-screen.md). The digit keys and `q` work only in it.
 | `agent-run-open-read` |  | Offer the board's running agents to open, as the task that asks the board read them. |
 | `agent-run-stop` |  | Stop the board agent whose terminal this is, after asking: it is asked to quit, and its worktree is kept. |
 | `agent-run-stop-chosen` |  | Stop the agent if the user said so. |
-| `board-agents-mode` |  | The board's agents: j and k move, RET opens its terminal, SPC peeks, m messages, p pauses or resumes, g goes to its node, K stops (asking), r restarts, x dismisses an ended one, a adopts an orphan. |
-| `board-dock-board` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
-| `board-dock-deliverables` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
-| `board-dock-knowledge` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
-| `board-dock-needs-you` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
-| `board-dock-settings` |  | Kept from the old Board, whose docked panels are gone: shows the board's goals, as board-open does. |
-| `board-goal-mode` |  | A goal: h and l follow edges, j and k move in a layer, RET shows the node, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes. |
-| `board-goals-mode` |  | The board's goals: j and k move, RET opens the goal, n a new goal, A approves a proposed plan, R starts the master of a waiting goal, D drops a goal, W lists the worktrees left behind, a the agents, g refreshes. |
-| `board-new-goal-mode` |  | A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r, or RET on START FROM, chooses in the minibuffer the branch it starts from; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c. |
-| `board-worktrees-mode` |  | The worktrees the board left behind: j and k move, m or RET chooses one, a every clean one, x removes the chosen (asking), or the one at the cursor, g refreshes. |
-| `board-open` | `C-c v` | Show the board's goals, the same as running vyne board: C-c b t does too. |
-| `board-open-link` |  | Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals. |
 | `start-screen` | `C-c s` | Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board. |
 | `start-screen-close` | `q` | Close the start screen. |
 | `start-mode` |  | Show this buffer as the start screen. |

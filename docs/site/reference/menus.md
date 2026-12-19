@@ -105,3 +105,17 @@ Example:
 ```scheme
 (menu-switch "- v" "Say more" "verbose")
 ```
+
+## `menu-unavailable`
+
+```scheme
+(menu-unavailable entry why)
+```
+
+Return the menu entry as one that cannot act now: the menu draws it muted with why beside it, and its keys say why and leave the menu open.
+
+Example:
+
+```scheme
+(menu-unavailable (menu-action "p" "Pause" (lambda (cx arguments) (message! cx "paused"))) "nothing runs")
+```

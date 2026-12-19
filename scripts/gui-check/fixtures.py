@@ -923,6 +923,52 @@ def board_long_decision(base):
     return fx
 
 
+def board_chat(base):
+    """The goal under way with a master that has spoken: its run, ended so that no engine looks for
+    its host, its transcript in the scratch home, two messages of the user and major actions."""
+    fx = board_approved(base)
+    root, home = str(fx["cwd"]), Path(base) / "home"
+    db = sqlite3.connect(Path(base) / "state" / "board" / "board.db")
+    now = int(time.time() * 1000)
+    at = lambda minutes: now - minutes * 60_000
+    session = "5e55104e-0000-4000-8000-000000000001"
+    path = home / ".claude" / "projects" / "project" / f"{session}.jsonl"
+    db.execute("INSERT INTO agent_runs (id, node, role, agent, model, dir, worktree, state, resume, transcript, started_ms, ended_ms)"
+               " VALUES (1, 1, 'master', 'claude-code', 'opus', ?, ?, 'exited', ?, ?, ?, ?)",
+               (str(Path(base) / "state" / "gone"), root, session, str(path), at(90), at(1)))
+    for body, minutes, read in [("Keep the old session file until the new one is proven.", 40, 39), ("Is the window layout worth a check node?", 3, None)]:
+        db.execute("INSERT INTO messages (project, task, to_run, body, at_ms, delivered_ms) VALUES (?, 'session-restore', 1, ?, ?, ?)",
+                   (root, body, at(minutes), at(read) if read else None))
+    # Held, so that the engine starts no worker while the picture is taken.
+    db.execute("UPDATE deliverables SET held_ms = ?", (at(2),))
+    goal = {"goal": "session-restore"}
+    db.execute("DELETE FROM events")
+    for minutes, kind, card, data in [
+        (80, "plan.submitted", 1, {"nodes": 10, "title": "Session restore"}),
+        (75, "plan.approved", 1, {"nodes": list(range(2, 12))}),
+        (60, "node.merged", 2, {}),
+        (39, "decision", 8, {"tool": "answer_worker", "answer": "Keep both files and read the new one first.", "reason": "The user asked for it."}),
+        (30, "decision", 3, {"tool": "accept_node", "reason": "The save runs on quit and its test passes on both platforms."}),
+        (29, "node.merged", 3, {}),
+        (8, "conflict", 8, {"files": ["src/layout.rs", "src/window.rs"]}),
+    ]:
+        db.execute("INSERT INTO events (at_ms, kind, card, data) VALUES (?, ?, ?, ?)", (at(minutes), kind, card, json.dumps({**goal, **data})))
+    db.commit()
+    db.close()
+    lines = []
+    for minutes, text in [
+        (79, "The plan has ten nodes over four layers. The snapshot format comes first, as everything else reads it."),
+        (38.5, "Agreed: the old file stays, and the new one is read first.\n\n- Restore on start falls back to the old file\n- Migrate old sessions removes it, as the last node"),
+        (7, "Window layout conflicts with what Save on quit merged. Both change how a split is stored, so I will send its "
+            "worker back with the merged branch rather than resolve it here."),
+    ]:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at(minutes) / 1000))
+        lines.append(json.dumps({"type": "assistant", "sessionId": session, "cwd": root, "timestamp": stamp,
+                                 "message": {"content": [{"type": "text", "text": text}]}}))
+    write(path, "\n".join(lines) + "\n")
+    return fx
+
+
 def board_worktrees(base):
     """The goal under way, and the worktrees its done nodes left: one clean, one of a title too
     long for its column with changes not committed, and one with a commit not merged."""
@@ -951,7 +997,7 @@ FIXTURES = {"wrap-indent": wrap_indent, "folds": folds, "names": names, "themed"
             "agent-many": agent(["plan", "ask", "loop", "hello", "die"]), "pictures": pictures, "links": links, "terminal": terminal, "agent-terminal-claude": agent_terminal("claude"), "jj": jj_repo, "lsp": lsp, "status-colours": status_colours, "debugging": debugging, "testing": testing, "project": project, "status-hidden": status_hidden, "mixed-sizes": mixed_sizes, "markdown-live": markdown_live, "notes-backlinks": notes_backlinks, "agenda": agenda, "packages-updates": packages_updates, "git-changes": git_changes, "git-log": git_log,
             "git-conflict": git_conflict, "git-conflict-other": git_conflict_other,
             "git-stash": git_stash, "git-history": git_history, "git-blame": git_blame, "git-rebase": git_rebase,
-            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved, "board-long-decision": board_long_decision, "board-long": board_long, "board-worktrees": board_worktrees}
+            "git-worktrees": git_worktrees, "git-pushing": git_pushing, "local-history": local_history, "board-proposed": board_proposed, "board-approved": board_approved, "board-chat": board_chat, "board-long-decision": board_long_decision, "board-long": board_long, "board-worktrees": board_worktrees}
 
 
 def make(name, base):

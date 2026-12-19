@@ -47,6 +47,7 @@ you, and whether its master runs. The list reads again every 5 seconds.
 | `W` | List the worktrees left behind, to remove them |
 | `a` | The agents |
 | `g` | Read the Board again |
+| `?` | Every key, as a menu |
 
 ## Worktrees left behind
 
@@ -99,7 +100,7 @@ the master has started. If the master cannot start, you are told why; `R` starts
 
 ## The goal screen
 
-Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It has:
+Open it with `RET` on a goal, or `C-c b g`. It reads the chat every 2 seconds and the rest every 6. It has:
 
 - A **header**: the goal's name and status, a count of its nodes (done, running, to
   review, blocked), and its branch.
@@ -112,8 +113,10 @@ Open it with `RET` on a goal, or `C-c b g`. It reads again every 5 seconds. It h
 - The **graph** at the right: each node is a box, joined to the nodes it needs by lines.
   A node shows its status and, when a worker runs, the agent and what it does now.
   The node in focus is highlighted.
-- The **swarm** below: a card for each running worker, with its agent, its files and the
-  last rows of its screen. This is a peek.
+- The **agents** below: the master, then each running worker, with its node, its state and
+  what it does now.
+- The **chat** with the master, beside the agents, or under them in a narrow window. See
+  [The chat with the master](#the-chat-with-the-master).
 
 `v` swaps the graph for an **outline**: one row for each node, in the order it can be
 done, with what it needs.
@@ -124,16 +127,22 @@ and `k` scroll it (`TAB` again gives them back to the graph). Cards are as wide 
 panel's share for a layer, and a long title takes two lines. A graph wider or taller than its
 panel scrolls to keep the node in focus in view, and its title says how many layers are left
 or right of what shows and how many rows are above or below. Under the graph, the node in
-focus is written out whole: its title, its status and its worker. In a short window the
-swarm is one line and the keys one row, with `C-h m` for all of them.
+focus is written out whole: its title, its status and its worker. At the foot are the
+few keys that fit what is in focus; `?` shows them all. In a short window the agents are one line
+and the chat is only in its own buffer (`c`).
 
 A node's status is one of: pending, ready, running, blocked, needs review, done, failed,
-removed. A node the master takes out of the graph is removed: it is not drawn, holds up no
+removed. A node that you (`D`) or the master takes out of the graph is removed: it is not drawn, holds up no
 other node and does not count toward the goal's status; the timeline says why it went.
 A goal is also planning, plan proposed, or needs you.
 
+`?` opens a [menu](menus.md) of every key of the screen, in groups. A key runs its action on the
+node in focus. What cannot be done to it now is muted, with why beside it; its key says why and
+leaves the menu open. The goals list, the agents screen and the large chat have the same menu.
+
 | Key | Does |
 |-----|------|
+| `?` | Every key, as a menu |
 | `h` `l` | Go to a node the node in focus needs, or one that needs it |
 | `j` `k` | Go to the next or earlier node in the layer; with the timeline's keys, scroll it |
 | `TAB` | Give the keys to the master's timeline, or back to the graph |
@@ -142,8 +151,12 @@ A goal is also planning, plan proposed, or needs you.
 | `SPC` | Peek at the worker's screen: its last 40 rows |
 | `o` | Open the agent's own terminal |
 | `v` | Graph or outline |
+| `i` | Type to the master in the chat |
+| `c` | Open the chat large, in a buffer of its own |
+| `PageUp` `PageDown` | Scroll the chat (the wheel does too) |
+| `G` | Go to the chat's newest text, and follow it |
 | `m` | Message the worker of the node, or the master if none runs |
-| `M` | Message the master |
+| `M` | Message the master from the minibuffer |
 | `a` | Accept the node |
 | `b` | Send the node back to its worker, with a note |
 | `r` | Retry the node |
@@ -158,7 +171,12 @@ A goal is also planning, plan proposed, or needs you.
 | `+` | Add a node, which needs the node in focus |
 | `=` | Make the node need another node |
 | `-` | Take a node out of what the node needs |
+| `D` | Remove the node, after asking |
 | `g` | Read again |
+
+`D` asks before it removes a node: it names the node, says whether a worker is stopped, and which
+nodes can start without it. The node's branch and worktree are kept. A done node cannot be removed,
+as its work is merged, nor can the goal's plan; drop the goal (`D` in the list) for that.
 
 When the master is held, workers go on and nothing new starts. `RET` and `SPC` show their
 text in a buffer of its own, `*board: node*` and `*board: peek*`.
@@ -183,6 +201,32 @@ An **orphan** is an agent still running that no node owns. It is marked with a w
 | `r` | Start it again |
 | `x` | Take an ended agent out of the list |
 | `a` | Adopt an orphan onto a node of its own |
+| `?` | Every key, as a menu |
+
+## The chat with the master
+
+The chat shows what the master says, what you said to it, and the goal's major actions: plans,
+workers started, nodes accepted, sent back, merged or failed, questions, conflicts, and the goal
+done. It does not list every message or tool. While the master works, only the latest of what it
+says is kept; the next replaces it. A summary stays on top, and `t` still shows every event.
+
+Press `i` (or click the field) and type: `RET` sends to the master, `ESC` or `TAB` leaves the field
+and keeps what you typed. Your message says *waits to be read* until it is typed in to the master. While
+the master waits at a dialog, such as Claude Code's trust or permission prompt, messages to it
+wait, so that none answers the dialog: `o` opens its terminal, where you answer it.
+If the window has no room for the chat, `i` opens it large.
+
+The chat follows its end. Scroll up and it stays where you are, says when there is newer text,
+and `G` goes back. In the large chat (`*NAME · chat*`), `j` and `k` scroll a line, `o` opens the
+master's terminal and `c` goes back to the goal.
+
+The master's text appears when each of its messages is finished, not word by word: it is read
+from the transcript its agent writes on this machine. With Claude Code this needs nothing
+installed. Codex does not let Vyne choose its session, so its words show only with Vyne's hooks in
+Codex (`vyne integrations install`). Without the words, the chat has the major actions, your messages,
+the steps the master reported, its status and the last rows of its screen, and says why; `o` opens
+the terminal. Vyne keeps no copy of the transcript, and leaves
+out the agent's thinking and its tools' input and output.
 
 ### Hooks and tools
 
@@ -207,7 +251,7 @@ any buffer: in a goal's buffer it picks that goal, otherwise you choose one.
 `o` opens the agent's own terminal. What it showed is replayed, and your keys go to it.
 Leaving it leaves the agent running.
 
-There is no conversation view, by design: a message is one line, and the agent's own terminal is for anything longer.
+Only the master has a chat. With a worker, a message is one line, `y` answers what it asked, and its own terminal is for anything longer.
 
 ## Accepting, retrying and stopping
 

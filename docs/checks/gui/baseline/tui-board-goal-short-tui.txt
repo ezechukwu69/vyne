@@ -15,6 +15,6 @@
  │                      │  │✓ done ·  done                                      │
  ╰──────────────────────╯  ╰────────────────────────────────────────────────────╯
  AGENTS · no master + 0 workers: TAB to them, C-c b a lists them
-  C-h m  all keys   TAB  graph · master · agents   n  next need
+  ?  all keys   j k  scroll   RET  go to its node
 
 

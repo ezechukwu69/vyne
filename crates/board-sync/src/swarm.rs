@@ -1286,6 +1286,11 @@ impl Engine {
             return Ok(());
         }
         let near = crate::runs::near(self.remotes.as_deref(), &run);
+        // Enter would choose what a trust or permission prompt has marked: the message waits,
+        // and the next beat after the user answered it types it in.
+        if self.at_dialog(Path::new(&near)) {
+            return Ok(());
+        }
         let typed = Client::connect(Path::new(&near)).and_then(|mut host| {
             host.input(row.body.as_bytes())?;
             // Enter a moment later, so that the agent reads it as typed and not pasted.

@@ -98,11 +98,14 @@ pub struct RunRow {
     pub output_ms: Option<u64>,
     /// When it was paused, while it is.
     pub paused_ms: Option<u64>,
+    /// The file its agent writes its conversation to, as its hook said (with `resume`, the
+    /// agent's own session id). Checked when it is read, not here.
+    pub transcript: Option<String>,
 }
 
 const RUN: &str = "SELECT id, node, role, cursor, agent, model, host, dir, worktree, state, \
     host_pid, agent_pid, agent_started, resume, exit_code, exit_signal, started_ms, ended_ms, \
-    session, report, report_ms, hook, hook_ms, output_ms, paused_ms FROM agent_runs";
+    session, report, report_ms, hook, hook_ms, output_ms, paused_ms, transcript FROM agent_runs";
 
 fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
     let pid = |at| -> rusqlite::Result<Option<u32>> {
@@ -141,6 +144,7 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
         hook_ms: ms(22)?,
         output_ms: ms(23)?,
         paused_ms: ms(24)?,
+        transcript: row.get(25)?,
     })
 }
 
@@ -261,6 +265,17 @@ impl Tx<'_> {
         self.0.execute(
             "UPDATE agent_runs SET hook = ?2, hook_ms = ?3 WHERE id = ?1",
             params![id, hook, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    /// Its agent's own session, which the engine chose at its start or a hook told, and the
+    /// file it writes it to, if a hook told it; the latest wins.
+    pub fn set_run_transcript(&self, id: i64, session: &str, path: Option<&str>) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET resume = ?2, transcript = ?3 \
+             WHERE id = ?1 AND (resume IS NOT ?2 OR transcript IS NOT ?3)",
+            params![id, session, path],
         )?;
         Ok(())
     }

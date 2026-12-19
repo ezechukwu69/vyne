@@ -2927,7 +2927,9 @@ impl Editor {
                 lines,
                 offset,
             } => {
-                if !self.terminal_scroll(session, window, lines, effects) {
+                if !self.terminal_scroll(session, window, lines, effects)
+                    && !self.surface_scroll(session, window, lines, effects)
+                {
                     match window {
                         Some(window) => self.in_window(session, window, |editor| {
                             editor.scroll(session, lines, offset);
@@ -4702,14 +4704,21 @@ impl Editor {
             let mut menu = menu;
             if let Some(shown) = menu.as_mut() {
                 // Shown again after a switch was set, the menu keeps its chosen row; shown
-                // first, it begins on the first of the actions, below the arguments.
+                // first, it begins on the entry that RET is the key of, so that RET does what that
+                // says until another row is chosen, else on the first of the actions, below the
+                // arguments.
                 let last = shown.entries.len().saturating_sub(1);
                 shown.selected = match state.menu.as_ref().filter(|old| old.title == shown.title) {
                     Some(old) => old.selected.min(last),
                     None => shown
                         .entries
                         .iter()
-                        .position(|entry| !matches!(entry.group.as_str(), "Arguments" | "Menu"))
+                        .position(|entry| entry.keys == [Key::new(KeyCode::Enter)])
+                        .or_else(|| {
+                            shown.entries.iter().position(|entry| {
+                                !matches!(entry.group.as_str(), "Arguments" | "Menu")
+                            })
+                        })
                         .unwrap_or(0),
                 };
             }
@@ -6255,8 +6264,8 @@ impl Editor {
         let Some(menu) = &mut state.menu else {
             return;
         };
-        // The arrow keys and C-n and C-p choose a row, and RET runs it, unless an entry
-        // is keyed by that key itself.
+        // The arrow keys and C-n and C-p choose a row, unless an entry is keyed by that key
+        // itself, and RET runs it.
         let free = state.pending.is_empty()
             && !menu
                 .entries
@@ -6275,7 +6284,7 @@ impl Editor {
             };
             return;
         }
-        if free && key == Key::new(KeyCode::Enter) {
+        if state.pending.is_empty() && key == Key::new(KeyCode::Enter) {
             if let Some(entry) = menu.entries.get(menu.selected) {
                 state.pending = entry.keys.clone();
             }

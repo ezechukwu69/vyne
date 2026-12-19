@@ -315,9 +315,9 @@ without a chat surface in the board:
   message to a worker is also an event for the master, so the master never misses what you told
   a worker.
 - **`o` opens the agent's own terminal,** for a longer exchange in the agent's own interface.
-- The timeline shows each message as one line, with who sent it to whom. There is no
-  conversation view. **This relaxes the spec's "no chat surface" rule** for the master and the
-  workers (a question for the owner below).
+- The timeline shows each message as one line, with who sent it to whom.
+- *Since 2026-12-19, at the owner's word, the goal screen has a chat with the master* (`i` types,
+  `c` opens it large): its words, the user's, the major actions and a summary. Workers have none.
 
 ## Workers, and how they coordinate
 
@@ -506,7 +506,9 @@ They are written into [PLAN.md](../../PLAN.md) as M51 to M57, riskiest first.
 1. **Talking to agents.** The spec says "no chat surface". This plan lets you send one-line
    messages to the master and to workers, and open their terminals, but shows no conversation
    view. Is that the kind of talking you want, or do you want a full conversation panel? *Answered
-   2026-12-17: no conversation panel; one-line messages and the agent's own terminal stay.*
+   2026-12-17: no conversation panel; one-line messages and the agent's own terminal stay.
+   Changed 2026-12-19: one chat per goal, with its master, showing the major actions and a
+   summary rather than every message.*
 2. **Who accepts nodes.** You by default, with the master's verdict shown as a recommendation. Or
    should it be the master, or the master except for paths you list?
 3. **The UI in Scheme rather than GPUI.** On 2026-12-02 you made `board-ui` an exception that

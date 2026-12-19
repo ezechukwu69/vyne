@@ -784,6 +784,43 @@ impl Editor {
         pressed.taken
     }
 
+    /// Gives the wheel over a window to the surface it shows, when its root has `wheel`: its
+    /// component's handler gets the event `wheel`, with how many lines, less than 0 for up.
+    pub(super) fn surface_scroll(
+        &mut self,
+        session: SessionId,
+        window: Option<super::WindowId>,
+        lines: i64,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let mut taken = false;
+        let mut scroll = |editor: &mut Self| {
+            if !editor.surface_wants(session, "wheel") {
+                return;
+            }
+            let id = editor
+                .sessions
+                .get(&session)
+                .and_then(|state| editor.surfaces.of_buffer(state.window.buffer))
+                .map(|surface| surface.id);
+            if let Some(id) = id {
+                taken = true;
+                let happened = Happened {
+                    element: 0,
+                    event: "wheel".to_owned(),
+                    key: String::new(),
+                    value: lines.to_string(),
+                };
+                editor.surface_happened(session, id, happened, effects);
+            }
+        };
+        match window {
+            Some(window) => self.in_window(session, window, scroll),
+            None => scroll(self),
+        }
+        taken
+    }
+
     /// Something a client says of an element: a click on a row, or what a web page did.
     pub(super) fn surface_used(
         &mut self,

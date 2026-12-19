@@ -17,6 +17,14 @@ publish = false
 steel-core = { path = "vendor/steel-core" }
 steel-parser = { path = "vendor/steel-parser" }
 
+# Full debug information fills the disk: a backtrace needs only lines, and only Vyne's own.
+# To step through in a debugger: CARGO_PROFILE_DEV_DEBUG=full cargo build.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Unoptimised, Scheme is too slow to test.
 [profile.dev.package.steel-core]
 opt-level = 2

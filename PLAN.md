@@ -3671,7 +3671,7 @@ owner to see them.)*
       [the design](docs/design/board.md) and a site page for the Board *Done 2026-12-17: the
       spec describes goals, the master, workers, runs and the buffers; its chat rule now says
       what was built (one-line messages, the agent's own terminal, no conversation view),
-      marked as waiting on the owner's question 1 in graph-plan.md. The wiring has an M57
+      marked as waiting on the owner's question 1 in graph-plan.md (changed 2026-12-19, see M58). The wiring has an M57
       section; the design notes keep the old window as history and describe the buffers;
       [docs/site/board.md](docs/site/board.md) is rewritten for the screens*
 - [x] Agents on remotes (M): `vyne agent-host` runs on the remote through `board-exec`, and the
@@ -3700,7 +3700,8 @@ tests pass), on `Stage`, and on bringing remote work back into a goal's branch.*
 
 **Bucket B, step 5.** Depends on M57. The owner answered M57's questions on 2026-12-17: the
 board goes back on by default, `Stage` goes, remote nodes get worktrees and are fetched, and
-there is no conversation panel (one-line messages and the agent's own terminal stay).
+there is no conversation panel (one-line messages and the agent's own terminal stay; changed
+2026-12-19: a chat with the master, below).
 
 - [x] Remove `Stage` (L): every goal gets a master; the routing rules' stage match and the old
       Build-to-Test flow go, with a migration for stored data (the owner is asked before any
@@ -3860,6 +3861,27 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       click on an agent's row or a timeline step, in the window. A button's new `'click-only`
       option runs on a click and never takes the keyboard, so the mode keeps RET, TAB and
       `j k`. Not done: clicks in the terminal, which sends a surface no mouse*
+- [x] A chat with the goal's master on the goal screen (M) *Done 2026-12-19, at the owner's word,
+      which replaces "no conversation panel" above: one chat per goal, beside or under the
+      agents, or large in `*NAME · chat*` (`c`). It has the master's words, the user's messages,
+      the major actions and a summary, not every message or tool; `i` types and RET sends to the
+      master. It follows its end, or stays where it is read and says when there is newer text
+      (`G`). The words come from the transcript of Claude Code or Codex, a finished message at a
+      time (`board.goal_chat`, `board-sync/src/chat.rs`). The engine chooses a Claude Code
+      master's session as it starts it, so no hook is needed; Codex's is known only from Vyne's
+      hooks. Without the words it says why, and has the master's steps, status and screen. A surface can now take the wheel (the root's `wheel`), and a field of one
+      row leaves the page keys to the mode. Not done: a master on another machine, and Codex
+      was not tried live*
+- [x] `D` removes a node, and `?` shows every key of a board screen as a menu (S) *Done 2026-12-19,
+      at the owner's word. `D` asks first, naming the node, whether its worker is stopped and what
+      can then start; its branch and worktree are kept; a done node and the goal's plan are refused.
+      `?` is a transient menu on the goal, the goals, the agents and the large chat, made for what is
+      in focus, with what cannot act muted and why (`menu-unavailable`). The goal's foot has one line
+      of keys, and the panels its other rows. A menu taller than its window scrolls with the chosen
+      row, in the window and the terminal. `H` lets a held master go again: the screen never
+      saw that it was held. `SPC` peeks in the agents list, where the table took the key, and
+      `RET` and `SPC` act on a list just opened, whose first row is now chosen. Every board
+      command is in docs/site/keys.md, and the prefixes `T` and `C-c t` have names*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the

@@ -581,6 +581,9 @@ pub struct MenuEntry {
     /// others; a client draws its label in the error colour and this beside it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub danger: String,
+    /// Whether it cannot act now, which a client draws muted; `value` is then why.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 /// A key that can follow those typed of a sequence not yet complete.

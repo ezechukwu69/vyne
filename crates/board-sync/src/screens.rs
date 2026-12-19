@@ -10,7 +10,7 @@ use board_core::layout::{LayoutNode, Part, layout};
 use board_core::node::{self, Actor, NodeAction, NodeKind, NodeStatus};
 use board_core::{CardId, Deliverable, PlanOutput, ProjectId, slug_of};
 use board_host::Client;
-use board_store::{NewMessage, NewRun, RunRow, Tx};
+use board_store::{EventRow, NewMessage, NewRun, RunRow, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,6 +26,8 @@ const DISMISSED: &str = "dismissed_run:";
 /// How many entries a goal's timeline shows, and how far back it looks for them.
 const TIMELINE: usize = 60;
 const TIMELINE_SCAN: usize = 4000;
+/// How many major actions and messages a goal's chat shows.
+const CHAT: usize = 100;
 /// How many rows of a live run's screen the Goal screen peeks at.
 const PEEK_ROWS: usize = 4;
 
@@ -55,6 +57,15 @@ pub enum ScreenCommand {
         /// How wide the text graph draws a node, so that it fits the panel it is shown in;
         /// `NODE_WIDTH` when not said.
         node_width: Option<u16>,
+    },
+    /// The chat with the goal's master: what it said since `from` in its transcript (`session`
+    /// is the one `from` is of), the user's messages to it, and the goal's major actions.
+    #[serde(rename = "board.goal_chat")]
+    GoalChat {
+        project: String,
+        goal: String,
+        session: Option<String>,
+        from: Option<u64>,
     },
     /// Makes a goal from the New goal form and starts its master.
     #[serde(rename = "board.new_goal")]
@@ -117,10 +128,11 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 12] = [
+    pub(crate) const TOOLS: [&'static str; 13] = [
         "board.answer_node",
         "board.branches",
         "board.edit_node",
+        "board.goal_chat",
         "board.goals",
         "board.goal_view",
         "board.new_goal",
@@ -133,10 +145,13 @@ impl ScreenCommand {
     ];
 }
 
+/// How what a master is told when it starts begins.
+const MASTER_TASK: &str = "You are the master agent of the goal";
+
 /// What a master is told when it starts.
 pub(crate) fn master_prompt(goal: &str) -> String {
     format!(
-        "You are the master agent of the goal {goal}. Call sync_start, then get_context: it holds \
+        "{MASTER_TASK} {goal}. Call sync_start, then get_context: it holds \
          the goal, its description, its context and the user's messages under `master`. Plan the work as a graph of nodes with \
          submit_plan, small enough for one worker each, with what each needs. Once the user \
          approves it, the board starts workers on ready nodes; follow them with wait_events and \
@@ -338,7 +353,7 @@ impl Context<'_> {
             "lines": lines, "node_width": node_width.max(board_core::layout::NODE_WIDTH_MIN), "order": laid.order(), "around": around, "layers": laid.layers,
             "slots": laid.slots, "paths": paths,
         });
-        picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
+        picture["timeline"] = json!(self.timeline(tx, &all, goal, TIMELINE, |_| true)?);
         // Each run's node's latest step, for the agents' overview: what it is doing now.
         let read = tx.read();
         for run in picture["runs"].as_array_mut().into_iter().flatten() {
@@ -362,8 +377,15 @@ impl Context<'_> {
         Ok(picture)
     }
 
-    /// The goal's events and the master's decisions, the newest first.
-    fn timeline(&self, tx: &Tx<'_>, all: &[board_core::Card], goal: &str) -> Result<Vec<Value>> {
+    /// The goal's events and the master's decisions, the newest first: `most` of those `wanted`.
+    fn timeline(
+        &self,
+        tx: &Tx<'_>,
+        all: &[board_core::Card],
+        goal: &str,
+        most: usize,
+        wanted: impl Fn(&EventRow) -> bool,
+    ) -> Result<Vec<Value>> {
         let ids: BTreeSet<CardId> = all.iter().map(|card| card.id).collect();
         let read = tx.read();
         let mut before = i64::MAX;
@@ -372,7 +394,7 @@ impl Context<'_> {
         // A step's event holds only its id: its words and who reported it come from the step.
         let mut steps: std::collections::BTreeMap<CardId, Vec<board_core::Step>> =
             std::collections::BTreeMap::new();
-        while found.len() < TIMELINE && seen < TIMELINE_SCAN {
+        while found.len() < most && seen < TIMELINE_SCAN {
             let batch = read.events_back(before, 500)?;
             let Some(last) = batch.last() else { break };
             before = last.id;
@@ -380,7 +402,7 @@ impl Context<'_> {
             for event in batch {
                 let mine = event.card.is_some_and(|card| ids.contains(&card))
                     || event.data["goal"] == goal;
-                if mine {
+                if mine && wanted(&event) {
                     let mut data = event.data.clone();
                     if event.kind == "step.reported"
                         && let Some(card) = event.card
@@ -403,13 +425,70 @@ impl Context<'_> {
                         "node": event.card.map(|card| card.0), "data": data,
                         "ago_s": self.now.saturating_sub(event.at_ms) / 1000}),
                     );
-                    if found.len() >= TIMELINE {
+                    if found.len() >= most {
                         break;
                     }
                 }
             }
         }
         Ok(found)
+    }
+
+    /// The goal's master, live or the last one, with what the chat shows beside its own words:
+    /// the user's messages to the goal's masters and the major actions, oldest first.
+    fn goal_chat(&self, tx: &Tx<'_>, project: &str, goal: &str) -> Result<(Option<RunRow>, Value)> {
+        let project = self.project(project)?;
+        self.goal_exists(tx, &project, goal)?;
+        let read = tx.read();
+        let all = nodes(tx, &project, goal)?;
+        let masters = match plan_node(tx, &project, goal)? {
+            Some(plan) => crate::master::master_runs(tx, plan.id)?,
+            None => Vec::new(),
+        };
+        let mut messages: Vec<Value> = read
+            .messages(&project, goal)?
+            .into_iter()
+            .rev()
+            .filter(|row| {
+                row.from_run.is_none() && masters.iter().any(|run| Some(run.id) == row.to_run)
+            })
+            .take(CHAT)
+            .map(|row| {
+                json!({"id": row.id, "at_ms": row.at_ms, "text": row.body,
+                       "delivered": row.delivered_ms.is_some()})
+            })
+            .collect();
+        messages.reverse();
+        let mut actions = self.timeline(tx, &all, goal, CHAT, major)?;
+        actions.reverse();
+        // An end's event holds no words, nor does a question's: the worker's own are beside it.
+        for action in &mut actions {
+            let Some(node) = action["node"].as_i64().map(CardId) else {
+                continue;
+            };
+            if let Some(card) = all.iter().find(|card| card.id == node) {
+                action["title"] = json!(card.title);
+            }
+            let at = action["at_ms"].as_u64();
+            let text = match action["kind"].as_str() {
+                Some("card.completed" | "card.failed") => read
+                    .steps(node)?
+                    .into_iter()
+                    .find(|step| {
+                        Some(step.at_ms) == at && matches!(&*step.title, "Completed" | "Failed")
+                    })
+                    .map(|step| step.detail),
+                Some("card.asked") => read
+                    .questions(node)?
+                    .into_iter()
+                    .find(|question| Some(question.asked_ms) == at)
+                    .map(|question| question.text),
+                _ => None,
+            };
+            action["text"] = json!(text);
+        }
+        let run = masters.into_iter().max_by_key(|run| run.id);
+        Ok((run, json!({"messages": messages, "actions": actions})))
     }
 
     /// Stores the user's message to a run, and says whether to type it in now.
@@ -598,7 +677,118 @@ fn at_prompt(rows: &str) -> bool {
     rows.contains("enter to confirm") || rows.contains("esc to cancel")
 }
 
+/// Whether an event is one the chat with the master tells: what moved the goal on or stopped
+/// it, and what was decided. Not each step, run or message, which the timeline has.
+fn major(event: &EventRow) -> bool {
+    match &*event.kind {
+        // Told as the answer, message or question itself, or as what came of it.
+        node::events::DECISION => !matches!(
+            event.data["tool"].as_str(),
+            Some("message_worker" | "escalate" | "submit_plan" | "complete_goal")
+        ),
+        "plan.submitted"
+        | "plan.approved"
+        | "plan.rejected"
+        | "card.completed"
+        | "card.failed"
+        | "card.asked"
+        | "node.merged"
+        | "escalated"
+        | "dispatch.failed"
+        | "run.failed"
+        | "goal.completed"
+        | node::events::CONFLICT
+        | node::events::NEW_WORK
+        | node::events::USER_ACTION => true,
+        _ => false,
+    }
+}
+
 impl Engine {
+    /// What the chat has in place of a master's words: the steps it reported, among the actions,
+    /// and of a live one its status and the last rows of its screen.
+    fn add_instead(&self, chat: &mut Value, run: &RunRow) -> Result<()> {
+        let steps = self.lock().read().steps(run.node)?;
+        if let Some(actions) = chat["actions"].as_array_mut() {
+            // Below zero, as an event may have the same number.
+            actions.extend(steps.iter().rev().take(CHAT).map(|step| {
+                json!({"id": -step.id.0, "at_ms": step.at_ms, "kind": "step",
+                       "title": crate::chat::clean(&step.title),
+                       "text": crate::chat::clean(&step.detail)})
+            }));
+            actions.sort_by_key(|action| action["at_ms"].as_u64());
+        }
+        if run.state.is_live() {
+            chat["report"] = json!(run.report.as_deref().map(crate::chat::clean));
+            chat["screen"] = json!(
+                self.peek
+                    .as_ref()
+                    .and_then(|peek| peek(Path::new(&run.dir), PEEK_ROWS, None))
+                    .map(|rows| crate::chat::clean(&rows))
+            );
+        }
+        Ok(())
+    }
+
+    /// The chat with a goal's master. Its transcript is read with no lock held.
+    fn goal_chat(
+        &self,
+        project: &str,
+        goal: &str,
+        session: Option<&str>,
+        from: Option<u64>,
+    ) -> Result<Value> {
+        let context = self.context_at((self.clock)());
+        let (run, mut chat) = self
+            .lock()
+            .transaction(|tx| context.goal_chat(tx, project, goal))?;
+        let own = run.as_ref().and_then(|run| run.resume.clone());
+        let from = from.filter(|_| own.is_some() && own.as_deref() == session);
+        let page = match &run {
+            None => Err("no master has run yet"),
+            Some(run) => crate::chat::open(run, self.agent_home.as_deref()).and_then(|mut file| {
+                crate::chat::read(&mut file, own.as_deref().unwrap_or_default(), from)
+                    .map_err(|_| "its transcript could not be read")
+            }),
+        };
+        chat["run"] = json!(run.as_ref().map(|run| run.id));
+        match page {
+            Ok(mut page) => {
+                let sent: BTreeSet<String> = chat["messages"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|message| message["text"].as_str())
+                    .map(crate::chat::clean)
+                    .collect();
+                for entry in &mut page.entries {
+                    // A message the chat shows as sent, or the task the engine started it with:
+                    // it only says that a turn began.
+                    let text = entry["text"].as_str().unwrap_or_default();
+                    if entry["kind"] == "told"
+                        && (sent.contains(text) || text.starts_with(MASTER_TASK))
+                    {
+                        entry["kind"] = json!("turn");
+                        entry["text"] = json!("");
+                    }
+                }
+                chat["fresh"] = json!(page.fresh);
+                chat["session"] = json!(own);
+                chat["from"] = json!(page.from);
+                chat["to"] = json!(page.to);
+                chat["more"] = json!(page.more);
+                chat["entries"] = json!(page.entries);
+            }
+            Err(why) => {
+                chat["why"] = json!(why);
+                if let Some(run) = &run {
+                    self.add_instead(&mut chat, run)?;
+                }
+            }
+        }
+        Ok(chat)
+    }
+
     pub(crate) fn screen(&self, command: ScreenCommand) -> Result<Value> {
         let context = self.context_at((self.clock)());
         match command {
@@ -621,6 +811,12 @@ impl Engine {
                 self.add_peeks(&mut view["runs"], cols.zip(rows));
                 Ok(view)
             }
+            ScreenCommand::GoalChat {
+                project,
+                goal,
+                session,
+                from,
+            } => self.goal_chat(&project, &goal, session.as_deref(), from),
             ScreenCommand::NewGoal {
                 project,
                 title,
@@ -748,6 +944,14 @@ impl Engine {
             }
         }
         goals["need_you"] = json!(goals["need_you"].as_u64().unwrap_or(0) + added);
+    }
+
+    /// Whether a run's screen shows a dialog that waits for a key.
+    pub(crate) fn at_dialog(&self, dir: &Path) -> bool {
+        self.peek
+            .as_ref()
+            .and_then(|peek| peek(dir, PEEK_ROWS, None))
+            .is_some_and(|rows| at_prompt(&rows))
     }
 
     /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
@@ -1263,6 +1467,115 @@ mod tests {
         assert_eq!(runs[0]["at_prompt"], true);
         assert_eq!(runs[1]["live"], "working");
         assert_eq!(runs[2]["live"], "paused", "a paused agent stays paused");
+    }
+
+    /// A master whose words cannot be read, as no hook told its session: the chat says why, and
+    /// has its steps, its status and its screen. Once its session is known it has its words, and
+    /// a hook that tells another session later is followed.
+    #[test]
+    fn the_chat_of_a_master_with_no_transcript_has_its_steps_and_its_screen() {
+        let home = tempfile::tempdir().unwrap();
+        let tree = home.path().canonicalize().unwrap().join("tree");
+        let projects = home.path().join(".claude/projects/some-name");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(&projects).unwrap();
+        let engine = Engine::new(
+            Store::in_memory().unwrap(),
+            None,
+            Arc::new(|| 1_000),
+            Timing::default(),
+        )
+        .with_agent_home(home.path())
+        .with_peek(Arc::new(|_, _, _| {
+            Some("Reading src/db.rs\u{1b}".to_owned())
+        }));
+        ok(
+            &engine,
+            "board.set_deliverable",
+            json!({"project": "/p", "deliverable": {"title": "Auth", "slug": "auth"}}),
+        );
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let mut card = tx.new_card(&ProjectId("/p".to_owned()), "Plan", "", 1)?;
+                card.deliverable = Some("auth".to_owned());
+                card.kind = NodeKind::Plan;
+                tx.save_card(&card)?;
+                let run = tx.new_run(&board_store::NewRun {
+                    node: card.id,
+                    role: MASTER.to_owned(),
+                    agent: "claude-code".to_owned(),
+                    model: None,
+                    dir: "/nowhere".to_owned(),
+                    worktree: tree.to_string_lossy().into_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, board_store::RunState::Running, 1, None)?;
+                tx.set_run_report(run, "reading the store", 1)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let session = ok(
+            &engine,
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/p", "project": "/p", "run": run}),
+        )["session_id"]
+            .clone();
+        let card = engine.lock().read().run(run).unwrap().unwrap().node.0;
+        ok(
+            &engine,
+            "report_step",
+            json!({"session_id": session, "card_id": card, "title": "Read the schema",
+                   "kind": "command", "status": "done"}),
+        );
+        let chat = || {
+            ok(
+                &engine,
+                "board.goal_chat",
+                json!({"project": "/p", "goal": "auth"}),
+            )
+        };
+        let told = chat();
+        assert_eq!(told["why"], "its session is not known");
+        assert_eq!(told["report"], "reading the store");
+        assert_eq!(told["screen"], "Reading src/db.rs");
+        let actions = told["actions"].as_array().unwrap();
+        assert!(
+            actions
+                .iter()
+                .any(|a| a["kind"] == "step" && a["title"] == "Read the schema"),
+            "{told}"
+        );
+
+        engine
+            .lock()
+            .transaction(|tx| tx.set_run_transcript(run, "s1", None))
+            .unwrap();
+        assert_eq!(chat()["why"], "it has not begun its transcript yet");
+        let say = |session: &str, text: &str| {
+            let line = json!({"type": "assistant", "sessionId": session, "cwd": tree,
+                              "message": {"content": [{"type": "text", "text": text}]}});
+            let path = projects.join(format!("{session}.jsonl"));
+            std::fs::write(&path, format!("{line}\n")).unwrap();
+            path
+        };
+        say("s1", "First the store.");
+        let heard = chat();
+        assert_eq!(heard["entries"][0]["text"], "First the store.");
+        assert!(heard["why"].is_null() && heard["screen"].is_null());
+        assert!(
+            !heard["actions"].to_string().contains("Read the schema"),
+            "its words tell it"
+        );
+        let next = say("s2", "After a clear.");
+        ok(
+            &engine,
+            "board.hook",
+            json!({"event": "UserPromptSubmit", "payload": {"session_id": "s2",
+                   "transcript_path": next, "vyne_run": run.to_string(), "cwd": tree}}),
+        );
+        assert_eq!(chat()["entries"][0]["text"], "After a clear.");
     }
 
     /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there

@@ -569,32 +569,43 @@ pub fn number(root: &mut UiNode) {
 }
 
 /// Gives each field of a new tree the caret it had in the old one when its text is still
-/// the same, and otherwise puts the caret at the end of the text.
+/// the same, and otherwise puts the caret at the end of the text. A field is the old one of
+/// its number, or, as what is before it may have grown, the old one of its label.
 fn keep_carets(tree: &mut UiNode, old: Option<&UiNode>) {
-    fn old_carets(node: &UiNode, into: &mut BTreeMap<i64, (i64, String)>) {
+    type Carets = (
+        BTreeMap<i64, (i64, String)>,
+        BTreeMap<String, (i64, String)>,
+    );
+    fn old_carets(node: &UiNode, into: &mut Carets) {
         if let (Some(UiData::Integer(id)), Some(UiData::Integer(caret)), Some(UiData::Text(v))) = (
             node.attributes.get("id"),
             node.attributes.get("caret"),
             node.attributes.get("value"),
         ) {
-            into.insert(*id, (*caret, v.clone()));
+            into.0.insert(*id, (*caret, v.clone()));
+            if let Some(UiData::Text(label)) = node.attributes.get("label") {
+                into.1.insert(label.clone(), (*caret, v.clone()));
+            }
         }
         node.children
             .iter()
             .for_each(|child| old_carets(child, into));
     }
-    fn walk(node: &mut UiNode, old: &BTreeMap<i64, (i64, String)>) {
+    fn walk(node: &mut UiNode, old: &Carets) {
         if node.kind == "field" {
             let value = match node.attributes.get("value") {
                 Some(UiData::Text(value)) => value.clone(),
                 _ => String::new(),
             };
             let end = value.chars().count() as i64;
-            let kept = match node.attributes.get("id") {
-                Some(UiData::Integer(id)) => old
-                    .get(id)
+            let same = |found: Option<&(i64, String)>| {
+                found
                     .filter(|(_, was)| *was == value)
-                    .map(|(caret, _)| (*caret).clamp(0, end)),
+                    .map(|(caret, _)| (*caret).clamp(0, end))
+            };
+            let kept = match (node.attributes.get("id"), node.attributes.get("label")) {
+                (Some(UiData::Integer(id)), _) if old.0.contains_key(id) => same(old.0.get(id)),
+                (_, Some(UiData::Text(label))) => same(old.1.get(label)),
                 _ => None,
             };
             node.attributes
@@ -602,7 +613,7 @@ fn keep_carets(tree: &mut UiNode, old: Option<&UiNode>) {
         }
         node.children.iter_mut().for_each(|child| walk(child, old));
     }
-    let mut carets = BTreeMap::new();
+    let mut carets = Carets::default();
     if let Some(old) = old {
         old_carets(old, &mut carets);
     }
@@ -1396,6 +1407,10 @@ impl Surface {
                     _ => chars.len(),
                 }
                 .min(chars.len());
+                // A field of one row has no pages: the keys stay what they are elsewhere.
+                if matches!(movement, Move::PageDown | Move::PageUp) && rows <= 1 {
+                    return Pressed::default();
+                }
                 // A one-row field submits on RET and takes no line breaks.
                 if movement == Move::Activate && rows <= 1 {
                     return taken(event("submit", value));
@@ -2241,5 +2256,41 @@ mod tests {
             .insert("value".into(), UiData::Text("a".into()));
         surfaces.update("s", UiData::Bool(true), fresh).unwrap();
         assert_eq!(field_of(&surfaces), ("a".into(), 1));
+    }
+
+    #[test]
+    fn a_caret_is_kept_when_what_is_before_its_field_grows() {
+        let mut surfaces = field_surface(1, "abc");
+        surfaces.by_name_mut("s").unwrap().press(Move::Collapse);
+        let mut field = surfaces.by_name("s").unwrap().tree.clone();
+        field.attributes.remove("caret");
+        field.attributes.remove("id");
+        let mut button = UiNode {
+            kind: "button".into(),
+            ..UiNode::default()
+        };
+        button
+            .attributes
+            .insert("label".into(), UiData::Text("B".into()));
+        let tree = UiNode {
+            kind: "column".into(),
+            children: vec![button, field],
+            ..UiNode::default()
+        };
+        surfaces.update("s", UiData::Bool(true), tree).unwrap();
+        let tree = &surfaces.by_name("s").unwrap().tree;
+        assert_eq!(
+            tree.children[1].attributes.get("caret"),
+            Some(&UiData::Integer(2))
+        );
+    }
+
+    #[test]
+    fn the_page_keys_are_not_taken_by_a_field_of_one_row() {
+        for (rows, taken) in [(1, false), (3, true)] {
+            let mut surfaces = field_surface(rows, "abc");
+            let pressed = surfaces.by_name_mut("s").unwrap().press(Move::PageDown);
+            assert_eq!(pressed.taken, taken, "{rows} rows");
+        }
     }
 }

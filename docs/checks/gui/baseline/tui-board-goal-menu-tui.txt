@@ -1,0 +1,50 @@
+ *scratch* ×   main.rs ×   *board: goals* ×   *session╭─ Goal ─────────────────────────────────╮
+──────────────────────────────────────────────────────│ Node #6 · needs review                 │
+ RO  *session-restore · goal* (Goal)         ● no mast│ RET      Show in full                  │
+                                                      │ a        Accept                        │
+ session-restore   ⏸ needs you   #6 Restore on s…   a │ b        Send back, with a note        │
+                                                      │ r        Retry  it did not fail        │
+ ╭─ ◉ MASTER claude-code ─╮  ╭─ GRAPH · ◂ 1 left · 1 r│ e        Change its title              │
+ │                        │  │✓  Save on quit ──┬──◆  │ D        Remove  asks first            │
+ │ held: workers go on, … │  │  done            │    w│ Agent                                  │
+ │ 10 nodes  0 workers  … │  │                  │     │ SPC      See its screen  no worker     │
+ │ TIMELINE (newest firs… │  │⟳  Serializer   ┄┄┼┄┄○  │ o        Open its terminal  none runs  │
+ │ · 8 m   #8 Conflict    │  │  running         │    p│ m        Message the master            │
+ │ ✓ 29 m  #3 Merged in…  │  │                  │     │ y        Answer a worker  none asked   │
+ │ → 30 m  #3 accept_no…  │  │◇  Restore term…  └──⏸  │ p        Pause  no worker              │
+ │ → 39 m  #8 answer_wo…  │  │  ready                b│ K        Stop  no worker               │
+ │ ✓ 1 h   #2 Merged in…  │  │                        │ Master                                 │
+ │ ◆ 1 h   #1 Plan appr…  │  │○ pending ◇ ready ⟳ runn│ i        Type to it in the chat        │
+ │ ◆ 1 h   #1 Plan prop…  │  │#6 Restore on start     │ M        Message it                    │
+ │                        │  │◆ needs review ·  waits │ A        Approve its plan  none waits  │
+ │  M  message   H  let … │  │                        │ P        Plan the node again           │
+ │                        │  │                        │ F        Fix its conflict  not blocked │
+ ╰────────────────────────╯  ╰────────────────────────│ H        Let it go                     │
+                                                      │ R        Start it again                │
+ ╭─ AGENTS · no master + 0 workers ───────────────────│ Chat                                   │
+ │  not running  ◉ master                           R │ c        Open it large                 │
+ ╰────────────────────────────────────────────────────│ G        Go to its newest              │
+ ╭─ CHAT · the master · i type  c large ──────────────│ <prior>  Page up                       │
+ │ 2 of 10 nodes done · 1 running · 1 to review · 1 bl│ <next>   Page down                     │
+ │ ✓ #3 Save on quit merged into the goal's branch    │ M-v      Page up                       │
+ │ ⇄ #8 Window layout conflicts with the goal's branch│ C-v      Page down                     │
+ │                                                    │ ESC      Leave its field  not typing   │
+ │ MASTER                                             │ Graph                                  │
+ │ Window layout conflicts with what Save on quit merg│ +        Add a node after it           │
+ │ stored, so I will send its worker back with the mer│ =        Make it need a node           │
+ │ it here.                                           │ -        Drop a need                   │
+ │                                                    │ v        As an outline                 │
+ │ YOU · waits to be read                             │ Go to                                  │
+ │ Is the window layout worth a check node?           │ n        What needs you next           │
+ │ ○ The master is not running: R on the goal starts i│ h        A node it needs               │
+ │╭───────────────────────────────────────────────────│ l        A node that needs it          │
+ ││i Message the master…                              │ j        Down, or scroll               │
+ │╰───────────────────────────────────────────────────│ k        Up, or scroll                 │
+ ╰────────────────────────────────────────────────────│ TAB      The next panel                │
+                                                      │ t        The whole timeline            │
+  ?  all keys   a  accept   b  send back   RET  detail│ g        Read it again                 │
+                                                      │ Panels                                 │
+                                                      │ T t      Hide the timeline             │
+                                                      │ T g      Hide the graph                │
+                                                      ╰─ ▾ 1 more: C-n C-p ────────────────────╯
+

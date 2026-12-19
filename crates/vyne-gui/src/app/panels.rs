@@ -17,7 +17,7 @@ use vyne_client::{
     CandidateRow, Event, Float, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel,
     Renderer, Space, StatusLine, TabLine, layout, status,
 };
-use vyne_protocol::{Menu, TAB_ROWS, Workspace};
+use vyne_protocol::{Menu, MenuEntry, TAB_ROWS, Workspace};
 
 use super::{Editor, TITLE, TerminalArea, TextArea, one_line, text_run};
 
@@ -286,7 +286,7 @@ impl Renderer for Painter<'_> {
                             .float
                             .map(|float| self.float(float, rows, drawing.width.as_f32())),
                     )
-                    .children(frame.menu.map(|menu| drawing.menu(menu))),
+                    .children(frame.menu.map(|menu| drawing.menu(menu, rows))),
             )
             .children(below)
             .children(frame.hints.map(|hints| {
@@ -1272,7 +1272,8 @@ impl Drawing<'_> {
 
     /// A menu: a card at the top right of the windows, its title and how to leave it, its
     /// arguments as switches, then its actions as caps and labels, two to a row.
-    fn menu(&self, menu: &Menu) -> AnyElement {
+    /// `rows` is how many lines of text the part of the window it lies over has.
+    fn menu(&self, menu: &Menu, rows: u32) -> AnyElement {
         let palette = self.palette;
         let spacing = self.metrics.spacing;
         let row = self.metrics.menu_row;
@@ -1299,20 +1300,66 @@ impl Drawing<'_> {
                 .text_color(rgb(palette.foreground("muted")))
                 .child(one_line(text))
         };
+        // Two entries to a row, or three where the window is wide and two would not fit it.
+        let groups: Vec<_> = menu.entries.chunk_by(|a, b| a.group == b.group).collect();
+        let per_row = |group: &[MenuEntry], across| match group[0].group == "Arguments" {
+            true => 1,
+            false => across,
+        };
+        // A group's heading and its rows of entries.
+        let tall = |group: &[MenuEntry], across| 1 + group.len().div_ceil(per_row(group, across));
+        let lines = |across| {
+            groups
+                .iter()
+                .map(|group| tall(group, across))
+                .sum::<usize>()
+        };
+        // Less the title, the line of keys, the box's margins and those over the headings.
+        let room = rows as f32 * self.metrics.line_height
+            - row * 2.
+            - spacing * (12. + groups.len() as f32);
+        let room = ((room / row) as usize).max(1);
+        let wide = self.width > self.cell * 112.;
+        let across = if lines(2) > room && wide { 3 } else { 2 };
+        // Still more lines than rows: those about the chosen entry.
+        let mut line = 0;
+        let mut at = 0;
+        let mut first = 0;
+        for group in &groups {
+            if let Some(n) = (menu.selected as usize).checked_sub(first)
+                && n < group.len()
+            {
+                at = line + 1 + n / per_row(group, across);
+            }
+            first += group.len();
+            line += tall(group, across);
+        }
+        let skipped = vyne_client::menu::first_line(line, room, at);
+        let shown = skipped..skipped + room;
+        let more = vyne_client::menu::out_of_view(skipped, line.saturating_sub(shown.end));
         let mut before = 0;
-        let groups = menu
-            .entries
-            .chunk_by(|a, b| a.group == b.group)
-            .map(|group| {
-                let arguments = group[0].group == "Arguments";
-                let first = before;
-                before += group.len();
-                let entries = group.iter().enumerate().map(|(n, entry)| {
+        let mut line = 0;
+        let groups = groups.into_iter().map(|group| {
+            let arguments = group[0].group == "Arguments";
+            let first = before;
+            before += group.len();
+            let top = line;
+            let per = per_row(group, across);
+            line += tall(group, across);
+            let shown = shown.clone();
+            let titled = shown.contains(&top);
+            let entries = group
+                .iter()
+                .enumerate()
+                .filter(move |(n, _)| shown.contains(&(top + 1 + n / per)))
+                .map(|(n, entry)| {
                     let chosen = (first + n) as u64 == menu.selected;
                     let danger = !entry.danger.is_empty();
                     let value = (!entry.value.is_empty()).then(|| {
                         div()
                             .pl(self.cell)
+                            .min_w(px(0.))
+                            .truncate()
                             .text_color(rgb(palette.foreground("subtle")))
                             .child(one_line(&format!("({})", entry.value)))
                     });
@@ -1342,15 +1389,25 @@ impl Drawing<'_> {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .rounded(px(spacing))
-                        .when(!arguments, |one| one.w(relative(0.5)))
+                        .when(!arguments, |one| one.w(relative(0.999 / across as f32)))
                         .when(chosen, |one| {
                             one.bg(rgb(palette.either_background("menu-selected", "selection")))
                         })
-                        .child(cap(&keys))
+                        .child(cap(&keys).when(entry.off, |one| {
+                            one.text_color(rgb(palette.foreground("muted")))
+                        }))
                         .children(switch)
                         .child(
                             div()
                                 .pl(self.cell)
+                                // What is beside it is cut before it is.
+                                .map(|one| match entry.value.is_empty() && !danger {
+                                    true => one.min_w(px(0.)).truncate(),
+                                    false => one.flex_none(),
+                                })
+                                .when(entry.off, |one| {
+                                    one.text_color(rgb(palette.foreground("muted")))
+                                })
                                 .when(danger, |one| {
                                     one.text_color(rgb(palette.foreground("error")))
                                 })
@@ -1359,23 +1416,23 @@ impl Drawing<'_> {
                         .children(note)
                         .children(value)
                 });
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(heading(&group[0].group))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .when(arguments, |list| list.flex_col())
-                            .children(entries),
-                    )
-            });
+            div()
+                .flex()
+                .flex_col()
+                .children(titled.then(|| heading(&group[0].group)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .when(arguments, |list| list.flex_col())
+                        .children(entries),
+                )
+        });
         div()
             .absolute()
             .top(px(3. * spacing))
             .right(px(6. * spacing))
-            .w(px(self.cell.as_f32() * 72.))
+            .w(px(self.cell.as_f32() * 36. * across as f32))
             .flex()
             .flex_col()
             .py(px(3. * spacing))
@@ -1402,7 +1459,8 @@ impl Drawing<'_> {
                     .child(cap("C-g"))
                     .child(div().pr(self.cell * 2.).child("leave"))
                     .child(cap("?"))
-                    .child("help for an entry"),
+                    .child("help for an entry")
+                    .children(more.map(|more| div().pl(self.cell * 2.).child(more))),
             )
             .children(groups)
             .into_any_element()

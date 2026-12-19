@@ -846,6 +846,7 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
                     value: cut(&entry.value),
                     active: entry.active,
                     danger: cut(&entry.danger),
+                    off: entry.off,
                 }
             })
             .collect(),

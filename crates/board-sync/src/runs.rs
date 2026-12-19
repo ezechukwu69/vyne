@@ -433,6 +433,12 @@ impl Engine {
         }
         let now = (self.clock)();
         let node = CardId(start.node);
+        let (args, own) =
+            if remote.is_none() && start.role.as_deref() == Some(crate::master::MASTER) {
+                crate::master::with_session(&start.program, start.args.clone())
+            } else {
+                (start.args.clone(), None)
+            };
         let (id, dir) = self.lock().transaction(|tx| {
             let Some(mut card) = tx.read().card(node)? else {
                 return Err(Error::refused(format!("there is no node {}", start.node)));
@@ -469,6 +475,9 @@ impl Engine {
             })?;
             let dir = runs.join(id.to_string());
             tx.set_run_dir(id, &dir.to_string_lossy())?;
+            if let Some(own) = &own {
+                tx.set_run_transcript(id, own, None)?;
+            }
             tx.log(now, "run.starting", None, Some(node), &json!({ "run": id }))?;
             Ok((id, dir))
         })?;
@@ -484,7 +493,7 @@ impl Engine {
         }
         let run = board_host::Run {
             program: start.program.clone(),
-            args: start.args.clone(),
+            args,
             cwd,
             env,
             cols: 120,

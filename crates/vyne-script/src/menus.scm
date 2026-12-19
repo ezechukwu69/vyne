@@ -72,6 +72,15 @@
   (%entry (%entry-kind entry) (%entry-keys entry) (%entry-description entry) (%entry-what entry)
           (if (null? note) "asks first" (car note))))
 
+(%document! "menu-unavailable"
+            "menus"
+            "entry why"
+            "Return the menu entry as one that cannot act now: the menu draws it muted with why beside it, and its keys say why and leave the menu open."
+            "(menu-unavailable (menu-action \"p\" \"Pause\" (lambda (cx arguments) (message! cx \"paused\"))) \"nothing runs\")")
+
+(define (menu-unavailable entry why)
+  (%entry "off" (%entry-keys entry) (%entry-description entry) why ""))
+
 (%document! "menu-submenu"
             "menus"
             "keys description name"
@@ -152,7 +161,7 @@
 ;; What an entry that is set passes to actions, or #f.
 (define (%argument values name entry)
   (define value (%value-of values name (%entry-keys entry)))
-  (cond [(not value) #f]
+  (cond [(or (not value) (equal? (%entry-kind entry) "off")) #f]
         [(equal? (%entry-kind entry) "option")
          (string-append (%entry-what entry) value)]
         [else (%entry-what entry)]))
@@ -164,9 +173,9 @@
         (%entry-keys entry)
         (%entry-description entry)
         (cond [set set]
-              [(or (equal? kind "switch") (equal? kind "option")) (%entry-what entry)]
+              [(member kind (list "switch" "option" "off")) (%entry-what entry)]
               [else ""])
-        (if set "set" "")
+        (cond [set "set"] [(equal? kind "off") "off"] [else ""])
         (%entry-danger entry)))
 
 ;; Menus' saved defaults: each name to lists of keys and a value, joined by tabs.
@@ -288,6 +297,7 @@
     (cond [(equal? kind "switch") (string-append " (a switch: " (%entry-what entry) ")")]
           [(equal? kind "option") (string-append " (takes a value: " (%entry-what entry) ")")]
           [(equal? kind "submenu") " (a menu)"]
+          [(equal? kind "off") (string-append " (not now: " (%entry-what entry) ")")]
           [else " (an action)"])))
 
 (define (%menu-choose cx command keys stack help values)
@@ -328,6 +338,9 @@
               (begin
                 (prompt-text! cx (string-append (%entry-description entry) ": ") command "")
                 (%prompt-keep! cx (append (list keys (%joined stack) "") values))))]
+         [(equal? kind "off")
+          (message! cx (string-append (%entry-description entry) ": " (%entry-what entry)))
+          (%menu-open cx command stack #f values)]
          [(equal? kind "submenu")
           (%menu-open cx command (cons (%entry-what entry) stack) #f values)]
          [else
@@ -354,3 +367,12 @@
                         (cons (%joined (list (car stack) keys answer))
                               (%without-value values (car stack) keys)))
             (%menu-choose cx name keys stack help values)))))
+
+;; A menu made anew each time it is opened, for entries that depend on what is shown: the
+;; command of its name calls this, with a procedure that returns the groups.
+(define (%menu-fresh cx name title groups)
+  (when (null? (command-data cx))
+    (let ([made (groups)])
+      (%check-groups made)
+      (set! %menus (hash-insert %menus name (list title made)))))
+  (%menu-command cx name))

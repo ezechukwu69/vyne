@@ -551,6 +551,8 @@ pub struct MenuEntry {
     /// What a menu says of an entry that destroys something, such as "asks first": empty for
     /// one that does not.
     pub danger: String,
+    /// Whether it cannot act now; `value` is then why.
+    pub off: bool,
 }
 
 /// A command as a script declares it.

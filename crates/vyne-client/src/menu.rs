@@ -75,6 +75,22 @@ pub fn tail(input: &str, cursor: usize, room: usize) -> (String, usize) {
     (shown, cursor - from + '…'.len_utf8())
 }
 
+/// The first of a menu's lines to draw where only `room` of them fit: the line `at`, of the
+/// chosen entry, is in the middle where it can be.
+pub fn first_line(lines: usize, room: usize, at: usize) -> usize {
+    at.saturating_sub(room / 2).min(lines.saturating_sub(room))
+}
+
+/// What says that lines of a menu are out of view, and the keys that go to them.
+pub fn out_of_view(before: usize, after: usize) -> Option<String> {
+    let parts: Vec<String> = [("▴", before), ("▾", after)]
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(mark, count)| format!("{mark} {count} more"))
+        .collect();
+    (!parts.is_empty()).then(|| format!("{}: C-n C-p", parts.join(" ")))
+}
+
 /// How many columns of text the names and keys of these candidates need, so that
 /// what follows them lines up.
 pub fn name_columns<'a>(candidates: impl Iterator<Item = (&'a str, &'a str)>) -> usize {
@@ -155,6 +171,21 @@ pub fn grid(hints: &[KeyHint], width: usize, rows: usize) -> Grid<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_taller_than_its_room_shows_the_lines_about_the_chosen_one() {
+        assert_eq!(first_line(10, 12, 9), 0);
+        assert_eq!(first_line(30, 10, 2), 0);
+        assert_eq!(first_line(30, 10, 15), 10);
+        assert_eq!(first_line(30, 10, 29), 20);
+        assert_eq!(first_line(3, 0, 1), 1);
+        assert_eq!(out_of_view(0, 0), None);
+        assert_eq!(out_of_view(0, 4).as_deref(), Some("▾ 4 more: C-n C-p"));
+        assert_eq!(
+            out_of_view(2, 4).as_deref(),
+            Some("▴ 2 more ▾ 4 more: C-n C-p")
+        );
+    }
 
     #[test]
     // Each expected list is of ranges, however many.

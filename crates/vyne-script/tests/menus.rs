@@ -303,3 +303,33 @@ fn a_menu_has_a_chosen_row_that_the_arrows_move_and_ret_runs() {
     s.run("C-c r RET");
     assert_eq!(s.heard().last().unwrap(), "gone");
 }
+
+#[test]
+fn an_entry_that_cannot_act_says_why_and_ret_runs_the_chosen_row() {
+    let mut s = Server::new();
+    s.eval(
+        "(define-menu \"off-menu\" \"Off\" \"Choose.\"
+  (list (list \"Do\"
+              (menu-action \"a\" \"First\" (lambda (cx arguments) (message! cx \"first\")))
+              (menu-action \"RET\" \"Go\" (lambda (cx arguments) (message! cx \"gone\")))
+              (menu-unavailable
+                (menu-action \"p\" \"Pause\" (lambda (cx arguments) (message! cx \"paused\")))
+                \"nothing runs\"))))
+(bind-key \"C-c o\" \"off-menu\")",
+    )
+    .unwrap();
+    s.run("C-c o");
+    let pause = menu(&s).entries[2].clone();
+    assert_eq!((pause.off, pause.active), (true, false));
+    assert_eq!(pause.value, "nothing runs");
+    s.heard();
+    s.run("p");
+    assert_eq!(s.heard(), ["Pause: nothing runs"]);
+    assert!(!closed(&s));
+    s.run("C-g C-c o");
+    // RET is the key of an entry, which the menu begins on: another row chosen, RET runs it.
+    assert_eq!(menu(&s).entries[menu(&s).selected].description, "Go");
+    s.run("C-p RET");
+    assert!(closed(&s));
+    assert_eq!(s.heard().last().unwrap(), "first");
+}
