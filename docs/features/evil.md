@@ -89,6 +89,13 @@ each line that reaches it, the cursor's line the main one. Operators ask `%evil-
 first: those on characters work on each line's stretch, and the others on the lines.
 What a block gave last is remembered, and pasting that text puts it back as a block.
 
+## Folds
+
+`zf` is the operator `fold` of `%evil-apply`, which hands whole lines to `%make-fold!` in
+`syntax.scm`. Like a copy it is no change: `.`, `g;` and `U` do not see it. It is bound in
+normal and visual state only, as `z` gives up an operator that waits. `zd` and `zE` are
+`forget-fold` and `forget-all-folds`.
+
 ## Programs
 
 `!` and `:read` run a program with `start-process-with-input!` into `*evil-filter*`,

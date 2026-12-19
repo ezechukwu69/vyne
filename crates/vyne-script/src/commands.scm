@@ -1682,15 +1682,17 @@
           (if (and (> last first) (= (cadr range) (line-start cx last))) (- last 1) last)))
   (and region (%merged-lines (map of-range region))))
 
+;; Whether there is something selected, or a region whose mark is on. A mark that is off
+;; marks no region: it stays behind after one has been used.
+(define (%selected? cx)
+  (or (mark-active? cx)
+      (not (null? (filter (lambda (s) (not (= (car s) (cadr s)))) (selections cx))))))
+
 ;; The lines a command about comments is for, in order: as many from each cursor as
 ;; the argument says, those of the region, or those of the cursors.
 (define (%comment-lines cx)
   (define argument (prefix-argument cx))
-  ;; A mark that is off marks no region: it stays behind after one has been used.
-  (define selected?
-    (or (mark-active? cx)
-        (not (null? (filter (lambda (s) (not (= (car s) (cadr s)))) (selections cx))))))
-  (define region (and (not argument) selected? (%region-lines cx)))
+  (define region (and (not argument) (%selected? cx) (%region-lines cx)))
   (define (from at)
     (define first (line-at cx at))
     (%lines-between first

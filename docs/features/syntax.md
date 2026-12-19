@@ -86,8 +86,8 @@ asks `selections`, which is about the primary cursor alone.
 What is folded belongs to a window, not to the buffer
 (`vyne-core/src/editor/folds.rs`). It is kept as the selection of a view of the
 buffer, so it moves with the text like a cursor, and each stretch runs from the end of
-the line shown to the end of the last one hidden. So folds that overlap become one, and
-folding around a fold forgets the inner one. No cursor is left in a fold: whatever
+the line shown to the end of the last one hidden. So such folds that overlap become one,
+and folding around one forgets the inner one, unless either was made by hand. No cursor is left in a fold: whatever
 follows the cursor first opens those that hide one.
 
 A window that folds anything counts its rows as one that wraps does, with unbounded
@@ -95,6 +95,26 @@ width where it does not wrap (`Rows` and `Hidden` in `wrap.rs`). A view sends th
 that show, each line's last row saying in `folded` how many lines follow it unseen.
 Syntax is asked about each run of shown lines, so that a large fold costs nothing
 there.
+
+A fold made by hand (`fold-region`, Evil's `zf`) must outlive being opened and may nest,
+which the ranges of one selection may not. So each has a view of its own in
+`Window::made_folds`, with whether it is closed. `folds` gives the closed ones with the
+rest, the outer of two first, and `put`, which every change of the folds goes through,
+closes those made ones that are in the list it is given and opens the others: nothing
+that opens a fold has to know of them. The stretch of one runs from the start of its first
+line to the start of the line after its last, unlike the others', because it is edited
+while open: `RET` at the end of the first line stays in it, and deleting its last line
+does not take in the next one. The empty line after a final line break is therefore
+never part of one. A stretch that becomes empty is dropped by the next `put`.
+
+Folds that overlap are kept apart, as Vim nests them, and not merged. `make-folds!` and
+`forget-folds!` add to what is there, so that several cursors can each make theirs;
+`%join-cursors!` keeps those actions of every cursor. `fold_signs` (`view.rs`) marks the
+made ones after `foldable`'s. `toggle-fold` and `fold-all` do not wait for a language
+server to close made folds (`%asks-for-folds?`): it may not answer about folds at all.
+
+Tests: `syntax::` in `vyne-script`, `evil::folds_are_made_by_motions_and_selections` and
+`scaled::indented_lines_fold_and_the_margin_marks_the_folds` in `vyne-server`.
 
 ## Questions from commands
 

@@ -1088,6 +1088,12 @@
             "Return the lines of the region as pairs of a first and a last line, or #f if there is none. A line that the region ends at the start of is not one of them."
             "(%region-lines cx)")
 
+(%document! "%selected?"
+            "internal"
+            "cx"
+            "Return whether something is selected, or lies between a cursor and a mark that is on."
+            "(%selected? cx)")
+
 (%document! "%region"
             "internal"
             "cx"

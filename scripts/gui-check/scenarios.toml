@@ -1202,6 +1202,24 @@ keys = "wait:2000 ctrl-c type(@) ctrl-c down ctrl-c type(@) ctrl-c wait:400"
 appearances = ["dark", "light"]
 
 [[scenario]]
+name = "fold-by-hand-selected"
+about = "Evil: four lines selected with V, before zf folds them"
+fixture = "folds-evil"
+keys = "wait:2000 j shift-v j j j wait:400"
+
+[[scenario]]
+name = "fold-by-hand"
+about = "The same lines after zf: the first with a right triangle and how many lines it hides, the cursor on it, the state normal"
+fixture = "folds-evil"
+keys = "wait:2000 j shift-v j j j z f wait:400"
+
+[[scenario]]
+name = "fold-by-hand-nested"
+about = "Two folds made by hand, the outer (from host) opened: a down triangle on it, a right one on the inner, still closed"
+fixture = "folds-evil"
+keys = "wait:2000 j j j z f j k k z f 6 j wait:200 z o wait:400"
+
+[[scenario]]
 name = "tui-fold-markers"
 kind = "tui"
 about = "TUI: fold markers as single-cell glyphs, open"

@@ -538,16 +538,48 @@
 
 ;; Folding: showing a part's first line in place of all of them.
 
-;; The fold of those given that is under the cursor's line or, failing that, the
-;; smallest that holds it.
+;; The smallest fold of those given that is under the cursor's line or, failing that,
+;; the smallest that holds it.
 (define (%fold-at folds line)
-  (define under (filter (lambda (fold) (equal? (car fold) line)) folds))
-  (define around
-    (filter (lambda (fold) (and (< (car fold) line) (<= line (cadr fold)))) folds))
-  (cond
-    [(not (null? under)) (car under)]
-    [(not (null? around)) (car (reverse around))]
-    [else #f]))
+  (define (size fold) (- (cadr fold) (car fold)))
+  (define (smallest folds)
+    (if (null? folds)
+        #f
+        (car (sort folds (lambda (a b) (< (size a) (size b)))))))
+  (or (smallest (filter (lambda (fold) (= (car fold) line)) folds))
+      (smallest (filter (lambda (fold) (and (< (car fold) line) (<= line (cadr fold))))
+                        folds))))
+
+;; What is folded under a line that shows: the outermost, as more may be folded in it.
+(define (%folded-at cx line)
+  (define found
+    (filter (lambda (fold) (and (<= (car fold) line) (<= line (cadr fold)))) (folds cx)))
+  (if (null? found) #f (car found)))
+
+(define (%open-fold! cx fold)
+  (set-folds! cx (filter (lambda (other) (not (equal? other fold))) (folds cx))))
+
+;; Folds in order, the outer of two before the inner, with those made by hand.
+(define (%with-made cx parts)
+  (define made (made-folds cx))
+  (if (null? made)
+      parts
+      (%fold-set (append made (filter (lambda (part) (not (member part made))) parts)))))
+
+;; The last line there is something to be on: not the empty one after a final newline.
+(define (%last-line cx)
+  (define lines (line-count cx))
+  (if (and (> lines 1) (= (line-start cx (- lines 1)) (buffer-size cx)))
+      (- lines 2)
+      (- lines 1)))
+
+;; Folds a line and those after it under that line as one made by hand, or says why not.
+(define (%make-fold! cx first last)
+  ;; A last line that others are folded under stands for them too.
+  (define shut (%folded-at cx last))
+  (if (> last first)
+      (make-folds! cx (list (list first (if shut (cadr shut) last))))
+      (message! cx "Nothing to fold: one line has none to hide under it")))
 
 ;; Those of the folds, in order, that no earlier one holds.
 (define (%outermost folds)
@@ -568,42 +600,54 @@
 ;; Calls act with the parts that may be folded away: those of the syntax or, in a
 ;; buffer without it, those a language server names, which the command is run again
 ;; with, or failing both the lines that are indented under another.
+;; The folds made by hand are among them.
 (define (%with-folds cx command act)
   (define parts (syntax-folds cx))
   (define data (command-data cx))
+  (define (given parts) (act (%with-made cx parts)))
   (cond
-    [(and parts (pair? parts)) (act parts)]
-    [(not (null? data)) (act (%lines-of cx (cdr data)))]
+    [(and parts (pair? parts)) (given parts)]
+    [(not (null? data)) (given (%lines-of cx (cdr data)))]
     [(and (not parts) (language-server-buffer? cx))
      (ask-language-server! cx "folds" command)]
-    [else (act (indent-folds cx))]))
+    [else (given (indent-folds cx))]))
+
+;; Whether %with-folds is about to ask a language server, which may not know of folds:
+;; those made by hand do not wait for it.
+(define (%asks-for-folds? cx)
+  (and (null? (command-data cx)) (language-server-buffer? cx) (not (syntax-grammar cx))))
 
 (define-command "toggle-fold" "syntax"
-  "Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts."
+  "Show what is folded under the cursor's line, or else fold away the part of the syntax or the fold made by hand that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts."
   "C-c @ C-c"
   (lambda (cx)
     (define line (line-at cx (%syntax-head cx)))
-    (define folded (folds cx))
-    (define open (%fold-at folded line))
-    (if open
-        (set-folds! cx (filter (lambda (fold) (not (equal? fold open))) folded))
-        (%with-folds cx "toggle-fold"
-                     (lambda (parts)
-                       (define part (%fold-at parts line))
-                       (if part
-                           (set-folds! cx (cons part folded))
-                           (message! cx "Nothing to fold here")))))))
+    (define shut (%folded-at cx line))
+    (define made (and (%asks-for-folds? cx) (%fold-at (made-folds cx) line)))
+    (define (close part) (set-folds! cx (cons part (folds cx))))
+    (cond
+      [shut (%open-fold! cx shut)]
+      [made (close made)]
+      [else
+       (%with-folds cx "toggle-fold"
+                    (lambda (parts)
+                      (define part (%fold-at parts line))
+                      (if part (close part) (message! cx "Nothing to fold here"))))])))
 (bind-key "C-c @ C-c" "toggle-fold")
 
 (define-command "fold-all" "syntax"
-  "Fold away every outermost part of the syntax, such as each function and type of the file."
+  "Fold away every outermost part of the syntax, such as each function and type of the file, and every fold made by hand."
   "C-c @ C-M-h"
   (lambda (cx)
+    (when (%asks-for-folds? cx) (set-folds! cx (append (made-folds cx) (folds cx))))
     (%with-folds cx "fold-all"
                  (lambda (parts)
                    (if (null? parts)
                        (message! cx "Nothing to fold here")
-                       (set-folds! cx (%outermost parts)))))))
+                       (let ([made (made-folds cx)])
+                         (set-folds! cx (append made (%outermost
+                                                      (filter (lambda (part) (not (member part made)))
+                                                              parts))))))))))
 (bind-key "C-c @ C-M-h" "fold-all")
 
 (define-command "unfold-all" "syntax"
@@ -612,9 +656,50 @@
   (lambda (cx) (set-folds! cx (list))))
 (bind-key "C-c @ C-M-s" "unfold-all")
 
-;; Folds in the order of their first lines, as a set to compare.
+(define-command "fold-region" "syntax"
+  "Fold away the lines of the region under its first, whatever the syntax says, or with an argument that many lines from the cursor's. The window remembers the fold: opened, toggle-fold on any of its lines closes it again, until forget-fold."
+  "RET RET M-< C-u 2 C-c @ C-r"
+  (lambda (cx)
+    (define argument (prefix-argument cx))
+    (define region (and (%selected? cx) (%region-lines cx)))
+    (define first (line-at cx (%syntax-head cx)))
+    (cond
+      [region
+       (for-each (lambda (lines) (%make-fold! cx (car lines) (cadr lines))) region)
+       (select! cx (map (lambda (s) (list (cadr s) (cadr s))) (selections cx))
+                (primary-selection cx))
+       (set-mark-active! cx #f)]
+      [argument (%make-fold! cx first (min (%last-line cx) (+ first (- argument 1))))]
+      [else (message! cx "Nothing to fold: select lines, or say how many with an argument")])))
+(bind-key "C-c @ C-r" "fold-region")
+
+(define-command "forget-fold" "syntax"
+  "Forget the fold made by hand at the cursor, the one closed under its line or else the smallest that holds it, and show its lines. The text is not changed."
+  "RET RET M-< C-u 2 C-c @ C-r C-c @ C-d"
+  (lambda (cx)
+    (define line (line-at cx (%syntax-head cx)))
+    (define made (made-folds cx))
+    (define shut (%folded-at cx line))
+    (define fold (if (member shut made) shut (%fold-at made line)))
+    (if fold
+        (forget-folds! cx (list fold))
+        (message! cx "No fold made by hand here"))))
+(bind-key "C-c @ C-d" "forget-fold")
+
+(define-command "forget-all-folds" "syntax"
+  "Forget every fold made by hand in the window, and show their lines. The text is not changed."
+  "RET RET M-< C-u 2 C-c @ C-r C-c @ C-M-d"
+  (lambda (cx)
+    (define made (made-folds cx))
+    (if (null? made)
+        (message! cx "No folds made by hand in this window")
+        (forget-folds! cx made))))
+(bind-key "C-c @ C-M-d" "forget-all-folds")
+
+;; Folds in the order of their first lines, the outer before the inner, as a set to
+;; compare.
 (define (%fold-set folds)
-  (sort folds (lambda (a b) (if (= (car a) (car b)) (< (cadr a) (cadr b)) (< (car a) (car b))))))
+  (sort folds (lambda (a b) (if (= (car a) (car b)) (> (cadr a) (cadr b)) (< (car a) (car b))))))
 
 (define-command "fold-cycle" "syntax"
   "Go through three states, one after another: every outermost part of the syntax folded away, then those inside them, one level down, folded so that the outer ones show, then everything shown. From any other state, fold every outermost part."
@@ -623,7 +708,7 @@
     (%with-folds
      cx "fold-cycle"
      (lambda (parts)
-       (define outer (%outermost parts))
+       (define outer (%with-made cx (%outermost parts)))
        (define inner (%outermost (filter (lambda (part) (not (member part outer))) parts)))
        (define now (%fold-set (folds cx)))
        (cond

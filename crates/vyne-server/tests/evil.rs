@@ -1001,3 +1001,102 @@ fn control_w_pops_a_window_out_moves_it_and_docks_it() {
     client.hear("No popup is up");
     server.stop().unwrap();
 }
+
+/// The lines shown, each with how many are folded under it if any are.
+fn folded(client: &TestClient) -> String {
+    let lines = client.window().lines.iter().map(|line| match line.folded {
+        0 => line.text.clone(),
+        under => format!("{}+{under}", line.text),
+    });
+    lines.collect::<Vec<_>>().join(" ")
+}
+
+/// The keys pressed in "a", "b", "", "c", "d", "e", a line each, from the start, what
+/// shows then, and the line the cursor is on.
+const FOLDING: &[(&str, &str, u64)] = &[
+    // Motions with counts on either side, up, to a place, and past a paragraph.
+    ("z f j", "a+1  c d e", 0),
+    ("2 z f j", "a+2 c d e", 0),
+    ("z f 3 j", "a+3 d e", 0),
+    ("G z f k", "a b  c d+1", 4),
+    ("j z f G", "a b+4", 1),
+    ("z f / d RET", "a+3 d e", 0),
+    ("z f }", "a+1  c d e", 0),
+    // Text objects.
+    ("z f a p", "a+2 c d e", 0),
+    ("G z f i p", "a b  c+2", 3),
+    // What is selected, of each kind; the state ends.
+    ("v j z f", "a+1  c d e", 0),
+    ("j V j j z f", "a b+2 d e", 1),
+    ("G V k z f", "a b  c d+1", 4),
+    ("C-v j z f", "a+1  c d e", 0),
+    // So many lines, and no more than there are.
+    ("3 z F", "a+2 c d e", 0),
+    ("G k 9 z F", "a b  c d+1", 4),
+    // Opened and closed again, from a line within it.
+    ("3 z F z o", "a b  c d e", 0),
+    ("3 z F z a j z a", "a+2 c d e", 0),
+    ("3 z F z o j j z c", "a+2 c d e", 0),
+    // A search that ends within, and then again.
+    ("3 z F G / b RET", "a b  c d e", 1),
+    ("3 z F G / b RET z c", "a+2 c d e", 0),
+    // Within another, which keeps it closed; and all of them at once.
+    ("j z f j k z f 3 j z o", "a b+1 c d e", 0),
+    ("j z f j k z f 3 j z R", "a b  c d e", 0),
+    ("j z f j k z f 3 j z R z M", "a+3 d e", 0),
+    ("j z f j k z f 3 j z R z M z o", "a b+1 c d e", 0),
+    // Forgotten: one, with the other left, or all of them.
+    ("3 z F z d", "a b  c d e", 0),
+    ("3 z F z d z a", "a b  c d e", 0),
+    ("j z f j k z f 3 j z d", "a b+1 c d e", 0),
+    ("j z f j k z f 3 j z E", "a b  c d e", 0),
+    ("3 z F z o z E z a", "a b  c d e", 0),
+    // With lines added and taken away.
+    ("3 z F z o o x ESC z c", "a+3 c d e", 0),
+    ("3 z F z o j j d d k z c", "a+1 c d e", 0),
+    ("3 z F z o d d z c", "b+1 c d e", 0),
+    ("3 z F O x ESC", "x a+2 c d e", 0),
+    ("3 z F d d z a", "b  c d e", 0),
+    // Folding is neither undone nor what . does again.
+    ("x 3 z F u", "a+2 c d e", 0),
+    ("x j 2 z F .", " +1 c d e", 1),
+    // Nothing to fold.
+    ("z F", "a b  c d e", 0),
+    ("z f l", "a b  c d e", 0),
+    ("z d", "a b  c d e", 0),
+];
+
+#[test]
+fn folds_are_made_by_motions_and_selections() {
+    let d = Directory::new();
+    let server = common::isolated(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+
+    let mut wrong = Vec::new();
+    for (number, (keys, expected, line)) in FOLDING.iter().enumerate() {
+        client.show(&d.file(&format!("fold{number}"), "a\nb\n\nc\nd\ne"));
+        client.run(keys);
+        let found = (folded(&client), client.window().cursor.line);
+        if found != (expected.to_string(), *line) || !in_state(&client, "Normal") {
+            wrong.push(format!(
+                "{keys:?}\n  expected {expected:?} {line}\n  found    {found:?} {:?}",
+                client.window().modes
+            ));
+            client.run("ESC ESC");
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+
+    // Each of several cursors makes its own.
+    client.show(&d.file("several", "x\na\nb\nx\nc\nd"));
+    client.run("M-n ESC z f j");
+    assert_eq!(folded(&client), "x+1 b x+1 d");
+    server.stop().unwrap();
+}

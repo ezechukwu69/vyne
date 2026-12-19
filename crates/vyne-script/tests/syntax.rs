@@ -416,7 +416,180 @@ fn parts_are_folded_and_opened() {
     assert_eq!(hidden(&s), [1, 2, 3, 7]);
     visit(&mut s, "/a.txt", "a");
     s.run("C-c @ C-c");
-    assert_eq!(s.heard().last().unwrap(), "This buffer has no syntax");
+    assert_eq!(s.heard().last().unwrap(), "Nothing to fold here");
+}
+
+/// The folds made by hand in the window, open or closed.
+fn made(s: &Server) -> Vec<(usize, usize)> {
+    s.editor.made_folds(s.editor.session(A).unwrap().window())
+}
+
+const NONE: [usize; 0] = [];
+
+#[test]
+fn lines_are_folded_by_hand() {
+    let mut s = Server::new();
+    visit(&mut s, "/a.txt", "a\nb\nc\nd\ne\nf\n");
+    // The lines a region touches, but not one it ends at the start of.
+    s.run("C-n C-SPC C-n C-n C-c @ C-r");
+    assert_eq!((hidden(&s), made(&s)), (vec![2], vec![(1, 2)]));
+    s.run("C-c @ C-M-d");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![]));
+    s.run("M-< C-n C-SPC C-n C-n C-f C-c @ C-r");
+    assert_eq!((hidden(&s), made(&s)), (vec![2, 3], vec![(1, 3)]));
+    // The cursor is on the first line, and the region over.
+    assert_eq!(s.selection(), [(3, 3)]);
+    s.run("C-c @ C-d M-< C-u 3 C-c @ C-r");
+    assert_eq!((hidden(&s), made(&s)), (vec![1, 2], vec![(0, 2)]));
+    // More lines than there are: to the last, but not the empty one after it.
+    s.run("C-c @ C-d M-< C-n C-n C-u 9 C-c @ C-r");
+    assert_eq!((hidden(&s), made(&s)), (vec![3, 4, 5], vec![(2, 5)]));
+    s.run("C-c @ C-M-d M-<");
+
+    let one = "Nothing to fold: one line has none to hide under it";
+    let refused = [
+        (
+            "C-c @ C-r",
+            "Nothing to fold: select lines, or say how many with an argument",
+        ),
+        ("C-u 1 C-c @ C-r", one),
+        ("C-u - 2 C-c @ C-r", one),
+        ("C-SPC C-f C-c @ C-r", one),
+        ("C-c @ C-d", "No fold made by hand here"),
+        ("C-c @ C-M-d", "No folds made by hand in this window"),
+    ];
+    for (keys, said) in refused {
+        s.run(keys);
+        assert_eq!(s.heard().last().unwrap(), said, "{keys}");
+        assert_eq!((hidden(&s), made(&s)), (vec![], vec![]), "{keys}");
+    }
+}
+
+#[test]
+fn a_fold_made_by_hand_is_remembered_as_its_text_is_edited() {
+    let mut s = Server::new();
+    visit(&mut s, "/a.txt", "a\nb\nc\nd\ne\nf");
+    s.run("C-n C-u 3 C-c @ C-r");
+    assert_eq!(hidden(&s), [2, 3]);
+    // Opened, it closes again from any of its lines.
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), NONE);
+    s.run("C-n C-n C-c @ C-c");
+    assert_eq!(hidden(&s), [2, 3]);
+    // A search that ends in it opens it, as does going to a line of it.
+    s.run("M-< C-s d RET");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![(1, 3)]));
+    s.run("C-c @ C-c M-g g 3 RET");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![(1, 3)]));
+    // Lines added above it, under its first and after its last.
+    s.run("M-< RET");
+    assert_eq!(made(&s), [(2, 4)]);
+    s.run("M-g g 3 RET C-e RET");
+    assert_eq!(made(&s), [(2, 5)]);
+    s.run("M-g g 7 RET RET");
+    assert_eq!(
+        (text(&s), made(&s)),
+        ("\na\nb\n\nc\nd\n\ne\nf".to_owned(), vec![(2, 5)])
+    );
+    // Its last line taken away, and its first: what is left is still folded.
+    s.run("M-g g 6 RET C-k C-k");
+    assert_eq!(
+        (text(&s), made(&s)),
+        ("\na\nb\n\nc\n\ne\nf".to_owned(), vec![(2, 4)])
+    );
+    s.run("C-/ C-/");
+    assert_eq!(text(&s), "\na\nb\n\nc\nd\n\ne\nf");
+    s.run("M-g g 3 RET C-k C-k C-c @ C-c");
+    assert_eq!(
+        (text(&s), hidden(&s)),
+        ("\na\n\nc\nd\n\ne\nf".to_owned(), vec![3])
+    );
+    // Lines joined and parted again by undoing it are folded as they were.
+    s.run("C-c @ C-M-d M-g g 2 RET C-u 2 C-c @ C-r C-c @ C-c");
+    assert_eq!(made(&s), [(1, 2)]);
+    s.run("C-e C-d");
+    assert_eq!(made(&s), []);
+    s.run("C-/");
+    assert_eq!(made(&s), [(1, 2)]);
+    // All of it gone, the fold is too, and undoing that does not bring it back.
+    s.run("M-g g 2 RET C-SPC C-n C-n C-w");
+    assert_eq!(made(&s), []);
+    s.run("C-/");
+    assert_eq!(
+        (text(&s), made(&s)),
+        ("\na\n\nc\nd\n\ne\nf".to_owned(), vec![])
+    );
+}
+
+#[test]
+fn folds_made_by_hand_lie_within_and_across_others() {
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        "/a.rs",
+        "fn a() {\n    one();\n    two();\n    three();\n}\n\nfn b() {\n    c();\n}",
+    );
+    // Around a part that is closed, which is so still once it is opened.
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), [1, 2, 3]);
+    s.run("C-u 7 C-c @ C-r");
+    assert_eq!(hidden(&s), [1, 2, 3, 4, 5, 6]);
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), [1, 2, 3]);
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), NONE);
+    // Within both, and the smallest that holds the cursor is what closes.
+    s.run("M-g g 2 RET C-u 2 C-c @ C-r C-c @ C-c");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![(0, 6), (1, 2)]));
+    s.run("C-n C-c @ C-c");
+    assert_eq!(hidden(&s), [2]);
+    // The part is the smaller of two that start on a line.
+    s.run("M-< C-c @ C-c");
+    assert_eq!(hidden(&s), [1, 2, 3]);
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), [2]);
+    // All of them, one level of them, and none; none is forgotten.
+    s.run("C-c @ C-M-h");
+    assert_eq!(hidden(&s), [1, 2, 3, 4, 5, 6, 7]);
+    s.run("M-< C-c @ C-c");
+    assert_eq!(hidden(&s), [1, 2, 3, 7]);
+    s.run("C-c @ C-M-s");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![(0, 6), (1, 2)]));
+    // Two that share only some lines are each their own.
+    s.run("C-c @ C-M-d M-< C-u 3 C-c @ C-r C-c @ C-c C-n C-n C-u 4 C-c @ C-r");
+    assert_eq!(
+        (hidden(&s), made(&s)),
+        (vec![3, 4, 5], vec![(0, 2), (2, 5)])
+    );
+    s.run("M-< C-u 3 C-c @ C-r");
+    assert_eq!(hidden(&s), [1, 2, 3, 4, 5]);
+    s.run("C-c @ C-c");
+    assert_eq!(hidden(&s), [3, 4, 5]);
+    // A last line that others are folded under has them with it.
+    s.run("C-c @ C-M-s C-c @ C-M-d M-g g 3 RET C-u 2 C-c @ C-r M-< C-u 3 C-c @ C-r");
+    assert_eq!(made(&s), [(0, 3), (2, 3)]);
+    // Forgetting one shows its lines and leaves the other.
+    s.run("C-c @ C-d");
+    assert_eq!((hidden(&s), made(&s)), (vec![3], vec![(2, 3)]));
+    s.run("C-c @ C-d");
+    assert_eq!(s.heard().last().unwrap(), "No fold made by hand here");
+    s.run("C-c @ C-M-d");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![]));
+}
+
+#[test]
+fn a_window_split_from_another_has_its_folds_made_by_hand() {
+    let mut s = Server::new();
+    visit(&mut s, "/a.txt", "a\nb\nc\nd\ne");
+    s.run("C-u 2 C-c @ C-r M-g g 4 RET C-u 2 C-c @ C-r C-c @ C-c C-x 2 C-x o");
+    assert_eq!((hidden(&s), made(&s)), (vec![1], vec![(0, 1), (3, 4)]));
+    // From then on each is its own window's.
+    s.run("C-c @ C-M-d");
+    assert_eq!((hidden(&s), made(&s)), (vec![], vec![]));
+    s.run("C-x o");
+    assert_eq!((hidden(&s), made(&s)), (vec![1], vec![(0, 1), (3, 4)]));
+    s.run("C-n C-c @ C-c");
+    assert_eq!(hidden(&s), [1, 4]);
 }
 
 #[test]

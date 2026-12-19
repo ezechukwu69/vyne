@@ -250,6 +250,7 @@ impl Editor {
                 // The views of the marks kept there went with the buffer.
                 window.rings.remove(&id);
                 window.folds.remove(&id);
+                window.made_folds.remove(&id);
                 window.previous.retain(|&earlier| earlier != id);
                 if window.buffer == id {
                     let panel = panels.contains(&window.id);

@@ -2657,6 +2657,10 @@ fn a_server_says_what_folds_and_what_to_select_where_no_grammar_does() {
     // The word is selected, so it is what a cut takes.
     a.run("C-w C-x C-s");
     a.until(|_| std::fs::read_to_string(&path).unwrap() == "a {\n  \n}\n");
+
+    // One made by hand closes again without the server being asked.
+    a.run("M-< C-u 3 C-c @ C-r C-c @ C-c C-n C-c @ C-c");
+    a.until(|client| client.window().lines[0].folded == 2);
 }
 
 #[test]

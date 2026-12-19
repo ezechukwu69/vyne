@@ -5012,6 +5012,20 @@ Example:
 (%select-at cx (list 0))
 ```
 
+## `%selected?`
+
+```scheme
+(%selected? cx)
+```
+
+Return whether something is selected, or lies between a cursor and a mark that is on.
+
+Example:
+
+```scheme
+(%selected? cx)
+```
+
 ## `%session`
 
 ```scheme

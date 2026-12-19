@@ -1161,7 +1161,7 @@
     [else (message! cx "This buffer has no comment syntax")]))
 
 (define (%evil-apply cx operator start end linewise before)
-  (unless (equal? operator "yank") (set! %evil-changed-at start))
+  (unless (member operator (list "yank" "fold")) (set! %evil-changed-at start))
   (cond
     [(equal? operator "delete")
      (%evil-delete cx start end linewise)
@@ -1170,6 +1170,9 @@
     [(equal? operator "change") (%evil-change cx start end linewise before)]
     [(equal? operator "yank")
      (%evil-yank cx start end linewise)
+     (%evil-enter cx "evil-normal-mode")]
+    [(equal? operator "fold")
+     (%evil-fold cx start end linewise)
      (%evil-enter cx "evil-normal-mode")]
     [(equal? operator "filter")
      (define last (if (and (not linewise) (> end start)) (previous-grapheme cx end) end))
@@ -1248,6 +1251,16 @@
     [else
      (%evil-store cx (buffer-substring cx start end) #t)
      (%evil-go-to cx start)]))
+
+;; Folds the lines a stretch touches, whatever its kind.
+(define (%evil-fold cx start end linewise)
+  (define first (line-at cx start))
+  ;; A stretch that ends where it starts a line has nothing of that line.
+  (define last
+    (line-at cx (if (and (not linewise) (> end start)) (previous-grapheme cx end) end)))
+  (define point (%evil-point cx))
+  (%evil-go-to cx (if (= (line-at cx point) first) (%evil-clamp cx point) start))
+  (%make-fold! cx first last))
 
 ;; The characters of a line that outdenting takes away.
 (define (%evil-outdent-end cx line unit)
@@ -1429,6 +1442,11 @@
 
 (%evil-operator-command "evil-filter" "filter" 1 "! ! C-g"
                         "Ask for a command and put what it prints in place of the lines the motion after it covers.")
+
+(%evil-operator-command "evil-fold" "fold" 2 "o ESC k z f j"
+                        "Fold away the lines the motion after it covers, or the selection, under the first, as a fold made by hand.")
+(%evil-command "evil-fold-lines" "Fold away so many lines from the cursor's, as a fold made by hand." "o a ESC k 2 z F"
+  (lambda (cx) (%evil-on-lines cx "fold" (%evil-count cx) #f)))
 
 (%evil-command "evil-format-again" "Fill the line, as the second q of g q q." "g q q"
   (lambda (cx)
@@ -2717,13 +2735,12 @@
 
 (define-command "evil-open-fold" "evil" "Show what is folded at the cursor's line." "z o"
   (lambda (cx)
-    (define open (%fold-at (folds cx) (line-at cx (%evil-point cx))))
-    (when open
-      (set-folds! cx (filter (lambda (fold) (not (equal? fold open))) (folds cx))))))
+    (define shut (%folded-at cx (line-at cx (%evil-point cx))))
+    (when shut (%open-fold! cx shut))))
 
-(define-command "evil-close-fold" "evil" "Fold away the part of the syntax at the cursor's line." "z c"
+(define-command "evil-close-fold" "evil" "Fold away the part of the syntax or the fold made by hand at the cursor's line." "z c"
   (lambda (cx)
-    (unless (%fold-at (folds cx) (line-at cx (%evil-point cx)))
+    (unless (%folded-at cx (line-at cx (%evil-point cx)))
       (run-command! cx "toggle-fold"))))
 
 ;;; Windows
@@ -4706,6 +4723,8 @@
        (list "z a" "toggle-fold") (list "z o" "evil-open-fold")
        (list "z c" "evil-close-fold") (list "z R" "unfold-all")
        (list "z M" "fold-all") (list "z A" "fold-cycle")
+       (list "z f" "evil-fold") (list "z F" "evil-fold-lines")
+       (list "z d" "forget-fold") (list "z E" "forget-all-folds")
        ;; What Neovim maps by default, with the language server and the lists.
        (list "g x" "follow-link") (list "g O" "imenu")
        (list "g r a" "code-actions") (list "g r n" "rename-symbol")

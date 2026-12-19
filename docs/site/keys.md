@@ -260,7 +260,10 @@ are.
 | `contract-selection` | `C-M-=` | Take back the last expand-selection. |
 | `expand-selection` | `C-=` | Grow every selection to the part of the syntax around it. In a buffer without syntax the language server is asked what is around the cursor, and the primary selection grows. |
 | `fold-cycle` | `C-c @ C-M-c`, `z A` | Go through three states, one after another: every outermost part of the syntax folded away, then those inside them, one level down, folded so that the outer ones show, then everything shown. From any other state, fold every outermost part. |
-| `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file. |
+| `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file, and every fold made by hand. |
+| `fold-region` | `C-c @ C-r` | Fold away the lines of the region under its first, whatever the syntax says, or with an argument that many lines from the cursor's. The window remembers the fold: opened, toggle-fold on any of its lines closes it again, until forget-fold. |
+| `forget-all-folds` | `C-c @ C-M-d`, `z E` | Forget every fold made by hand in the window, and show their lines. The text is not changed. |
+| `forget-fold` | `C-c @ C-d`, `z d` | Forget the fold made by hand at the cursor, the one closed under its line or else the smallest that holds it, and show its lines. The text is not changed. |
 | `grammar-installed` |  | Say that a grammar has been installed: what the task that installs one runs. |
 | `imenu` | `M-g i`, `SPC c s`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
 | `install-grammar` |  | Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source! or of Vyne's catalogue, which a file of its language fetches by itself, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory. |
@@ -280,7 +283,7 @@ are.
 | `select-inner-class` | `M-s i k` | Select what is within the class at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-comment` | `M-s i ;` | Select what is within the comment at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-function` | `M-s i f` | Select what is within the function at the cursor, or else the next. Again selects the one around that. |
-| `toggle-fold` | `C-c @ C-c`, `z a` | Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts. |
+| `toggle-fold` | `C-c @ C-c`, `z a` | Show what is folded under the cursor's line, or else fold away the part of the syntax or the fold made by hand that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are, and without one the lines indented under another are the parts. |
 | `unfold-all` | `C-c @ C-M-s`, `z R` | Show every line the window has folded away of the buffer. |
 
 ## Arguments
@@ -1960,7 +1963,7 @@ names. `evil-mode` turns it on and off.
 | `evil-change-to-end` | `C` | Delete to the end of the line and type there. |
 | `evil-character-code` | `g a` | Say what the character at the cursor is by number. |
 | `evil-close-brace` | `] }` | Move on to the } that holds the cursor. |
-| `evil-close-fold` | `z c` | Fold away the part of the syntax at the cursor's line. |
+| `evil-close-fold` | `z c` | Fold away the part of the syntax or the fold made by hand at the cursor's line. |
 | `evil-close-paren` | `] )` | Move on to the ) that holds the cursor. |
 | `evil-column` | `\|` | Move to the column of a number on the line. |
 | `evil-command-window-close` | `q` | Leave the command-line window for the buffer shown before. |
@@ -2006,6 +2009,8 @@ names. `evil-mode` turns it on and off.
 | `evil-first-to-bottom` | `z -` | Scroll the cursor's line to the bottom, and go to its first character. |
 | `evil-first-to-middle` | `z .` | Scroll the cursor's line to the middle, and go to its first character. |
 | `evil-first-to-top` | `z RET` | Scroll the cursor's line to the top, and go to its first character. |
+| `evil-fold` | `z f` | Fold away the lines the motion after it covers, or the selection, under the first, as a fold made by hand. |
+| `evil-fold-lines` | `z F` | Fold away so many lines from the cursor's, as a fold made by hand. |
 | `evil-format` | `g q` | Fill the paragraphs the motion after it covers to the window's width. |
 | `evil-format-again` | `q` | Fill the line, as the second q of g q q. |
 | `evil-format-keep` | `g w` | Fill as g q does, leaving the cursor where it was. |

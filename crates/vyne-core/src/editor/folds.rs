@@ -4,7 +4,13 @@
 //! The folds of a window are one selection of a view of the buffer, each stretch from
 //! the end of the line it is under to the end of its last line, so that they move
 //! with the text as cursors do.
+//!
+//! One made by hand is remembered while it is open, and may lie within or across another,
+//! so each has a view of its own: from the start of the line it is under to the start of
+//! the line after its last, so that a line added under the first or the last one deleted
+//! leaves it the lines it is of.
 
+use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -26,36 +32,103 @@ impl Window {
         )
     }
 
-    /// The folds of this window in the buffer it shows, in order: each the line it is
-    /// under and its last line.
+    /// The folds of this window in the buffer it shows, in order and the outer of two
+    /// before the inner: each the line it is under and its last line.
     pub(super) fn folds_of(&self, open: &OpenBuffer) -> Vec<(usize, usize)> {
         let view = self.folds.get(&self.buffer);
-        let Some(folds) = view.and_then(|&view| open.buffer.selection(view)) else {
-            return Vec::new();
-        };
+        let folds = view.and_then(|&view| open.buffer.selection(view));
         let text = open.buffer.text();
         let lines = folds
-            .ranges()
             .iter()
+            .flat_map(|folds| folds.ranges())
             .map(|range| (text.line_of(range.start()), text.line_of(range.end())));
         // One whose text has gone folds nothing.
-        lines.filter(|(under, last)| last > under).collect()
+        let lines = lines.filter(|(under, last)| last > under);
+        let made = self.made(open).filter(|&(_, closed)| closed);
+        in_order(lines.chain(made.map(|(lines, _)| lines)).collect())
+    }
+
+    /// The folds made by hand in this window in the buffer it shows, open or closed, in
+    /// the order of [`Self::folds_of`].
+    pub(super) fn made_folds_of(&self, open: &OpenBuffer) -> Vec<(usize, usize)> {
+        in_order(self.made(open).map(|(lines, _)| lines).collect())
+    }
+
+    /// The lines of each fold made by hand, and whether it is closed.
+    fn made(&self, open: &OpenBuffer) -> impl Iterator<Item = ((usize, usize), bool)> {
+        let made = self.made_folds.get(&self.buffer).into_iter().flatten();
+        made.filter_map(|&(view, closed)| Some((made_lines(open, view)?, closed)))
     }
 }
 
+fn in_order(mut folds: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    folds.sort_unstable_by_key(|&(under, last)| (under, Reverse(last)));
+    folds.dedup();
+    folds
+}
+
+/// The lines of a fold made by hand, unless its text has gone or is of one line.
+fn made_lines(open: &OpenBuffer, view: ViewId) -> Option<(usize, usize)> {
+    let range = open.buffer.selection(view)?.primary();
+    let text = open.buffer.text();
+    let (under, mut last) = (text.line_of(range.start()), text.line_of(range.end()));
+    if last > under && text.line_range(last).start == range.end() {
+        last -= 1;
+    }
+    (last > under).then_some((under, last))
+}
+
+/// Gives a new window the folds made by hand in the one it is made from.
+pub(super) fn copy_made(old: &Window, new: &mut Window, open: &mut OpenBuffer, next: &mut u64) {
+    let mut made = Vec::new();
+    for &(view, closed) in old.made_folds.get(&old.buffer).into_iter().flatten() {
+        if let Some(range) = open.buffer.selection(view).cloned() {
+            made.push((attach(open, range, next), closed));
+        }
+    }
+    new.made_folds.insert(old.buffer, made);
+}
+
+fn attach(open: &mut OpenBuffer, selection: Selection, next: &mut u64) -> ViewId {
+    *next += 1;
+    let view = ViewId(*next);
+    open.buffer.attach_view(view);
+    open.buffer
+        .set_selection(view, open.buffer.version(), selection)
+        .expect("places in the current text");
+    view
+}
+
 /// Makes these the folds of a window in the buffer it shows, leaving out any that
-/// would hide nothing or lie past the end.
+/// would hide nothing or lie past the end. Those made by hand that are not among them are
+/// open, and still remembered.
 pub(super) fn put(
     window: &mut Window,
     open: &mut OpenBuffer,
     folds: &[(usize, usize)],
     next: &mut u64,
 ) {
+    let made = window.made_folds.entry(window.buffer).or_default();
+    made.retain(|&(view, _)| {
+        let range = open.buffer.selection(view).map(Selection::primary);
+        let gone = range.is_none_or(|range| range.is_cursor());
+        if gone {
+            open.buffer.detach_view(view);
+        }
+        !gone
+    });
+    let mut theirs = Vec::new();
+    for (view, closed) in made {
+        let lines = made_lines(open, *view);
+        *closed = lines.is_some_and(|lines| folds.contains(&lines));
+        theirs.extend(lines);
+    }
     let text = open.buffer.text();
     let count = text.line_count();
     let end = |line: usize| text.line_range(line).end;
     let ranges: Vec<SelectionRange> = folds
         .iter()
+        .filter(|fold| !theirs.contains(fold))
         .filter(|&&(under, last)| under < last && last < count)
         .map(|&(under, last)| SelectionRange::new(end(under), end(last)))
         .collect();
@@ -125,6 +198,73 @@ impl Editor {
     pub fn hidden(&self, window: &Window) -> Hidden {
         let open = self.buffers.get(&window.buffer);
         open.map(|open| window.hidden_of(open)).unwrap_or_default()
+    }
+
+    /// Folds lines away in the session's window beside what it folds already, and
+    /// remembers each as a fold made by hand.
+    pub(super) fn make_folds(&mut self, session: SessionId, folds: &[(usize, usize)]) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let window = &mut state.window;
+        let Some(open) = self.buffers.get_mut(&window.buffer) else {
+            return;
+        };
+        let text = open.buffer.text();
+        // The empty line after a final line break is not told from the end of the one before.
+        let end = text.line_count() - 1;
+        let blank = end > 0 && text.line_range(end).is_empty();
+        let folds: Vec<_> = folds
+            .iter()
+            .filter(|&&(_, last)| last <= end)
+            .map(|&(under, last)| (under, last - usize::from(blank && last == end)))
+            .filter(|(under, last)| under < last)
+            .collect();
+        let known = window.made_folds_of(open);
+        for &(under, last) in folds.iter().filter(|fold| !known.contains(fold)) {
+            let text = open.buffer.text();
+            let end = match last + 1 < text.line_count() {
+                true => text.line_range(last + 1).start,
+                false => text.len(),
+            };
+            let range = SelectionRange::new(text.line_range(under).start, end);
+            let range = Selection::new(vec![range], 0).expect("one range");
+            let view = attach(open, range, &mut self.next_view);
+            let made = window.made_folds.entry(window.buffer).or_default();
+            made.push((view, true));
+        }
+        let mut closed = window.folds_of(open);
+        closed.extend(folds);
+        self.set_folds(session, &closed);
+    }
+
+    /// Forgets these folds made by hand in the session's window, and shows their lines.
+    pub(super) fn forget_folds(&mut self, session: SessionId, folds: &[(usize, usize)]) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let window = &mut state.window;
+        let Some(open) = self.buffers.get_mut(&window.buffer) else {
+            return;
+        };
+        let mut closed = window.folds_of(open);
+        closed.retain(|fold| !folds.contains(fold));
+        let made = window.made_folds.entry(window.buffer).or_default();
+        made.retain(|&(view, _)| {
+            let forgotten = made_lines(open, view).is_some_and(|lines| folds.contains(&lines));
+            if forgotten {
+                open.buffer.detach_view(view);
+            }
+            !forgotten
+        });
+        self.set_folds(session, &closed);
+    }
+
+    /// The folds made by hand in one of a session's windows, open or closed.
+    pub fn made_folds(&self, window: &Window) -> Vec<(usize, usize)> {
+        let open = self.buffers.get(&window.buffer);
+        open.map(|open| window.made_folds_of(open))
+            .unwrap_or_default()
     }
 
     /// Replaces the folds of the session's window, and moves any cursor that they

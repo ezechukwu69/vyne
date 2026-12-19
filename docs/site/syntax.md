@@ -273,9 +273,12 @@ Folding shows a part's first line, with `… 12 lines` after it in a muted face,
 | Keys | Do |
 |---|---|
 | `C-c @ C-c` | `toggle-fold`: open the fold under the cursor's line, or else fold the part that starts on it, or the smallest that holds it |
-| `C-c @ C-M-h` | `fold-all`: fold every outermost part |
+| `C-c @ C-M-h` | `fold-all`: fold every outermost part, and every fold made by hand |
 | `C-c @ C-M-s` | `unfold-all`: show everything again |
 | `C-c @ C-M-c` | `fold-cycle`: fold every outermost part, then only those one level down, then show everything; one key goes round (`z A` in Evil) |
+| `C-c @ C-r` | `fold-region`: fold the lines of the region, or with `C-u 5` that many lines from the cursor's ([by hand](#folding-by-hand)) |
+| `C-c @ C-d` | `forget-fold`: forget the fold made by hand at the cursor, and show its lines |
+| `C-c @ C-M-d` | `forget-all-folds`: forget all those of the window |
 
 - In a buffer without a grammar the [language server](language-servers.md) names the
   parts, if it can. Without either, or where a grammar names none, the parts are the lines
@@ -287,10 +290,10 @@ Folding shows a part's first line, with `… 12 lines` after it in a muted face,
   view.
 - With `(set-setting! 'fold-markers #t)` (off unless set, and by mode or buffer with
   `set-setting-for!`) the margin marks each line that starts a part with `▾` and each
-  line that is folded with `▸`, in a muted face. A click on the mark puts the cursor on
+  line that is folded with `▸`, in a muted face, folds made by hand among them. A click on the mark puts the cursor on
   the line and toggles the fold, as `toggle-fold` does. A line with a diagnostic's sign or
-  a plugin's shows that instead, and the marks come from the grammar or the indentation:
-  not from a language server, and not in a buffer of over 20,000 lines. Folding itself
+  a plugin's shows that instead, and the marks of parts come from the grammar or the
+  indentation: not from a language server, and not in a buffer of over 20,000 lines. Folding itself
   needs none of this: the keys above work with the markers off.
 - Moving by lines passes over what is folded. Anything else that takes a cursor into a
   fold, such as a search or `goto-line`, opens it. Moving by characters from the end of
@@ -304,7 +307,8 @@ Folding shows a part's first line, with `… 12 lines` after it in a muted face,
   counts only those that show.
 
 In Scheme, `syntax-folds`, `indent-folds`, `folds` and `set-folds!` give commands of your own the same
-folds; the last takes any lines, with or without a grammar:
+folds; the last takes any lines, with or without a grammar. `make-folds!`, `made-folds`
+and `forget-folds!` do so for those [made by hand](#folding-by-hand):
 
 ```scheme
 (define-command "fold-below" "syntax"
@@ -314,6 +318,30 @@ folds; the last takes any lines, with or without a grammar:
     (when (> (line-count cx) 1)
       (set-folds! cx (list (list 0 (- (line-count cx) 1)))))))
 ```
+
+### Folding by hand
+
+Any lines can be folded, whatever the syntax says. Select some and press `C-c @ C-r`, or
+give a number, as `C-u 5 C-c @ C-r`, for that many lines from the cursor's. The fold takes
+whole lines, and the cursor goes to its first. A region that ends at the start of a line
+does not take that line. One line alone is not folded, as there would be none to hide
+under it. [Evil](evil.md#folds) has `zf` with a motion, a text object or a selection.
+
+- A fold made by hand stays one after it is opened, by a key, a click, a search or the
+  cursor going into it: `C-c @ C-c` on any of its lines closes it again. Where a part of
+  the syntax fits the line too, one that starts on the line is taken first, and then the
+  smallest that holds it. In a buffer whose parts a language server names, yours is taken
+  first.
+- It may lie inside another fold, around one, or share only some of its lines. Each is
+  kept for itself: opening the outer one shows the inner one as it was, open or closed.
+  If the last line you fold has others folded under it, those are taken too.
+- It moves with its text. Lines added under its first line or among the rest are in it.
+  When all of its text is deleted it is gone, and undoing that does not bring it back.
+  Making, opening and forgetting a fold changes no text, so undo passes over them.
+- `C-c @ C-M-s` opens all of them and forgets none; `C-c @ C-M-h` closes them all again.
+  `C-c @ C-d` forgets one, and `C-c @ C-M-d` all in the window.
+- They belong to the window, are copied to one split from it, and are not saved: they are
+  gone when the window or the buffer is closed, or Vyne stops.
 
 ## Symbols
 

@@ -137,8 +137,17 @@ helpers! {
         "Return what the window folds away of the buffer, in order, each a list of a line and the last of the lines folded under it. Lines count from zero.",
         "(folds cx)";
     Context::set_folds => "set-folds!", "display", "cx folds",
-        "Fold lines away in the window, in place of what was folded, after the command's edits: a list of folds, each a list of a line and the last of the lines to fold under it. An empty list shows every line. A cursor in what is folded goes to the end of the line it is under, and moving one into a fold opens it. A fold that would hide nothing is left out.",
+        "Fold lines away in the window, in place of what was folded, after the command's edits: a list of folds, each a list of a line and the last of the lines to fold under it. An empty list shows every line. A cursor in what is folded goes to the end of the line it is under, and moving one into a fold opens it. A fold that would hide nothing is left out. Those made by hand that are not in the list are open, and still remembered: see make-folds!.",
         "(set-folds! cx (list))";
+    Context::made_folds => "made-folds", "display", "cx",
+        "Return the folds made by hand in the window, open or closed, in order, each a list of a line and the last of the lines that fold under it. Lines count from zero.",
+        "(made-folds cx)";
+    Context::make_folds => "make-folds!", "display", "cx folds",
+        "Fold lines away in the window beside what is folded already, after the command's edits, and remember each fold as made by hand: opened, it can be closed again, until its text is deleted or forget-folds! is called. They are given as to set-folds!, and may lie within or across one another.",
+        "(make-folds! cx (list (list 0 1)))";
+    Context::forget_folds => "forget-folds!", "display", "cx folds",
+        "Forget folds made by hand in the window, given as made-folds returns them, and show their lines. Any that is not one is left alone if open, and opened if closed.",
+        "(forget-folds! cx (made-folds cx))";
     Context::syntax_captures => "syntax-captures", "syntax", "cx name",
         "Return the stretches of a name in the buffer, in order, each its start and end, or #f if the buffer has no syntax. The name is a part such as function, class or comment, or any capture of the grammar's queries: see syntax-capture-names.",
         "(syntax-captures cx \"function\")";

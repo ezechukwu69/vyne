@@ -246,6 +246,15 @@ impl Context {
             let like = killed[main]
                 .clone()
                 .or_else(|| killed.iter().flatten().next().cloned());
+            // What each folds by hand is folded too. shortcut: their lines are of the
+            // text before the others' edits; move them as places are if a command
+            // that edits is seen to fold.
+            for (_, part) in parts.iter_mut().enumerate().filter(|&(nth, _)| nth != main) {
+                let folds = part.actions.extract_if(.., |action| {
+                    matches!(action, Action::MakeFolds(_) | Action::ForgetFolds(_))
+                });
+                run.actions.extend(folds);
+            }
             let part = &mut parts[main];
             run.mark_active = part.mark_active;
             run.push_mark = part.push_mark;
@@ -748,15 +757,23 @@ impl Context {
         })
     }
 
+    pub(crate) fn made_folds(self) -> Result<Vec<Vec<usize>>, String> {
+        self.with(|run| {
+            let folds = run.call.made_folds.iter();
+            Ok(folds.map(|&(under, last)| vec![under, last]).collect())
+        })
+    }
+
     pub(crate) fn set_folds(self, folds: Vec<Vec<isize>>) -> Result<(), String> {
-        let folds = folds
-            .iter()
-            .map(|lines| match lines[..] {
-                [under, last] => Ok((unsigned(under)?, unsigned(last)?)),
-                _ => Err("a fold is a list of a line and the last one under it".to_owned()),
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        self.act(Action::Fold(folds))
+        self.act(Action::Fold(folds_in(&folds)?))
+    }
+
+    pub(crate) fn make_folds(self, folds: Vec<Vec<isize>>) -> Result<(), String> {
+        self.act(Action::MakeFolds(folds_in(&folds)?))
+    }
+
+    pub(crate) fn forget_folds(self, folds: Vec<Vec<isize>>) -> Result<(), String> {
+        self.act(Action::ForgetFolds(folds_in(&folds)?))
     }
 
     pub(crate) fn syntax_captures(self, name: String) -> Result<Option<Vec<Vec<usize>>>, String> {
@@ -3094,6 +3111,15 @@ fn absolute(path: &str) -> Result<(), String> {
         return Err(format!("{path} is not an absolute path"));
     }
     Ok(())
+}
+
+/// Folds as Scheme gives them: lists of a line and the last one under it.
+fn folds_in(folds: &[Vec<isize>]) -> Result<Vec<(usize, usize)>, String> {
+    let folds = folds.iter().map(|lines| match lines[..] {
+        [under, last] => Ok((unsigned(under)?, unsigned(last)?)),
+        _ => Err("a fold is a list of a line and the last one under it".to_owned()),
+    });
+    folds.collect()
 }
 
 fn unsigned(number: isize) -> Result<usize, String> {

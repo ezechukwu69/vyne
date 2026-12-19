@@ -4894,6 +4894,10 @@ Chosen on 2026-12-17 from Emacs 31 and Neovim 0.11 to 0.14:
 - [x] Fold markers in the gutter, the count of hidden lines, and folding by indentation
       where there is no grammar (Emacs 31 hideshow) (M) (done 2026-12-17, see
       [Folding](docs/site/syntax.md#folding); markers are off unless `fold-markers` is set)
+- [x] Folds made by hand, from the region, a number of lines, or Evil's `zf` with a motion
+      or selection; remembered when opened, nested, forgotten with `zd` and `zE` (asked for
+      and done 2026-12-19, see [Folding by hand](docs/site/syntax.md#folding-by-hand); not
+      saved between sessions)
 - [x] Every place of a symbol highlighted while its new name is typed (Neovim 0.12) (XS)
       (done 2026-12-17, see [Other uses of a name](docs/site/language-servers.md#other-uses-of-a-name))
 - [x] Jump between shell prompts in the embedded terminal by OSC 133 marks (Neovim 0.11)

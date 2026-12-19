@@ -392,6 +392,8 @@ command evil-first-nonblank
 command evil-first-to-bottom
 command evil-first-to-middle
 command evil-first-to-top
+command evil-fold
+command evil-fold-lines
 command evil-format
 command evil-format-again
 command evil-format-keep
@@ -591,9 +593,12 @@ command flutter-hot-reload
 command flutter-hot-restart
 command fold-all
 command fold-cycle
+command fold-region
 command follow-document-link
 command follow-link
 command follow-text-link
+command forget-all-folds
+command forget-fold
 command forget-history
 command format-buffer
 command forth-mode
@@ -2056,6 +2061,7 @@ function (forge-signin root hosts base)
 function (forge-submit root hosts base number event current)
 function (forge-suggestions kind line start body)
 function (forge-viewed root hosts base number path viewed)
+function (forget-folds! cx folds)
 function (forget-project! root)
 function (format-with-server! cx)
 function (format-with-server-and-save! cx)
@@ -2111,7 +2117,9 @@ function (local-history-list path)
 function (local-history-read path stamp)
 function (local-history-recent)
 function (local-history-record! path text limit max-size at)
+function (made-folds cx)
 function (major-mode cx)
+function (make-folds! cx folds)
 function (mark cx)
 function (mark-active? cx)
 function (markdown-line cx markdown)
