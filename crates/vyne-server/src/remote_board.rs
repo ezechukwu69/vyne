@@ -379,6 +379,10 @@ fn add_server(
             format!("mcp_servers.vyne-board.command={}", serde_json::json!(vyne)),
             "-c".to_owned(),
             format!("mcp_servers.vyne-board.args={}", serde_json::json!(relay)),
+            // Codex gives an MCP server few variables: these bind it to its run and tab.
+            "-c".to_owned(),
+            "mcp_servers.vyne-board.env_vars=[\"VYNE_BOARD_RUN\",\"VYNE_BOARD_ROLE\",\"VYNE_BOARD_TERMINAL\"]"
+                .to_owned(),
         ];
         told.append(&mut args);
         told
@@ -541,6 +545,7 @@ mod tests {
         );
         assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/h/vyne\"");
         assert!(codex[3].starts_with("mcp_servers.vyne-board.args=[\"relay\""));
+        assert!(codex[5].starts_with("mcp_servers.vyne-board.env_vars=[\"VYNE_BOARD_RUN\""));
         assert_eq!(codex.last().unwrap(), "do card 3");
         // OpenCode's tools are in its environment, and its host tells this engine of it.
         let named = vec!["--prompt".to_owned(), "do card 3".to_owned()];

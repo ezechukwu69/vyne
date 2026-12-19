@@ -33,13 +33,26 @@ pub fn relay_remote(
     // As in `mcp`: set when the agent runs in a Vyne terminal, which the Board can jump to.
     let tab = std::env::var("VYNE_BOARD_TERMINAL").ok();
     let origin = tab.as_ref().map(|_| "vyne_terminal".to_owned());
+    let (run, master) = own_run();
     let relay = Relay::new(connect, relay::current_directory(), project)
         .with_origin(origin)
-        .with_tab(tab);
-    let mut server = Server::new(relay);
+        .with_tab(tab)
+        .with_run(run);
+    let mut server = Server::new(relay).with_master(master);
     let (input, output) = (io::stdin().lock(), io::stdout().lock());
     relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// The run the engine started this agent as (M52), and whether it was told that it is a goal's
+/// master (M53), which is offered the master's tools. Only what the agent was told: the engine
+/// refuses a run that does not live, and goes by the role it wrote down itself.
+fn own_run() -> (Option<i64>, bool) {
+    let run = std::env::var("VYNE_BOARD_RUN").ok();
+    (
+        run.and_then(|run| run.parse().ok()),
+        std::env::var("VYNE_BOARD_ROLE").is_ok_and(|role| role == "master"),
+    )
 }
 
 /// Without the board, there is no engine to relay to or to run.
@@ -360,16 +373,11 @@ mod with_board {
         // `board_core::TAB_ENV`: set by the terminal launcher of a Vyne terminal.
         let tab = std::env::var("VYNE_BOARD_TERMINAL").ok();
         let origin = tab.as_ref().map(|_| "vyne_terminal".to_owned());
-        // Set by the engine on an agent it started under a host (M52).
-        let run = std::env::var("VYNE_BOARD_RUN")
-            .ok()
-            .and_then(|run| run.parse().ok());
+        let (run, master) = super::own_run();
         let relay = Relay::new(connect, relay::current_directory(), project)
             .with_origin(origin)
             .with_tab(tab)
             .with_run(run);
-        // Set by the engine on a goal's master (M53): it is offered the master's tools.
-        let master = std::env::var("VYNE_BOARD_ROLE").is_ok_and(|role| role == "master");
         let mut server = Server::new(relay).with_master(master);
         if http.is_none() && !rotate_token {
             let (input, output) = (io::stdin().lock(), io::stdout().lock());

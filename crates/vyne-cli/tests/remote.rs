@@ -62,6 +62,15 @@ impl Drop for Place {
     }
 }
 
+/// Lets the run's program end, however the test does: its host outlives the engine.
+struct Stop(PathBuf);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, "");
+    }
+}
+
 fn ask(input: &mut impl Write, output: &mut impl BufRead, message: &Value) -> Value {
     writeln!(input, "{message}").unwrap();
     input.flush().unwrap();
@@ -146,12 +155,42 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
         Session::open_with(Executor::with_program(remote, &ssh), &builds, &board).unwrap();
     assert!(session.installed.uploaded);
 
+    // A worker's run, as the engine started it; its program only waits.
+    engine
+        .call("board.add_project", json!({"path": project}))
+        .unwrap();
+    let made = engine
+        .call(
+            "board.add_card",
+            json!({"deliverable": "g", "project": project, "title": "Count"}),
+        )
+        .unwrap();
+    let node = made["card"]["id"].clone();
+    let stop = Stop(place.0.join("stop"));
+    let wait = format!(
+        "while [ -d '{}' ] && [ ! -e '{}' ]; do sleep 0.2; done",
+        place.0.display(),
+        stop.0.display()
+    );
+    let run = engine
+        .call(
+            "board.run_start",
+            json!({"node": node, "program": "/bin/sh", "args": ["-c", wait],
+                   "cwd": project, "agent": "claude-code", "role": "worker"}),
+        )
+        .unwrap()["run"]
+        .as_i64()
+        .unwrap();
+
     // What an agent on the remote runs; the fake's HOME is the sandbox beside the script.
-    // As an agent started for a card is told: the desktop's project, its terminal's tab.
+    // As an agent started for a card is told: the desktop's project, its terminal's tab, its
+    // run. That machine is not believed: this one calls itself a master, which its run is not.
     let command = format!("{} --project '{project}'", session.command);
     let mut agent = Command::new("sh")
         .args(["-c", &command])
         .env("VYNE_BOARD_TERMINAL", "*Claude Code @ box*")
+        .env("VYNE_BOARD_RUN", run.to_string())
+        .env("VYNE_BOARD_ROLE", "master")
         .env("HOME", place.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -176,9 +215,55 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
     );
     assert_eq!(started["result"]["isError"], false, "{started}");
     assert_eq!(engine.status().unwrap().sessions, 1);
+    // Bound to its run, as `vyne mcp` binds one here: the node and the role are the engine's.
+    let told: Value =
+        serde_json::from_str(started["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        told["run"],
+        json!({"id": run, "node": node, "role": "worker"})
+    );
+    let listed = ask(
+        &mut input,
+        &mut output,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+    );
+    assert!(listed.to_string().contains("\"submit_plan\""), "{listed}");
+    let plan = ask(
+        &mut input,
+        &mut output,
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "submit_plan", "arguments": {"items": []}}}),
+    );
+    assert_eq!(plan["result"]["isError"], true, "{plan}");
+    let refused = plan["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(refused.contains("orchestrator's tool"), "{refused}");
 
     drop(input);
     assert!(agent.wait().unwrap().success());
+
+    // A run that does not live is refused, not guessed at.
+    let mut other = Command::new("sh")
+        .args(["-c", &command])
+        .env("VYNE_BOARD_RUN", (run + 99).to_string())
+        .env("HOME", place.0.join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = other.stdin.take().unwrap();
+    let mut output = BufReader::new(other.stdout.take().unwrap());
+    let refused = ask(
+        &mut input,
+        &mut output,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "sync_start", "arguments": {"agent": "claude-code"}}}),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(refused.to_string().contains("no live run"), "{refused}");
+    drop(input);
+    assert!(other.wait().unwrap().success());
+    drop(stop);
     let deadline = Instant::now() + Duration::from_secs(10);
     while engine.status().unwrap().sessions != 0 {
         assert!(Instant::now() < deadline, "the session did not end");

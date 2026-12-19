@@ -175,7 +175,7 @@ pub enum Command {
         /// The Vyne terminal tab, from `vyne mcp` in a Vyne terminal.
         #[serde(default)]
         tab: Option<String>,
-        /// The agent run it is (M52): `VYNE_BOARD_RUN`, which `vyne mcp` alone passes on.
+        /// The agent run it is (M52): `VYNE_BOARD_RUN`, which the relay alone passes on.
         #[serde(default)]
         run: Option<i64>,
     },
