@@ -26,11 +26,15 @@ use crate::master::MASTER;
 use crate::orchestrator::name;
 use crate::{Context, Engine, Error, Result, TEXT, TITLE, card_json, files, set_needs, text};
 
-/// The setting of who accepts a finished node: `user` (the default), `master`, or
-/// `master_except`, the master but for nodes that touch [`ACCEPT_PATHS`].
+/// The setting of who accepts a finished node that is not marked for the user's review:
+/// `master` (the default), `user`, or `master_except`, the master but for nodes that touch
+/// [`ACCEPT_PATHS`]. A marked node is the user's whatever it says.
 pub const WHO_ACCEPTS: &str = "who_accepts";
 /// Paths, by commas, whose nodes the user accepts when [`WHO_ACCEPTS`] is `master_except`.
 pub const ACCEPT_PATHS: &str = "accept_paths";
+/// The setting (with `project:goal` after it) that marks every node a goal gets for the user's
+/// review: its New goal form, or the user's key for the whole goal.
+pub(crate) const REVIEW_ALL: &str = "review_all:";
 /// The longest `wait_events` waits for an event.
 pub const LONGEST_WAIT_SECS: u64 = 60;
 /// The most events one `wait_events` returns.
@@ -54,6 +58,9 @@ pub struct NewNode {
     pub after: Vec<usize>,
     pub agent: Option<String>,
     pub model: Option<String>,
+    /// The user reviews it, and not the master.
+    #[serde(default)]
+    pub user_review: bool,
 }
 
 /// The master's tools, and the user's hold on a master.
@@ -92,6 +99,9 @@ pub enum SwarmCommand {
         /// What a node needs, in place of what it needed, by the node's id.
         #[serde(default)]
         needs: BTreeMap<String, Vec<CardId>>,
+        /// Nodes the user is to review. There is no way to take the mark off: only they do.
+        #[serde(default)]
+        user_review: Vec<CardId>,
     },
     #[serde(rename = "accept_node")]
     AcceptNode {
@@ -223,17 +233,17 @@ pub(crate) struct Master {
 
 /// How a finished node is accepted.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Accepts {
+pub(crate) enum Accepts {
     User,
     Master,
     MasterExcept(Vec<String>),
 }
 
 impl Accepts {
-    fn read(tx: &Tx<'_>) -> Result<Self> {
+    pub(crate) fn read(tx: &Tx<'_>) -> Result<Self> {
         let read = tx.read();
         Ok(match read.setting(WHO_ACCEPTS)?.as_deref() {
-            Some("master") => Accepts::Master,
+            Some("user") => Accepts::User,
             Some("master_except") => Accepts::MasterExcept(
                 read.setting(ACCEPT_PATHS)?
                     .unwrap_or_default()
@@ -242,7 +252,7 @@ impl Accepts {
                     .filter(|path| !path.is_empty())
                     .collect(),
             ),
-            _ => Accepts::User,
+            _ => Accepts::Master,
         })
     }
 
@@ -258,6 +268,12 @@ impl Accepts {
             }),
         }
     }
+}
+
+/// Whether every node the goal gets is marked for the user's review.
+pub(crate) fn reviews_all(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<bool> {
+    let key = format!("{REVIEW_ALL}{}:{goal}", project.0);
+    Ok(tx.read().setting(&key)?.is_some())
 }
 
 /// How the master steers a worker's agent.
@@ -326,6 +342,59 @@ fn last_run(tx: &Tx<'_>, node: CardId) -> Result<Option<RunRow>> {
 }
 
 impl Context<'_> {
+    /// Why the user accepts the node, and not its goal's master: `mark`, `setting` or `paths`.
+    /// None when the master does. The one place that says it.
+    pub(crate) fn users_to_accept(
+        &self,
+        tx: &Tx<'_>,
+        accepts: &Accepts,
+        card: &Card,
+    ) -> Result<Option<&'static str>> {
+        if card.user_review {
+            return Ok(Some("mark"));
+        }
+        Ok(match accepts {
+            Accepts::User => Some("setting"),
+            Accepts::Master => None,
+            Accepts::MasterExcept(_) => {
+                // What its worktree changed once it is finished; before, what it is planned to.
+                let touched = if card.node == NodeStatus::NeedsReview {
+                    self.changed_files(tx, card)?
+                } else {
+                    crate::master::planned_files(card)
+                };
+                (!accepts.by_master(&touched)).then_some("paths")
+            }
+        })
+    }
+
+    /// Why the user is who accepts a node now, or `Some(None)` for the master; None for a node
+    /// that nobody accepts any more, and for the plan. With no master to look at finished work
+    /// (`master` is its `away`), it is the user's.
+    pub(crate) fn reviewer_why(
+        &self,
+        tx: &Tx<'_>,
+        accepts: &Accepts,
+        master: &Value,
+        card: &Card,
+    ) -> Result<Option<Option<String>>> {
+        if card.kind == NodeKind::Plan
+            || matches!(card.node, NodeStatus::Done | NodeStatus::Removed)
+        {
+            return Ok(None);
+        }
+        let why = self.users_to_accept(tx, accepts, card)?.or_else(|| {
+            if card.node != NodeStatus::NeedsReview {
+                None
+            } else if master.is_null() {
+                Some("no_master")
+            } else {
+                master["away"].as_str()
+            }
+        });
+        Ok(Some(why.map(str::to_owned)))
+    }
+
     /// The master that `session` is, refused for any other session.
     pub(crate) fn master_of(&self, tx: &Tx<'_>, session: SessionId) -> Result<Master> {
         self.session(tx, session)?;
@@ -513,7 +582,7 @@ impl Context<'_> {
         goal["held"] = json!(read.held(project, goal_name)?.is_some());
         goal["who_accepts"] = json!(
             read.setting(WHO_ACCEPTS)?
-                .unwrap_or_else(|| "user".to_owned())
+                .unwrap_or_else(|| "master".to_owned())
         );
         Ok(goal)
     }
@@ -555,7 +624,9 @@ impl Context<'_> {
         Ok(found)
     }
 
-    /// `revise_graph`: nodes added, removed (cancelled), and rewired, all or none.
+    /// `revise_graph`: nodes added, removed (cancelled), rewired and marked for the user's
+    /// review, all or none.
+    #[allow(clippy::too_many_arguments)]
     fn revise(
         &self,
         tx: &Tx<'_>,
@@ -564,12 +635,14 @@ impl Context<'_> {
         add: Vec<NewNode>,
         remove: Vec<CardId>,
         needs: BTreeMap<String, Vec<CardId>>,
+        mark: Vec<CardId>,
     ) -> Result<Value> {
-        if add.is_empty() && remove.is_empty() && needs.is_empty() {
+        if add.is_empty() && remove.is_empty() && needs.is_empty() && mark.is_empty() {
             return Err(Error::refused(
-                "revise_graph changes nothing: give add, remove or needs",
+                "revise_graph changes nothing: give add, remove, needs or user_review",
             ));
         }
+        let all_reviewed = reviews_all(tx, &master.project, &master.goal)?;
         let before = nodes(tx, &master.project, &master.goal)?;
         if before.len() + add.len() > crate::master::MOST_NODES + 1 {
             return Err(Error::refused(format!(
@@ -588,6 +661,13 @@ impl Context<'_> {
                     ))
                 })
         };
+        // What waits for the user's look may not be got round by taking it out of the graph, or
+        // out of what a node needs; where every node is marked, so is what takes its place.
+        let gate = |card: &Card| {
+            card.user_review
+                && !all_reviewed
+                && !matches!(card.node, NodeStatus::Done | NodeStatus::Removed)
+        };
         // A running or done node is the user's to change.
         let untouchable = |card: &Card| matches!(card.node, NodeStatus::Running | NodeStatus::Done);
         for id in &remove {
@@ -599,6 +679,24 @@ impl Context<'_> {
                     card.node.as_str()
                 )));
             }
+            if gate(card) {
+                return Err(Error::refused(format!(
+                    "node #{} is marked for the user's review: ask them to remove it",
+                    id.0
+                )));
+            }
+        }
+        let mut marked = Vec::new();
+        for id in &mark {
+            let card = of_goal(*id)?;
+            if matches!(card.node, NodeStatus::Done | NodeStatus::Removed) {
+                return Err(Error::refused(format!(
+                    "node #{} is {}: it is not reviewed any more",
+                    id.0,
+                    card.node.as_str()
+                )));
+            }
+            marked.push(id.0);
         }
         let mut rewired = Vec::new();
         for (id, wanted) in &needs {
@@ -616,6 +714,15 @@ impl Context<'_> {
             }
             for need in wanted {
                 of_goal(*need)?;
+            }
+            for need in &card.needs {
+                if !wanted.contains(need) && of_goal(*need).is_ok_and(gate) {
+                    return Err(Error::refused(format!(
+                        "node #{} waits on #{}, which is marked for the user's review: ask the \
+                         user to let it go on without",
+                        id.0, need.0
+                    )));
+                }
             }
             rewired.push((id, wanted.clone()));
         }
@@ -656,6 +763,11 @@ impl Context<'_> {
             tx.save_card(&card)?;
             removed.push(id.0);
         }
+        for id in &mark {
+            let mut card = self.card(tx, *id)?;
+            card.user_review = true;
+            tx.save_card(&card)?;
+        }
         let mut made: Vec<Card> = Vec::new();
         for item in &add {
             let detail = crate::master::with_files(&item.detail, &item.files);
@@ -670,6 +782,7 @@ impl Context<'_> {
                     )));
                 }
             };
+            card.user_review = item.user_review || all_reviewed;
             tx.save_card(&card)?;
             let mut wants = item.needs.clone();
             wants.extend(item.after.iter().map(|at| made[*at].id));
@@ -700,9 +813,12 @@ impl Context<'_> {
             None,
             "revise_graph",
             reason,
-            json!({"added": added, "removed": removed, "rewired": rewired}),
+            json!({"added": added, "removed": removed, "rewired": rewired, "marked": marked}),
         )?;
-        Ok(json!({"added": added, "removed": removed, "rewired": rewired}))
+        Ok(
+            json!({"added": added, "removed": removed, "rewired": rewired,
+                  "user_review": marked}),
+        )
     }
 
     /// Pauses, resumes or stops a worker's agent.
@@ -851,9 +967,18 @@ impl Context<'_> {
                 add,
                 remove,
                 needs,
+                user_review,
             } => {
                 let master = self.acting(tx, session_id, &reason)?;
-                let said = self.revise(tx, &master, &reason, add, remove.clone(), needs)?;
+                let said = self.revise(
+                    tx,
+                    &master,
+                    &reason,
+                    add,
+                    remove.clone(),
+                    needs,
+                    user_review,
+                )?;
                 // A removed node's worker is stopped, as an accepted one's is.
                 let mut stops = Vec::new();
                 for id in remove {
@@ -877,9 +1002,8 @@ impl Context<'_> {
                         card.node.as_str()
                     )));
                 }
-                // What its worktree changed; a node worked outside one, what it was planned to.
-                let touched = self.changed_files(tx, &card)?;
-                let applies = Accepts::read(tx)?.by_master(&touched);
+                let users = self.users_to_accept(tx, &Accepts::read(tx)?, &card)?;
+                let applies = users.is_none();
                 if applies {
                     self.move_node(
                         tx,
@@ -897,10 +1021,16 @@ impl Context<'_> {
                     json!({"applied": applies}),
                 )?;
                 let mut said = json!({"node": card_json(&card), "applied": applies});
-                if !applies {
-                    said["note"] = json!(
-                        "the user accepts this node: your verdict is shown to them as a recommendation"
-                    );
+                if let Some(why) = users {
+                    said["note"] = json!(format!(
+                        "the user accepts this node ({}): your verdict is shown to them as a \
+                         recommendation",
+                        match why {
+                            "mark" => "it is marked for their review",
+                            "paths" => "it touches files they keep",
+                            _ => "they accept every node",
+                        }
+                    ));
                 }
                 Ok((said, stop_when_done(tx, &card)?.into_iter().collect()))
             }
@@ -1264,6 +1394,20 @@ impl Engine {
         ))
     }
 
+    /// Types `text` into the agent hosted in `dir`, then Enter. The caller has made sure it is
+    /// not at a dialog, where Enter would answer it.
+    pub(crate) fn type_in(&self, dir: &Path, text: &str) -> std::io::Result<()> {
+        let _one = self
+            .typing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut host = Client::connect(dir).map_err(std::io::Error::other)?;
+        host.input(text.as_bytes()).map_err(std::io::Error::other)?;
+        // Enter a moment later, so that the agent reads it as typed and not pasted.
+        thread::sleep(Duration::from_millis(300));
+        host.input(b"\r").map_err(std::io::Error::other)
+    }
+
     /// Types a stored message into its agent's terminal, then Enter, and marks it delivered.
     /// An agent whose host is gone keeps it undelivered.
     pub(crate) fn deliver(&self, message: i64) -> Result<()> {
@@ -1291,13 +1435,7 @@ impl Engine {
         if self.at_dialog(Path::new(&near)) {
             return Ok(());
         }
-        let typed = Client::connect(Path::new(&near)).and_then(|mut host| {
-            host.input(row.body.as_bytes())?;
-            // Enter a moment later, so that the agent reads it as typed and not pasted.
-            thread::sleep(Duration::from_millis(300));
-            host.input(b"\r")
-        });
-        if typed.is_ok() {
+        if self.type_in(Path::new(&near), &row.body).is_ok() {
             let now = (self.clock)();
             self.lock()
                 .transaction(|tx| tx.delivered(message, now).map(|_| ()))?;
@@ -1311,7 +1449,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn who_accepts_a_node_is_the_users_unless_the_setting_says_the_master() {
+    fn who_accepts_an_unmarked_node_is_as_the_setting_says() {
         let touched = ["src/auth/login.rs".to_owned()];
         assert!(!Accepts::User.by_master(&touched));
         assert!(Accepts::Master.by_master(&touched));

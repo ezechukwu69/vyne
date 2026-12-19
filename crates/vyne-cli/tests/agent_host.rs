@@ -351,6 +351,11 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
     let start = json!({"project": path, "goal": "auth", "program": claude,
                        "args": ["plan it"], "agent": "fake"});
+    let remote = |engine: &mut Client, value: &str| {
+        let setting = json!({"key": "remote_control", "value": value});
+        engine.call("board.set_setting", setting).unwrap();
+    };
+    remote(&mut engine, "true");
     let started = engine.call("board.start_master", start.clone()).unwrap();
     let run = started["run"].as_i64().unwrap();
     let found = wait_for_state(&mut engine, run, "running");
@@ -358,11 +363,12 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
         place.leftovers.push(proc_of(&found, key));
     }
     assert_eq!(found["role"], "master", "{found}");
+    // With Remote Control under the goal's name, as the setting says.
+    let named = ["--remote-control", "auth", "plan it"].map(str::to_owned);
     let first = given_hooks(&place, &found);
-    assert_eq!(
-        (&*first[0], &first[2..]),
-        ("--session-id", &["plan it".to_owned()][..])
-    );
+    assert_eq!((&*first[0], &first[2..]), ("--session-id", &named[..]));
+    // Off for new masters: this one keeps it when it starts again.
+    remote(&mut engine, "false");
     let checkout = started["checkout"].as_str().unwrap().to_owned();
     assert!(
         checkout.ends_with(".vyne/worktrees/auth.master"),
@@ -388,7 +394,9 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     assert_eq!(goal["master"]["run"], run, "{goal}");
     assert_eq!(goal["status"], "planning", "{goal}");
     // One master a goal.
-    let again = engine.call("board.start_master", start).unwrap_err();
+    let again = engine
+        .call("board.start_master", start.clone())
+        .unwrap_err();
     assert!(again.to_string().contains("has a master"), "{again}");
 
     // Lost (its host and agent killed), it is started again on the engine's beat, in the same
@@ -414,16 +422,38 @@ fn a_goals_master_starts_in_a_checkout_of_its_branch_and_knows_its_role() {
     assert_eq!(again["role"], "master");
     // The fake wrote no conversation to go on with, so it has a session of its own.
     let next = given_hooks(&place, &again);
-    assert_eq!(
-        (&*next[0], &next[2..]),
-        ("--session-id", &["plan it".to_owned()][..])
-    );
+    assert_eq!((&*next[0], &next[2..]), ("--session-id", &named[..]));
     assert_ne!(next[1], first[1]);
     let goal = engine
         .call("board.goal", json!({"project": path, "goal": "auth"}))
         .unwrap();
     assert_eq!(goal["master"]["run"], restarted, "{goal}");
     assert_eq!(run_of(&mut engine, run)["state"], "lost");
+    // So does a new master in its place (R), once; and a goal's first one now has none.
+    let replaced = engine
+        .call(
+            "board.replace_master",
+            json!({"project": path, "goal": "auth"}),
+        )
+        .unwrap();
+    let fresh = wait_for_state(&mut engine, replaced["run"].as_i64().unwrap(), "running");
+    engine
+        .call(
+            "board.set_deliverable",
+            json!({"project": path, "deliverable": {"title": "Docs", "slug": "docs"}}),
+        )
+        .unwrap();
+    let mut other = start;
+    other["goal"] = json!("docs");
+    let other = engine.call("board.start_master", other).unwrap();
+    let other = wait_for_state(&mut engine, other["run"].as_i64().unwrap(), "running");
+    for run in [&fresh, &other] {
+        for key in ["agent_pid", "host_pid"] {
+            place.leftovers.push(proc_of(run, key));
+        }
+    }
+    assert_eq!(given_hooks(&place, &fresh)[2..], named);
+    assert_eq!(given_hooks(&place, &other)[2..], named[2..]);
     kill_hard(&mut server);
 }
 

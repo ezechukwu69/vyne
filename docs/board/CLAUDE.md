@@ -2,7 +2,7 @@
 
 ## What this is
 
-**Vyne Board** is a module of **Vyne**. It runs **goals**: each goal has one **master** agent (a terminal agent such as Claude Code or Codex) that plans it as a graph of **nodes**; once you approve the plan, the engine starts a **worker** agent on each ready node, in a git worktree of its own, and merges each node you accept into the goal's branch. The board is a set of buffers in the editor (the goals, a goal, the agents), worked from the keyboard (M51–M57; the design is [graph-plan.md](graph-plan.md)). It is backed by a **sync engine** that also hooks into every coding agent the user runs. That includes:
+**Vyne Board** is a module of **Vyne**. It runs **goals**: each goal has one **master** agent (a terminal agent such as Claude Code or Codex) that plans it as a graph of **nodes**; once you approve the plan, the engine starts a **worker** agent on each ready node, in a git worktree of its own, and merges each node the master accepts into the goal's branch, or you do for the nodes marked for your review (`cards.user_review`; `Context::users_to_accept` in `board-sync` is the one place that decides). A Claude Code master can have Remote Control (`remote_control.rs`): its link is private, kept in memory and shown on the goal's screen only. The board is a set of buffers in the editor (the goals, a goal, the agents), worked from the keyboard (M51–M57; the design is [graph-plan.md](graph-plan.md)). It is backed by a **sync engine** that also hooks into every coding agent the user runs. That includes:
 
 - **Vyne's own agents:** the ACP agent add-on, and terminal agents running inside Vyne.
 - **External desktop agents:** Claude Code desktop, and the ChatGPT desktop app (which shares Codex's MCP config).

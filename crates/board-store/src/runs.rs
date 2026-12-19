@@ -101,11 +101,14 @@ pub struct RunRow {
     /// The file its agent writes its conversation to, as its hook said (with `resume`, the
     /// agent's own session id). Checked when it is read, not here.
     pub transcript: Option<String>,
+    /// Claude Code's Remote Control, on a master: `asked` (started with it, or its command
+    /// typed) or `on` (seen connected); None for off.
+    pub remote: Option<String>,
 }
 
 const RUN: &str = "SELECT id, node, role, cursor, agent, model, host, dir, worktree, state, \
     host_pid, agent_pid, agent_started, resume, exit_code, exit_signal, started_ms, ended_ms, \
-    session, report, report_ms, hook, hook_ms, output_ms, paused_ms, transcript FROM agent_runs";
+    session, report, report_ms, hook, hook_ms, output_ms, paused_ms, transcript, remote FROM agent_runs";
 
 fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
     let pid = |at| -> rusqlite::Result<Option<u32>> {
@@ -145,6 +148,7 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
         output_ms: ms(23)?,
         paused_ms: ms(24)?,
         transcript: row.get(25)?,
+        remote: row.get(26)?,
     })
 }
 
@@ -276,6 +280,15 @@ impl Tx<'_> {
             "UPDATE agent_runs SET resume = ?2, transcript = ?3 \
              WHERE id = ?1 AND (resume IS NOT ?2 OR transcript IS NOT ?3)",
             params![id, session, path],
+        )?;
+        Ok(())
+    }
+
+    /// Its Remote Control: `asked`, `on`, or off.
+    pub fn set_run_remote(&self, id: i64, remote: Option<&str>) -> Result<()> {
+        self.0.execute(
+            "UPDATE agent_runs SET remote = ?2 WHERE id = ?1",
+            params![id, remote],
         )?;
         Ok(())
     }

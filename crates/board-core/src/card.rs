@@ -195,6 +195,9 @@ pub struct Card {
     /// What it passes down its edges once done.
     #[serde(default)]
     pub handoff: Option<String>,
+    /// The user reviews it once it is done: the master's verdict is only a recommendation.
+    #[serde(default)]
+    pub user_review: bool,
 }
 
 fn open() -> NodeStatus {
@@ -226,6 +229,7 @@ impl Card {
             kind: NodeKind::Work,
             review: None,
             handoff: None,
+            user_review: false,
         }
     }
 

@@ -54,6 +54,9 @@ pub(crate) fn with_files(detail: &str, files: &[String]) -> String {
     }
 }
 
+/// How what the engine tells a master of finished nodes begins.
+pub(crate) const TO_REVIEW: &str = "Finished and waiting for your review";
+
 /// How many times a lost master is started again before its goal needs the user.
 pub const MASTER_RESTARTS: usize = 3;
 
@@ -97,14 +100,16 @@ pub(crate) fn live_master(tx: &Tx<'_>, plan: Option<&Card>) -> Result<Option<Run
         .find(|run| run.role == MASTER && run.node == plan.id))
 }
 
-/// The goal's master, for `board.goal`: its live run, or null.
+/// The goal's master, for `board.goal`: its live run, or null. `away` is why it accepts no node
+/// now, so that those are the user's.
 pub(crate) fn master_json(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Result<Value> {
     let plan = plan_node(tx, project, goal)?;
     let held = tx.read().held(project, goal)?.is_some();
     if let Some(run) = live_master(tx, plan.as_ref())? {
         return Ok(
             json!({"run": run.id, "state": run.state.as_str(), "agent": run.agent,
-                         "held": held, "lost": 0}),
+                         "held": held, "lost": 0,
+                         "away": if held { Some("held") } else { run.paused_ms.map(|_| "paused") }}),
         );
     }
     let Some(plan) = plan else {
@@ -116,8 +121,14 @@ pub(crate) fn master_json(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Resul
     };
     // A master that is gone: lost (started again by the tick) or past its restarts.
     let lost = lost_masters(&runs);
+    let back = matches!(last.state, RunState::Lost | RunState::Failed) && lost <= MASTER_RESTARTS;
+    let away = if held {
+        Some("held")
+    } else {
+        (!back).then_some("no_master")
+    };
     Ok(
-        json!({"run": null, "last_run": last.id, "state": last.state.as_str(),
+        json!({"run": null, "away": away, "last_run": last.id, "state": last.state.as_str(),
               "agent": last.agent, "held": held, "lost": lost,
               "needs_you": lost > MASTER_RESTARTS}),
     )
@@ -153,7 +164,7 @@ fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
     args
 }
 
-fn is_claude(program: &str) -> bool {
+pub(crate) fn is_claude(program: &str) -> bool {
     Path::new(program)
         .file_name()
         .is_some_and(|name| name == "claude")
@@ -307,11 +318,19 @@ impl Engine {
             })?;
         let mut env = start.env.clone();
         env.insert("VYNE_BOARD_ROLE".to_owned(), MASTER.to_owned());
+        // Remote Control, where the user set every new master to have it.
+        let remote = self
+            .lock()
+            .read()
+            .setting(crate::remote_control::REMOTE_CONTROL)?;
+        let named = (remote.as_deref() == Some("true")).then_some(start.goal.as_str());
+        let args = crate::remote_control::with_remote(&start.program, start.args.clone(), named);
         let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
             (Some(vyne), Some(socket)) => {
-                with_board(&start.program, vyne, socket, &project.0, start.args.clone())
+                with_board_env(&start.program, vyne, socket, &project.0, &mut env);
+                with_board(&start.program, vyne, socket, &project.0, args)
             }
-            _ => start.args.clone(),
+            _ => args,
         };
         let started = self.start_run(&RunStart {
             node: node.0,
@@ -387,8 +406,44 @@ pub(crate) fn with_board(
             args.extend(["--mcp-config".to_owned(), config.to_string()]);
             args
         }
+        // Its bare word is a folder, so the prompt, the last, is named; its tools are in its
+        // environment (`with_board_env`).
+        "opencode" => {
+            if !args.iter().any(|arg| arg == "--prompt") && !args.is_empty() {
+                args.insert(args.len() - 1, "--prompt".to_owned());
+            }
+            args
+        }
         _ => args,
     }
+}
+
+pub(crate) fn is_opencode(program: &str) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| name == "opencode")
+}
+
+/// The board's tools for OpenCode, which takes them in a variable and not on its command line:
+/// configuration added to the user's own for this run alone.
+// shortcut: it replaces an `OPENCODE_CONFIG_CONTENT` the user set themself; merge them if one does.
+pub(crate) fn with_board_env(
+    program: &str,
+    vyne: &Path,
+    socket: &Path,
+    project: &str,
+    env: &mut BTreeMap<String, String>,
+) {
+    if !is_opencode(program) {
+        return;
+    }
+    let (vyne, socket) = (vyne.to_string_lossy(), socket.to_string_lossy());
+    // It gives a tool 5 seconds unless told otherwise, and `wait_events` takes up to 60.
+    let config = json!({"mcp": {"vyne-board": {
+        "type": "local", "enabled": true, "timeout": 120_000,
+        "command": [vyne, "mcp", "--socket", socket, "--project", project],
+    }}});
+    env.insert("OPENCODE_CONFIG_CONTENT".to_owned(), config.to_string());
 }
 
 /// Takes each `flag` whose value holds `holding` out of `args`, with its value.
@@ -444,9 +499,14 @@ impl Engine {
             }
         }
         let card = self.lock().read().card(old.node)?;
+        // On again if it was, under the goal's name; never started anew by a run that had none.
+        let goal = card.as_ref().and_then(|card| card.deliverable.as_deref());
+        let named = goal.filter(|_| old.remote.is_some());
+        args = crate::remote_control::with_remote(&run.program, args, named);
         if let (Some(vyne), Some(socket), Some(card)) =
             (self.vyne.as_deref(), self.server_socket.as_deref(), card)
         {
+            with_board_env(&run.program, vyne, socket, &card.project.0, &mut env);
             args = with_board(&run.program, vyne, socket, &card.project.0, args);
         }
         let started = self.start_run(&RunStart {
@@ -617,6 +677,10 @@ impl Engine {
         let restarted = self.restart_masters()?;
         let dispatched = self.dispatch()?;
         let overlaps = self.watch_overlaps()?;
+        self.watch_remote_control()?;
+        let now = (self.clock)();
+        self.lock()
+            .transaction(|tx| self.context_at(now).remind_masters(tx))?;
         let waiting: Vec<i64> = self
             .lock()
             .read()
@@ -632,6 +696,81 @@ impl Engine {
 }
 
 impl Context<'_> {
+    /// Tells a master that waits at its prompt of the finished nodes that are its to accept:
+    /// they are not counted as needing the user, so nobody else would look. Once for each time
+    /// a node is done or changed.
+    fn remind_masters(&self, tx: &Tx<'_>) -> Result<()> {
+        use board_core::node::LiveState;
+        let accepts = crate::swarm::Accepts::read(tx)?;
+        for run in tx.read().live_runs()? {
+            if run.role != MASTER || crate::runs::live_of(&run, None, self.now) != LiveState::Quiet
+            {
+                continue;
+            }
+            let Some(plan) = tx.read().card(run.node)? else {
+                continue;
+            };
+            let Some(goal) = plan.deliverable.as_deref() else {
+                continue;
+            };
+            if tx.read().held(&plan.project, goal)?.is_some() {
+                continue;
+            }
+            let told = tx
+                .read()
+                .messages(&plan.project, goal)?
+                .into_iter()
+                .filter(|message| message.to_run == Some(run.id) && message.from_run.is_some())
+                .map(|message| message.at_ms)
+                .max();
+            let mut waiting = Vec::new();
+            let mut new = false;
+            for card in crate::goals::nodes(tx, &plan.project, goal)? {
+                if card.kind != NodeKind::Plan
+                    && card.node == NodeStatus::NeedsReview
+                    && self.users_to_accept(tx, &accepts, &card)?.is_none()
+                {
+                    new |= told.is_none_or(|told| told < card.updated_ms);
+                    waiting.push(card);
+                }
+            }
+            let Some(last) = waiting.last().filter(|_| new) else {
+                continue;
+            };
+            // Said by the node's own worker, so that it does not pass for the user's word.
+            let from = tx
+                .read()
+                .runs()?
+                .into_iter()
+                .find(|run| run.node == last.id && run.role != MASTER)
+                .map_or(run.id, |run| run.id);
+            let names: Vec<String> = waiting
+                .iter()
+                .map(|card| format!("#{} \"{}\"", card.id.0, card.title))
+                .collect();
+            let id = tx.add_message(&board_store::NewMessage {
+                project: plan.project.clone(),
+                task: goal.to_owned(),
+                from_run: Some(from),
+                to_run: Some(run.id),
+                body: format!(
+                    "{TO_REVIEW}: {}. Check the work of each, then \
+                     accept_node or send_back.",
+                    names.join(", ")
+                ),
+                at_ms: self.now,
+            })?;
+            tx.log(
+                self.now,
+                board_core::node::events::MESSAGE,
+                None,
+                Some(plan.id),
+                &json!({"goal": goal, "message": id, "from_run": from, "to_run": run.id}),
+            )?;
+        }
+        Ok(())
+    }
+
     /// The master's run, if this session is bound to one.
     pub(crate) fn master_run(&self, tx: &Tx<'_>, session: SessionId) -> Result<Option<RunRow>> {
         Ok(tx
@@ -647,7 +786,7 @@ impl Context<'_> {
         run: &RunRow,
         output: Map<String, Value>,
     ) -> Result<Value> {
-        let plan: PlanOutput = typed("submit_plan", output)?;
+        let mut plan: PlanOutput = typed("submit_plan", output)?;
         if plan.items.len() > MOST_NODES {
             return Err(Error::refused(format!(
                 "a plan makes at most {MOST_NODES} nodes; this one has {}",
@@ -678,6 +817,21 @@ impl Context<'_> {
                 "the master's run is not on a goal's plan node",
             ));
         };
+        // The master marks nodes for the user's review and never takes a mark off: a `false` of
+        // its is as none, and a node of the same title keeps the mark its last proposal had.
+        let before: Vec<String> = card
+            .handoff
+            .as_deref()
+            .and_then(|data| serde_json::from_str::<PlanOutput>(data).ok())
+            .into_iter()
+            .flat_map(|old| old.items)
+            .filter(|item| item.user_review == Some(true))
+            .map(|item| item.title)
+            .collect();
+        for item in &mut plan.items {
+            item.user_review =
+                (item.user_review == Some(true) || before.contains(&item.title)).then_some(true);
+        }
         let made = tx
             .read()
             .cards(Some(&card.project))?
@@ -742,6 +896,7 @@ impl Context<'_> {
         let plan: PlanOutput = serde_json::from_str(data)
             .map_err(|error| Error::refused(format!("the proposed plan is damaged: {error}")))?;
         let needs = edges(&plan)?;
+        let all_reviewed = crate::swarm::reviews_all(tx, &plan_card.project, &goal)?;
         let mut made: HashMap<usize, Card> = HashMap::new();
         let mut order = Vec::with_capacity(plan.items.len());
         for (at, item) in plan.items.iter().enumerate() {
@@ -760,6 +915,7 @@ impl Context<'_> {
             } else {
                 NodeKind::Work
             };
+            card.user_review = item.user_review.unwrap_or(all_reviewed);
             tx.save_card(&card)?;
             if let Some(agent) = &item.agent {
                 self.record_override(tx, card.id, agent, item.model.clone())?;
@@ -892,6 +1048,37 @@ mod tests {
         for (program, args) in [("codex", ["plan"]), ("claude", ["--continue"])] {
             assert_eq!(with_session(program, words(&args)), (words(&args), None));
         }
+    }
+
+    /// OpenCode reads a bare word as a folder, and its tools from a variable.
+    #[test]
+    fn an_opencode_master_has_its_prompt_named_and_its_tools_in_its_environment() {
+        let (vyne, socket) = (Path::new("/b/vyne"), Path::new("/s/v.sock"));
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let args = with_board(
+            "/bin/opencode",
+            vyne,
+            socket,
+            "/p",
+            words(&["--model", "a/b", "plan"]),
+        );
+        assert_eq!(args, ["--model", "a/b", "--prompt", "plan"]);
+        // Started again, it is named once.
+        assert_eq!(
+            with_board("opencode", vyne, socket, "/p", args.clone()),
+            args
+        );
+        let mut env = BTreeMap::new();
+        with_board_env("claude", vyne, socket, "/p", &mut env);
+        assert!(env.is_empty());
+        with_board_env("/bin/opencode", vyne, socket, "/p", &mut env);
+        let config: Value = serde_json::from_str(&env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        let board = &config["mcp"]["vyne-board"];
+        assert_eq!(
+            board["command"],
+            json!(["/b/vyne", "mcp", "--socket", "/s/v.sock", "--project", "/p"])
+        );
+        assert!(board["timeout"].as_u64().unwrap() > 60_000, "wait_events");
     }
 
     /// A message is typed with Enter after it, which at a permission prompt would say yes.
@@ -1491,7 +1678,12 @@ mod tests {
         assert_eq!(node(&shown, added[1])["shown"], "removed", "{shown}");
         assert_ne!(shown["status"], "failed", "{shown}");
 
-        // Finished work: the user accepts by default; with the setting, the master does.
+        // Finished work is the user's to accept where the setting says so, and else the master's.
+        ok(
+            &engine,
+            "board.set_setting",
+            json!({"key": "who_accepts", "value": "user"}),
+        );
         ok(
             &engine,
             "complete_card",
@@ -1588,6 +1780,179 @@ mod tests {
         drop(engine);
         let _ = std::fs::remove_file(&path);
     }
+
+    /// The owner's words (2026-12-19): "When not marked as requiring my review admin should be
+    /// able to mark a node as done".
+    #[test]
+    fn the_master_accepts_a_node_unless_it_is_marked_for_the_users_review() {
+        let (engine, plan, master) = with_master();
+        let call = |tool: &str, args: Value| {
+            let mut args = args;
+            args["session_id"] = json!(master);
+            engine.call(tool, args)
+        };
+        let mark = |node: Value, on: bool| {
+            engine.call(
+                "board.mark_review",
+                json!({"project": "/p", "goal": "auth", "node": node, "on": on}),
+            )
+        };
+        let items = |push: bool| {
+            json!([{"title": "Schema"}, {"title": "Push", "after": [0], "user_review": push},
+                   {"title": "Docs"}, {"title": "Notes"}])
+        };
+        submit(&engine, master, items(true)).unwrap();
+        // The mark is shown before the plan is approved, and the user sets one there too.
+        let reviewers = || {
+            let view = ok(
+                &engine,
+                "board.goal_view",
+                json!({"project": "/p", "goal": "auth"}),
+            );
+            let mut all: Vec<(i64, String)> = ["nodes", "proposed"]
+                .iter()
+                .filter_map(|from| view[*from].as_array())
+                .flatten()
+                .filter(|node| node["kind"] != "plan" && !node["reviewer"].is_null())
+                .map(|node| {
+                    (
+                        node["id"].as_i64().unwrap(),
+                        node["reviewer"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            all.sort_by_key(|(id, _)| id.abs());
+            all.into_iter().map(|(_, who)| who).collect::<Vec<_>>()
+        };
+        assert_eq!(reviewers(), ["master", "user", "master", "master"]);
+        mark(json!(-3), true).unwrap();
+        assert!(mark(json!(-9), true).is_err());
+        // Another proposal of the master's loses neither mark.
+        act(&engine, plan, "send_back", Some("smaller"));
+        submit(&engine, master, items(false)).unwrap();
+        assert_eq!(reviewers(), ["master", "user", "user", "master"]);
+
+        let made = act(&engine, plan, "accept", None)["made"].clone();
+        let id = |at: usize| made[at].as_i64().unwrap();
+        assert_eq!(reviewers(), ["master", "user", "user", "master"]);
+        // No way round a mark: not by removing the node, nor by not needing it any more.
+        for args in [
+            json!({"remove": [id(1)], "reason": "r"}),
+            json!({"user_review": [], "reason": "r"}),
+        ] {
+            assert!(call("revise_graph", args).is_err());
+        }
+        let added = call(
+            "revise_graph",
+            json!({"reason": "r", "add": [{"title": "Deploy", "needs": [id(1)]}],
+                   "user_review": [id(3)]}),
+        )
+        .unwrap()["added"][0]
+            .clone();
+        let off = call(
+            "revise_graph",
+            json!({"reason": "r", "needs": {added.to_string(): []}}),
+        )
+        .unwrap_err();
+        assert!(off.contains("marked for the user's review"), "{off}");
+        assert_eq!(reviewers(), ["master", "user", "user", "user", "master"]);
+
+        let finish = |node: i64| {
+            let session = worker(&engine, node);
+            ok(
+                &engine,
+                "complete_card",
+                json!({"session_id": session, "card_id": node, "summary": "done"}),
+            )
+        };
+        let needs_you = || {
+            ok(&engine, "board.goals", json!({}))["goals"][0]["need_you"]
+                .as_u64()
+                .unwrap()
+        };
+        // Unmarked: it waits for the master, who is told at its prompt, and not for the user.
+        assert_eq!(finish(id(0))["reviewed_by"], "the goal's master");
+        assert_eq!(
+            (needs_you(), goal(&engine)["status"].clone()),
+            (0, json!("running"))
+        );
+        let hook = |engine: &Engine| {
+            engine
+                .lock()
+                .transaction(|tx| {
+                    let run = tx.read().runs()?.into_iter().find(|run| run.role == MASTER);
+                    tx.set_run_hook(run.unwrap().id, "stop", 1_000)
+                })
+                .unwrap();
+        };
+        hook(&engine);
+        let remind = || {
+            engine
+                .lock()
+                .transaction(|tx| engine.context_at(1_000).remind_masters(tx))
+                .unwrap();
+            let told = goal(&engine)["messages"].clone();
+            let told = told.as_array().unwrap().iter().filter(|one| {
+                one["body"].as_str().unwrap().starts_with(TO_REVIEW) && !one["from_run"].is_null()
+            });
+            told.count()
+        };
+        assert_eq!((remind(), remind()), (1, 1), "once for each node");
+        // Held, it cannot: then the node is the user's.
+        let hold = |held: bool| {
+            ok(
+                &engine,
+                "board.hold_master",
+                json!({"project": "/p", "goal": "auth", "held": held}),
+            );
+        };
+        hold(true);
+        assert_eq!(needs_you(), 1);
+        hold(false);
+        assert_eq!(
+            call("accept_node", json!({"node": id(0), "reason": "r"})).unwrap()["applied"],
+            true
+        );
+
+        // Marked: it waits for the user, the master's verdict a recommendation, whatever the
+        // setting says; and only the user takes the mark off.
+        ok(
+            &engine,
+            "board.set_setting",
+            json!({"key": "who_accepts", "value": "master"}),
+        );
+        assert_eq!(finish(id(2))["reviewed_by"], "the user");
+        assert_eq!(needs_you(), 1);
+        let said = call("accept_node", json!({"node": id(2), "reason": "r"})).unwrap();
+        assert_eq!(said["applied"], false, "{said}");
+        assert!(said["note"].as_str().unwrap().contains("marked"), "{said}");
+        let by_master = json!({"node": id(2), "action": "accept", "by": "master"});
+        assert!(engine.call("board.node_action", by_master).is_err());
+        mark(json!(id(2)), false).unwrap();
+        assert_eq!(needs_you(), 0);
+        let said = call("accept_node", json!({"node": id(2), "reason": "r"})).unwrap();
+        assert_eq!(said["applied"], true, "{said}");
+        assert!(
+            mark(json!(id(2)), true).is_err(),
+            "a done node has no review"
+        );
+
+        // The whole goal at once, with the nodes to come; done ones are as they were.
+        mark(Value::Null, false).unwrap();
+        assert_eq!(reviewers(), ["master", "master", "master"]);
+        mark(Value::Null, true).unwrap();
+        ok(
+            &engine,
+            "board.add_node",
+            json!({"project": "/p", "goal": "auth", "title": "More"}),
+        );
+        assert_eq!(reviewers(), ["user", "user", "user", "user"]);
+        // Every node being marked, the master may change the graph: what it adds is marked too.
+        let swapped = json!({"remove": [id(3)], "add": [{"title": "Notes 2"}], "reason": "r"});
+        call("revise_graph", swapped).unwrap();
+        assert_eq!(reviewers(), ["user", "user", "user", "user"]);
+    }
+
     #[test]
     fn a_goal_with_no_master_has_its_first_one_started_by_r_not_refused() {
         let engine = engine_on(Store::in_memory().unwrap());

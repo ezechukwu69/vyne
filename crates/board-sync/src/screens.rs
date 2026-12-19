@@ -84,6 +84,19 @@ pub enum ScreenCommand {
         at_once: bool,
         /// The branch the goal's branch starts from; none is the project's default branch.
         base: Option<String>,
+        /// Mark every node the goal gets for the user's review.
+        #[serde(default)]
+        review_all: bool,
+    },
+    /// The user marks a node for their review, or lets the master accept it: a node of the goal,
+    /// item N of its proposed plan as -N, or, with no node, every unfinished one and those to
+    /// come. No agent has this tool.
+    #[serde(rename = "board.mark_review")]
+    MarkReview {
+        project: String,
+        goal: String,
+        node: Option<i64>,
+        on: bool,
     },
     /// The branches a new goal of the project can start from, and the default one; `git`
     /// false where the project is not a git repository.
@@ -119,23 +132,33 @@ pub enum ScreenCommand {
     /// The user answers the question a node's worker asked (`ask_user`).
     #[serde(rename = "board.answer_node")]
     AnswerNode { node: CardId, answer: String },
+    /// Claude Code's Remote Control of the goal's master, on or off. No agent has this tool.
+    #[serde(rename = "board.remote_control")]
+    RemoteControl {
+        project: String,
+        goal: String,
+        on: bool,
+    },
     #[serde(rename = "board.edit_node")]
     EditNode {
         node: CardId,
         title: Option<String>,
         detail: Option<String>,
+        user_review: Option<bool>,
     },
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 13] = [
+    pub(crate) const TOOLS: [&'static str; 15] = [
         "board.answer_node",
         "board.branches",
         "board.edit_node",
         "board.goal_chat",
         "board.goals",
         "board.goal_view",
+        "board.mark_review",
         "board.new_goal",
+        "board.remote_control",
         "board.say",
         "board.run_action",
         "board.agents",
@@ -155,7 +178,14 @@ pub(crate) fn master_prompt(goal: &str) -> String {
          the goal, its description, its context and the user's messages under `master`. Plan the work as a graph of nodes with \
          submit_plan, small enough for one worker each, with what each needs. Once the user \
          approves it, the board starts workers on ready nodes; follow them with wait_events and \
-         swarm_state, answer and steer them, accept or send back their work, revise the graph \
+         swarm_state, and answer and steer them. You accept each finished node (accept_node \
+         merges it) or send it back: accept only after checking the work itself, its changes and \
+         its tests, not the worker's word. A node marked user_review waits for the user instead, \
+         and your verdict is a recommendation; you cannot take a mark off. Nothing else stops \
+         for the user once the plan is approved, so set user_review on the node before any step \
+         that leaves this machine or cannot be undone: a push, a deploy, a migration, deleting \
+         data. Where no node comes before such a step, add one that prepares and shows what will \
+         be done. Revise the graph \
          when you learn more, escalate what only the user can decide, and call complete_goal \
          when the goal is met. Say why for every decision."
     )
@@ -198,8 +228,14 @@ impl Context<'_> {
                     .count()
             });
             // As the goal's screen names them: a failed node waits for r too.
+            // Work in review waits for the user only where the master does not accept it.
+            let to_review = picture["nodes"].as_array().map_or(0, |all| {
+                all.iter()
+                    .filter(|n| n["shown"] == "needs_review" && n["reviewer"] != "master")
+                    .count()
+            });
             let needs = shown("blocked")
-                + shown("needs_review")
+                + to_review
                 + shown("failed")
                 + usize::from(picture["master"]["needs_you"] == true);
             need_you += needs;
@@ -287,12 +323,27 @@ impl Context<'_> {
             && let Ok(needs) = edges(&output)
         {
             let id = |at: usize| -(at as i64 + 1);
+            let accepts = crate::swarm::Accepts::read(tx)?;
+            let all_reviewed = crate::swarm::reviews_all(tx, &project, goal)?;
             for (at, item) in output.items.iter().enumerate() {
                 let wanted: Vec<i64> = needs[at].iter().map(|need| id(*need)).collect();
+                // Who will accept it, said before the plan is approved.
+                let mut node = board_core::Card::new(
+                    CardId(id(at)),
+                    project.clone(),
+                    &item.title,
+                    &crate::master::with_files("", &item.files),
+                    self.now,
+                );
+                node.user_review = item.user_review.unwrap_or(all_reviewed);
+                let why = self.users_to_accept(tx, &accepts, &node)?;
                 proposed.push(json!({
                     "id": id(at), "title": item.title, "needs": wanted, "shown": "pending",
                     "proposed": true, "detail": item.detail, "files": item.files,
                     "tags": item.tags, "agent": item.agent, "model": item.model,
+                    "user_review": node.user_review,
+                    "reviewer": if why.is_some() { "user" } else { "master" },
+                    "reviewer_why": why,
                 }));
                 drawn.push((id(at), item.title.clone(), wanted, false));
             }
@@ -583,6 +634,107 @@ impl Context<'_> {
         Ok((json!({"node": card.id.0, "message": id}), effects))
     }
 
+    /// The user marks a node (or every node) for their review, or lets the master accept it.
+    fn mark_review(
+        &self,
+        tx: &Tx<'_>,
+        project: &str,
+        goal: &str,
+        node: Option<i64>,
+        on: bool,
+    ) -> Result<Value> {
+        let project = self.project(project)?;
+        self.goal_exists(tx, &project, goal)?;
+        let finished =
+            |card: &board_core::Card| matches!(card.node, NodeStatus::Done | NodeStatus::Removed);
+        let plan = plan_node(tx, &project, goal)?;
+        // The proposed plan's items are only in its text until it is approved.
+        let mark_items = |item: Option<usize>| -> Result<bool> {
+            let Some(mut plan) = plan
+                .clone()
+                .filter(|card| card.node == NodeStatus::NeedsReview)
+            else {
+                return Ok(false);
+            };
+            let Some(Ok(mut output)) = plan
+                .handoff
+                .as_deref()
+                .map(serde_json::from_str::<PlanOutput>)
+            else {
+                return Ok(false);
+            };
+            let mut found = false;
+            for (at, one) in output.items.iter_mut().enumerate() {
+                if item.is_none_or(|item| item == at) {
+                    one.user_review = Some(on);
+                    found = true;
+                }
+            }
+            plan.handoff =
+                Some(serde_json::to_string(&output).map_err(|error| {
+                    Error::refused(format!("the plan cannot be kept: {error}"))
+                })?);
+            tx.save_card(&plan)?;
+            Ok(found)
+        };
+        let about = match node {
+            Some(id) if id < 0 => {
+                let at = usize::try_from(-(id + 1)).unwrap_or(usize::MAX);
+                if !mark_items(Some(at))? {
+                    return Err(Error::refused(format!("there is no proposed node {}", -id)));
+                }
+                plan.as_ref().map(|plan| plan.id)
+            }
+            Some(id) => {
+                let mut card = nodes(tx, &project, goal)?
+                    .into_iter()
+                    .find(|card| card.id.0 == id && card.kind != NodeKind::Plan)
+                    .ok_or_else(|| {
+                        Error::refused(format!("node #{id} is not a node of goal {goal}"))
+                    })?;
+                if finished(&card) {
+                    return Err(Error::refused(format!(
+                        "node #{id} is {}: it is not reviewed any more",
+                        card.node.as_str()
+                    )));
+                }
+                self.set_review(tx, &mut card, on)?;
+                Some(card.id)
+            }
+            None => {
+                let key = format!("{}{}:{goal}", crate::swarm::REVIEW_ALL, project.0);
+                if on {
+                    tx.set_setting(&key, "1")?;
+                } else {
+                    tx.delete_setting(&key)?;
+                }
+                mark_items(None)?;
+                for mut card in nodes(tx, &project, goal)? {
+                    if card.kind != NodeKind::Plan && !finished(&card) {
+                        self.set_review(tx, &mut card, on)?;
+                    }
+                }
+                None
+            }
+        };
+        tx.log(
+            self.now,
+            node::events::USER_ACTION,
+            None,
+            about,
+            &json!({"goal": goal, "user_review": on, "every": node.is_none(),
+                    "action": if on { "mark for my review" } else { "let the master accept" }}),
+        )?;
+        Ok(json!({"goal": goal, "node": node, "on": on}))
+    }
+
+    /// Sets a node's mark. Its change is a new time, so a master it is now left to is told.
+    fn set_review(&self, tx: &Tx<'_>, card: &mut board_core::Card, on: bool) -> Result<()> {
+        card.user_review = on;
+        card.updated_ms = self.now;
+        Ok(tx.save_card(card)?)
+    }
+
     /// The user pauses, resumes, stops or dismisses a run. Restarting is the engine's.
     fn run_action(&self, tx: &Tx<'_>, run: &RunRow, action: &str) -> Result<Vec<Effect>> {
         let master = run.role == MASTER;
@@ -671,10 +823,15 @@ impl Context<'_> {
 }
 
 /// Whether the last rows of an agent's screen are a dialog waiting for a key, as Claude Code's
-/// trust and permission prompts end ("Enter to confirm · Esc to cancel").
+/// trust and permission prompts end ("Enter to confirm · Esc to cancel"), or OpenCode's: its
+/// permission prompt by its row of choices (its title is above the last rows), its question by
+/// its key ("esc dismiss").
 fn at_prompt(rows: &str) -> bool {
     let rows = rows.to_lowercase();
-    rows.contains("enter to confirm") || rows.contains("esc to cancel")
+    rows.contains("enter to confirm")
+        || rows.contains("esc to cancel")
+        || rows.contains("esc dismiss")
+        || (rows.contains("allow once") && rows.contains("allow always"))
 }
 
 /// Whether an event is one the chat with the master tells: what moved the goal on or stopped
@@ -762,11 +919,13 @@ impl Engine {
                     .map(crate::chat::clean)
                     .collect();
                 for entry in &mut page.entries {
-                    // A message the chat shows as sent, or the task the engine started it with:
+                    // A message the chat shows as sent, or what the engine itself told it:
                     // it only says that a turn began.
                     let text = entry["text"].as_str().unwrap_or_default();
                     if entry["kind"] == "told"
-                        && (sent.contains(text) || text.starts_with(MASTER_TASK))
+                        && (sent.contains(text)
+                            || text.starts_with(MASTER_TASK)
+                            || text.starts_with(crate::master::TO_REVIEW))
                     {
                         entry["kind"] = json!("turn");
                         entry["text"] = json!("");
@@ -809,6 +968,7 @@ impl Engine {
                     .lock()
                     .transaction(|tx| context.goal_view(tx, &project, &goal, width))?;
                 self.add_peeks(&mut view["runs"], cols.zip(rows));
+                view["remote"] = self.remote_json(&project, &goal)?;
                 Ok(view)
             }
             ScreenCommand::GoalChat {
@@ -826,6 +986,7 @@ impl Engine {
                 model,
                 at_once,
                 base,
+                review_all,
             } => self.new_goal(
                 &project,
                 &title,
@@ -835,7 +996,19 @@ impl Engine {
                 model,
                 at_once,
                 base,
+                review_all,
             ),
+            ScreenCommand::RemoteControl { project, goal, on } => {
+                self.remote_control(&project, &goal, on)
+            }
+            ScreenCommand::MarkReview {
+                project,
+                goal,
+                node,
+                on,
+            } => self
+                .lock()
+                .transaction(|tx| context.mark_review(tx, &project, &goal, node, on)),
             ScreenCommand::Branches { project } => {
                 let root = self
                     .registered_root(&project)
@@ -887,6 +1060,7 @@ impl Engine {
                 node,
                 title,
                 detail,
+                user_review,
             } => self.lock().transaction(|tx| {
                 let mut card = tx
                     .read()
@@ -903,6 +1077,10 @@ impl Engine {
                         return Err(Error::refused("a detail is at most 64 KiB"));
                     }
                     card.detail = detail;
+                }
+                if let Some(on) = user_review {
+                    card.user_review = on;
+                    card.updated_ms = context.now;
                 }
                 tx.save_card(&card)?;
                 tx.log(
@@ -994,6 +1172,7 @@ impl Engine {
         model: Option<String>,
         at_once: bool,
         base: Option<String>,
+        review_all: bool,
     ) -> Result<Value> {
         let slug = slug_of(title);
         if let Some(base) = &base {
@@ -1051,6 +1230,10 @@ impl Engine {
             }
             if at_once {
                 tx.set_setting(&format!("{AT_ONCE}{project}:{slug}"), "1")?;
+            }
+            if review_all {
+                let key = format!("{}{project}:{slug}", crate::swarm::REVIEW_ALL);
+                tx.set_setting(&key, "1")?;
             }
             Ok::<_, Error>(())
         })?;
@@ -1576,6 +1759,18 @@ mod tests {
                    "transcript_path": next, "vyne_run": run.to_string(), "cwd": tree}}),
         );
         assert_eq!(chat()["entries"][0]["text"], "After a clear.");
+    }
+
+    #[test]
+    fn a_dialog_of_each_agent_is_seen_in_its_last_rows() {
+        for dialog in [
+            " Enter to confirm · Esc to cancel",
+            "  ┃\n  ┃   Allow once   Allow always   Reject       ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃",
+            "  ┃  ↑↓ select  enter submit  esc dismiss",
+        ] {
+            assert!(at_prompt(dialog), "{dialog}");
+        }
+        assert!(!at_prompt("  ┃  Build · m\n  2  ctrl+p commands"));
     }
 
     /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there

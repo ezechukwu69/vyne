@@ -432,7 +432,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
             .unwrap();
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    until(&mut s, |s| {
+        screen(s, goal).contains("the master reviews it")
+    });
     s.run("b");
     answer(&mut s, "add a test");
     until(&mut s, |_| {
@@ -449,7 +451,9 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         go(tx, snapshot, &[(NodeAction::Complete, Actor::Agent)]);
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("waits for review"));
+    until(&mut s, |s| {
+        screen(s, goal).contains("the master reviews it")
+    });
     s.run("a");
     until(&mut s, |_| {
         node_of(&engine, &project, "session-restore", "Snapshot")["node"] == "done"
@@ -701,7 +705,14 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
                 r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert (hash-insert st 'cols {cols}) 'rows {rows})))"#
             ),
         );
-        s.run("C-c 9");
+        // A read of the goal that ends in between measures the window again.
+        for _ in 0..20 {
+            s.run("C-c 9");
+            let set = |key| state_number(&s, goal, key);
+            if (set("cols"), set("rows")) == (Some(i64::from(cols)), Some(i64::from(rows))) {
+                break;
+            }
+        }
         let tree = wire(&s.editor.surfaces().by_name(goal).unwrap().tree);
         let placed = vyne_client::surface::layout(&tree, cols, rows, |text| text.chars().count());
         let texts: Vec<String> = placed
@@ -1746,7 +1757,7 @@ fn lists_every_key(s: &mut Server, mode: &str) {
     let missing: Vec<&str> = bound
         .split_inclusive(']')
         // A prefix with a name runs nothing.
-        .filter(|key| *key != "[T]")
+        .filter(|key| *key != "[T]" && *key != "[C]")
         .filter(|key| !shown.iter().any(|one| one == key))
         .collect();
     assert!(missing.is_empty(), "{mode}: {missing:?} not in {shown:?}");
@@ -2034,4 +2045,212 @@ fn the_worktrees_a_dropped_goal_left_are_listed_and_the_clean_ones_removed() {
     );
     s.run("j");
     until(&mut s, |s| !screen(s, list).contains("Kept auth"));
+}
+
+/// `w` marks the node in focus for the user's review and takes the mark off, `W` every node, the
+/// second question of `e` too; what waits for the master is not counted as needing the user.
+#[test]
+fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-review", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    // The New goal form says who accepts, and its key marks every node of the goal.
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Loans");
+    s.run("C-c w");
+    s.run("C-c C-c");
+    until(&mut s, |_| {
+        engine.call("board.goals", json!({})).unwrap()["goals"][0]["goal"] == "loans"
+    });
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let view = || {
+        engine
+            .call(
+                "board.goal_view",
+                json!({"project": project, "goal": "loans"}),
+            )
+            .unwrap()
+    };
+    assert_eq!(view()["review_all"], true);
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": "loans", "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let schema = add("Schema");
+    let push = add("Push");
+    let plan = view()["plan"]["id"].as_i64().unwrap();
+    seed(&store, |tx| {
+        for run in tx.read().live_runs().unwrap() {
+            tx.set_run_state(run.id, RunState::Killed, 1, None).unwrap();
+        }
+        running(tx, plan, "master");
+        go(
+            tx,
+            schema,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+            ],
+        );
+    });
+    let marked = |title: &str| node_of(&engine, &project, "loans", title)["user_review"].clone();
+    let goal = "*loans · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    s.run("g");
+    until(&mut s, |s| {
+        screen(s, goal).contains(&format!("#{schema} Schema to review"))
+    });
+    assert!(screen(&s, goal).contains("1 to review"));
+    assert!(screen(&s, goal).contains("◆ you review · ready"));
+
+    // Remote Control: no line while it is off, and a master that is not Claude Code says why.
+    assert!(!screen(&s, goal).contains("Remote Control"));
+    s.run("C c");
+    let heard = s.heard();
+    assert!(
+        heard.iter().any(|m| m.contains("has no Remote Control")),
+        "{heard:?}"
+    );
+    s.run("C y");
+    let heard = s.heard();
+    assert!(
+        heard
+            .iter()
+            .any(|m| m == "Remote Control is off: C c turns it on"),
+        "{heard:?}"
+    );
+    // On: the link is on the screen, whole in its buffer, and copied and opened by its keys.
+    let link = "https://claude.ai/code/session_01MadeUp";
+    let master = view()["master"]["run"].to_string();
+    let hook = json!({"event": "PreToolUse", "payload": {"session_id": "s1", "cwd": "/p",
+                      "vyne_run": master, "vyne_bridge": "session_01MadeUp"}});
+    engine.call("board.hook", hook).unwrap();
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains(link));
+    assert!(screen(&s, goal).contains("Remote Control on"));
+    // A window too short for the link still says that it is on.
+    // (A late refresh measures the window again, so its size is sent until it holds.)
+    for (rows, whole) in [(16, false), (50, true)] {
+        s.command(
+            "goal-rows",
+            "C-c 9",
+            &format!(r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert st 'rows {rows})))"#),
+        );
+        let held = (0..20).any(|_| {
+            s.run("C-c 9");
+            let shown = screen(&s, goal);
+            shown.contains(link) == whole && shown.contains("◉ remote on") != whole
+        });
+        assert!(held, "{rows} rows: {}", screen(&s, goal));
+    }
+    s.run("C y");
+    // (How the goal's master start ended may be said late, after it.)
+    let heard = s.heard();
+    assert!(heard.iter().any(|m| m == "The link is copied"), "{heard:?}");
+    s.run("C o");
+    let asked = s.editor.session(A).unwrap().prompt().expect("where to");
+    assert!(asked.label().contains(link), "{}", asked.label());
+    s.run("C-g");
+    s.run("C s");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: remote control*"
+                && open.buffer().text().to_string().contains(link)
+        })
+    });
+    s.run("C-x b");
+    answer(&mut s, goal);
+    until(&mut s, |s| showing(s) == goal);
+
+    // W asks before the marks go, as they are the goal's gate.
+    s.run("W");
+    answer(&mut s, "Keep them waiting for me");
+    assert_eq!(marked("Push"), true);
+    s.run("W");
+    answer(&mut s, "Let the master accept them");
+    until(&mut s, |_| {
+        marked("Push") == false && marked("Schema") == false
+    });
+    until(&mut s, |s| screen(s, goal).contains("1 with the master"));
+    let shown = screen(&s, goal);
+    assert!(shown.contains("the master reviews it"), "{shown}");
+    assert!(shown.contains("0 to review"), "{shown}");
+    assert!(!shown.contains("Schema to review"), "{shown}");
+    assert!(!shown.contains("◆ you review ·"), "{shown}");
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    assert_eq!(goals["goals"][0]["need_you"], 0, "{goals}");
+
+    // w on the node in focus, and again.
+    let on = |s: &mut Server, id: i64| {
+        s.command(
+            "goal-focus",
+            "C-c 7",
+            &format!(r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert st 'focus {id})))"#),
+        );
+        s.run("C-c 7");
+    };
+    on(&mut s, push);
+    s.run("w");
+    until(&mut s, |_| marked("Push") == true);
+    until(&mut s, |s| screen(s, goal).contains("◆ you review · ready"));
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open
+                    .buffer()
+                    .text()
+                    .to_string()
+                    .contains("when done: waits for you: marked for your review")
+        })
+    });
+    assert_eq!(showing(&s), goal);
+    on(&mut s, push);
+    s.run("w");
+    until(&mut s, |_| marked("Push") == false);
+
+    // e asks for the title, then who accepts the node.
+    until(&mut s, |s| !screen(s, goal).contains("◆ you review ·"));
+    s.run("e");
+    s.run("RET");
+    answer(&mut s, "It waits for my review");
+    until(&mut s, |_| marked("Push") == true);
+
+    // The user may accept what waits for the master too.
+    on(&mut s, schema);
+    s.run("a");
+    until(&mut s, |_| {
+        node_of(&engine, &project, "loans", "Schema")["shown"] == "done"
+    });
+    s.run("w");
+    assert!(
+        s.heard().last().unwrap().contains("is done: it is not"),
+        "a done node has no review"
+    );
 }

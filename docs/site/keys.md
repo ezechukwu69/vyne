@@ -460,25 +460,31 @@ as a menu.
 | `board-goal-click` |  | Go to where the agent of a clicked row works: its node in the graph (its detail with the graph hidden), or the master's card. |
 | `board-goal-detail` | `RET` | Show the node in focus, or with the master in focus (TAB) the whole timeline. |
 | `board-goal-down` | `j` | Go to the next node of the layer. |
-| `board-goal-edit` | `e` | Change the title of the node in focus. |
+| `board-goal-edit` | `e` | Change the title of the node in focus, then whether you or the master accepts it. |
 | `board-goal-fix` | `F` | Ask the master to fix the merge conflict of the node in focus. |
 | `board-goal-hold` | `H` | Hold the goal's master, or let it go: while it is held its workers go on and nothing new starts. |
 | `board-goal-left` | `h` | Go to a node the node in focus needs. |
 | `board-goal-menu` | `?` | Show every key of the goal's screen as a menu: a key runs its action on the node in focus, and what cannot be done to it says why. |
 | `board-goal-message` | `m` | Message the worker of the node in focus, or the master if none runs. |
 | `board-goal-message-master` | `M` | Message the goal's master. |
-| `board-goal-mode` |  | A goal: ? shows every key as a menu, with what cannot be done to the node in focus said. The header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, D removes the node (asking), v the outline, A approves the plan, H holds the master, R replaces it, g refreshes. |
+| `board-goal-mode` |  | A goal: ? shows every key as a menu, with what cannot be done to the node in focus said. The header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, w marks the node to wait for your review (or lets the master accept it) and W every node, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits its title and who accepts it, + adds a node, = and - add and remove an edge, D removes the node (asking), v the outline, A approves the plan, H holds the master, R replaces it, C c turns Claude Code's Remote Control of it on or off (C y copies its link, C o opens it, C s shows it in full), g refreshes. |
 | `board-goal-next-need` | `n` | Go to the next thing that needs you, which the header names with its keys. |
 | `board-goal-open-at` |  | Open the goal whose row the cursor is on in the list of goals. |
 | `board-goal-outline` | `v` | Switch the goal between its graph and an outline of its nodes. |
 | `board-goal-pause` | `p` | Pause the worker of the node in focus, or resume it. |
 | `board-goal-peek` | `SPC` | Show the last rows of the screen of the worker of the node in focus. |
 | `board-goal-region` | `TAB` | Give the keys to the next panel shown: the graph, the master's timeline (j and k scroll it, RET goes to its top entry's node) or the agents (j and k choose one, RET goes to its node). |
+| `board-goal-remote` | `C c` | Turn Claude Code's Remote Control of the goal's master on, so that you can go on with it at claude.ai or in the mobile app, under your own account; or, when it is on, open its panel in the master's terminal, where Disconnect this session turns it off. |
+| `board-goal-remote-copy` | `C y` | Copy the link of the master's Remote Control. Whoever opens it needs your claude.ai account. |
+| `board-goal-remote-open` | `C o` | Open the master's Remote Control at claude.ai, in Vyne's browser or the system's. |
+| `board-goal-remote-show` | `C s` | Show the link of the master's Remote Control in full, or why it could not be turned on. |
 | `board-goal-remove` | `D` | Remove the node in focus from the goal, after asking: its worker is stopped, and nodes that waited on it no longer do. Its branch and worktree are kept. A done node stays, as its work is merged. |
 | `board-goal-remove-edge` | `-` | Take a node out of what the node in focus needs. |
 | `board-goal-replace` | `R` | Start the goal's master again, a new run in place of the old. |
 | `board-goal-replan` | `P` | Ask the master to plan the node in focus again. |
 | `board-goal-retry` | `r` | Retry the node in focus. |
+| `board-goal-review` | `w` | Mark the node in focus, or of the proposed plan, for your review: once it is done it waits for you, and what needs it does not start before. On a marked node, let the master accept it. |
+| `board-goal-review-all` | `W` | Mark every unfinished node of the goal for your review, and those it gets later; or, when they are, let the master accept them, after asking. |
 | `board-goal-right` | `l` | Go to a node that needs the node in focus. |
 | `board-goal-send-back` | `b` | Send the node in focus back to its worker, with a note. |
 | `board-goal-stop` | `K` | Stop the worker of the node in focus, after asking. |
@@ -506,15 +512,17 @@ as a menu.
 | `board-new-goal-file` | `C-c f`, `f` | Add a file to the new goal's context. |
 | `board-new-goal-image` |  | Add a pasted picture to the new goal's context: paste one (Cmd-V in the window) while the form is shown. |
 | `board-new-goal-link` | `C-c l`, `l` | Add a link to the new goal's context. |
-| `board-new-goal-mode` |  | A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r, or RET on START FROM, chooses in the minibuffer the branch it starts from; C-c p chooses the master; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p and x (remove) work without C-c. |
+| `board-new-goal-mode` |  | A new goal: TAB and M-TAB move between the fields; C-c f, C-c s, C-c l and C-c n add a file, the region you came from, a link and a note; C-c r, or RET on START FROM, chooses in the minibuffer the branch it starts from; C-c p chooses the master; C-c w chooses whether every node waits for your review; C-c C-c makes it, C-c C-k leaves it. In the context list, f s l n p w and x (remove) work without C-c. |
 | `board-new-goal-note` | `C-c n`, `n` | Add a note to the new goal's context. |
 | `board-new-goal-remove` | `x` | Take the context item at the cursor out of the new goal. |
+| `board-new-goal-review` | `C-c w`, `w` | Choose whether every node of the new goal waits for your review, or only those marked for it. |
 | `board-new-goal-selection` | `C-c s`, `s` | Add the region of the buffer you came from to the new goal's context. |
 | `board-notifications` |  | Turn the board's desktop notifications on or off: one when an agent needs you, and one when a goal is done. They never take the keyboard. |
 | `board-open` | `C-c v` | Show the board's goals, the same as running vyne board: C-c b t does too. |
 | `board-open-link` |  | Open what a vyne://board link or vyne board asked for: a goal by its project and name, or the list of goals. |
 | `board-refresh` | `g` | Read the board again; in a goal, the focus goes to what needs you if the node in focus needs nothing. |
-| `board-who-accepts` |  | Choose who accepts a finished node: you, the master, or the master but for nodes that touch paths you name. |
+| `board-remote-control` |  | Start every new goal's master with Claude Code's Remote Control, or not (as it is until you choose): its session is then at claude.ai and in the mobile app, under your account. C c on a goal's screen turns it on or off for one. |
+| `board-who-accepts` |  | Choose who accepts the finished nodes that are not marked for your review: the master (as it is until you choose), the master but for nodes that touch paths you name, or you. A marked node (w on a goal's screen) waits for you whatever you choose. |
 | `board-worktrees` | `W` | List the worktrees the board left behind, of goals dropped or completed and of nodes done or removed, in every project: what each holds, and keys to remove them. With C-u, in another window. |
 | `board-worktrees-choose` | `m` | Choose the worktree at the cursor to be removed, or leave it out again. |
 | `board-worktrees-choose-clean` | `a` | Choose every clean worktree, its commits merged too, or none if they are chosen. |
@@ -533,9 +541,12 @@ as a menu.
 | `%board-chat-sent` |  | Say whether the board took what was typed to a goal's master. |
 | `%board-detail-read` |  | Show a node's detail as the task read it. |
 | `%board-goal-dropped` |  | Say what dropping the goal stopped and removed, close its buffer, and refresh the board. |
+| `%board-goal-edit-accepts` |  | Change the node to the title typed and who accepts it chosen. |
 | `%board-goal-read` |  | Show a goal as the task that asked the board read it. |
+| `%board-goal-remote-done` |  | Say how Remote Control went, and show the panel that turns it off. |
 | `%board-goal-remove-chosen` |  | Remove the node if the user said so. |
 | `%board-goal-removed` |  | Say the node is removed, put the focus on the one beside it, and refresh the board. |
+| `%board-goal-review-none` |  | Take the mark off every node if the user said so. |
 | `%board-goals-drop-chosen` |  | Drop the goal if the user said so. |
 | `%board-goals-read` |  | Show the goals as the task that asked the board read them. |
 | `%board-message-send` |  | Send the message typed to the agent it was asked for. |

@@ -195,7 +195,8 @@ pub fn tools() -> Vec<Value> {
             "complete_card",
             "Finish the card you hold. On a goal's node, give a handoff: the interfaces made, \
              the decisions taken, the files changed, and anything the nodes after yours must \
-             know. They get it in get_context.",
+             know. They get it in get_context. The goal's master then checks the work, or the \
+             user where the node is marked for their review: the answer says who.",
             json!({ "card_id": number("The card."), "summary": text("What was done."),
                     "handoff": text("What the nodes after yours must know.") }),
             &["card_id"],
@@ -264,7 +265,10 @@ pub fn master_tools() -> Vec<Value> {
              its detail, the files it will change, and `agent` (and `model`) for the worker \
              that should do it. Each node's `after` lists the nodes (by their place, from 0) \
              that must be done first; leave it out and a node follows the one before it, give \
-             [] for one that can start at once. At most 40 nodes, and no cycles. The graph \
+             [] for one that can start at once. You accept each node's work yourself, and what \
+             needs it then starts, so set `user_review` on the node before any step that leaves \
+             this machine or cannot be undone (push, deploy, migration, deleting data): that \
+             one waits for the user. At most 40 nodes, and no cycles. The graph \
              waits for the user's approval; if it is sent back, plan again with the note.",
         "inputSchema": board_core::plan_schema(),
     })];
@@ -284,14 +288,16 @@ pub fn master_tools() -> Vec<Value> {
                   "description": "ids of the goal's nodes it needs"},
         "after": {"type": "array", "items": {"type": "integer"},
                   "description": "nodes added before it in this call that it needs, by place from 0"},
-        "agent": text("the worker agent: claude-code, codex, ..."), "model": text("its model")},
+        "agent": text("the worker agent: claude-code, codex, ..."), "model": text("its model"),
+        "user_review": {"type": "boolean", "description": "the user reviews it, and not you"}},
         "required": ["title"], "additionalProperties": false});
     tools.extend([
         tool(
             "swarm_state",
             "Everything about your goal now: its nodes with their status, \
              needs, attempt and review note; every run with its live state and last status; \
-             open questions; messages; whether the user holds you, and who accepts nodes.",
+             open questions; messages; whether the user holds you; and each node's `reviewer`, \
+             who accepts it: you (`master`) or the `user`.",
             json!({}),
             &[],
         ),
@@ -321,19 +327,26 @@ pub fn master_tools() -> Vec<Value> {
         tool(
             "revise_graph",
             "Change the graph: add nodes, remove (cancel) nodes that are not \
-             running or done, and set what nodes need (`needs`: {\"<node id>\": [ids]}). All \
-             or nothing.",
+             running or done, set what nodes need (`needs`: {\"<node id>\": [ids]}), and mark \
+             nodes for the user's review (`user_review`: [ids]): mark the node before any step \
+             that leaves this machine or cannot be undone (push, deploy, migration, deleting \
+             data). Only the user takes a mark off, removes a marked node or has another stop \
+             waiting on it. All or nothing.",
             json!({"add": {"type": "array", "items": new_node},
              "remove": {"type": "array", "items": {"type": "integer"}},
              "needs": {"type": "object", "additionalProperties":
                  {"type": "array", "items": {"type": "integer"}}},
+             "user_review": {"type": "array", "items": {"type": "integer"},
+                 "description": "ids of nodes to mark for the user's review"},
              "reason": reason}),
             &["reason"],
         ),
         tool(
             "accept_node",
-            "Accept a node that waits for review. Unless the user lets you \
-             accept nodes, your verdict is shown to them as a recommendation.",
+            "Accept a node that waits for review: its work is merged into the goal's branch \
+             and what needs it can start. Check the work first (its worktree's changes, its \
+             tests), not only what the worker says. For a node whose `reviewer` is the user, \
+             your verdict is shown to them as a recommendation instead.",
             json!({"node": node, "reason": reason}),
             &["node", "reason"],
         ),

@@ -81,8 +81,10 @@ file's project.
 - **Title** and **Description**. `TAB` and `M-TAB` move between the fields.
 - **Context**: what the master should know. Add a file, the selection you came from, a
   link, or a note. `x` takes out the item at the cursor.
-- **Master agent**: Claude Code or Codex.
+- **Master agent**: Claude Code, Codex or OpenCode.
 - **Start the plan**: *After I approve it* or *At once*.
+- **Who accepts nodes**: *The master if unmarked* or *Me, every node*. See
+  [Who accepts a node](#who-accepts-a-node).
 
 | Key | Does |
 |-----|------|
@@ -93,7 +95,8 @@ file's project.
 | `C-c l` | Add a link |
 | `C-c n` | Add a note |
 | `C-c p` | Choose the next master agent |
-| `f` `s` `l` `n` `p` `x` | The same, and remove, when the cursor is in the context list rather than a field |
+| `C-c w` | Let every node wait for your review, or only those marked for it |
+| `f` `s` `l` `n` `p` `w` `x` | The same, and remove, when the cursor is in the context list rather than a field |
 
 The goal needs a title and a project. The goal's screen opens at once and fills in when
 the master has started. If the master cannot start, you are told why; `R` starts it again.
@@ -103,7 +106,7 @@ the master has started. If the master cannot start, you are told why; `R` starts
 Open it with `RET` on a goal, or `C-c b g`. It reads the chat every 2 seconds and the rest every 6. It has:
 
 - A **header**: the goal's name and status, a count of its nodes (done, running, to
-  review, blocked), and its branch.
+  review, with the master, blocked), and its branch. *To review* are those that wait for you.
 - When the plan waits for you, a line **Plan proposed by the master**. Press `A` to
   approve it, or `b` to ask the master again, with a note.
 - The **master panel** at the left. It shows whether the master runs, how long it has,
@@ -112,6 +115,7 @@ Open it with `RET` on a goal, or `C-c b g`. It reads the chat every 2 seconds an
   width; an event too long for it ends in …, and `t` shows the whole timeline in full.
 - The **graph** at the right: each node is a box, joined to the nodes it needs by lines.
   A node shows its status and, when a worker runs, the agent and what it does now.
+  One that will stop for you when it is done says *◆ you review*, in a proposed plan too.
   The node in focus is highlighted.
 - The **agents** below: the master, then each running worker, with its node, its state and
   what it does now.
@@ -159,6 +163,8 @@ leaves the menu open. The goals list, the agents screen and the large chat have 
 | `M` | Message the master from the minibuffer |
 | `a` | Accept the node |
 | `b` | Send the node back to its worker, with a note |
+| `w` | Mark the node to wait for your review, or let the master accept it; on a proposed node too |
+| `W` | The same for every node of the goal, those to come too |
 | `r` | Retry the node |
 | `p` | Pause the worker, or resume it |
 | `K` | Stop the worker, after asking |
@@ -167,7 +173,7 @@ leaves the menu open. The goals list, the agents screen and the large chat have 
 | `R` | Start the master again |
 | `P` | Ask the master to plan the node again |
 | `F` | Ask the master to fix the node's merge conflict |
-| `e` | Change the node's title |
+| `e` | Change the node's title, then who accepts it |
 | `+` | Add a node, which needs the node in focus |
 | `=` | Make the node need another node |
 | `-` | Take a node out of what the node needs |
@@ -228,6 +234,33 @@ the steps the master reported, its status and the last rows of its screen, and s
 the terminal. Vyne keeps no copy of the transcript, and leaves
 out the agent's thinking and its tools' input and output.
 
+### Remote Control of the master
+
+A Claude Code master can be driven from [claude.ai/code](https://claude.ai/code) or the Claude
+mobile app, with Claude Code's own Remote Control. It is off until you turn it on, since it makes
+the session reachable through your claude.ai account.
+
+- `C c` on the goal's screen turns it on, under the goal's name. A line under the header then has the
+  link: `C y` copies it, `C o` opens it, `C s` shows it in full. A window too short for the line
+  says "remote on" beside the goal's status.
+- `C c` again opens Claude Code's panel in the master's terminal. Choose *Disconnect this session*
+  there: Claude Code has no other way to turn it off.
+- `M-x board-remote-control` starts every new master with it.
+
+A master that had it has it again when it is started again or replaced (`R`). Replaced, it is a new
+session with a new link.
+
+It needs a claude.ai login in Claude Code (`/login`), not an API key, and on a Team or Enterprise
+plan an owner must allow it. When it cannot be turned on, the line shows Claude Code's reason. The
+first time, Claude Code may ask you to confirm in the master's terminal (`o`). Nothing is typed
+while the master waits at a question of its own. Codex and OpenCode have no such
+Remote Control.
+
+What you type there is you speaking to the master, and shows in the chat as your words. The link is
+shown on the goal's screen only: Vyne does not keep it in the board's database or its events, and
+agents are not told it. Claude Code prints it in the master's terminal too, whose recording, the one
+`o` replays, is in a folder that only your account can open.
+
 ### Hooks and tools
 
 Claude Code agents that the Board starts are given its hooks and tools as they start, from the
@@ -238,6 +271,11 @@ once; sessions you start yourself work as before.
 Codex agents are given the tools only. Codex asks you to trust every new hook before it starts,
 which an agent working alone cannot answer. For Codex's hooks, run `vyne integrations install
 --agent codex` and trust them with `/hooks`.
+
+OpenCode agents are given the tools only too, added to your own OpenCode configuration for that run
+(through `OPENCODE_CONFIG_CONTENT`). It uses the model you set in OpenCode. Its chat shows the steps
+it reports and the last rows of its screen, not its words, and a master started again begins a new
+session that reads where the goal is. OpenCode workers run on this machine only.
 
 To try another build beside the installed one, see
 [a second instance](running.md#a-second-instance).
@@ -255,7 +293,8 @@ Only the master has a chat. With a worker, a message is one line, `y` answers wh
 
 ## Accepting, retrying and stopping
 
-When a worker is done, its node is **needs review**. You then:
+When a worker is done, its node is **needs review**. The goal's master checks it and accepts it
+or sends it back, unless it waits for you (below). You can act on any of them:
 
 - `a` **accept**: its work is merged into the goal's branch, and its worker, if it is
   still open, is stopped. If the merge conflicts, the
@@ -265,6 +304,30 @@ When a worker is done, its node is **needs review**. You then:
   something and then sat idle, for one), `r` stops that worker first, as `K` does, and its
   worktree is kept. A new worker then starts on the node.
 - `K` **stop** a worker. Its node fails; `r` retries it.
+
+### Who accepts a node
+
+The master accepts a finished node, and what needs it then starts. A node **marked for your
+review** waits for you instead: nothing that needs it starts before you accept it, and the master's
+verdict is shown as a recommendation. So what is marked is what stops for you once the plan is
+approved. Look for *◆ you review* in the graph before you press `A`; `RET` on a node says who
+accepts it, and why.
+
+- `w` marks the node in focus or takes the mark off, `W` every node of the goal. `C-c w` in the New
+  goal form marks every node the goal will have.
+- The master is told to mark the node before any step that leaves this machine or cannot be undone:
+  a push, a deploy, a migration, deleting data. It is an agent's judgement, so check it. It cannot
+  take a mark off, remove a marked node, or let another node stop waiting on one.
+- `M-x board-who-accepts` says who accepts the nodes that are *not* marked: the master (until you
+  choose), the master but for paths you name, or you. A marked node waits for you whatever it says.
+- While the master is held or paused, or none runs, finished nodes wait for you.
+
+A node that waits for the master is not counted as needing you, and sends no notification. When
+the master sits at its prompt with nodes to look at, Vyne tells it so.
+
+Goals made before there were marks go on as they were: all their unfinished nodes, and those they
+get later, are marked for your review, unless you had let the master accept. `W` lets the master
+accept them.
 
 Agents run under their own host process, so they go on if you quit Vyne. When you come
 back, the Board finds them again.
@@ -303,7 +366,8 @@ The master always runs on this machine.
 | Setting | What it is |
 |---------|------------|
 | Master agent | The master a new goal's form starts with: `M-x board-master-agent` |
-| Who accepts nodes | You (the default), the master, or the master but for nodes touching paths you name: `M-x board-who-accepts`. When you accept, the master's verdict is shown as a recommendation |
+| Who accepts nodes | Those not marked for your review: the master (the default), the master but for nodes touching paths you name, or you: `M-x board-who-accepts`. See [Who accepts a node](#who-accepts-a-node) |
+| Remote Control | Start new Claude Code masters with it, or not (the default): `M-x board-remote-control`. See [Remote Control of the master](#remote-control-of-the-master) |
 | Agents run on | The host (and folder) where workers run, instead of this machine: `M-x board-agents-run-on` |
 | Notifications | On or off: `M-x board-notifications` |
 
