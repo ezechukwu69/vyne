@@ -43,9 +43,34 @@ you, and whether its master runs. The list reads again every 5 seconds.
 | `n` | A new goal |
 | `A` | Approve the plan the goal's master proposed |
 | `R` | Start the master of a goal that is waiting for one |
-| `D` | Drop the goal, after asking. Its branches are kept |
+| `D` | Drop the goal, after asking. Its branches and worktrees are kept |
+| `W` | List the worktrees left behind, to remove them |
 | `a` | The agents |
 | `g` | Read the Board again |
+
+## Worktrees left behind
+
+Each agent works in a git worktree under `.vyne/worktrees` in your project. Two of them go by
+themselves: a node's when you accept it, and the master's when its goal is complete and its
+agent has ended. The others stay until you remove them.
+
+`W` in the goals list, or `M-x board-worktrees`, lists those that nothing needs any more, in
+every project: of goals dropped or completed, and of nodes done or removed. One that an agent
+still runs in is not listed. Each row says what the worktree holds: *clean*, *uncommitted
+changes*, or how many commits were not merged into the goal's branch. The box below shows the
+one at the cursor in full.
+
+| Key | Does |
+|-----|------|
+| `j` `k` | Move to the next or earlier worktree |
+| `m` `RET` | Choose it, or leave it out again |
+| `a` | Choose every *clean* one, or none |
+| `x` | Remove the chosen ones, or the one at the cursor, after asking |
+| `g` | Read the list again |
+
+Branches are always kept, so commits that were not merged are still on them. A worktree with
+uncommitted or new files is kept, and the message names it. Files that git ignores, such as
+build output, go with the worktree.
 
 ## A new goal
 

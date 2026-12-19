@@ -38,6 +38,7 @@ mod master;
 mod screens;
 mod swarm;
 mod workers;
+mod worktrees;
 pub use master::{MASTER, MasterStart};
 pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 pub use workers::AGENT_PROGRAM;
@@ -724,7 +725,9 @@ impl Engine {
                     context.expire_leases(tx)?;
                     context.drop_goal(tx, project, slug)
                 })?;
-                return Ok(self.applied(said, effects));
+                let mut said = self.applied(said, effects);
+                said["worktrees"] = json!(self.worktrees_of(project, slug));
+                return Ok(said);
             }
             Command::RunTail {
                 run,
