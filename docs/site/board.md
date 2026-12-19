@@ -81,7 +81,7 @@ file's project.
 - **Title** and **Description**. `TAB` and `M-TAB` move between the fields.
 - **Context**: what the master should know. Add a file, the selection you came from, a
   link, or a note. `x` takes out the item at the cursor.
-- **Master agent**: Claude Code or Codex.
+- **Master agent**: Claude Code, Codex or OpenCode.
 - **Start the plan**: *After I approve it* or *At once*.
 - **Who accepts nodes**: *The master if unmarked* or *Me, every node*. See
   [Who accepts a node](#who-accepts-a-node).
@@ -252,7 +252,8 @@ session with a new link.
 It needs a claude.ai login in Claude Code (`/login`), not an API key, and on a Team or Enterprise
 plan an owner must allow it. When it cannot be turned on, the line shows Claude Code's reason. The
 first time, Claude Code may ask you to confirm in the master's terminal (`o`). Nothing is typed
-while the master waits at a question of its own. Codex has no Remote Control.
+while the master waits at a question of its own. Codex and OpenCode have no such
+Remote Control.
 
 What you type there is you speaking to the master, and shows in the chat as your words. The link is
 shown on the goal's screen only: Vyne does not keep it in the board's database or its events, and
@@ -269,6 +270,11 @@ once; sessions you start yourself work as before.
 Codex agents are given the tools only. Codex asks you to trust every new hook before it starts,
 which an agent working alone cannot answer. For Codex's hooks, run `vyne integrations install
 --agent codex` and trust them with `/hooks`.
+
+OpenCode agents are given the tools only too, added to your own OpenCode configuration for that run
+(through `OPENCODE_CONFIG_CONTENT`). It uses the model you set in OpenCode. Its chat shows the steps
+it reports and the last rows of its screen, not its words, and a master started again begins a new
+session that reads where the goal is. OpenCode workers run on this machine only.
 
 To try another build beside the installed one, see
 [a second instance](running.md#a-second-instance).

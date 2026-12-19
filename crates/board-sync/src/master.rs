@@ -327,6 +327,7 @@ impl Engine {
         let args = crate::remote_control::with_remote(&start.program, start.args.clone(), named);
         let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
             (Some(vyne), Some(socket)) => {
+                with_board_env(&start.program, vyne, socket, &project.0, &mut env);
                 with_board(&start.program, vyne, socket, &project.0, args)
             }
             _ => args,
@@ -405,8 +406,44 @@ pub(crate) fn with_board(
             args.extend(["--mcp-config".to_owned(), config.to_string()]);
             args
         }
+        // Its bare word is a folder, so the prompt, the last, is named; its tools are in its
+        // environment (`with_board_env`).
+        "opencode" => {
+            if !args.iter().any(|arg| arg == "--prompt") && !args.is_empty() {
+                args.insert(args.len() - 1, "--prompt".to_owned());
+            }
+            args
+        }
         _ => args,
     }
+}
+
+pub(crate) fn is_opencode(program: &str) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| name == "opencode")
+}
+
+/// The board's tools for OpenCode, which takes them in a variable and not on its command line:
+/// configuration added to the user's own for this run alone.
+// shortcut: it replaces an `OPENCODE_CONFIG_CONTENT` the user set themself; merge them if one does.
+pub(crate) fn with_board_env(
+    program: &str,
+    vyne: &Path,
+    socket: &Path,
+    project: &str,
+    env: &mut BTreeMap<String, String>,
+) {
+    if !is_opencode(program) {
+        return;
+    }
+    let (vyne, socket) = (vyne.to_string_lossy(), socket.to_string_lossy());
+    // It gives a tool 5 seconds unless told otherwise, and `wait_events` takes up to 60.
+    let config = json!({"mcp": {"vyne-board": {
+        "type": "local", "enabled": true, "timeout": 120_000,
+        "command": [vyne, "mcp", "--socket", socket, "--project", project],
+    }}});
+    env.insert("OPENCODE_CONFIG_CONTENT".to_owned(), config.to_string());
 }
 
 /// Takes each `flag` whose value holds `holding` out of `args`, with its value.
@@ -469,6 +506,7 @@ impl Engine {
         if let (Some(vyne), Some(socket), Some(card)) =
             (self.vyne.as_deref(), self.server_socket.as_deref(), card)
         {
+            with_board_env(&run.program, vyne, socket, &card.project.0, &mut env);
             args = with_board(&run.program, vyne, socket, &card.project.0, args);
         }
         let started = self.start_run(&RunStart {
@@ -1010,6 +1048,37 @@ mod tests {
         for (program, args) in [("codex", ["plan"]), ("claude", ["--continue"])] {
             assert_eq!(with_session(program, words(&args)), (words(&args), None));
         }
+    }
+
+    /// OpenCode reads a bare word as a folder, and its tools from a variable.
+    #[test]
+    fn an_opencode_master_has_its_prompt_named_and_its_tools_in_its_environment() {
+        let (vyne, socket) = (Path::new("/b/vyne"), Path::new("/s/v.sock"));
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let args = with_board(
+            "/bin/opencode",
+            vyne,
+            socket,
+            "/p",
+            words(&["--model", "a/b", "plan"]),
+        );
+        assert_eq!(args, ["--model", "a/b", "--prompt", "plan"]);
+        // Started again, it is named once.
+        assert_eq!(
+            with_board("opencode", vyne, socket, "/p", args.clone()),
+            args
+        );
+        let mut env = BTreeMap::new();
+        with_board_env("claude", vyne, socket, "/p", &mut env);
+        assert!(env.is_empty());
+        with_board_env("/bin/opencode", vyne, socket, "/p", &mut env);
+        let config: Value = serde_json::from_str(&env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        let board = &config["mcp"]["vyne-board"];
+        assert_eq!(
+            board["command"],
+            json!(["/b/vyne", "mcp", "--socket", "/s/v.sock", "--project", "/p"])
+        );
+        assert!(board["timeout"].as_u64().unwrap() > 60_000, "wait_events");
     }
 
     /// A message is typed with Enter after it, which at a permission prompt would say yes.

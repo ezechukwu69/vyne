@@ -625,7 +625,7 @@
 
 ;;; A new goal (`C-c b n`): a form, and context taken from where you came from.
 
-(define %board-agents (list (list "claude-code" "Claude Code") (list "codex" "Codex")))
+(define %board-agents (list (list "claude-code" "Claude Code") (list "codex" "Codex") (list "opencode" "OpenCode")))
 (define %board-starts (list "After I approve it" "At once"))
 (define %board-reviewers (list "The master if unmarked" "Me, every node"))
 (define %board-came-from #f)

@@ -823,10 +823,15 @@ impl Context<'_> {
 }
 
 /// Whether the last rows of an agent's screen are a dialog waiting for a key, as Claude Code's
-/// trust and permission prompts end ("Enter to confirm · Esc to cancel").
+/// trust and permission prompts end ("Enter to confirm · Esc to cancel"), or OpenCode's: its
+/// permission prompt by its row of choices (its title is above the last rows), its question by
+/// its key ("esc dismiss").
 fn at_prompt(rows: &str) -> bool {
     let rows = rows.to_lowercase();
-    rows.contains("enter to confirm") || rows.contains("esc to cancel")
+    rows.contains("enter to confirm")
+        || rows.contains("esc to cancel")
+        || rows.contains("esc dismiss")
+        || (rows.contains("allow once") && rows.contains("allow always"))
 }
 
 /// Whether an event is one the chat with the master tells: what moved the goal on or stopped
@@ -1754,6 +1759,18 @@ mod tests {
                    "transcript_path": next, "vyne_run": run.to_string(), "cwd": tree}}),
         );
         assert_eq!(chat()["entries"][0]["text"], "After a clear.");
+    }
+
+    #[test]
+    fn a_dialog_of_each_agent_is_seen_in_its_last_rows() {
+        for dialog in [
+            " Enter to confirm · Esc to cancel",
+            "  ┃\n  ┃   Allow once   Allow always   Reject       ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃",
+            "  ┃  ↑↓ select  enter submit  esc dismiss",
+        ] {
+            assert!(at_prompt(dialog), "{dialog}");
+        }
+        assert!(!at_prompt("  ┃  Build · m\n  2  ctrl+p commands"));
     }
 
     /// The mode line and the goals list read `board.goals`: an agent at a dialog counts there

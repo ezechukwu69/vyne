@@ -3896,6 +3896,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       `C s` copy, open and show the link, which is on the goal's screen alone. `M-x
       board-remote-control` starts every new master with it; off by default. Kept over a resume and
       `R`. Tried with a stand-in for `claude` only: the owner has yet to try it with their account*
+- [x] OpenCode as a goal's master, and as a worker on this machine (S) *Done 2026-12-19, at the
+      owner's word. The board's tools come in its environment, its prompt by `--prompt`, and nothing is
+      typed at its permission prompt or its questions. Tried with OpenCode 1.19.6 on a stand-in model*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the

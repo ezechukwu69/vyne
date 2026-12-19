@@ -23,7 +23,7 @@ use board_store::Tx;
 use serde_json::{Value, json};
 
 use crate::goals::{nodes, ready};
-use crate::master::{MASTER, plan_node, planned_files, with_board};
+use crate::master::{MASTER, is_opencode, plan_node, planned_files, with_board, with_board_env};
 use crate::runs::RunStart;
 use crate::{Context, Engine, Error, Result, max_agents};
 
@@ -81,6 +81,7 @@ pub(crate) fn program(tx: &Tx<'_>, agent: &str) -> Result<Option<String>> {
     Ok(match agent {
         "claude-code" => Some("claude".to_owned()),
         "codex" => Some("codex".to_owned()),
+        "opencode" => Some("opencode".to_owned()),
         _ => None,
     })
 }
@@ -400,7 +401,7 @@ impl Context<'_> {
 
     /// The ready nodes of goals with a master that an external agent of `agent` may take with
     /// `next_work`: those the master chose that kind of agent for, when the board cannot start
-    /// that kind itself (it starts Claude Code and Codex, and any kind given a program).
+    /// that kind itself (it starts Claude Code, Codex and OpenCode, and any kind given a program).
     pub(crate) fn external_offers(
         &self,
         tx: &Tx<'_>,
@@ -527,12 +528,14 @@ impl Engine {
                 args.extend(["--model".to_owned(), model.to_owned()]);
             }
             args.push(prompt(&start.goal, &start.node));
+            let mut env = BTreeMap::new();
             if let (Some(vyne), Some(socket)) =
                 (self.vyne.as_deref(), self.server_socket.as_deref())
             {
-                args = with_board(&start.program, vyne, socket, &start.node.project.0, args);
+                let project = &start.node.project.0;
+                with_board_env(&start.program, vyne, socket, project, &mut env);
+                args = with_board(&start.program, vyne, socket, project, args);
             }
-            let mut env = BTreeMap::new();
             env.insert("VYNE_BOARD_ROLE".to_owned(), "worker".to_owned());
             match self.start_run(&RunStart {
                 node: id.0,
@@ -557,6 +560,12 @@ impl Engine {
     /// `Remotes::start` makes from the goal's branch sent there (M58), with the board's tools.
     fn start_remote_worker(&self, start: &Start) -> Result<Option<i64>> {
         let id = start.node.id;
+        if is_opencode(&start.program) {
+            let why =
+                "OpenCode workers run on this machine only: choose another agent for the node";
+            self.note_failed(id, &start.goal, why)?;
+            return Ok(None);
+        }
         let mut args = Vec::new();
         if let Some(model) = start.model.as_deref().filter(|model| !model.is_empty()) {
             args.extend(["--model".to_owned(), model.to_owned()]);

@@ -161,7 +161,8 @@ the goal's checkout with `board_git::ensure_master(root, goal)` (detached, at
 branch if it is not there),
 and starts the run there with role `master` and `VYNE_BOARD_ROLE=master` added to its
 environment. A program named `claude` or `codex` is given the board's MCP server on its command
-line, `vyne mcp --socket <server> --project <p>`: the engine knows the `vyne` binary and, from
+line (`opencode` in `OPENCODE_CONFIG_CONTENT`, with a timeout over `wait_events`' 60 s as it gives a
+tool 5 s, and its prompt as `--prompt`), `vyne mcp --socket <server> --project <p>`: the engine knows the `vyne` binary and, from
 `Engine::with_server_socket`, the server's socket. The run sits on the plan node,
 so the plan node runs while the master plans. `vyne mcp` reads `VYNE_BOARD_ROLE` and offers a
 master `board_mcp::master_tools()` (`submit_plan`, for now) besides the agents' tools.
@@ -206,7 +207,7 @@ node. `board.tick` takes the engine's `beat` lock, reconciles, restarts lost mas
   every open, ready, unclaimed node with no live run gets a worker, up to *Agents at once*
   (non-master live runs count). Its agent and model are the node's assignment (else
   `claude-code`). The program is the setting `agent_program:<kind>` (an absolute path), else
-  `claude` or `codex`. A kind with neither is left for an external agent of that kind, which
+  `claude`, `codex` or `opencode` (this machine only). A kind with neither is left for an external agent of that kind, which
   `next_work` offers the node to. The run is started in `board_git::ensure_node(root, goal,
   node)`, which is `.vyne/worktrees/<goal>.nodes/<id>` on `task/<goal>-node-<id>`, made from
   `task/<goal>`. Its role is `worker`, with `VYNE_BOARD_ROLE=worker` and, for claude or codex,
