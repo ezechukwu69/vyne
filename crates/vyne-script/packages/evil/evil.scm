@@ -1443,9 +1443,9 @@
 (%evil-operator-command "evil-filter" "filter" 1 "! ! C-g"
                         "Ask for a command and put what it prints in place of the lines the motion after it covers.")
 
-(%evil-operator-command "evil-fold" "fold" 2 "z f j"
+(%evil-operator-command "evil-fold" "fold" 2 "o ESC k z f j"
                         "Fold away the lines the motion after it covers, or the selection, under the first, as a fold made by hand.")
-(%evil-command "evil-fold-lines" "Fold away so many lines from the cursor's, as a fold made by hand." "3 z F"
+(%evil-command "evil-fold-lines" "Fold away so many lines from the cursor's, as a fold made by hand." "o a ESC k 2 z F"
   (lambda (cx) (%evil-on-lines cx "fold" (%evil-count cx) #f)))
 
 (%evil-command "evil-format-again" "Fill the line, as the second q of g q q." "g q q"

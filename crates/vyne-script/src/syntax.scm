@@ -658,7 +658,7 @@
 
 (define-command "fold-region" "syntax"
   "Fold away the lines of the region under its first, whatever the syntax says, or with an argument that many lines from the cursor's. The window remembers the fold: opened, toggle-fold on any of its lines closes it again, until forget-fold."
-  "C-u 3 C-c @ C-r"
+  "RET RET M-< C-u 2 C-c @ C-r"
   (lambda (cx)
     (define argument (prefix-argument cx))
     (define region (and (%selected? cx) (%region-lines cx)))
@@ -675,7 +675,7 @@
 
 (define-command "forget-fold" "syntax"
   "Forget the fold made by hand at the cursor, the one closed under its line or else the smallest that holds it, and show its lines. The text is not changed."
-  "C-u 3 C-c @ C-r C-c @ C-d"
+  "RET RET M-< C-u 2 C-c @ C-r C-c @ C-d"
   (lambda (cx)
     (define line (line-at cx (%syntax-head cx)))
     (define made (made-folds cx))
@@ -688,7 +688,7 @@
 
 (define-command "forget-all-folds" "syntax"
   "Forget every fold made by hand in the window, and show their lines. The text is not changed."
-  "C-c @ C-M-d"
+  "RET RET M-< C-u 2 C-c @ C-r C-c @ C-M-d"
   (lambda (cx)
     (define made (made-folds cx))
     (if (null? made)
