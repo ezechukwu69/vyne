@@ -251,6 +251,21 @@ claimed only by that worker's session.
   `with_peek(peek)`, and `board.run_tail` on a live run answers `{run, text, screen: true}`
   from it, or the raw tail without.
 
+## The chat with the master
+
+`board.goal_chat {project, goal, session?, from?}` answers with the user's messages to the goal's
+masters, the major actions (`major` in `board-sync/src/screens.rs`), and what the last master's
+transcript has since `from`: `entries` of kind `said`, `told` (typed in its terminal), `turn` (a
+turn began) and `tool` (its name only), with `session`, `from`, `to`, `more` (ask again at once) and
+`fresh` (read again from near the end). When there is none to read it has `why` instead.
+
+`board.hook` records the agent's own `session_id` and `transcript_path` on the run that
+`vyne_run` names (`agent_runs.resume` and `transcript`, migration 17); the latest hook wins.
+`board-sync/src/chat.rs` opens the file only for a run on this machine, under the agent's own
+folder (`~/.claude/projects` or `CLAUDE_CONFIG_DIR`, `~/.codex/sessions` or `CODEX_HOME`), named by
+that session, and begun in the run's worktree. It reads at most 1 MiB a call, with no lock held; a
+line still being written waits. `%board-chat-take` in `board.scm` decides which words stay.
+
 ## Agents on other machines, and the cut-over (M57)
 
 A node whose host is another machine (its own, its goal's, else the *Agents run on* setting,
@@ -333,7 +348,7 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
 - **`vyne hook EVENT [codex]`** reads the event on stdin, sends `board.hook` to the engine (started
   if none runs, except for `SessionEnd`) and prints the answer. It exits 0 even when the
   board cannot be reached, so it never shows Claude Code an error.
-- **`board.hook`** (engine). The agent's own session id is not kept: a hook is matched to
+- **`board.hook`** (engine). A hook is matched to
   the live session of its agent (`claude-code`, or `codex` when the payload's `vyne_agent`
   says so) of the same `cwd`, which `vyne mcp` made if the agent has the
   board tools, else one is started. Every hook counts as hearing from the session. A

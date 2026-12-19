@@ -22,9 +22,9 @@
  AGENTS · no master + 0 workers: TAB to them, C-c b a lists them
 
   TAB  graph · master · agents   n  next need   y  answer   h l  edges
-  j k  layer, or timeline   RET  detail   t  timeline   m  message   M  master
-  a  accept   b  send back   r  retry   p  pause   o  terminal   SPC  peek   K  stop
-  v  outline   + = -  edit graph   e  edit   H  hold   R  replace   g  refresh
-  T t  timeline ✓   T g  graph ✓   T a  agents ✓
+  j k  layer, or timeline   RET  detail   t  timeline   i  type to the master   c  chat
+  G  newest   m  message   M  master   a  accept   b  send back   r  retry   p  pause
+  o  terminal   SPC  peek   K  stop   v  outline   + = -  edit graph   e  edit   H  hold
+  R  replace   g  refresh   T t  timeline ✓   T g  graph ✓   T a  agents ✓
 
 

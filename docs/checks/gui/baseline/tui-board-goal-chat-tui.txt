@@ -1,0 +1,50 @@
+ *scratch* ×   main.rs ×   *board: goals* ×   *session-restore · goal* ×
+────────────────────────────────────────────────────────────────────────────────────────────────
+ RO  *session-restore · goal* (Goal)         ● no master + 0 workers · 2 need you  C-c b t  1:0
+
+ session-restore   ⏸ needs you   #6 Restore on s…   a  accept   b  send back  +1 more  n  next…
+
+ ╭─ ◉ MASTER claude-code ─╮  ╭─ GRAPH · ◂ 1 left · 1 right ▸ · 1 below ▾ ─────────────────────╮
+ │                        │  │✓  Save on quit ──┬──◆  Restore on s…┄┄┬┄┄○  Docs page          │
+ │ held: workers go on, … │  │  done            │    waits for revi  ┆    pending             │
+ │ 10 nodes  0 workers  … │  │                  │                    ┆                        │
+ │ TIMELINE (newest firs… │  │⟳  Serializer   ┄┄┼┄┄○  Scheme API   ┄┄┴┄┄○  Check: rou         │
+ │ · 8 m   #8 Conflict    │  │  running         │    pending              pending             │
+ │ ✓ 29 m  #3 Merged in…  │  │                  │                                             │
+ │ → 30 m  #3 accept_no…  │  │◇  Restore term…  └──⏸  Window layout┄┄┄┄┄○  Migrate ol         │
+ │ → 39 m  #8 answer_wo…  │  │  ready                blocked              pending             │
+ │ ✓ 1 h   #2 Merged in…  │  │                                                                │
+ │ ◆ 1 h   #1 Plan appr…  │  │○ pending ◇ ready ⟳ running ⏸ blocked ◆ review ✓ done ✖ failed …│
+ │ ◆ 1 h   #1 Plan prop…  │  │#6 Restore on start                                             │
+ │                        │  │◆ needs review ·  waits for review: a / b                       │
+ │  M  message   H  hold… │  │                                                                │
+ │                        │  │                                                                │
+ ╰────────────────────────╯  ╰────────────────────────────────────────────────────────────────╯
+
+ ╭─ AGENTS · no master + 0 workers ─────────────────────────────────────────────────╮
+ │  not running  ◉ master                           R starts it                     │
+ ╰──────────────────────────────────────────────────────────────────────────────────╯
+ ╭─ CHAT · the master · i type  c large ────────────────────────────────────────────╮
+ │ 2 of 10 nodes done · 1 running · 1 to review · 1 blocked · 2 need you            │
+ │ MASTER                                                                           │
+ │ Window layout conflicts with what Save on quit merged. Both change how a split is│
+ │ stored, so I will send its worker back with the merged branch rather than resolve│
+ │ it here.                                                                         │
+ │                                                                                  │
+ │ YOU · waits to be read                                                           │
+ │ Is the window layout worth a check node?                                         │
+ │ ○ The master is not running: R on the goal starts it                             │
+ │╭────────────────────────────────────────────────────────────────────────────────╮│
+ ││i Message the master…                                                           ││
+ │╰────────────────────────────────────────────────────────────────────────────────╯│
+ ╰──────────────────────────────────────────────────────────────────────────────────╯
+
+  TAB  graph · master · agents   n  next need   y  answer   h l  edges
+  j k  layer, or timeline   RET  detail   t  timeline   i  type to the master
+  c  chat   G  newest   m  message   M  master   a  accept   b  send back   r  retry
+  p  pause   o  terminal   SPC  peek   K  stop   v  outline   + = -  edit graph
+  e  edit   H  hold   R  replace   g  refresh   T t  timeline ✓   T g  graph ✓
+  T a  agents ✓
+
+
+

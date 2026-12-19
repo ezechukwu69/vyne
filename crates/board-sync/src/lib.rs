@@ -33,6 +33,7 @@ use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod chat;
 mod goals;
 mod master;
 mod screens;
@@ -567,6 +568,8 @@ pub struct Engine {
     beat: Mutex<()>,
     /// The last rows of a live run's screen (M55), from the process that hosts the engine.
     peek: Option<Peek>,
+    /// The home folder agents keep their transcripts under, in place of the user's (tests).
+    agent_home: Option<PathBuf>,
     /// What starts and watches agents on other machines (M57).
     remotes: Option<Arc<dyn runs::Remotes>>,
     /// What was last seen of each live run on another machine, filled off the beat (M58).
@@ -614,6 +617,7 @@ impl Engine {
             overlaps: Mutex::new(std::collections::BTreeSet::new()),
             beat: Mutex::new(()),
             peek: None,
+            agent_home: None,
             remotes: None,
             remote_seen: Arc::default(),
         }
@@ -625,6 +629,12 @@ impl Engine {
     /// Reads a live run's screen with `peek`, over the raw tail of its output (M55).
     pub fn with_peek(mut self, peek: Peek) -> Self {
         self.peek = Some(peek);
+        self
+    }
+
+    /// Looks for agents' transcripts under `home`, not the user's home folder.
+    pub fn with_agent_home(mut self, home: impl Into<PathBuf>) -> Self {
+        self.agent_home = Some(home.into());
         self
     }
 
@@ -1186,6 +1196,14 @@ impl Context<'_> {
             && tx.read().run(run)?.is_some_and(|row| row.state.is_live())
         {
             tx.set_run_hook(run, hook.as_str(), self.now)?;
+            if let (Some(own), Some(path)) = (
+                payload["session_id"].as_str(),
+                payload["transcript_path"].as_str(),
+            ) && own.len() <= 128
+                && path.len() <= 4096
+            {
+                tx.set_run_transcript(run, own, path)?;
+            }
         }
         let mine: Vec<Session> = tx
             .read()

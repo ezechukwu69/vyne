@@ -193,7 +193,7 @@
 (%document! "column"
             "ui"
             "options-or-element . elements"
-            "Make an element that puts the elements inside it one under another. The first argument may be a list of options before them: 'gap n for rows left between them, 'align 'start, 'center or 'end for where each is across, and 'follow #t, which on the outermost element of a surface keeps its end in view when it is taller than its window, as a chat does, and 'inset n, which on the outermost element stands it n columns in from the edge of its window."
+            "Make an element that puts the elements inside it one under another. The first argument may be a list of options before them: 'gap n for rows left between them, 'align 'start, 'center or 'end for where each is across, and 'follow #t, which on the outermost element of a surface keeps its end in view when it is taller than its window, as a chat does, 'wheel #t, which on the outermost element gives the component's handler the wheel over its window as the event wheel, whose ui-event-value is how many lines, less than 0 for up, and 'inset n, which on the outermost element stands it n columns in from the edge of its window."
             "(column (list 'gap 1) (text \"one\") (text \"two\"))")
 
 (define (column . parts)

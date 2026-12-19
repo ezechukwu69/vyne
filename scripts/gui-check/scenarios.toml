@@ -1320,6 +1320,39 @@ size = "20x82"
 keys = "wait:1500 C-c b t wait:2500 j wait:300 RET wait:3000 TAB j wait:600"
 
 [[scenario]]
+name = "board-goal-chat"
+design = "AgentPanel.dc.html"
+about = "A goal whose master has spoken: under the graph the agents' list and, beside it, the chat with the master, its words, the user's and the major actions in order, the summary on top and the message being typed"
+fixture = "board-chat"
+size = "1440x900"
+appearances = ["dark", "light"]
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 i type(Add one) wait:600"
+
+[[scenario]]
+name = "board-goal-chat-small"
+design = "AgentPanel.dc.html"
+about = "c on the same goal in a window of 640 by 480, too short for the chat beside the graph: the chat alone, its field on one row, its keys on one line"
+fixture = "board-chat"
+size = "640x480"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 c wait:1500"
+
+[[scenario]]
+name = "board-goal-chat-large"
+design = "AgentPanel.dc.html"
+about = "c, escape and the page key: the chat alone, scrolled up, with how much is below and the key that goes to the newest"
+fixture = "board-chat"
+size = "1000x620"
+keys = "wait:2000 ctrl-c b t wait:2500 j wait:300 enter wait:3000 c wait:1500 escape wait:300 pageup wait:800"
+
+[[scenario]]
+name = "tui-board-goal-chat"
+kind = "tui"
+about = "TUI: the goal with the agents' list over the chat with the master, in a terminal too narrow for them side by side"
+fixture = "board-chat"
+size = "50x96"
+keys = "wait:1500 C-c b t wait:2500 j wait:300 RET wait:3000"
+
+[[scenario]]
 name = "board-goal-long-decision"
 design = "BoardGraph.dc.html"
 about = "A decision of the master hundreds of characters long: the master card keeps its width, the row is cut with an ellipsis, and the graph keeps its room"

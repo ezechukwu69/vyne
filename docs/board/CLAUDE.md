@@ -8,7 +8,7 @@
 - **External desktop agents:** Claude Code desktop, and the ChatGPT desktop app (which shares Codex's MCP config).
 - **Terminal agents in separate terminals:** Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode, Amp, Goose, Aider, and any ACP agent.
 
-All of these agents share one **knowledge store** per project. It records what's planned, what's in progress and who holds it, what's done, the decisions made, and the conventions. The engine syncs; it is **not a chat app** (see *Talking to agents* below).
+All of these agents share one **knowledge store** per project. It records what's planned, what's in progress and who holds it, what's done, the decisions made, and the conventions. The engine syncs; its only chat is the one with a goal's master (see *Talking to agents* below).
 
 ### Hard requirements
 
@@ -66,7 +66,8 @@ Also:
 
 ## Core principles
 
-- **Talking to agents, without a conversation view.** User→agent communication is structured: goals, plan approval, answers to questions, node actions, and one-line messages (`m`) to the master or a worker, which the engine types into the agent's terminal and shows as one line in the timeline. `o` opens the agent's own terminal for anything longer. This relaxes the earlier "no chat surface" rule; the owner decided on 2026-12-17 that there is no conversation panel.
+- **Talking to agents: one chat per goal, with its master.** The goal screen has a chat with the goal's master: its words, the user's messages to it, the goal's major actions and a running summary, not every message or tool call. What is typed there goes to the master. Workers have no chat: the user answers their questions (`y`), sends one-line messages (`m`) and opens their terminal (`o`). The engine types each message into the agent's terminal. The owner asked for this on 2026-12-19; it replaces the decision of 2026-12-17 that there is no conversation panel.
+- **A transcript is read, never kept.** The master's words come from the transcript its own agent writes, read on from where the last read ended. Only the file that belongs to that run is read, its text is untrusted, thinking and tools' input and output are left out, and none of it goes in the store.
 - **The engine starts the goal's agents.** A goal's master and its workers run under `vyne agent-host`, which outlives Vyne, on this machine or on the host the *Agents run on* setting names (M57). Other agents still pull work over MCP and hooks, as before.
 - **The orchestrator is the narrow exception.** It plans, assigns and suggests rules, with structured output only, and never edits code.
 - **Rules beat the orchestrator.** The user's active rules always win.
@@ -222,7 +223,7 @@ Buffers in the editor, every one worked from the keyboard alone (the keys are in
 
 - **Goals** (`*board: goals*`): each goal with its status, nodes and agents; new goal, open, approve, drop.
 - **New goal** (`*board: new goal*`): a form with a title, notes, files, links and the master's agent.
-- **A goal** (`*NAME · goal*`): its header, the master panel with the timeline, the graph drawn from the engine's layout (or an outline, `v`), and swarm cards with a peek at each live run's screen.
+- **A goal** (`*NAME · goal*`): its header, the master panel with the timeline, the graph drawn from the engine's layout (or an outline, `v`), the agents' list, and the chat with the master (also large, in `*NAME · chat*`).
 - **Agents** (`*board: agents*`): every run with its node and goal, and hosts with no run (orphans).
 - **The mode line** counts masters, workers and what needs you.
 - **Settings** stay in the engine (`board.settings`), set from the screens and `M-x` commands such as `board-notifications`.
@@ -254,7 +255,7 @@ Each milestone ships with tests and a demo path. These were the kanban's milesto
 
 - Build with `cargo build -p vyne`. Run `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` and `cargo fmt` before calling a task done.
 - **Never add a second binary, a sidecar, or a dependency on an external runtime.** New entry points are subcommands of `vyne`.
-- **Never add a conversation view** until the owner asks for one. One-line messages to agents and opening their terminal are the way to talk to them.
+- **The only conversation view is the chat with a goal's master** (asked for by the owner, 2026-12-19). Don't add one for each agent, and don't list every message or tool call in it.
 - Every setting must be editable in the UI.
 - Agent configs must point at the absolute `vyne` path, and use `vyne mcp` / `vyne hook`.
 - New state transitions, resolver changes and claim logic need table-driven tests in `board-core`.

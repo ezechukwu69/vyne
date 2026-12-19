@@ -330,6 +330,9 @@ CREATE INDEX cards_by_project ON cards(project, status);
 UPDATE cards SET node_status = 'removed'
     WHERE node_status = 'failed' AND review LIKE 'removed by the master: %';
 ",
+    // The file the run's agent writes its conversation to, as its hook said. Its words are
+    // never stored: only where they are.
+    "ALTER TABLE agent_runs ADD COLUMN transcript TEXT;",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -1808,7 +1811,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 16);
+        assert_eq!(MIGRATIONS.len(), 17);
     }
 
     #[test]

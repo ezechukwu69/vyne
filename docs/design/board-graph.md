@@ -97,7 +97,7 @@ the master is the first thing on the screen, and the graph and the swarm sit aro
   time, a glyph and face for its kind, what happened, and `→` what the master did, with a muted
   `why:` line from the decision's `reason`. The kinds are ✓ accepted, ✖ failed, ⚑ escalated,
   ⇄ overlap, + new work, ✉ message, ↻ restart, ◆ plan and ⏸ hold. `RET` on an entry goes to its
-  node or worker. Messages show as one line each, and there is no conversation view.
+  node or worker. Messages show as one line each.
 - **`m` messages the master** from anywhere on the screen. On a worker or a node, `m` messages
   that worker, and the master sees it in its feed. `o` opens the agent's own terminal. `H` holds
   the master: the panel turns `warning` and says *held: workers go on, nothing new starts*.
@@ -116,6 +116,15 @@ the master is the first thing on the screen, and the graph and the swarm sit aro
   its state, node, kind and model, latest step and how long ago; `j k` choose, `RET` goes to its
   node, `o` its terminal, `m` a message. `T t`, `T g` and `T a` hide or show the timeline, the
   graph and the agents (the engine setting `goal_panels`).*
+- **The chat with the master** *(2026-12-19; no canvas draws it: the composer and the labels are
+  AgentPanel's, the frame BoardGraph's)* is beside the agents' list from 100 columns, under it in
+  a narrower window with rows for both, and else only in its own buffer (`c`). From the top: the
+  summary (nodes done, running, to review, blocked, what needs you); the text, oldest first, with
+  `MASTER` and `YOU` in `ui-muted` over `ui-text`, and a major action as a glyph in its kind's
+  face and muted words, two lines at most (whole in the large chat); one line of state, which
+  says what is below when scrolled up; and the field. The field is there only while it is typed
+  in, as a field takes every plain key. The chat needs 9 rows and leaves the graph 12; a window
+  short of that gives up the gaps and all but a line of the keys first.
 - `TAB` moves between the master, the graph and the swarm. In the graph, `h` and `l` move along
   edges and `j` and `k` move within a layer. `v` switches the graph to an **outline**: one row per
   node in dependency order, with `needs: 1, 2` written out, for narrow terminals and screen

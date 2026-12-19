@@ -2927,7 +2927,9 @@ impl Editor {
                 lines,
                 offset,
             } => {
-                if !self.terminal_scroll(session, window, lines, effects) {
+                if !self.terminal_scroll(session, window, lines, effects)
+                    && !self.surface_scroll(session, window, lines, effects)
+                {
                     match window {
                         Some(window) => self.in_window(session, window, |editor| {
                             editor.scroll(session, lines, offset);

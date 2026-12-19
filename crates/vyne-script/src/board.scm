@@ -741,13 +741,53 @@
       (ui-set-state! cx buffer (hash 'buffer buffer 'focus node 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek (not node) 'need 0))
       ;; Opened again (RET in the goals): on the node asked for, else on what needs the user.
       (ui-update! cx buffer (lambda (state) (if node (hash-insert state 'focus node) (hash-insert state 'seek #t)))))
-  (ui-every! cx buffer %board-seconds "tick")
+  (ui-every! cx buffer %board-chat-seconds "tick")
   (%board-goal-refresh! cx buffer))
+
+;; Reads on in the chat of a goal's buffer, where it is shown.
+(define (%board-chat-refresh! cx buffer state)
+  (define of (hash-try-get %board-goal-of buffer))
+  (when (and of state (%board-chat-place state (%board-view buffer)))
+    (define chat (%board-chat buffer))
+    (define args (hash "project" (car of) "goal" (cadr of)))
+    (define work
+      (%board-work "board.goal_chat"
+                   (if (hash-ref chat 'session)
+                       (hash-insert (hash-insert args "session" (hash-ref chat 'session)) "from" (hash-ref chat 'to))
+                       args)))
+    (ui-task! cx buffer "board.goal_chat" "%board-chat-read" (lambda () (cons buffer (work))))))
+
+(%board-command "%board-chat-read" "board"
+  "Show the chat with a goal's master as the task that asked the board read it."
+  "M-x b o a r d - c h a t - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define buffer (car data))
+      (define of (hash-try-get %board-goal-of buffer))
+      (cond
+        [(and of (equal? (cadr data) "ok"))
+         (define key (%board-chat-key of))
+         (define was (%board-chat buffer))
+         (define answer (%board-read (list-ref data 2)))
+         (define now (%board-chat-with was answer))
+         (set! %board-chats (hash-insert %board-chats key now))
+         (define open
+           (filter (lambda (name)
+                     (define its (hash-try-get %board-goal-of name))
+                     (and its (equal? (%board-chat-key its) key) (ui-state name)))
+                   (buffer-names cx)))
+         (unless (equal? (hash-ref was 'version) (hash-ref now 'version))
+           (for-each (lambda (name) (ui-update! cx name (lambda (state) (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))))) open))
+         ;; A long message or a long absence is read a part at a time.
+         (when (and (%g answer "more") (pair? open)) (%board-chat-refresh! cx buffer (ui-state buffer)))]
+        [else (message! cx (%board-why (list-ref data 2)))]))))
 
 (define (%board-goal-refresh! cx buffer)
   (define of (hash-try-get %board-goal-of buffer))
   (when of
     (%board-measure! cx buffer)
+    (%board-chat-refresh! cx buffer (ui-state buffer))
     (ui-task! cx buffer "board.goal_view" "%board-goal-read"
               (let ([work (%board-work "board.goal_view"
                                        (hash-insert (%board-sized cx (hash "project" (car of) "goal" (cadr of)))
@@ -783,13 +823,16 @@
          (when (and (member buffer (buffer-names cx))
                     (not (equal? (%g (%g view "layout") "node_width") (%board-wanted-node-width buffer))))
            (%board-goal-refresh! cx buffer))
+         ;; The chat has its place once the goal is read.
+         (when (and (member buffer (buffer-names cx)) (= (hash-ref (%board-chat buffer) 'version) 0))
+           (%board-chat-refresh! cx buffer (ui-state buffer)))
          (when (member buffer (buffer-names cx))
            (ui-update! cx buffer
                        (lambda (state)
                          (define order (%l (%g view "layout") "order"))
                          (define focus (hash-ref state 'focus))
                          (define kept (hash-insert (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))
-                                                   'focus (if (or (member focus order) (null? order)) focus (car order))))
+                                                   'focus (if (or (%board-large? state) (member focus order) (null? order)) focus (car order))))
                          ;; Opened, or g: the focus goes to what needs the user, once; a tick
                          ;; never moves it.
                          (if (equal? (hash-try-get state 'seek) #t)
@@ -1021,7 +1064,7 @@
 
 (define (%board-goal-key-pairs)
   (list (list "TAB" "graph · master · agents") (list "n" "next need") (list "y" "answer") (list "h l" "edges") (list "j k" "layer, or timeline") (list "RET" "detail") (list "t" "timeline")
-        (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
+        (list "i" "type to the master") (list "c" "chat") (list "G" "newest") (list "m" "message") (list "M" "master") (list "a" "accept") (list "b" "send back") (list "r" "retry")
         (list "p" "pause") (list "o" "terminal") (list "SPC" "peek") (list "K" "stop") (list "v" "outline")
         (list "+ = -" "edit graph") (list "e" "edit") (list "H" "hold") (list "R" "replace") (list "g" "refresh")
         (%board-panel-key "T t" "timeline") (%board-panel-key "T g" "graph") (%board-panel-key "T a" "agents")))
@@ -1054,7 +1097,15 @@
   ;; A short window keeps one line of keys, C-h m first, so that the panels keep their rows.
   ;; It also leaves out the gaps between the header, the panels, the agents and the keys: the
   ;; master's card needs 8 rows, which a 640 by 480 window has only without them.
-  (define tight (and main? (< (- rows fixed gaps (length all-keys)) 12)))
+  ;; The same for the chat with the master, which takes up to about half of what is left when the
+  ;; main row keeps 12 rows and it has 9: beside the agents' list in a wide window, under it in a
+  ;; narrow one.
+  (define want (min (length runs) %board-agent-most))
+  (define side (>= inner 100))
+  (define least (- (if side 9 (+ 11 want)) 1))
+  (define (chat-fits? left) (and agents? (>= (if main? (- left 12) left) least)))
+  (define loose (- rows fixed gaps (length all-keys)))
+  (define tight (and main? (or (< loose 12) (and (not (chat-fits? loose)) (chat-fits? (- rows fixed 1))))))
   (define keys (if tight
                    (list (car (%board-key-lines (cons (list "C-h m" "all keys") pairs) inner)))
                    all-keys))
@@ -1062,14 +1113,21 @@
   (define left (- rows fixed (* gap gaps) (length keys)))
   ;; The agents' panel: its border and a line an agent when the main row keeps 14 rows (all
   ;; the room when the main row is hidden); else their one line.
-  (define want (min (length runs) %board-agent-most))
+  (define list-height (+ 2 want))
+  (define chat? (chat-fits? left))
+  (define extra (cond [(not chat?) 0] [main? (max least (min (- left 13) (quotient left 2)))] [else left]))
+  (define list-w (if (and chat? side) (%board-clamp (quotient (* inner 36) 100) 36 64) inner))
   (define agent-rows (cond [(not agents?) 0]
+                           [chat? (if side (- extra 1) want)]
                            [(not main?) (max 0 (- left 1))]
                            [(>= (- left 1 want) 14) want]
                            [else 0]))
   (hash 'cols cols 'inner inner 'keys keys 'tight tight 'gap gap 'main? main?
-        'agent-rows agent-rows
-        'main (if main? (max 5 (- left (if (> agent-rows 0) (+ 1 agent-rows) 0))) 0)
+        'agent-rows agent-rows 'side (and chat? side) 'list-w list-w
+        ;; The chat's card, its border too; 0 for none.
+        'chat-rows (cond [(not chat?) 0] [side (+ 1 extra)] [else (- (+ 1 extra) list-height)])
+        'chat-w (if side (- inner list-w 2) inner)
+        'main (if main? (max 5 (- left (cond [chat? extra] [(> agent-rows 0) (+ 1 agent-rows)] [else 0]))) 0)
         'master-w (%board-master-width cols) 'graph-cols (%board-graph-cols cols)))
 
 ;; Where a node is in the layout's slots: (layer slot), or #f.
@@ -1553,7 +1611,7 @@
 
 ;; An agent's line: its state, its node, who it is, what it is doing and since when, each cut
 ;; to its column (RET shows its node whole, o its screen).
-(define (%board-agent-line view run master? width selected)
+(define (%board-agent-line view run master? width selected . part)
   (define node (and run (not master?) (%board-node view (%g run "node"))))
   (define shown (and node (%s node "shown")))
   (define state (cond [(not run) "not running"]
@@ -1574,23 +1632,41 @@
   (define since (cond [(not run) ""]
                       [(number? (%g run "step_ago_s")) (string-append (%board-age (%n run "step_ago_s")) " ago")]
                       [else (string-append "up " (%board-age (%n run "up_s")))]))
+  (define narrow (and (pair? part) (car part)))
   (define w-what (%board-clamp (quotient width 4) 12 30))
   (define w-who (%board-clamp (quotient width 6) 10 22))
   (define w-doing (max 0 (- width 2 13 w-what w-who 10 4)))
-  (list (list (if selected "▸ " "  ") "accent")
-        (list (%board-pad state 13) face)
-        (list (%board-pad (%board-cut what w-what) (+ w-what 1)) (if selected "accent" "ui-text"))
-        (list (%board-pad (%board-cut who w-who) (+ w-who 1)) "ui-muted")
-        (list (%board-pad (%board-cut doing w-doing) (+ w-doing 1)) "ui-text")
-        (list (%board-cut since 10) "subtle")))
+  (cond
+    ;; Beside the chat: its node, and under it its state, since when and what it does.
+    [(equal? narrow "who")
+     (list (list (if selected "▸ " "  ") "accent")
+           (list (%board-cut what (- width 3)) (if selected "accent" "ui-text")))]
+    [(equal? narrow "doing")
+     (define ago (if (equal? since "") "" (string-append " · " since)))
+     (list (list "    " "ui-text") (list state face) (list ago "subtle")
+           (list (%board-cut (string-append " · " (if (equal? doing "") who doing)) (max 0 (- width 5 (string-length state) (string-length ago)))) "ui-muted"))]
+    [else
+     (list (list (if selected "▸ " "  ") "accent")
+           (list (%board-pad state 13) face)
+           (list (%board-pad (%board-cut what w-what) (+ w-what 1)) (if selected "accent" "ui-text"))
+           (list (%board-pad (%board-cut who w-who) (+ w-who 1)) "ui-muted")
+           (list (%board-pad (%board-cut doing w-doing) (+ w-doing 1)) "ui-text")
+           (list (%board-cut since 10) "subtle"))]))
 
 (define (%board-agents-panel state view geo)
   (define runs (%board-agent-runs view))
   (define workers (- (length runs) 1))
   (define keyed (equal? (hash-ref state 'region) "agents"))
   (define at (%board-agent-chosen state view))
-  (define room (hash-ref geo 'agent-rows))
-  (define width (- (hash-ref geo 'inner) 2))
+  ;; Beside the chat an agent has two lines, in rows that fill the card.
+  (define side (hash-ref geo 'side))
+  (define room (if side (max 1 (quotient (hash-ref geo 'agent-rows) 2)) (hash-ref geo 'agent-rows)))
+  (define width (- (hash-ref geo 'list-w) 2))
+  (define (goes i) (if (and (> i 0) (list-ref runs i)) (string-append "go:" (number->string (%g (list-ref runs i) "node"))) "go:master"))
+  (define (agent-row i . part)
+    (%board-click-row (string-append "Agent " (number->string (+ i 1))) (goes i)
+                      (apply %board-agent-line view (list-ref runs i) (= i 0) (- width 3) (and keyed (= i at)) part)))
+  (define listed (%board-part (%board-count (length runs)) (max 0 (- at (- room 1))) room))
   (define first (max 0 (- at (- room 1))))
   (define title (string-append "AGENTS · " (if (car runs) "master" "no master") " + " (%board-n workers "worker")))
   (cond
@@ -1601,19 +1677,21 @@
          (text (string-append title ": TAB to them, C-c b a lists them") 'face 'ui-muted))]
     [else
      (apply framed
-            (list 'border 'rounded 'face (if keyed 'accent 'border)
+            (append (if side (list 'width (hash-ref geo 'list-w)) (list)) (list 'border 'rounded 'face (if keyed 'accent 'border)
                   'title (%board-cut (string-append title
                                                     (if (> (length runs) room)
                                                         (string-append " · " (number->string (+ first 1)) "–"
                                                                        (number->string (min (length runs) (+ first room)))
                                                                        " of " (number->string (length runs)) ", j k")
                                                         "")
-                                                    (if keyed " · RET node  o terminal  m message" ""))
-                                     (max 1 (- width 2))))
-            (map (lambda (i) (%board-click-row (string-append "Agent " (number->string (+ i 1)))
-                                               (if (and (> i 0) (list-ref runs i)) (string-append "go:" (number->string (%g (list-ref runs i) "node"))) "go:master")
-                                               (%board-agent-line view (list-ref runs i) (= i 0) (- width 3) (and keyed (= i at)))))
-                 (%board-part (%board-count (length runs)) first room)))]))
+                                                    (if keyed (if side "" " · RET node  o terminal  m message") ""))
+                                     (max 1 (- width 2)))))
+            (if side
+                (append (apply append (map (lambda (i) (list (agent-row i "who") (agent-row i "doing"))) listed))
+                        ;; The rows left: the keys in the first, when the keys are here.
+                        (map (lambda (n) (text (list (list (if (and keyed (= n 0)) (%board-cut " RET node  o terminal  m message" (- width 1)) " ") "ui-muted"))))
+                             (%board-count (- (hash-ref geo 'agent-rows) (* 2 (length listed))))))
+                (map agent-row listed)))]))
 
 ;; A row the mouse goes from (a flat button, inset a column: cut its text one shorter): a click
 ;; runs board-goal-click with its key, and it never takes the
@@ -1626,15 +1704,361 @@
   (define parts (split-many (car row) ":"))
   (if (null? (cdr parts)) "go:master" (string-append "go:" (cadr parts))))
 
+;;; The chat with the goal's master, beside the agents' list or large in a buffer of its own
+;;; (c): what it says, what you said to it, and the goal's major actions, oldest first. What
+;;; is typed there goes to the master. Its words come from its transcript, which its agent
+;;; writes when each message is finished, so text arrives a message at a time, not a word.
+
+;; What is kept of each goal's chat, by project and goal: 'session and 'to (how far its
+;; transcript was read), 'said (the newest first: (at id how text)), 'since (nothing said since
+;; the user's last turn), 'doing (the tool it uses), 'messages, 'actions, 'why, 'version.
+(define %board-chats (hash))
+(define %board-chat-none
+  (hash 'session #f 'to 0 'said (list) 'since #t 'doing #f 'count 0 'messages (list) 'actions (list) 'why #f 'version 0))
+(define %board-chat-seconds 2)
+;; shortcut: what the master said before its last 200 messages is dropped, read further back
+;; from the transcript when that is asked for.
+(define %board-chat-most 200)
+
+(define (%board-chat-buffer goal) (string-append "*" goal " · chat*"))
+(define (%board-chat-key of) (string-append (car of) "\t" (cadr of)))
+(define (%board-chat buffer)
+  (define of (hash-try-get %board-goal-of buffer))
+  (or (and of (hash-try-get %board-chats (%board-chat-key of))) %board-chat-none))
+
+;; Takes one entry of the transcript in. Not every message stays: of what the master says while
+;; it works only the latest is kept, replaced by the next. Its first words after the user's turn
+;; stay, and its last ones before it waits or the user speaks.
+(define (%board-chat-take chat entry)
+  (define kind (%s entry "kind"))
+  (define said (hash-ref chat 'said))
+  (define how (if (null? said) #f (list-ref (car said) 2)))
+  (define rest (if (null? said) (list) (cdr said)))
+  (define (head-is new) (if (null? said) said (cons (list (car (car said)) (cadr (car said)) new (list-ref (car said) 3)) rest)))
+  (define (push chat before how)
+    (define n (+ 1 (hash-ref chat 'count)))
+    (hash-insert (hash-insert chat 'count n)
+                 'said (cons (list (%n entry "at_ms") (string-append "s" (number->string n)) how (%s entry "text"))
+                             (take before (min (length before) (- %board-chat-most 1))))))
+  (define (with chat said) (hash-insert chat 'said said))
+  (cond
+    [(equal? kind "said")
+     (hash-insert (hash-insert (push chat (if (equal? how "progress") rest (if (equal? how "live") (head-is "keep") said))
+                                     (if (hash-ref chat 'since) "keep" "live"))
+                               'since #f)
+                  'doing #f)]
+    [(equal? kind "tool")
+     (define waits (ends-with? (%s entry "text") "wait_events"))
+     (hash-insert (if (equal? how "live") (with chat (head-is (if waits "keep" "progress"))) chat)
+                  'doing (if waits #f (%s entry "text")))]
+    [else
+     (define settled (hash-insert (hash-insert chat 'since #t) 'doing #f))
+     (define before (cond [(equal? how "live") (head-is "keep")] [(equal? how "progress") rest] [else said]))
+     ;; Typed in its terminal, not sent from the board: the user's words too.
+     (if (equal? kind "told") (push settled before "told") (with settled before))]))
+
+;; Takes an answer of board.goal_chat in: the chat, the same one when nothing changed.
+(define (%board-chat-with chat answer)
+  (define entries (%l answer "entries"))
+  (define why (%g answer "why"))
+  (define fresh (or why (%g answer "fresh") (not (equal? (%g answer "session") (hash-ref chat 'session)))))
+  ;; Two buffers may ask for the same part: the second answer is of one taken already.
+  (define late (and (not fresh) (not (equal? (%g answer "from") (hash-ref chat 'to)))))
+  (define base
+    (cond [late chat]
+          [fresh (hash-insert (hash-insert (hash-insert (hash-insert chat 'said (list)) 'since #t) 'doing #f) 'session (%g answer "session"))]
+          [else chat]))
+  (define told (if late base (let loop ([chat base] [entries entries])
+                               (if (null? entries) chat (loop (%board-chat-take chat (car entries)) (cdr entries))))))
+  (define (ids actions) (map (lambda (a) (%g a "id")) actions))
+  (define messages (%l answer "messages"))
+  (define actions (%l answer "actions"))
+  (define now (hash-insert (hash-insert (hash-insert told 'why why) 'messages messages) 'actions actions))
+  (define placed (if late now (hash-insert now 'to (if why 0 (%n answer "to")))))
+  (if (and (equal? (hash-ref chat 'said) (hash-ref placed 'said))
+           (equal? (hash-ref chat 'doing) (hash-ref placed 'doing))
+           (equal? (hash-ref chat 'messages) messages)
+           (equal? (ids (hash-ref chat 'actions)) (ids actions))
+           (equal? (hash-ref chat 'why) why)
+           (> (hash-ref chat 'version) 0))
+      (hash-insert placed 'version (hash-ref chat 'version))
+      (hash-insert placed 'version (+ 1 (hash-ref chat 'version)))))
+
+;; A major action in a line: (glyph face words).
+(define (%board-action-look action)
+  (define kind (%s action "kind"))
+  (define data (%g action "data"))
+  (define node (%g action "node"))
+  (define about (if node (string-append "#" (number->string node) " " (%board-cut (%s action "title") 48)) "the goal"))
+  (define (more text) (if (equal? (trim text) "") "" (string-append ": " text)))
+  (define did (%s data "action"))
+  (define tool (%s data "tool"))
+  (cond
+    [(equal? kind "plan.submitted") (list "◆" "keyword" (string-append "The master proposed a plan of " (%board-n (%n data "nodes") "node") (more (%s data "title"))))]
+    [(equal? kind "plan.approved") (list "◆" "success" (string-append "Plan approved" (if (null? (%l data "nodes")) "" (string-append ": " (%board-n (length (%l data "nodes")) "node")))))]
+    [(equal? kind "plan.rejected") (list "◆" "warning" "Plan sent back")]
+    [(equal? kind "goal.completed") (list "✓" "success" (string-append "Goal done" (more (%s data "summary"))))]
+    [(equal? kind "node.merged") (list "✓" "success" (string-append about " merged into the goal's branch"))]
+    [(equal? kind "card.completed") (list "✓" "info" (string-append about " finished" (more (%s action "text"))))]
+    [(equal? kind "card.failed") (list "✖" "error" (string-append about " failed" (more (%s action "text"))))]
+    [(equal? kind "card.asked") (list "?" "warning" (string-append about " asks" (more (%s action "text"))))]
+    [(equal? kind "escalated") (list "?" "warning" (string-append "The master asks you about " about (more (%s data "question"))))]
+    [(equal? kind "dispatch.failed") (list "✖" "error" (string-append "No worker started on " about (more (%s data "why"))))]
+    [(equal? kind "run.failed") (list "✖" "error" (string-append "The agent of " about " did not run" (more (%s data "why"))))]
+    [(equal? kind "conflict") (list "⇄" "error" (string-append about " conflicts with the goal's branch" (more (string-join (%l data "files") ", "))))]
+    [(equal? kind "new_work") (list "+" "info" (string-append about " found new work" (more (%s data "title")) (more (%s data "why"))))]
+    [(equal? kind "decision")
+     (list "→" "accent"
+           (string-append
+            (cond [(equal? tool "assign_node") (string-append "The master started a worker on " about)]
+                  [(equal? tool "accept_node") (string-append "The master accepted " about)]
+                  [(equal? tool "send_back") (string-append "The master sent back " about)]
+                  [(equal? tool "retry_node") (string-append "The master retries " about)]
+                  [(equal? tool "answer_worker") (string-append "The master answered " about)]
+                  [(equal? tool "revise_graph") "The master changed the plan"]
+                  [else (string-append "The master: " (%board-words tool) " " about)])
+            (more (%s data "answer")) (more (%s data "reason"))))]
+    [(equal? kind "user_action")
+     (list "◆" "keyword"
+           (string-append
+            (cond [(equal? did "Accept") (string-append "You accepted " about)]
+                  [(equal? did "SendBack") (string-append "You sent back " about)]
+                  [(equal? did "Retry") (string-append "You retried " about)]
+                  [(equal? did "answer") (string-append "You answered " about)]
+                  [(equal? did "edit") (string-append "You edited " about)]
+                  [(equal? did "hold") "You held the master"]
+                  [(equal? did "release") "You let the master go on"]
+                  [else (string-append "You: " (string-downcase (%board-words did)) ", " about)])
+            (more (%s data "answer")) (more (%s data "note"))))]
+    [else (list "·" "subtle" (string-append (%board-words kind) " " about))]))
+
+;; The chat's items, oldest first: each (at id who what), who being "master", "you" or
+;; "action", and what its text, or an action's look.
+(define (%board-chat-items chat)
+  (define (merge a b)
+    (let loop ([a a] [b b] [out (list)])
+      (cond [(null? a) (append (reverse out) b)]
+            [(null? b) (append (reverse out) a)]
+            [(< (car (car b)) (car (car a))) (loop a (cdr b) (cons (car b) out))]
+            [else (loop (cdr a) b (cons (car a) out))])))
+  (define (id letter one) (string-append letter (number->string (%n one "id"))))
+  (merge
+   (merge (map (lambda (m) (list (%n m "at_ms") (id "m" m) (if (%g m "delivered") "you" "unread") (%s m "text"))) (hash-ref chat 'messages))
+          (map (lambda (a) (list (%n a "at_ms") (id "a" a) "action" (%board-action-look a))) (hash-ref chat 'actions)))
+   (map (lambda (s) (list (car s) (cadr s) (if (equal? (list-ref s 2) "told") "you" "master") (list-ref s 3)))
+        (reverse (hash-ref chat 'said)))))
+
+;; A text's lines wrapped to width, an indented line that fits kept as it is.
+(define (%board-chat-wrap text width)
+  (let loop ([lines (split-many text "\n")] [out (list)])
+    (if (null? lines)
+        (reverse out)
+        (let* ([line (car lines)] [blank (equal? (trim line) "")])
+          (loop (cdr lines)
+                (cond [(and blank (or (null? out) (equal? (car out) ""))) out]
+                      [blank (cons "" out)]
+                      [(<= (string-length line) width) (cons line out)]
+                      [else (append (reverse (%board-wrap line width)) out)]))))))
+
+;; The chat's lines at a width, each (at id n spans): at, id and n say which line of which item
+;; it is, so that a scrolled chat stays where it is read while text is added or taken away.
+;; An action has at most two lines beside the goal, all of them in the large chat.
+(define (%board-chat-draw chat width large)
+  ;; Beside the goal it stands a column in from its card's border.
+  (define in (if large "" " "))
+  (let loop ([items (%board-chat-items chat)] [before #f] [out (list)])
+    (if (null? items)
+        (reverse out)
+        (let* ([item (car items)]
+               [who (list-ref item 2)]
+               [what (list-ref item 3)]
+               [side (if (equal? who "unread") "you" who)]
+               [gap (if (or (not before) (and (equal? side "action") (equal? before "action"))) (list) (list (list (list " " "ui-text"))))]
+               [label (cond [(equal? who "unread") (list (list (list (string-append in "YOU") "ui-muted") (list " · waits to be read" "subtle")))]
+                            [(or (equal? side "action") (equal? side before)) (list)]
+                            [(equal? side "you") (list (list (list (string-append in "YOU") "ui-muted")))]
+                            [else (list (list (list (string-append in "MASTER") "ui-muted")))])]
+               [body (if (equal? side "action")
+                         (let ([lines (%board-wrap-at-most (caddr what) (max 1 (- width 4)) (if large 200 2))])
+                           (map (lambda (line n) (list (list (string-append in (if (= n 0) (car what) " ") " ") (cadr what)) (list line "ui-muted")))
+                                lines (%board-count (length lines))))
+                         (map (lambda (line) (list (list (string-append in line) "ui-text"))) (%board-chat-wrap what (max 1 (- width 2)))))]
+               [lines (append gap label body)])
+          (loop (cdr items) side
+                (let add ([lines lines] [n 0] [out out])
+                  (if (null? lines) out (add (cdr lines) (+ n 1) (cons (list (car item) (cadr item) n (car lines)) out)))))))))
+
+;; The same, kept for each buffer until its text or its width changes.
+(define %board-chat-drawn (hash))
+(define (%board-chat-lines buffer width large)
+  (define chat (%board-chat buffer))
+  (define key (list (hash-ref chat 'version) width))
+  (define kept (hash-try-get %board-chat-drawn buffer))
+  (if (and kept (equal? (car kept) key))
+      (cdr kept)
+      (let ([lines (%board-chat-draw chat width large)])
+        (set! %board-chat-drawn (hash-insert %board-chat-drawn buffer (cons key lines)))
+        lines)))
+
+;; Which line is at the top: the one kept in the state, or where the end is in view.
+(define (%board-chat-first state lines room)
+  (define most (max 0 (- (length lines) room)))
+  (define top (hash-try-get state 'chat-top))
+  (if (not (list? top))
+      most
+      (let loop ([l lines] [i 0])
+        (cond [(or (null? l) (>= i most)) most]
+              [(or (> (car (car l)) (car top))
+                   (and (equal? (cadr (car l)) (cadr top)) (>= (list-ref (car l) 2) (list-ref top 2)))) i]
+              [else (loop (cdr l) (+ i 1))]))))
+
+(define (%board-chat-mark line) (list (car line) (cadr line) (list-ref line 2)))
+
+(define (%board-large? state) (equal? (hash-try-get state 'large) #t))
+
+;; Where the chat is drawn: (width room composer), its columns inside the border, its rows of
+;; text and its composer's rows; #f when the goal's window has no room for it.
+(define (%board-chat-place state view)
+  (cond
+    [(%board-large? state)
+     (define rows (%board-state-number state 'rows 40))
+     (define width (max 10 (- (%board-state-number state 'cols 120) 2)))
+     (define composer (if (< rows 18) 1 3))
+     ;; The padding, the title, the summary, the state and the keys.
+     (list width (max 1 (- rows 2 1 (if (< rows 18) 1 2) 1 composer (length (%board-chat-keys state width)))) composer)]
+    [(not view) #f]
+    [else
+     (define geo (%board-geometry state view))
+     (define rows (hash-ref geo 'chat-rows))
+     (define composer (if (< rows 14) 1 3))
+     ;; The border, the summary and the state.
+     (and (> rows 0) (list (- (hash-ref geo 'chat-w) 2) (- rows 4 composer) composer))]))
+
+(define (%board-chat-keys state width)
+  (define all
+    (%board-key-lines (if (equal? (hash-try-get state 'typing) #t)
+                          (list (list "RET" "send to the master") (list "ESC" "leave the field") (list "PgUp PgDn" "scroll"))
+                          (list (list "i" "type to the master") (list "j k" "scroll") (list "PgUp PgDn" "a page") (list "G" "newest")
+                                (list "o" "its terminal") (list "c" "the goal") (list "g" "refresh")))
+                      width))
+  (if (< (%board-state-number state 'rows 40) 18) (list (car all)) all))
+
+;; The state with the chat scrolled by so many lines; at its end it follows what is added.
+(define (%board-chat-scrolled state view by)
+  (define place (%board-chat-place state view))
+  (if (not place)
+      state
+      (let* ([lines (%board-chat-lines (hash-ref state 'buffer) (car place) (%board-large? state))]
+             [room (cadr place)]
+             [next (max 0 (+ by (%board-chat-first state lines room)))])
+        (if (>= next (max 0 (- (length lines) room)))
+            (hash-insert (hash-insert state 'chat-top #f) 'chat-seen #f)
+            (hash-insert (hash-insert state 'chat-top (%board-chat-mark (list-ref lines next)))
+                         'chat-seen (or (hash-try-get state 'chat-seen) (%board-chat-mark (list-ref lines (- (length lines) 1)))))))))
+
+;; The running summary: how far the goal is, then what its workers do now.
+(define (%board-chat-summary view)
+  (define nodes (filter (lambda (n) (not (or (equal? (%s n "kind") "plan") (equal? (%s n "shown") "removed")))) (%l view "nodes")))
+  (define (count word) (length (filter (lambda (n) (equal? (%s n "shown") word)) nodes)))
+  (define (part n words) (if (> n 0) (string-append " · " (number->string n) " " words) ""))
+  (define now
+    (map (lambda (run)
+           (string-append "#" (%s run "node") " "
+                          (if (equal? (%s run "step") "") (%s (or (%board-node view (%g run "node")) (hash)) "title") (%s run "step"))))
+         (%board-workers view)))
+  (list (string-append (number->string (count "done")) " of " (%board-n (length nodes) "node") " done"
+                       (part (count "running") "running") (part (count "needs_review") "to review")
+                       (part (count "blocked") "blocked") (part (count "failed") "failed")
+                       (part (length (%board-needs view)) "need you"))
+        (if (null? now) "No worker runs now" (string-append "Now: " (string-join now ", ")))))
+
+;; What is said under the text: that there is more below, else what the master does.
+(define (%board-chat-state state view chat lines first room width)
+  (define below (- (length lines) first room))
+  (define seen (hash-try-get state 'chat-seen))
+  (define run (and view (%board-master-run view)))
+  (define doing (hash-ref chat 'doing))
+  (define line
+    (cond
+      [(> below 0)
+       (define newer (and (list? seen) (not (equal? seen (%board-chat-mark (list-ref lines (- (length lines) 1)))))))
+       (list (string-append "▾ " (if newer "newer text below" (string-append (%board-n below "line") " below")) " · "
+                            (if (equal? (hash-try-get state 'typing) #t) "PgDn" "G") " goes to the newest")
+             (if newer "warning" "ui-muted"))]
+      [(hash-ref chat 'why) (list (string-append "○ Major actions only: " (hash-ref chat 'why) (if run ". o opens its terminal" "")) "ui-muted")]
+      [(not view) (list "Reading the goal…" "ui-muted")]
+      [(not run) (list "○ The master is not running: R on the goal starts it" "ui-muted")]
+      [doing (list (string-append "⟳ " (%s run "live") ": " (last (split-many doing "__")) " · its text comes when a message is finished") "info")]
+      [else (list (string-append (if (equal? (%s run "live") "working") "⟳ " "○ ") (%s run "live") " · its text comes when a message is finished") "ui-muted")]))
+  (text (list (list (string-append (if (%board-large? state) "" " ") (%board-cut (car line) (max 1 (- width 1)))) (cadr line)))))
+
+;; The text, the state and the field: exactly as many rows as the place has. The field is there
+;; only while it is typed in: it would take every key of the screen otherwise.
+(define (%board-chat-body state view place)
+  (define buffer (hash-ref state 'buffer))
+  (define chat (%board-chat buffer))
+  (define width (car place))
+  (define room (cadr place))
+  (define lines (%board-chat-lines buffer width (%board-large? state)))
+  (define first (%board-chat-first state lines room))
+  (define shown (map (lambda (line) (text (list-ref line 3)))
+                     (if (null? lines)
+                         (list (list 0 "" 0 (list (list (%board-cut (if (= (hash-ref chat 'version) 0) " Reading the chat…" " Nothing yet: i types to the master") width) "ui-muted"))))
+                         (%board-part lines first room))))
+  (define draft (%board-chat-text state 'draft))
+  (define field
+    (if (equal? (hash-try-get state 'typing) #t)
+        (ui-field "Message the master" draft 'key "say" 'width 10 'grow #t 'focus #t 'placeholder "Message the master…")
+        (%board-click-row "Message the master" "type:"
+                          (list (list "i " "accent")
+                                (list (%board-cut (if (equal? draft "") "Message the master…" draft) (max 1 (- width 6)))
+                                      (if (equal? draft "") "ui-muted" "ui-text"))))))
+  (append shown
+          (map (lambda (n) (text (list (list " " "ui-text")))) (%board-count (- room (length shown))))
+          (list (%board-chat-state state view chat lines first room width)
+                (if (= (caddr place) 3)
+                    (framed (list 'border 'rounded 'face (if (equal? (hash-try-get state 'typing) #t) 'accent 'border)) field)
+                    field))))
+(define (%board-chat-text state key) (let ([v (hash-try-get state key)]) (if (string? v) v "")))
+
+;; The chat beside or under the agents' list.
+(define (%board-chat-card state view geo)
+  (define place (%board-chat-place state view))
+  (apply framed
+         (list 'border 'rounded 'grow #t 'face (if (equal? (hash-try-get state 'typing) #t) 'accent 'border)
+               'title (%board-cut "CHAT · the master · i type  c large" (max 1 (- (hash-ref geo 'chat-w) 4))))
+         (text (list (list (string-append " " (%board-cut (car (%board-chat-summary view)) (max 1 (- (car place) 1)))) "ui-text")))
+         (%board-chat-body state view place)))
+
+;; The chat alone, in a buffer of its own: its elements, one under another.
+(define (%board-chat-large state view)
+  (define place (%board-chat-place state view))
+  (define width (car place))
+  (define of (hash-try-get %board-goal-of (hash-ref state 'buffer)))
+  (define summary (if view (%board-chat-summary view) (list "Reading the goal…" "")))
+  (define chip (if view (%board-chip (%s view "status")) (list "" "ui-muted")))
+  (append
+          (list (text (list (list (string-append (%board-cut (if of (cadr of) "") (max 1 (- width 30))) " ") "ui-heading") chip (list "  the master" "ui-muted"))))
+          (map (lambda (line) (text (list (list (%board-cut line width) "ui-muted"))))
+               (if (< (%board-state-number state 'rows 40) 18) (list (car summary)) summary))
+          (%board-chat-body state view place)
+          (map (lambda (spans) (text spans)) (%board-chat-keys state width))))
+
 (define-component "board-goal"
   (lambda (state)
     (define view (%board-view (hash-ref state 'buffer)))
     (define focus (hash-ref state 'focus))
-    (if (not view)
-        (framed (list 'border 'none 'padding 1) (text "Reading the goal…" 'face 'ui-muted))
+    (define typing (equal? (hash-try-get state 'typing) #t))
+    ;; TAB leaves the field while it is typed in; the wheel is the chat's where there is one.
+    (define (root gap chat?)
+      (append (list 'border 'none 'padding 1 'gap gap) (if typing (list 'tab-key "tab") (list)) (if chat? (list 'wheel #t) (list))))
+    (cond
+      [(%board-large? state) (apply framed (root 0 #t) (%board-chat-large state view))]
+      [(not view) (framed (list 'border 'none 'padding 1) (text "Reading the goal…" 'face 'ui-muted))]
+      [else
         (let ([geo (%board-geometry state view)])
           (apply framed
-                 (list 'border 'none 'padding 1 'gap (hash-ref geo 'gap))
+                 (root (hash-ref geo 'gap) (> (hash-ref geo 'chat-rows) 0))
                  (append
                   (list (%board-goal-header view state geo))
                   ;; Only with a banner: an empty item would still take a gap, a row the geometry
@@ -1650,20 +2074,38 @@
                                    (append (if (%board-shown? "timeline") (list (%board-master-panel state view geo)) (list))
                                            (if (%board-shown? "graph") (list (%board-graph-panel state view focus geo)) (list)))))
                       (list))
-                  (cond [(%board-shown? "agents") (list (%board-agents-panel state view geo))]
+                  (cond [(and (%board-shown? "agents") (> (hash-ref geo 'chat-rows) 0))
+                         (list ((if (hash-ref geo 'side) row column) (list 'gap (if (hash-ref geo 'side) 2 0))
+                                (%board-agents-panel state view geo) (%board-chat-card state view geo)))]
+                        [(%board-shown? "agents") (list (%board-agents-panel state view geo))]
                         [(hash-ref geo 'main?) (list)]
                         [else (list (text (append (list (list "Every panel is hidden: " "ui-muted"))
                                                   (%board-keys (list (list "T t" "timeline") (list "T g" "graph") (list "T a" "agents"))))))])
                   ;; The keys, on as many lines as the width needs.
-                  (list (apply column (list 'gap 0) (map (lambda (spans) (text spans)) (hash-ref geo 'keys)))))))))
+                  (list (apply column (list 'gap 0) (map (lambda (spans) (text spans)) (hash-ref geo 'keys)))))))]))
   (lambda (state event)
-    (if (equal? (ui-event-name event) "tick")
-        (begin (%board-goal-refresh! (ui-event-context) (hash-ref state 'buffer)) state)
-        state))
+    (define cx (ui-event-context))
+    (define buffer (hash-ref state 'buffer))
+    (define name (ui-event-name event))
+    (cond
+      [(equal? name "tick")
+       ;; The chat each time, the whole goal every third.
+       (define ticks (+ 1 (%board-state-number state 'ticks 0)))
+       (define size (%board-window-size cx buffer))
+       (define sized (hash-insert (hash-insert (hash-insert state 'ticks ticks) 'cols (car size)) 'rows (cadr size)))
+       (if (= (modulo ticks 3) 0)
+           (%board-goal-refresh! cx buffer)
+           (%board-chat-refresh! cx buffer sized))
+       sized]
+      [(equal? name "input") (hash-insert state 'draft (ui-event-value event))]
+      [(equal? name "submit") (%board-chat-send! cx state)]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "tab")) (hash-insert state 'typing #f)]
+      [(equal? name "wheel") (%board-chat-scrolled state (%board-view buffer) (or (string->number (ui-event-value event)) 0))]
+      [else state]))
   (hash 'buffer "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #t 'need 0 'agent 0))
 
 (define-major-mode "board-goal-mode" "Goal"
-  "A goal: the header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. T t, T g and T a show or hide the timeline, the graph and the agents, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
+  "A goal: the header names what needs you and its keys; n goes to the next, y answers a worker's question. TAB gives the keys to the graph, the master's timeline or the agents' overview in turn: in the graph h and l follow edges, j and k move in a layer, RET shows the node; in the timeline j and k scroll it and RET goes to its top entry's node; in the agents j and k choose one (the focus goes to its node) and RET goes to its node, o opens its terminal, m messages it. The chat under the graph is with the master: i types to it (RET sends, ESC or TAB leaves the field), PageUp and PageDown scroll it, G goes to its newest, c opens it large. T t, T g and T a show or hide the timeline, the graph, and the agents with the chat, for every goal. t shows the whole timeline, m messages its worker (or the master), M the master, a accepts, b sends back, r retries, p pauses or resumes, o opens the agent's terminal, SPC peeks, K stops (asking), P asks the master to re-plan the node, F asks it to fix a conflict, e edits, + adds a node, = and - add and remove an edge, v the outline, A approves the plan, H holds the master, R replaces it, g refreshes."
   ;; Every goal's buffer, `*NAME · goal*`, by its ending.
   (list "* · goal*"))
 
@@ -1786,6 +2228,7 @@
     (define buffer (and (pair? data) (car data)))
     (define goes (and (pair? data) (pair? (cdr data)) (cadr data)))
     (define view (and buffer (%board-view buffer)))
+    (when (equal? goes "type:") (%board-chat-type! cx buffer))
     (when (and view (string? goes) (starts-with? goes "go:"))
       (define to (substring goes 3 (string-length goes)))
       (%board-go-to! cx buffer view (if (equal? to "master") #f (string->number to))))))
@@ -1935,8 +2378,11 @@
 ;; The agent chosen in the overview, when it has the keys: its run, or #f.
 (define (%board-chosen-run buffer view)
   (define state (ui-state buffer))
-  (and state (equal? (hash-ref state 'region) "agents")
-       (list-ref (%board-agent-runs view) (%board-agent-chosen state view))))
+  (cond [(not state) #f]
+        ;; The large chat is with the master.
+        [(%board-large? state) (%board-master-run view)]
+        [else (and (equal? (hash-ref state 'region) "agents")
+                   (list-ref (%board-agent-runs view) (%board-agent-chosen state view)))]))
 
 (%board-command "board-goal-message-master" "board" "Message the goal's master." "M"
   (lambda (cx)
@@ -2146,7 +2592,108 @@
                 (list "p" "board-goal-pause") (list "K" "board-goal-stop") (list "o" "board-goal-terminal")
                 (list "SPC" "board-goal-peek") (list "RET" "board-goal-detail") (list "t" "board-goal-timeline") (list "e" "board-goal-edit")
                 (list "+" "board-goal-add-node") (list "=" "board-goal-add-edge") (list "-" "board-goal-remove-edge")
+                (list "i" "board-chat-type") (list "ESC" "board-chat-leave") (list "c" "board-chat") (list "G" "board-chat-newest")
+                (list "<prior>" "board-chat-page-up") (list "M-v" "board-chat-page-up")
+                (list "<next>" "board-chat-page-down") (list "C-v" "board-chat-page-down")
                 (list "g" "board-refresh")))
+
+;;; The chat's keys, on the goal's screen and in its own buffer.
+
+;; What the field says goes to the master; the field is empty at once, and has the words back
+;; if the board refused them.
+(define (%board-chat-send! cx state)
+  (define buffer (hash-ref state 'buffer))
+  (define of (hash-try-get %board-goal-of buffer))
+  (define body (trim (%board-chat-text state 'draft)))
+  (if (or (not of) (equal? body ""))
+      state
+      (let ([work (%board-work "board.say" (hash "project" (car of) "goal" (cadr of) "body" body))])
+        (start-task! cx "board.say" "%board-chat-sent" (lambda () (cons buffer (cons body (work)))))
+        (hash-insert (hash-insert (hash-insert state 'draft "") 'chat-top #f) 'chat-seen #f))))
+
+(%board-command "%board-chat-sent" "board" "Say whether the board took what was typed to a goal's master." "M-x b o a r d - c h a t - s e n t RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define buffer (car data))
+      (define state (ui-state buffer))
+      (define answer (and (equal? (list-ref data 2) "ok") (%board-read (list-ref data 3))))
+      (cond
+        [answer
+         (message! cx (if (%g answer "host") (string-append "Kept for the master; its terminal did not take it: " (%s answer "host")) "Sent to the master"))
+         (when state (%board-chat-refresh! cx buffer state))]
+        [else
+         (when state
+           (ui-update! cx buffer (lambda (state) (if (equal? (%board-chat-text state 'draft) "") (hash-insert state 'draft (cadr data)) state))))
+         (message! cx (string-append "Not sent: " (%board-why (list-ref data 3))))]))))
+
+;; Gives the chat's field the keyboard; in a window with no room for it, the large chat's.
+(define (%board-chat-type! cx buffer)
+  (%board-measure! cx buffer)
+  (if (%board-chat-place (ui-state buffer) (%board-view buffer))
+      (ui-update! cx buffer (lambda (state) (hash-insert state 'typing #t)))
+      (%board-chat-open! cx buffer)))
+
+;; The chat of a goal's buffer, large in a buffer of its own, ready to type in.
+(define (%board-chat-open! cx from)
+  (define of (hash-try-get %board-goal-of from))
+  (define buffer (%board-chat-buffer (cadr of)))
+  (define fresh (not (member buffer (buffer-names cx))))
+  (define view (%board-view from))
+  (set! %board-goal-of (hash-insert %board-goal-of buffer of))
+  (when view (set! %board-views (hash-insert %board-views buffer view)))
+  (%board-show! cx "board-goal" buffer)
+  (if fresh
+      (ui-set-state! cx buffer (hash 'buffer buffer 'large #t 'typing #t 'draft "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #f 'need 0))
+      (ui-update! cx buffer (lambda (state) (hash-insert state 'typing #t))))
+  (ui-every! cx buffer %board-chat-seconds "tick")
+  (%board-goal-refresh! cx buffer))
+
+(define (%board-in-chat cx procedure)
+  (%board-in-goal cx
+   (lambda (buffer project goal view focus)
+     (%board-measure! cx buffer)
+     (define state (ui-state buffer))
+     (define place (%board-chat-place state view))
+     (if place (procedure buffer view place) (message! cx "The chat has no room here: c opens it")))))
+
+(define (%board-chat-scroll! cx by)
+  (%board-in-chat cx
+   (lambda (buffer view place)
+     ;; A page keeps a line of the one before.
+     (define lines (cond [(equal? by "page-up") (- 1 (max 2 (cadr place)))] [(equal? by "page-down") (- (max 2 (cadr place)) 1)] [else by]))
+     (ui-update! cx buffer (lambda (state) (%board-chat-scrolled state view lines))))))
+
+(%board-command "board-chat-type" "board" "Type to the goal's master in its chat: RET sends, ESC or TAB leaves the field." "i"
+  (lambda (cx) (%board-in-goal cx (lambda (buffer project goal view focus) (%board-chat-type! cx buffer)))))
+(%board-command "board-chat-leave" "board" "Leave the chat's field, keeping what is typed: the screen's keys work again." "ESC"
+  (lambda (cx) (%board-in-goal cx (lambda (buffer project goal view focus) (ui-update! cx buffer (lambda (state) (hash-insert state 'typing #f)))))))
+(%board-command "board-chat" "board" "Open the chat with the goal's master large, in a buffer of its own; from there, go back to the goal." "c"
+  (lambda (cx)
+    (%board-in-goal cx
+     (lambda (buffer project goal view focus)
+       (if (%board-large? (ui-state buffer))
+           (%board-goal-open! cx project goal #f)
+           (%board-chat-open! cx buffer))))))
+(%board-command "board-chat-newest" "board" "Go to the newest text of the chat, and follow it." "G"
+  (lambda (cx) (%board-in-chat cx (lambda (buffer view place)
+                                    (ui-update! cx buffer (lambda (state) (hash-insert (hash-insert state 'chat-top #f) 'chat-seen #f)))))))
+(%board-command "board-chat-page-up" "board" "Scroll the chat up a page: it stays there while text is added, until G." "PgUp"
+  (lambda (cx) (%board-chat-scroll! cx "page-up")))
+(%board-command "board-chat-page-down" "board" "Scroll the chat down a page." "PgDn"
+  (lambda (cx) (%board-chat-scroll! cx "page-down")))
+(%board-command "board-chat-up" "board" "Scroll the chat up a line." "k" (lambda (cx) (%board-chat-scroll! cx -1)))
+(%board-command "board-chat-down" "board" "Scroll the chat down a line." "j" (lambda (cx) (%board-chat-scroll! cx 1)))
+
+(define-major-mode "board-chat-mode" "Goal chat"
+  "The chat with a goal's master: what it says, what you said to it, and the goal's major actions, with a summary on top. It opens ready to type: RET sends to the master, and ESC or TAB leaves the field for the keys: i types again, j and k scroll a line, PageUp and PageDown a page, G goes to the newest and follows it, o opens the master's terminal, c goes back to the goal, g refreshes. The master's text comes when each of its messages is finished; the goal's timeline has every step."
+  (list "* · chat*"))
+(for-each (lambda (binding) (bind-key-in "board-chat-mode" (car binding) (cadr binding)))
+          (list (list "i" "board-chat-type") (list "ESC" "board-chat-leave") (list "c" "board-chat") (list "G" "board-chat-newest")
+                (list "j" "board-chat-down") (list "k" "board-chat-up")
+                (list "<prior>" "board-chat-page-up") (list "M-v" "board-chat-page-up")
+                (list "<next>" "board-chat-page-down") (list "C-v" "board-chat-page-down")
+                (list "o" "board-goal-terminal") (list "g" "board-refresh")))
 
 ;; `C-c b m` from anywhere: message the master of the goal you are in, or choose the goal.
 (%board-command "board-message-master" "board"

@@ -123,7 +123,7 @@ pub(crate) fn master_json(tx: &Tx<'_>, project: &ProjectId, goal: &str) -> Resul
 }
 
 /// A plan node's master runs.
-fn master_runs(tx: &Tx<'_>, plan: CardId) -> Result<Vec<RunRow>> {
+pub(crate) fn master_runs(tx: &Tx<'_>, plan: CardId) -> Result<Vec<RunRow>> {
     Ok(tx
         .read()
         .runs()?
