@@ -478,6 +478,9 @@ impl Engine {
             if let Some(own) = &own {
                 tx.set_run_transcript(id, own, None)?;
             }
+            if master {
+                tx.set_run_remote(id, crate::remote_control::asked(&args))?;
+            }
             tx.log(now, "run.starting", None, Some(node), &json!({ "run": id }))?;
             Ok((id, dir))
         })?;

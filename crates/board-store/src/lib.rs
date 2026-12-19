@@ -349,6 +349,8 @@ INSERT OR REPLACE INTO settings (key, value)
     AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'who_accepts'
                     AND value IN ('master', 'master_except'));
 ",
+    // Whether a master has Claude Code's Remote Control: `asked` or `on` (its link is not kept).
+    "ALTER TABLE agent_runs ADD COLUMN remote TEXT;",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -1830,7 +1832,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 18);
+        assert_eq!(MIGRATIONS.len(), 19);
     }
 
     #[test]

@@ -3891,6 +3891,11 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       that waits for the master is not "needs you", unless the master is held, paused or gone, and a
       master at its prompt is told of it. Goals made before go on waiting for the user (migration 18
       marks their unfinished nodes and those to come; `W` ends it)*
+- [x] Claude Code's Remote Control of a goal's master (M) *Done 2026-12-19, at the owner's word.
+      `C c` turns it on under the goal's name, or opens the panel that turns it off; `C y`, `C o` and
+      `C s` copy, open and show the link, which is on the goal's screen alone. `M-x
+      board-remote-control` starts every new master with it; off by default. Kept over a resume and
+      `R`. Tried with a stand-in for `claude` only: the owner has yet to try it with their account*
 - [x] Agents run the hooks and tools of the build that starts them (M) *Done 2026-12-19, asked
       for by the owner: hooks came only from `vyne integrations install`, so a branch's build ran
       the installed app's. Claude Code agents are now started with `--settings` holding the

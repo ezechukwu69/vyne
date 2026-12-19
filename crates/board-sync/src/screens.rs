@@ -132,6 +132,13 @@ pub enum ScreenCommand {
     /// The user answers the question a node's worker asked (`ask_user`).
     #[serde(rename = "board.answer_node")]
     AnswerNode { node: CardId, answer: String },
+    /// Claude Code's Remote Control of the goal's master, on or off. No agent has this tool.
+    #[serde(rename = "board.remote_control")]
+    RemoteControl {
+        project: String,
+        goal: String,
+        on: bool,
+    },
     #[serde(rename = "board.edit_node")]
     EditNode {
         node: CardId,
@@ -142,7 +149,7 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 14] = [
+    pub(crate) const TOOLS: [&'static str; 15] = [
         "board.answer_node",
         "board.branches",
         "board.edit_node",
@@ -151,6 +158,7 @@ impl ScreenCommand {
         "board.goal_view",
         "board.mark_review",
         "board.new_goal",
+        "board.remote_control",
         "board.say",
         "board.run_action",
         "board.agents",
@@ -955,6 +963,7 @@ impl Engine {
                     .lock()
                     .transaction(|tx| context.goal_view(tx, &project, &goal, width))?;
                 self.add_peeks(&mut view["runs"], cols.zip(rows));
+                view["remote"] = self.remote_json(&project, &goal)?;
                 Ok(view)
             }
             ScreenCommand::GoalChat {
@@ -984,6 +993,9 @@ impl Engine {
                 base,
                 review_all,
             ),
+            ScreenCommand::RemoteControl { project, goal, on } => {
+                self.remote_control(&project, &goal, on)
+            }
             ScreenCommand::MarkReview {
                 project,
                 goal,

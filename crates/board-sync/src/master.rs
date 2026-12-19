@@ -164,7 +164,7 @@ fn resumed(program: &str, mut args: Vec<String>) -> Vec<String> {
     args
 }
 
-fn is_claude(program: &str) -> bool {
+pub(crate) fn is_claude(program: &str) -> bool {
     Path::new(program)
         .file_name()
         .is_some_and(|name| name == "claude")
@@ -318,11 +318,18 @@ impl Engine {
             })?;
         let mut env = start.env.clone();
         env.insert("VYNE_BOARD_ROLE".to_owned(), MASTER.to_owned());
+        // Remote Control, where the user set every new master to have it.
+        let remote = self
+            .lock()
+            .read()
+            .setting(crate::remote_control::REMOTE_CONTROL)?;
+        let named = (remote.as_deref() == Some("true")).then_some(start.goal.as_str());
+        let args = crate::remote_control::with_remote(&start.program, start.args.clone(), named);
         let args = match (self.vyne.as_deref(), self.server_socket.as_deref()) {
             (Some(vyne), Some(socket)) => {
-                with_board(&start.program, vyne, socket, &project.0, start.args.clone())
+                with_board(&start.program, vyne, socket, &project.0, args)
             }
-            _ => start.args.clone(),
+            _ => args,
         };
         let started = self.start_run(&RunStart {
             node: node.0,
@@ -455,6 +462,10 @@ impl Engine {
             }
         }
         let card = self.lock().read().card(old.node)?;
+        // On again if it was, under the goal's name; never started anew by a run that had none.
+        let goal = card.as_ref().and_then(|card| card.deliverable.as_deref());
+        let named = goal.filter(|_| old.remote.is_some());
+        args = crate::remote_control::with_remote(&run.program, args, named);
         if let (Some(vyne), Some(socket), Some(card)) =
             (self.vyne.as_deref(), self.server_socket.as_deref(), card)
         {
@@ -628,6 +639,7 @@ impl Engine {
         let restarted = self.restart_masters()?;
         let dispatched = self.dispatch()?;
         let overlaps = self.watch_overlaps()?;
+        self.watch_remote_control()?;
         let now = (self.clock)();
         self.lock()
             .transaction(|tx| self.context_at(now).remind_masters(tx))?;

@@ -1396,6 +1396,20 @@ impl Engine {
 
     /// Types a stored message into its agent's terminal, then Enter, and marks it delivered.
     /// An agent whose host is gone keeps it undelivered.
+    /// Types `text` into the agent hosted in `dir`, then Enter. The caller has made sure it is
+    /// not at a dialog, where Enter would answer it.
+    pub(crate) fn type_in(&self, dir: &Path, text: &str) -> std::io::Result<()> {
+        let _one = self
+            .typing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut host = Client::connect(dir).map_err(std::io::Error::other)?;
+        host.input(text.as_bytes()).map_err(std::io::Error::other)?;
+        // Enter a moment later, so that the agent reads it as typed and not pasted.
+        thread::sleep(Duration::from_millis(300));
+        host.input(b"\r").map_err(std::io::Error::other)
+    }
+
     pub(crate) fn deliver(&self, message: i64) -> Result<()> {
         let (row, run) = {
             let store = self.lock();
@@ -1421,13 +1435,7 @@ impl Engine {
         if self.at_dialog(Path::new(&near)) {
             return Ok(());
         }
-        let typed = Client::connect(Path::new(&near)).and_then(|mut host| {
-            host.input(row.body.as_bytes())?;
-            // Enter a moment later, so that the agent reads it as typed and not pasted.
-            thread::sleep(Duration::from_millis(300));
-            host.input(b"\r")
-        });
-        if typed.is_ok() {
+        if self.type_in(Path::new(&near), &row.body).is_ok() {
             let now = (self.clock)();
             self.lock()
                 .transaction(|tx| tx.delivered(message, now).map(|_| ()))?;

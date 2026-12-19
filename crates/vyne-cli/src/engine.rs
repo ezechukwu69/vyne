@@ -173,6 +173,10 @@ mod with_board {
         if let (Some(object), Ok(run)) = (payload.as_object_mut(), std::env::var("VYNE_BOARD_RUN"))
         {
             object.insert("vyne_run".to_owned(), serde_json::Value::String(run));
+            // Set by Claude Code while its Remote Control is connected, and only then: the
+            // engine makes the session's link of it, for the goal's screen alone.
+            let bridge = std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").unwrap_or_default();
+            object.insert("vyne_bridge".to_owned(), serde_json::Value::String(bridge));
         }
         if let (Some(object), Some(agent)) = (payload.as_object_mut(), agent) {
             object.insert("vyne_agent".to_owned(), agent.into());

@@ -234,6 +234,31 @@ the steps the master reported, its status and the last rows of its screen, and s
 the terminal. Vyne keeps no copy of the transcript, and leaves
 out the agent's thinking and its tools' input and output.
 
+### Remote Control of the master
+
+A Claude Code master can be driven from [claude.ai/code](https://claude.ai/code) or the Claude
+mobile app, with Claude Code's own Remote Control. It is off until you turn it on, since it makes
+the session reachable through your claude.ai account.
+
+- `C c` on the goal's screen turns it on, under the goal's name. A line under the header then has the
+  link: `C y` copies it, `C o` opens it, `C s` shows it in full.
+- `C c` again opens Claude Code's panel in the master's terminal. Choose *Disconnect this session*
+  there: Claude Code has no other way to turn it off.
+- `M-x board-remote-control` starts every new master with it.
+
+A master that had it has it again when it is started again or replaced (`R`). Replaced, it is a new
+session with a new link.
+
+It needs a claude.ai login in Claude Code (`/login`), not an API key, and on a Team or Enterprise
+plan an owner must allow it. When it cannot be turned on, the line shows Claude Code's reason. The
+first time, Claude Code may ask you to confirm in the master's terminal (`o`). Nothing is typed
+while the master waits at a question of its own. Codex has no Remote Control.
+
+What you type there is you speaking to the master, and shows in the chat as your words. The link is
+shown on the goal's screen only: Vyne does not keep it in the board's database or its events, and
+agents are not told it. Claude Code prints it in the master's terminal too, whose recording, the one
+`o` replays, is in a folder that only your account can open.
+
 ### Hooks and tools
 
 Claude Code agents that the Board starts are given its hooks and tools as they start, from the
@@ -335,6 +360,7 @@ The master always runs on this machine.
 |---------|------------|
 | Master agent | The master a new goal's form starts with: `M-x board-master-agent` |
 | Who accepts nodes | Those not marked for your review: the master (the default), the master but for nodes touching paths you name, or you: `M-x board-who-accepts`. See [Who accepts a node](#who-accepts-a-node) |
+| Remote Control | Start new Claude Code masters with it, or not (the default): `M-x board-remote-control`. See [Remote Control of the master](#remote-control-of-the-master) |
 | Agents run on | The host (and folder) where workers run, instead of this machine: `M-x board-agents-run-on` |
 | Notifications | On or off: `M-x board-notifications` |
 

@@ -705,7 +705,14 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
                 r#"(ui-update! cx "{goal}" (lambda (st) (hash-insert (hash-insert st 'cols {cols}) 'rows {rows})))"#
             ),
         );
-        s.run("C-c 9");
+        // A read of the goal that ends in between measures the window again.
+        for _ in 0..20 {
+            s.run("C-c 9");
+            let set = |key| state_number(&s, goal, key);
+            if (set("cols"), set("rows")) == (Some(i64::from(cols)), Some(i64::from(rows))) {
+                break;
+            }
+        }
         let tree = wire(&s.editor.surfaces().by_name(goal).unwrap().tree);
         let placed = vyne_client::surface::layout(&tree, cols, rows, |text| text.chars().count());
         let texts: Vec<String> = placed
@@ -1750,7 +1757,7 @@ fn lists_every_key(s: &mut Server, mode: &str) {
     let missing: Vec<&str> = bound
         .split_inclusive(']')
         // A prefix with a name runs nothing.
-        .filter(|key| *key != "[T]")
+        .filter(|key| *key != "[T]" && *key != "[C]")
         .filter(|key| !shown.iter().any(|one| one == key))
         .collect();
     assert!(missing.is_empty(), "{mode}: {missing:?} not in {shown:?}");
@@ -2121,6 +2128,45 @@ fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
     });
     assert!(screen(&s, goal).contains("1 to review"));
     assert!(screen(&s, goal).contains("◆ you review · ready"));
+
+    // Remote Control: no line while it is off, and a master that is not Claude Code says why.
+    assert!(!screen(&s, goal).contains("Remote Control"));
+    s.run("C c");
+    let heard = s.heard();
+    assert!(
+        heard.last().unwrap().contains("has no Remote Control"),
+        "{heard:?}"
+    );
+    s.run("C y");
+    assert_eq!(
+        s.heard().last().unwrap(),
+        "Remote Control is off: C c turns it on"
+    );
+    // On: the link is on the screen, whole in its buffer, and copied and opened by its keys.
+    let link = "https://claude.ai/code/session_01MadeUp";
+    let master = view()["master"]["run"].to_string();
+    let hook = json!({"event": "PreToolUse", "payload": {"session_id": "s1", "cwd": "/p",
+                      "vyne_run": master, "vyne_bridge": "session_01MadeUp"}});
+    engine.call("board.hook", hook).unwrap();
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains(link));
+    assert!(screen(&s, goal).contains("Remote Control on"));
+    s.run("C y");
+    assert_eq!(s.heard().last().unwrap(), "The link is copied");
+    s.run("C o");
+    let asked = s.editor.session(A).unwrap().prompt().expect("where to");
+    assert!(asked.label().contains(link), "{}", asked.label());
+    s.run("C-g");
+    s.run("C s");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: remote control*"
+                && open.buffer().text().to_string().contains(link)
+        })
+    });
+    s.run("C-x b");
+    answer(&mut s, goal);
+    until(&mut s, |s| showing(s) == goal);
 
     // W asks before the marks go, as they are the goal's gate.
     s.run("W");

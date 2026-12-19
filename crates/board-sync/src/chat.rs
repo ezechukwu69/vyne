@@ -536,6 +536,7 @@ mod tests {
             output_ms: None,
             paused_ms: None,
             transcript: None,
+            remote: None,
         };
         let mut try_path = |path: &Path| {
             run.transcript = Some(path.to_string_lossy().into_owned());

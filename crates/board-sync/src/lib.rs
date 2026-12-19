@@ -45,6 +45,7 @@ pub use swarm::{ACCEPT_PATHS, SwarmCommand, WHO_ACCEPTS};
 pub use workers::AGENT_PROGRAM;
 mod orchestrator;
 mod polish;
+mod remote_control;
 mod rules;
 mod runs;
 pub use runs::{Action, Observed, RemoteSeen, RemoteStarted, Remotes, RunStart, decide};
@@ -77,7 +78,14 @@ const URL: usize = 2048;
 /// The extensions of the pictures that agents and the panel show as pictures.
 const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The settings that may be changed, and no others.
-const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN, NOTIFY];
+const SETTINGS: &[&str] = &[
+    "keep_background",
+    "start_at_login",
+    "paused",
+    SPAWN,
+    NOTIFY,
+    remote_control::REMOTE_CONTROL,
+];
 /// Whether the editor shows a desktop notification when an agent needs the user or a goal is
 /// done (M56; on unless turned off).
 pub const NOTIFY: &str = "notify";
@@ -575,6 +583,10 @@ pub struct Engine {
     remotes: Option<Arc<dyn runs::Remotes>>,
     /// What was last seen of each live run on another machine, filled off the beat (M58).
     remote_seen: Arc<Mutex<runs::RemoteWatch>>,
+    /// What is known of each master's Remote Control, its link among it: never stored.
+    remote_control: remote_control::SeenRuns,
+    /// Held while text is typed into an agent, so two never mix.
+    typing: Mutex<()>,
 }
 
 /// What reads the last `lines` rows of the screen of the run in a directory, as text: the
@@ -590,6 +602,7 @@ impl Engine {
             timing: self.timing,
             registry: self.registry.as_deref(),
             remotes: self.remotes.as_deref(),
+            seen: &self.remote_control,
         }
     }
 
@@ -621,6 +634,8 @@ impl Engine {
             agent_home: None,
             remotes: None,
             remote_seen: Arc::default(),
+            remote_control: Mutex::default(),
+            typing: Mutex::new(()),
         }
     }
 
@@ -661,6 +676,7 @@ impl Engine {
             timing: self.timing,
             registry: self.registry.as_deref(),
             remotes: self.remotes.as_deref(),
+            seen: &self.remote_control,
         }
     }
 
@@ -843,6 +859,8 @@ struct Context<'a> {
     registry: Option<&'a dyn ProjectRegistry>,
     /// What reaches other machines, for a node worked there (M58).
     remotes: Option<&'a dyn runs::Remotes>,
+    /// What is known of masters' Remote Control.
+    seen: &'a remote_control::SeenRuns,
 }
 
 fn text(what: &str, value: &str, most: usize) -> Result<()> {
@@ -1198,6 +1216,12 @@ impl Context<'_> {
         // fire too, perhaps from an older Vyne, and would count everything twice.
         if payload["vyne_injected"] != true && run.as_ref().is_some_and(master::has_own_hooks) {
             return Ok(json!({}));
+        }
+        // A session's end takes the connection away: that does not turn it off for the next.
+        if let Some(run) = run.as_ref().filter(|run| run.state.is_live())
+            && event != "SessionEnd"
+        {
+            self.heard_remote(tx, run, payload["vyne_bridge"].as_str())?;
         }
         let of_run = run.is_some();
         // Its hook events feed its live state.

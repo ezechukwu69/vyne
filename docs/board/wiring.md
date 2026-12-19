@@ -228,6 +228,18 @@ goal, kept as the setting `review_all:<project>:<goal>` for nodes to come. The m
 of one. On each tick a master at its prompt is told once of the nodes that wait for it
 (`remind_masters`).
 
+**Remote Control** (`board-sync/src/remote_control.rs`) is Claude Code's, of a goal's master.
+`board.remote_control {project, goal, on}` types `/remote-control NAME` into it through its host (not
+at a dialog); off opens the command's panel, the only way off that Claude Code has. The setting
+`remote_control` starts new masters with `--remote-control NAME`. `agent_runs.remote` is `asked`, `on`
+or null, and is what a resume or `R` goes by. Connected or not comes from the hooks: Claude Code sets
+`CLAUDE_CODE_BRIDGE_SESSION_ID` in them while it is, and `vyne hook` hands it on as `vyne_bridge`
+(`SessionEnd` is not read: a session that ends is not one turned off). What the typed command answers
+is read from the master's screen, as its reason is nowhere else; the flag fails without a word, so a
+master whose hook says 20 s after its start that it is not connected has the command typed once. The
+link and the reason are in the engine's memory and in `board.goal_view` alone, never in the store, an
+event or an agent's tool; after a restart of the engine the link comes back with the next hook.
+
 Accepting a mastered node (`accept_node`, or `board.node_action` accept) first runs
 `board_git::merge_node`, in a short-lived worktree `<goal>.merge` of `task/<goal>`. A clean
 merge removes the node's worktree and is a `node.merged` event. A conflict is aborted and
