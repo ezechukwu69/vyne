@@ -1985,6 +1985,7 @@
        (list (string-append "▾ " (if newer "newer text below" (string-append (%board-n below "line") " below")) " · "
                             (if (equal? (hash-try-get state 'typing) #t) "PgDn" "G") " goes to the newest")
              (if newer "warning" "ui-muted"))]
+      [(and run (%g run "at_prompt")) (list "⏸ The master waits at a dialog: o opens its terminal. Messages wait until it is answered" "warning")]
       [(hash-ref chat 'why) (list (string-append "○ Major actions only: " (hash-ref chat 'why) (if run ". o opens its terminal" "")) "ui-muted")]
       [(not view) (list "Reading the goal…" "ui-muted")]
       [(not run) (list "○ The master is not running: R on the goal starts it" "ui-muted")]

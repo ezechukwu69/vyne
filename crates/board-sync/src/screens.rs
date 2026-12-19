@@ -906,6 +906,14 @@ impl Engine {
         goals["need_you"] = json!(goals["need_you"].as_u64().unwrap_or(0) + added);
     }
 
+    /// Whether a run's screen shows a dialog that waits for a key.
+    pub(crate) fn at_dialog(&self, dir: &Path) -> bool {
+        self.peek
+            .as_ref()
+            .and_then(|peek| peek(dir, PEEK_ROWS, None))
+            .is_some_and(|rows| at_prompt(&rows))
+    }
+
     /// Adds `up_s`, how long it ran or has run, and `peek`, the last rows of its screen, to
     /// each live run.
     fn add_peeks(&self, runs: &mut Value, size: Option<(u16, u16)>) {

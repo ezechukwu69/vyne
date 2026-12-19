@@ -746,6 +746,81 @@ mod tests {
             .unwrap()
     }
 
+    /// A message is typed with Enter after it, which at a permission prompt would say yes.
+    #[test]
+    fn a_message_waits_while_its_agent_is_at_a_dialog() {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        // Short: a socket's path may not pass about 100 bytes.
+        let dir = std::path::PathBuf::from(format!("/tmp/vyne-say-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_file(dir.join(board_host::SOCKET));
+        let listener =
+            std::os::unix::net::UnixListener::bind(dir.join(board_host::SOCKET)).unwrap();
+        let typed = Arc::new(AtomicUsize::new(0));
+        let count = typed.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut out = stream.try_clone().unwrap();
+                for _ in BufReader::new(stream)
+                    .lines()
+                    .map_while(std::result::Result::ok)
+                {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let reply = serde_json::to_string(&board_host::Reply::Ok).unwrap();
+                    writeln!(out, "{reply}").unwrap();
+                }
+            }
+        });
+        let asks = Arc::new(AtomicBool::new(true));
+        let dialog = asks.clone();
+        let (engine, _, _) = with_master();
+        let engine = engine.with_peek(Arc::new(move |_, _, _| {
+            Some(if dialog.load(Ordering::SeqCst) {
+                " ❯ 1. Yes\n   2. No\n Enter to confirm · Esc to cancel".to_owned()
+            } else {
+                "❯ ".to_owned()
+            })
+        }));
+        let run = engine
+            .lock()
+            .transaction(|tx| {
+                let plan = tx.read().cards(None)?.remove(0);
+                let run = tx.new_run(&NewRun {
+                    node: plan.id,
+                    role: "worker".to_owned(),
+                    agent: "fake".to_owned(),
+                    model: None,
+                    dir: dir.to_str().unwrap().to_owned(),
+                    worktree: "/p".to_owned(),
+                    started_ms: 1,
+                    host: None,
+                })?;
+                tx.set_run_state(run, RunState::Running, 1, None)?;
+                Ok::<_, Error>(run)
+            })
+            .unwrap();
+        let said = engine
+            .call(
+                "board.say",
+                json!({"project": "/p", "goal": "auth", "to_run": run, "body": "go on"}),
+            )
+            .unwrap();
+        assert_eq!(
+            typed.load(Ordering::SeqCst),
+            0,
+            "nothing is typed in a dialog"
+        );
+        let id = said["id"].as_i64().unwrap();
+        asks.store(false, Ordering::SeqCst);
+        engine.deliver(id).unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 2, "the words, then Enter");
+        engine.deliver(id).unwrap();
+        assert_eq!(typed.load(Ordering::SeqCst), 2, "once");
+        std::fs::remove_file(dir.join(board_host::SOCKET)).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
     #[test]
     fn a_master_gets_its_goal_description_and_context() {
         let (engine, plan, session) = with_master();

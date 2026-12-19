@@ -174,7 +174,9 @@ done. It does not list every message or tool. While the master works, only the l
 says is kept; the next replaces it. A summary stays on top, and `t` still shows every event.
 
 Press `i` (or click the field) and type: `RET` sends to the master, `ESC` or `TAB` leaves the field
-and keeps what you typed. Your message says *waits to be read* until it is typed in to the master.
+and keeps what you typed. Your message says *waits to be read* until it is typed in to the master. While
+the master waits at a dialog, such as Claude Code's trust or permission prompt, messages to it
+wait, so that none answers the dialog: `o` opens its terminal, where you answer it.
 If the window has no room for the chat, `i` opens it large.
 
 The chat follows its end. Scroll up and it stays where you are, says when there is newer text,
