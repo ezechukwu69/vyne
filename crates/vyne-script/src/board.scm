@@ -2060,10 +2060,10 @@
 ;; What is kept of each goal's chat, by project and goal: 'session and 'to (how far its
 ;; transcript was read), 'said (the newest first: (at id how text)), 'since (nothing said since
 ;; the user's last turn), 'doing (the tool it uses), 'messages, 'actions, 'why (there are no words
-;; of its), 'instead (then its status and its screen's last rows, or ""), 'version.
+;; of its), 'note (why its live state is not known), 'instead (then its status and its screen's last rows, or ""), 'version.
 (define %board-chats (hash))
 (define %board-chat-none
-  (hash 'session #f 'to 0 'said (list) 'since #t 'doing #f 'count 0 'messages (list) 'actions (list) 'why #f 'instead "" 'version 0))
+  (hash 'session #f 'to 0 'said (list) 'since #t 'doing #f 'count 0 'messages (list) 'actions (list) 'why #f 'note #f 'instead "" 'version 0))
 (define %board-chat-seconds 2)
 ;; shortcut: what the master said before its last 200 messages is dropped, read further back
 ;; from the transcript when that is asked for.
@@ -2124,13 +2124,15 @@
   (define actions (%l answer "actions"))
   (define instead
     (string-join (filter (lambda (part) (not (equal? (trim part) ""))) (list (%s answer "report") (%s answer "screen"))) "\n"))
-  (define now (hash-insert (hash-insert (hash-insert (hash-insert told 'why why) 'instead instead) 'messages messages) 'actions actions))
+  (define note (%g answer "note"))
+  (define now (hash-insert (hash-insert (hash-insert (hash-insert (hash-insert told 'why why) 'note note) 'instead instead) 'messages messages) 'actions actions))
   (define placed (if late now (hash-insert now 'to (if why 0 (%n answer "to")))))
   (if (and (equal? (hash-ref chat 'said) (hash-ref placed 'said))
            (equal? (hash-ref chat 'doing) (hash-ref placed 'doing))
            (equal? (hash-ref chat 'messages) messages)
            (equal? (ids (hash-ref chat 'actions)) (ids actions))
            (equal? (hash-ref chat 'why) why)
+           (equal? (hash-ref chat 'note) note)
            (equal? (hash-ref chat 'instead) instead)
            (> (hash-ref chat 'version) 0))
       (hash-insert placed 'version (hash-ref chat 'version))
@@ -2187,7 +2189,8 @@
     [else (list "·" "subtle" (string-append (%board-words kind) " " about))]))
 
 ;; The chat's items, oldest first: each (at id who what), who being "master", "you",
-;; "screen" (the master's, the last item, where there are no words of its) or "action", and what its text, or an action's look.
+;; "screen" (the master's, the last item, where there are no words of its), "note" (why its live
+;; state is not known) or "action", and what its text, or an action's look.
 (define (%board-chat-items chat)
   (define (merge a b)
     (let loop ([a a] [b b] [out (list)])
@@ -2197,6 +2200,7 @@
             [else (loop (cdr a) b (cons (car a) out))])))
   (define (id letter one) (string-append letter (number->string (%n one "id"))))
   (define instead (hash-ref chat 'instead))
+  (define note (hash-ref chat 'note))
   (append
    (merge
     (merge (map (lambda (m) (list (%n m "at_ms") (id "m" m) (if (%g m "delivered") "you" "unread") (%s m "text"))) (hash-ref chat 'messages))
@@ -2204,7 +2208,8 @@
     (map (lambda (s) (list (car s) (cadr s) (if (equal? (list-ref s 2) "told") "you" "master") (list-ref s 3)))
          (reverse (hash-ref chat 'said))))
    ;; The last, at a time past any other's.
-   (if (equal? instead "") (list) (list (list 9000000000000 "screen" "screen" instead)))))
+   (if (equal? instead "") (list) (list (list 9000000000000 "screen" "screen" instead)))
+   (if note (list (list 9000000000001 "note" "note" (string-append "What it does now is not known: " note "."))) (list))))
 
 ;; A text's lines wrapped to width, an indented line that fits kept as it is.
 (define (%board-chat-wrap text width)
@@ -2235,6 +2240,7 @@
                [label (cond [(equal? who "unread") (list (list (list (string-append in "YOU") "ui-muted") (list " · waits to be read" "subtle")))]
                             [(or (equal? side "action") (equal? side before)) (list)]
                             [(equal? side "you") (list (list (list (string-append in "YOU") "ui-muted")))]
+                            [(equal? side "note") (list (list (list (string-append in "VYNE") "ui-muted")))]
                             [(equal? side "screen") (list (list (list (string-append in "THE MASTER'S SCREEN, its last rows") "ui-muted")))]
                             [else (list (list (list (string-append in "MASTER") "ui-muted")))])]
                [body (if (equal? side "action")

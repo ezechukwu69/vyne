@@ -494,7 +494,18 @@ impl Engine {
                 socket.to_string_lossy().into_owned(),
             );
         }
+        // OpenCode runs no hooks: its host tells the board what its server says. On another
+        // machine the words are those of the engine's socket there (`Remotes::start`).
+        let hook = match &self.server_socket {
+            Some(socket) if remote.is_none() && board_host::is_opencode(&start.program) => vec![
+                board_integrations::claude_code::INJECTED.to_owned(),
+                "--socket".to_owned(),
+                socket.to_string_lossy().into_owned(),
+            ],
+            _ => Vec::new(),
+        };
         let run = board_host::Run {
+            hook,
             program: start.program.clone(),
             args,
             cwd,
@@ -609,6 +620,11 @@ impl Engine {
     }
 }
 
+/// Whether an OpenCode agent waits for the user's answer, as its server says.
+pub(crate) fn asks(run: &RunRow) -> bool {
+    run.agent == "opencode" && run.hook.as_deref() == Some(node::Hook::Permission.as_str())
+}
+
 /// What a run's agent is doing, from its row and its node's status.
 pub(crate) fn live_of(run: &RunRow, node: Option<node::NodeStatus>, now: u64) -> node::LiveState {
     let seen = node::Seen {
@@ -621,7 +637,8 @@ pub(crate) fn live_of(run: &RunRow, node: Option<node::NodeStatus>, now: u64) ->
             .as_deref()
             .and_then(node::Hook::parse)
             .zip(run.hook_ms),
-        output_ms: run.output_ms,
+        // OpenCode says when an answer came, and paints its screen while it waits for one.
+        output_ms: run.output_ms.filter(|_| !asks(run)),
     };
     node::live_state(&seen, now)
 }

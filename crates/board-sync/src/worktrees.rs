@@ -387,6 +387,7 @@ mod tests {
         assert!(!checkout.exists());
         // R makes it again (the agent itself cannot start in this engine).
         let was = board_host::Run {
+            hook: Vec::new(),
             program: "fake".to_owned(),
             args: vec![],
             cwd: checkout.clone(),

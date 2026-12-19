@@ -551,6 +551,154 @@ fn the_chat_has_the_words_of_a_master_that_sends_no_hook() {
     kill_hard(&mut server);
 }
 
+/// Says its version, else writes the password it was given and its arguments, and waits. The
+/// test is the server it would open.
+const OPENCODE: &str = r#"#!/bin/sh
+[ "$1" = --version ] && { echo 1.19.6; exit; }
+printf '%s\n' "$OPENCODE_SERVER_PASSWORD" "$OPENCODE_CONFIG_CONTENT" "$@" > "$HOME/told.tmp"
+mv "$HOME/told.tmp" "$HOME/told"
+while :; do sleep 1; done
+"#;
+
+/// Answers as OpenCode's server does: nothing waits, and `events` come down the stream.
+fn opencode_server(port: u16, password: &str, events: std::sync::mpsc::Receiver<Value>) {
+    use base64::Engine as _;
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let key = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let mut events = Some(events);
+    for mut stream in listener.incoming().flatten() {
+        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        let first = lines.next().unwrap().unwrap();
+        let heads: Vec<String> = lines
+            .map_while(|line| line.ok().filter(|line| !line.is_empty()))
+            .collect();
+        if !heads.contains(&format!("Authorization: Basic {key}")) {
+            let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\n\r\n");
+            continue;
+        }
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+        if first.starts_with("GET /event ") {
+            let Some(events) = events.take() else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                for event in events {
+                    let _ = write!(stream, "data: {event}\n\n");
+                }
+            });
+        } else {
+            let empty = if first.contains("/session") {
+                "{}"
+            } else {
+                "[]"
+            };
+            let _ = stream.write_all(empty.as_bytes());
+        }
+    }
+}
+
+/// OpenCode runs no hook: its host asks its server, and tells the board of it.
+#[test]
+fn an_opencode_runs_state_comes_from_its_server_and_its_password_is_written_nowhere() {
+    let mut place = Place::new("opencode");
+    let mut server = place.server();
+    let mut engine = place.engine();
+    let project = fs::canonicalize(&place.directory).unwrap();
+    let program = project.join("opencode");
+    fs::write(&program, OPENCODE).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = project.to_str().unwrap().to_owned();
+    engine
+        .call("board.add_project", json!({"path": path}))
+        .unwrap();
+    let made = engine
+        .call(
+            "board.add_card",
+            json!({"deliverable": "g", "project": path, "title": "Count"}),
+        )
+        .unwrap();
+    let run = engine
+        .call(
+            "board.run_start",
+            json!({"node": made["card"]["id"], "program": program, "args": ["--prompt", "go"],
+                   "cwd": path, "agent": "opencode"}),
+        )
+        .unwrap()["run"]
+        .as_i64()
+        .unwrap();
+    let found = wait_for_state(&mut engine, run, "running");
+    for key in ["agent_pid", "host_pid"] {
+        place.leftovers.push(proc_of(&found, key));
+    }
+    let deadline = Instant::now() + PATIENCE;
+    let told = loop {
+        if let Ok(told) = fs::read_to_string(project.join("told")) {
+            break told;
+        }
+        assert!(Instant::now() < deadline, "it never started");
+        sleep(Duration::from_millis(50));
+    };
+    let told: Vec<&str> = told.lines().collect();
+    let password = told[0].to_owned();
+    assert_eq!(password.len(), 32);
+    assert_eq!(
+        (told[2], told[4], told[5]),
+        ("--port", "--hostname", "127.0.0.1")
+    );
+    assert_eq!(told[6..], ["--prompt", "go"]);
+    let port = told[3].parse().unwrap();
+    let (events, coming) = std::sync::mpsc::channel();
+    let theirs = password.clone();
+    std::thread::spawn(move || opencode_server(port, &theirs, coming));
+
+    let mut live_is = |live: &str| {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let found = run_of(&mut engine, run);
+            if found["live"] == live {
+                return;
+            }
+            assert!(Instant::now() < deadline, "never {live}: {found}");
+            sleep(Duration::from_millis(100));
+        }
+    };
+    let event = |kind: &str, properties: Value| {
+        events
+            .send(json!({"type": kind, "properties": properties}))
+            .unwrap();
+    };
+    let status = |kind: &str| json!({"sessionID": "ses_1", "status": {"type": kind}});
+    event("session.status", status("busy"));
+    live_is("working");
+    event(
+        "permission.asked",
+        json!({"id": "per_1", "sessionID": "ses_1"}),
+    );
+    live_is("waiting_for_permission");
+    event(
+        "permission.replied",
+        json!({"sessionID": "ses_1", "requestID": "per_1"}),
+    );
+    live_is("working");
+    event("session.status", status("idle"));
+    live_is("quiet");
+
+    // The password is in no file of the run or the board, and no argument.
+    let kept = Command::new("grep")
+        .args(["-rl", &password])
+        .args([project.join("state"), project.join("data")])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&kept.stdout), "");
+    let asked = Command::new("ps")
+        .args(["-o", "args=", "-p", &found["agent_pid"].to_string()])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&asked.stdout).contains(&password));
+    kill_hard(&mut server);
+}
+
 /// Checks that `run` was started with the hooks and tools of this build and of `place`'s
 /// engine, once, and that its hooks find that engine; the rest of its arguments.
 fn given_hooks(place: &Place, run: &Value) -> Vec<String> {

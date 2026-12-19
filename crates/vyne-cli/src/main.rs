@@ -23,7 +23,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne board [--socket PATH] [--project FOLDER] [--goal NAME]
        vyne mcp [--project ID] [--http PORT] [--rotate-token]
        vyne vyne://board[/PROJECT[/CARD]]
-       vyne hook EVENT [codex] [--injected [--remote]]
+       vyne hook EVENT [codex|opencode] [--injected [--remote]]
        vyne engine --background
        vyne relay --remote [--project PATH]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
@@ -294,7 +294,12 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             "--background" if verb == "engine" => flag = true,
             "--remote" if matches!(verb.as_str(), "relay" | "hook") => flag = true,
             "--injected" if verb == "hook" => injected = true,
-            other if verb == "hook" && word.is_some() && other == "codex" && agent.is_none() => {
+            other
+                if verb == "hook"
+                    && word.is_some()
+                    && matches!(other, "codex" | "opencode")
+                    && agent.is_none() =>
+            {
                 agent = Some(argument);
             }
             other
@@ -724,6 +729,16 @@ mod tests {
                     remote: false,
                 },
                 None,
+            ),
+            (
+                "hook Stop opencode --injected --socket /s",
+                Asked::Hook {
+                    event: "Stop".to_owned(),
+                    agent: Some("opencode".to_owned()),
+                    injected: true,
+                    remote: false,
+                },
+                Some("/s".into()),
             ),
             (
                 "integrations install --scope project --dry-run",
