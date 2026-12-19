@@ -1394,8 +1394,6 @@ impl Engine {
         ))
     }
 
-    /// Types a stored message into its agent's terminal, then Enter, and marks it delivered.
-    /// An agent whose host is gone keeps it undelivered.
     /// Types `text` into the agent hosted in `dir`, then Enter. The caller has made sure it is
     /// not at a dialog, where Enter would answer it.
     pub(crate) fn type_in(&self, dir: &Path, text: &str) -> std::io::Result<()> {
@@ -1410,6 +1408,8 @@ impl Engine {
         host.input(b"\r").map_err(std::io::Error::other)
     }
 
+    /// Types a stored message into its agent's terminal, then Enter, and marks it delivered.
+    /// An agent whose host is gone keeps it undelivered.
     pub(crate) fn deliver(&self, message: i64) -> Result<()> {
         let (row, run) = {
             let store = self.lock();
