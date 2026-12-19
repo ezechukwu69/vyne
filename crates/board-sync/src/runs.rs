@@ -468,6 +468,14 @@ impl Engine {
         })?;
         let mut env = start.env.clone();
         env.insert("VYNE_BOARD_RUN".to_owned(), id.to_string());
+        // The user's installed hooks know no other way to this engine: without it, one started
+        // with `--socket` would have them tell another engine of a run that is not its own.
+        if let (None, Some(socket)) = (&remote, &self.server_socket) {
+            env.insert(
+                "VYNE_SOCKET".to_owned(),
+                socket.to_string_lossy().into_owned(),
+            );
+        }
         let run = board_host::Run {
             program: start.program.clone(),
             args: start.args.clone(),

@@ -159,6 +159,20 @@ An **orphan** is an agent still running that no node owns. It is marked with a w
 | `x` | Take an ended agent out of the list |
 | `a` | Adopt an orphan onto a node of its own |
 
+### Hooks and tools
+
+Claude Code agents that the Board starts are given its hooks and tools as they start, from the
+Vyne that runs the Board. They need no `vyne integrations install`, and your settings are not
+changed. If you did install, your own hooks still run in those agents, and each event counts
+once; sessions you start yourself work as before.
+
+Codex agents are given the tools only. Codex asks you to trust every new hook before it starts,
+which an agent working alone cannot answer. For Codex's hooks, run `vyne integrations install
+--agent codex` and trust them with `/hooks`.
+
+To try another build beside the installed one, see
+[a second instance](running.md#a-second-instance).
+
 ## Talking to agents
 
 `m` sends a one-line message. On the master panel it goes to the master; otherwise to the

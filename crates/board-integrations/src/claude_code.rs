@@ -71,6 +71,9 @@ pub const EVENTS: [&str; 5] = [
     "SessionEnd",
 ];
 
+/// Marks a hook the engine gave a run itself ([`run_hooks`]), as `vyne hook` is told of it.
+pub const INJECTED: &str = "--injected";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Mcp,
@@ -217,6 +220,17 @@ pub(crate) fn edit_hooks(
     }
     prune(top, "hooks", original.get("hooks"));
     Ok(())
+}
+
+/// The settings that give one run of Claude Code (`--settings`) the board's hooks, and nothing
+/// else: `vyne` tells the engine at `socket` of each of [`EVENTS`]. With `remote`, `vyne` and
+/// `socket` are paths on the other machine the agent runs on, and the socket the forwarded one.
+pub fn run_hooks(vyne: &str, socket: &str, remote: bool) -> Option<String> {
+    let remote = if remote { " --remote" } else { "" };
+    let tail = format!(" {INJECTED}{remote} --socket {}", quote(socket));
+    let mut settings = json!({});
+    edit_hooks(&mut settings, Path::new(""), vyne, &EVENTS, &tail, true).ok()?;
+    Some(settings.to_string())
 }
 
 /// `top[name]` as an object, made if there is none and `make`; `None` if there is none.

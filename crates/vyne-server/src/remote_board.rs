@@ -123,12 +123,13 @@ impl board_sync::Remotes for Agents {
             .unwrap_or(&run.program)
             .to_owned();
         run.args = with_tools(host, &program, project, run.args)?;
-        let vyne = SESSIONS
+        let (vyne, socket) = SESSIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(name)
-            .map(|session| session.installed.path.clone())
+            .map(|session| (session.installed.path.clone(), session.socket.clone()))
             .ok_or("the build there is gone")?;
+        run.args = add_hooks(&program, &vyne, &socket, run.args);
         run.program = program;
         run.cwd = PathBuf::from(&worktree);
         let dir = format!(
@@ -321,6 +322,18 @@ fn seen_in(said: &str) -> RemoteSeen {
     }
 }
 
+/// `args` of Claude Code with the board's hooks for this run added, as a run here has them: the
+/// `vyne` there tells the engine here, through its forwarded socket. First, as `--mcp-config`
+/// must stay last.
+fn add_hooks(program: &str, vyne: &str, socket: &str, mut args: Vec<String>) -> Vec<String> {
+    if program == "claude"
+        && let Some(hooks) = board_integrations::claude_code::run_hooks(vyne, socket, true)
+    {
+        args.splice(0..0, ["--settings".to_owned(), hooks]);
+    }
+    args
+}
+
 /// The agent's own way of being told of an MCP server on its command line.
 fn add_server(
     program: &str,
@@ -490,7 +503,15 @@ mod tests {
         assert_eq!(claude[..2], ["do card 3", "--mcp-config"]);
         let config: serde_json::Value = serde_json::from_str(&claude[2]).unwrap();
         assert_eq!(config["mcpServers"]["vyne-board"]["args"][5], "/p q");
+        let hooked = add_hooks("claude", "/h/vyne", "/h/e.sock", claude.clone());
+        assert_eq!(hooked[0], "--settings");
+        assert!(hooked[1].contains("/h/vyne hook Stop --injected --remote --socket /h/e.sock"));
+        assert_eq!(hooked[2..], claude);
         let codex = add_server("codex", "/h/vyne", "/h/e.sock", "/p", prompt);
+        assert_eq!(
+            add_hooks("codex", "/h/vyne", "/h/e.sock", codex.clone()),
+            codex
+        );
         assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/h/vyne\"");
         assert!(codex[3].starts_with("mcp_servers.vyne-board.args=[\"relay\""));
         assert_eq!(codex.last().unwrap(), "do card 3");

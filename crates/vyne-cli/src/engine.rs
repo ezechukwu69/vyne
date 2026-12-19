@@ -59,7 +59,13 @@ pub fn background(_: &std::path::Path) -> Result<(), crate::Failure> {
 }
 
 #[cfg(not(feature = "board"))]
-pub fn hook(_: &std::path::Path, _: &str, _: Option<&str>) -> Result<(), crate::Failure> {
+pub fn hook(
+    _: &std::path::Path,
+    _: &str,
+    _: Option<&str>,
+    _: bool,
+    _: bool,
+) -> Result<(), crate::Failure> {
     mcp(std::path::Path::new(""), None, None, false)
 }
 
@@ -142,7 +148,16 @@ mod with_board {
     /// 1.5 seconds and nothing to tell an engine that is not there) and prints what the
     /// engine answers. It never fails the agent: a board that cannot be reached is said on
     /// standard error, with exit code 0, since another code would show Claude Code an error.
-    pub fn hook(socket: &Path, event: &str, agent: Option<&str>) -> Result<(), Failure> {
+    /// `injected` is a hook the engine gave its own run, not one the user installed; `remote`
+    /// one on another machine, where `socket` is the engine's own, forwarded, and no engine is
+    /// started.
+    pub fn hook(
+        socket: &Path,
+        event: &str,
+        agent: Option<&str>,
+        injected: bool,
+        remote: bool,
+    ) -> Result<(), Failure> {
         use std::io::{Read, Write};
         let mut input = String::new();
         let _ = io::stdin().take(1 << 20).read_to_string(&mut input);
@@ -162,8 +177,13 @@ mod with_board {
         if let (Some(object), Some(agent)) = (payload.as_object_mut(), agent) {
             object.insert("vyne_agent".to_owned(), agent.into());
         }
+        if let (Some(object), true) = (payload.as_object_mut(), injected) {
+            object.insert("vyne_injected".to_owned(), true.into());
+        }
         let args = serde_json::json!({ "event": event, "payload": payload });
-        let reached = if event == "SessionEnd" {
+        let reached = if remote {
+            Client::connect(socket).map_err(|error| error.to_string())
+        } else if event == "SessionEnd" {
             Client::connect(&board_ipc::socket_beside(socket)).map_err(|error| error.to_string())
         } else {
             connector(socket, HOOK_PATIENCE)()
