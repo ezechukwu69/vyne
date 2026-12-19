@@ -79,6 +79,9 @@ const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN
 /// Whether the editor shows a desktop notification when an agent needs the user or a goal is
 /// done (M56; on unless turned off).
 pub const NOTIFY: &str = "notify";
+/// The goal screen's panels the user shows, comma-separated: of `timeline`, `graph`, `agents`.
+pub const GOAL_PANELS: &str = "goal_panels";
+pub const ALL_PANELS: &str = "timeline,graph,agents";
 /// Whether Vyne starts an agent for a card that waits for one (on unless turned off).
 const SPAWN: &str = "spawn_agents";
 /// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
@@ -2326,6 +2329,17 @@ impl Context<'_> {
                 }
                 // The program an agent kind runs as (M54): an absolute path. Not an agent's
                 // tool: only Vyne and the user's own `vyne` calls reach settings.
+                let panels = key == GOAL_PANELS;
+                if panels
+                    && !value
+                        .split(',')
+                        .filter(|panel| !panel.is_empty())
+                        .all(|panel| ALL_PANELS.split(',').any(|known| known == panel))
+                {
+                    return Err(Error::refused(format!(
+                        "the goal's panels are some of {ALL_PANELS}, comma-separated"
+                    )));
+                }
                 let program = key.starts_with(workers::AGENT_PROGRAM);
                 if program {
                     orchestrator::name("agent", &key[workers::AGENT_PROGRAM.len()..])?;
@@ -2343,6 +2357,7 @@ impl Context<'_> {
                     && !accepts
                     && !master
                     && !paths
+                    && !panels
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {

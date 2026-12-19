@@ -736,7 +736,9 @@ impl Surface {
             {
                 into.push((*id as u64, node.kind.clone(), model.clone()));
             }
+            // A 'click-only button is for the mouse: it never takes the keyboard.
             if CONTROLS.contains(&node.kind.as_str())
+                && node.attributes.get("click-only") != Some(&UiData::Bool(true))
                 && let Some(UiData::Integer(id)) = node.attributes.get("id")
             {
                 into.push((*id as u64, node.kind.clone(), String::new()));
@@ -1272,6 +1274,16 @@ impl Surface {
     /// What a client says of an element: a click on a row (`select` or `activate` with
     /// the key), or the like. Returns what to tell the plugin, as `press` does.
     pub fn clicked(&mut self, element: u64, event: &str, key: &str) -> Pressed {
+        // A 'click-only button does what RET would and leaves the keyboard where it is.
+        if self.kind_of(element) == Some("button")
+            && self.attr(element, "click-only") == Some(&UiData::Bool(true))
+        {
+            return if event == "activate" {
+                self.control(element, "button", Move::Activate)
+            } else {
+                Pressed::default()
+            };
+        }
         let Some((id, kind, model)) = self.focusable().into_iter().find(|(id, ..)| *id == element)
         else {
             return Pressed::default();
@@ -2039,6 +2051,43 @@ mod tests {
         assert_eq!(s.focus, Some(id));
         // Another event is no press.
         assert!(s.clicked(id, "select", "").happened.is_none());
+    }
+
+    #[test]
+    fn a_click_only_button_runs_on_a_click_and_leaves_the_keys_to_the_mode() {
+        let mut row = UiNode {
+            kind: "button".into(),
+            ..UiNode::default()
+        };
+        for (name, value) in [
+            ("label", UiData::Text("#3 Serializer".into())),
+            ("key", UiData::Text("go:3".into())),
+            ("click-only", UiData::Bool(true)),
+        ] {
+            row.attributes.insert(name.into(), value);
+        }
+        let mut surfaces = Surfaces::default();
+        surfaces
+            .open("user", "s", "c", BufferId(1), UiData::Bool(true), row)
+            .unwrap();
+        let s = surfaces.by_name_mut("s").unwrap();
+        let Some(UiData::Integer(id)) = s.tree.attributes.get("id").cloned() else {
+            panic!("the button has an id");
+        };
+        // Nothing has the keyboard, so RET, TAB and j/k are the mode's.
+        assert_eq!(s.focus, None);
+        assert!(!s.press(Move::Activate).taken);
+        assert!(!s.press(Move::NextElement).taken);
+        let happened = s
+            .clicked(id as u64, "activate", "")
+            .happened
+            .expect("a click runs it");
+        assert_eq!(
+            (happened.event.as_str(), happened.key.as_str()),
+            ("activate", "go:3")
+        );
+        assert_eq!(s.focus, None);
+        assert!(s.clicked(id as u64, "select", "").happened.is_none());
     }
 
     #[test]

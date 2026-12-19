@@ -112,6 +112,10 @@ the master is the first thing on the screen, and the graph and the swarm sit aro
   the node, the agent, its pid and how long it has run, the **files it has touched** (a file
   another worker also touches is marked `⇄` in `error`), and a **peek** of the last rows of its
   screen, live. Its keys are on the card.
+  *Since 2026-12-18 the cards are replaced by **AGENTS**: one row per agent (master first) with
+  its state, node, kind and model, latest step and how long ago; `j k` choose, `RET` goes to its
+  node, `o` its terminal, `m` a message. `T t`, `T g` and `T a` hide or show the timeline, the
+  graph and the agents (the engine setting `goal_panels`).*
 - `TAB` moves between the master, the graph and the swarm. In the graph, `h` and `l` move along
   edges and `j` and `k` move within a layer. `v` switches the graph to an **outline**: one row per
   node in dependency order, with `needs: 1, 2` written out, for narrow terminals and screen

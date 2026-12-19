@@ -35,6 +35,33 @@ fn words(node: &UiNode, out: &mut String) {
     node.children.iter().for_each(|child| words(child, out));
 }
 
+/// Clicks the first element of a surface whose `'key` is this, as a window's mouse does.
+fn click(s: &mut Server, name: &str, key: &str) {
+    fn find(node: &UiNode, key: &str) -> Option<u64> {
+        if node.attributes.get("key") == Some(&UiData::Text(key.into()))
+            && let Some(UiData::Integer(id)) = node.attributes.get("id")
+        {
+            return Some(*id as u64);
+        }
+        node.children.iter().find_map(|child| find(child, key))
+    }
+    let surface = s.editor.surfaces().by_name(name).expect("it is open");
+    let (id, element) = (
+        surface.id,
+        find(&surface.tree, key).expect("a row of that key"),
+    );
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Ui {
+        session: A,
+        window,
+        surface: id,
+        element,
+        event: "activate".into(),
+        key: String::new(),
+    });
+    s.settle();
+}
+
 fn screen(s: &Server, name: &str) -> String {
     let mut out = String::new();
     if let Some(surface) = s.editor.surfaces().by_name(name) {
@@ -359,7 +386,7 @@ fn every_board_screen_is_worked_from_the_keyboard_alone() {
         worker = running(tx, snapshot, "worker");
     });
     s.run("g");
-    until(&mut s, |s| screen(s, goal).contains("SWARM · 1 worker"));
+    until(&mut s, |s| screen(s, goal).contains("+ 1 worker"));
     s.run("m");
     answer(&mut s, "keep the format");
     until(&mut s, |s| {
@@ -632,7 +659,8 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     assert_eq!(state_number(&s, goal, "timeline"), Some(0));
     s.run("k");
     said(&mut s, "The newest is shown");
-    // TAB gives the keys back to the graph: j and k move in a layer again.
+    // TAB gives the keys to the agents, then back to the graph: j and k move in a layer again.
+    s.run("TAB");
     s.run("TAB");
     s.run("h");
     assert_ne!(focus(&s, goal), None);
@@ -656,7 +684,7 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
     });
     s.run("g");
     until(&mut s, |s| {
-        screen(s, goal).contains("SWARM · 5 workers running: C-c b a lists them")
+        screen(s, goal).contains("AGENTS · no master + 5 workers: TAB to them, C-c b a lists them")
     });
 
     // Laid out as the window lays it out, the screen fits short windows whole: a 640 by 480
@@ -683,7 +711,7 @@ fn a_goal_in_a_small_window_shows_what_fits_and_says_what_is_out_of_view() {
             .collect();
         let all = texts.join("\n");
         assert!(!all.contains("more below"), "{cols}x{rows}:\n{all}");
-        assert!(all.contains("SWARM"), "{cols}x{rows}:\n{all}");
+        assert!(all.contains("AGENTS"), "{cols}x{rows}:\n{all}");
         assert!(
             all.contains("refresh") || all.contains("all keys"),
             "{cols}x{rows}:\n{all}"
@@ -913,4 +941,433 @@ fn a_paste_in_the_new_goal_form_goes_in_its_field_and_a_picture_in_its_context()
         .unwrap();
     assert_eq!(goal["context"][0]["kind"], "image", "{goal}");
     assert_eq!(goal["context"][0]["body"], "/kept/pasted/1.png");
+}
+
+/// The header names what needs the user and its keys, the goal opens on it, n goes to the
+/// next, and g brings the focus back from a node that needs nothing.
+#[test]
+fn a_goal_names_what_needs_you_and_opens_on_it() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-needs", &["loans/src/lib.rs"]);
+    let root = directory.0.join("loans");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loans API"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let add = |title: &str| {
+        engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let waiting = add("Write the client");
+    let review = add("Check unified-loans");
+    let failed = add("Load the fixtures");
+    seed(&store, |tx| {
+        go(
+            tx,
+            review,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Complete, Actor::Agent),
+            ],
+        );
+        go(
+            tx,
+            failed,
+            &[
+                (NodeAction::Start, Actor::Engine),
+                (NodeAction::Fail, Actor::Agent),
+            ],
+        );
+    });
+    // The goals list counts both, as the header names them.
+    let listed = engine.call("board.goals", json!({})).unwrap();
+    assert_eq!(listed["goals"][0]["need_you"], 2, "{listed}");
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loans API"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    // RET on a goal that needs you opens it on what does, not on its first node.
+    until(&mut s, |s| focus(s, &goal) == Some(review));
+    let shown = screen(&s, &goal);
+    let named = format!("#{review} Check unified-loans to review");
+    assert!(shown.contains(&named), "{shown}");
+    // Its keys beside it, not only in the row of keys at the foot.
+    let keys = format!(
+        "{named}\nwarning\n  \nui-muted\n a \nvc-keycap\n accept  \nui-muted\n b \nvc-keycap\n send back  \nui-muted\n+1 more \nui-muted\n n \nvc-keycap\n next  "
+    );
+    assert!(shown.contains(&keys), "{shown}");
+    assert!(
+        !shown.contains(&format!("#{waiting} Write the client to")),
+        "{shown}"
+    );
+    s.run("n");
+    until(&mut s, |s| focus(s, &goal) == Some(failed));
+    assert!(
+        screen(&s, &goal).contains(&format!("#{failed} Load the fixtures failed")),
+        "{}",
+        screen(&s, &goal)
+    );
+    // Moved to a node that needs nothing, g brings the focus back to what does.
+    s.run("k");
+    s.run("k");
+    until(&mut s, |s| focus(s, &goal) == Some(waiting));
+    // The header still names what needs you, with n to go to it, not keys that would act on
+    // the node in focus.
+    let shown = screen(&s, &goal);
+    let named = format!(
+        "#{failed} Load the fixtures failed\nwarning\n  \nui-muted\n n \nvc-keycap\n go to it  "
+    );
+    assert!(shown.contains(&named), "{shown}");
+    s.run("g");
+    until(&mut s, |s| focus(s, &goal) != Some(waiting));
+    assert!(
+        [review, failed].contains(&focus(&s, &goal).unwrap()),
+        "{:?}",
+        focus(&s, &goal)
+    );
+}
+
+/// A worker's question is named in the header with y, and y answers it: the question closes,
+/// the node runs on and the worker is sent the answer.
+#[test]
+fn y_answers_the_question_a_worker_asked() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-answer", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Shop"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let node = engine
+        .call(
+            "board.add_node",
+            json!({"project": project, "goal": slug, "title": "Pick the DB"}),
+        )
+        .unwrap()["node"]["id"]
+        .as_i64()
+        .unwrap();
+    let mut run = 0;
+    seed(&store, |tx| {
+        go(tx, node, &[(NodeAction::Start, Actor::Engine)]);
+        run = running(tx, node, "worker");
+    });
+    let session = engine
+        .call(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": project, "project": project, "run": run}),
+        )
+        .unwrap()["session_id"]
+        .clone();
+    engine
+        .call(
+            "ask_user",
+            json!({"session_id": session, "card_id": node, "question": "Which DB: (a) SQLite or (b) Postgres?"}),
+        )
+        .unwrap();
+
+    let mut s = Server::new();
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Shop"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| focus(s, &goal) == Some(node));
+    let shown = screen(&s, &goal);
+    // Cut to the row, its keys beside it; RET shows it whole.
+    assert!(
+        shown.contains(&format!("#{node} Pick the DB asks: Which DB: (a) SQLite")),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("…\nwarning\n  \nui-muted\n y \nvc-keycap\n answer  "),
+        "{shown}"
+    );
+    s.run("y");
+    answer(&mut s, "SQLite");
+    until(&mut s, |_| {
+        node_of(&engine, &project, &slug, "Pick the DB")["shown"] == "running"
+    });
+    let read = Store::open(&store).unwrap();
+    let read = read.read();
+    let card = read.card(CardId(node)).unwrap().unwrap();
+    assert!(read.questions(card.id).unwrap()[0].answer.as_deref() == Some("SQLite"));
+    let told = read
+        .messages(&card.project, &slug)
+        .unwrap()
+        .into_iter()
+        .any(|m| m.to_run == Some(run) && m.body == "Answer: SQLite");
+    assert!(told, "the worker is sent the answer");
+}
+
+/// The agents' overview says what each agent is doing, the timeline says each step in its own
+/// words, RET on an agent goes to its node, and T g hides the graph, for every goal.
+#[test]
+fn the_agents_say_what_they_do_and_panels_can_be_hidden() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-agents-overview", &["loans/src/lib.rs"]);
+    let root = directory.0.join("loans");
+    // A repository with a commit: a step is checked against its node's worktree.
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "first",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let project = root.to_str().unwrap().to_owned();
+    engine
+        .call(
+            "board.new_goal",
+            json!({"project": project, "title": "Loans"}),
+        )
+        .unwrap();
+    let goals = engine.call("board.goals", json!({})).unwrap();
+    let project = goals["goals"][0]["project"].as_str().unwrap().to_owned();
+    let slug = goals["goals"][0]["goal"].as_str().unwrap().to_owned();
+    let mut nodes = Vec::new();
+    for (title, step) in [
+        ("Check the loans API", "Read the loans API"),
+        ("Fix the amount", "Ran the amount tests"),
+    ] {
+        let node = engine
+            .call(
+                "board.add_node",
+                json!({"project": project, "goal": slug, "title": title}),
+            )
+            .unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap();
+        let mut run = 0;
+        seed(&store, |tx| {
+            go(tx, node, &[(NodeAction::Start, Actor::Engine)]);
+            run = running(tx, node, "worker");
+        });
+        let session = engine
+            .call(
+                "sync_start",
+                json!({"agent": "claude-code", "cwd": project, "project": project, "run": run}),
+            )
+            .unwrap()["session_id"]
+            .clone();
+        engine
+            .call(
+                "report_step",
+                json!({"session_id": session, "card_id": node, "title": step, "kind": "command"}),
+            )
+            .unwrap();
+        nodes.push(node);
+    }
+
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 60,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b t");
+    until(&mut s, |s| {
+        rows(s, "*board: goals*", "table", "goals")
+            .iter()
+            .any(|row| row.contains("Loans"))
+    });
+    s.run("j");
+    s.run("k");
+    s.run("RET");
+    let goal = format!("*{slug} · goal*");
+    until(&mut s, |s| {
+        screen(s, &goal).contains("AGENTS · no master + 2 workers")
+    });
+    let shown = screen(&s, &goal);
+    // Each agent's line: its node, who it is and its latest step, with when.
+    for (node, step) in [
+        (nodes[0], "Read the loans API"),
+        (nodes[1], "Ran the amount tests"),
+    ] {
+        assert!(
+            shown.contains(&format!("#{node} Check")) || shown.contains(&format!("#{node} Fix")),
+            "{shown}"
+        );
+        assert!(shown.contains(step), "{step} in {shown}");
+    }
+    assert!(shown.contains("0 s ago"), "{shown}");
+    assert!(!shown.contains("Step reported"), "{shown}");
+
+    // TAB to the agents (past the timeline): j and k choose a worker, and the focus goes to
+    // its node; RET goes to it.
+    s.run("TAB");
+    s.run("TAB");
+    s.run("j");
+    let first = focus(&s, &goal).unwrap();
+    assert!(nodes.contains(&first), "{first}");
+    s.run("j");
+    let second = focus(&s, &goal).unwrap();
+    assert!(nodes.contains(&second) && second != first, "{second}");
+    s.run("k");
+    assert_eq!(focus(&s, &goal), Some(first));
+    assert!(
+        screen(&s, &goal).contains("▸ "),
+        "the agent chosen is marked"
+    );
+    s.run("RET");
+    assert_eq!(focus(&s, &goal), Some(first));
+
+    // A click on the other agent's row, or on a step of the timeline, goes to its node and
+    // leaves the keys with the mode: the surface gives none of its elements the keyboard.
+    click(&mut s, &goal, &format!("go:{second}"));
+    until(&mut s, |s| focus(s, &goal) == Some(second));
+    click(&mut s, &goal, &format!("go:{first}"));
+    until(&mut s, |s| focus(s, &goal) == Some(first));
+    assert_eq!(s.editor.surfaces().by_name(&goal).unwrap().focus, None);
+    // The click gave the keys to the graph, as RET does; TAB is still the mode's.
+    s.run("TAB");
+    s.run("TAB");
+    until(&mut s, |s| screen(s, &goal).contains("RET node  o terminal  m message"));
+
+    // T g hides the graph: the master's card and the agents take its room, and the board keeps
+    // the choice; with the graph hidden RET on an agent shows its node.
+    s.run("T g");
+    until(&mut s, |s| !screen(s, &goal).contains("LAYER 1"));
+    until(&mut s, |_| {
+        Store::open(&store)
+            .unwrap()
+            .read()
+            .setting("goal_panels")
+            .unwrap()
+            .as_deref()
+            == Some("timeline,agents")
+    });
+    let shown = screen(&s, &goal);
+    assert!(shown.contains("graph (hidden)"), "{shown}");
+    // The master's card is as wide as the window: the timeline says each step in words, with
+    // its node, its agent and how long ago.
+    for (node, step) in [
+        (nodes[0], "Read the loans API"),
+        (nodes[1], "Ran the amount tests"),
+    ] {
+        assert!(
+            shown.contains(&format!("0 s   #{node} claude-code: {step}")),
+            "{shown}"
+        );
+    }
+    let title = |node: i64| {
+        if node == nodes[0] {
+            "Check the loans API"
+        } else {
+            "Fix the amount"
+        }
+    };
+    // The keys went to the timeline with the graph; TAB to the agents, and RET on the one
+    // chosen shows its node.
+    s.run("TAB");
+    s.run("RET");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open.buffer().text().to_string().contains(title(first))
+        })
+    });
+    // With the graph hidden, a click on the other agent shows its node.
+    click(&mut s, &goal, &format!("go:{second}"));
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, open)| {
+            open.name() == "*board: node*"
+                && open.buffer().text().to_string().contains(title(second))
+        })
+    });
 }

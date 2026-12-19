@@ -93,6 +93,9 @@ pub enum ScreenCommand {
     #[serde(rename = "board.orphan")]
     Orphan { dir: String, action: String },
     /// The user changes a node's title or detail.
+    /// The user answers the question a node's worker asked (`ask_user`).
+    #[serde(rename = "board.answer_node")]
+    AnswerNode { node: CardId, answer: String },
     #[serde(rename = "board.edit_node")]
     EditNode {
         node: CardId,
@@ -102,7 +105,8 @@ pub enum ScreenCommand {
 }
 
 impl ScreenCommand {
-    pub(crate) const TOOLS: [&'static str; 8] = [
+    pub(crate) const TOOLS: [&'static str; 9] = [
+        "board.answer_node",
         "board.edit_node",
         "board.goals",
         "board.goal_view",
@@ -163,8 +167,10 @@ impl Context<'_> {
                     .filter(|n| n["kind"] != "plan" && n["shown"] != "removed")
                     .count()
             });
+            // As the goal's screen names them: a failed node waits for r too.
             let needs = shown("blocked")
                 + shown("needs_review")
+                + shown("failed")
                 + usize::from(picture["master"]["needs_you"] == true);
             need_you += needs;
             // A goal with no master yet waits for the user to start one (R).
@@ -318,6 +324,20 @@ impl Context<'_> {
             "slots": laid.slots, "paths": paths,
         });
         picture["timeline"] = json!(self.timeline(tx, &all, goal)?);
+        // Each run's node's latest step, for the agents' overview: what it is doing now.
+        let read = tx.read();
+        for run in picture["runs"].as_array_mut().into_iter().flatten() {
+            let node = CardId(run["node"].as_i64().unwrap_or(0));
+            if let Some(step) = read.steps(node)?.into_iter().max_by_key(|step| step.id.0) {
+                run["step"] = json!(step.title);
+                run["step_ago_s"] = json!(self.now.saturating_sub(step.at_ms) / 1000);
+            }
+        }
+        // Which of the screen's panels the user shows (`T` and a letter), kept by the board.
+        picture["panels"] = json!(
+            read.setting(crate::GOAL_PANELS)?
+                .unwrap_or_else(|| crate::ALL_PANELS.to_owned())
+        );
         picture["proposed"] = json!(proposed);
         picture["plan"] = json!(plan.map(|card| json!({
             "id": card.id.0, "status": card.node.as_str(), "proposal": card.handoff,
@@ -333,6 +353,9 @@ impl Context<'_> {
         let mut before = i64::MAX;
         let mut seen = 0;
         let mut found = Vec::new();
+        // A step's event holds only its id: its words and who reported it come from the step.
+        let mut steps: std::collections::BTreeMap<CardId, Vec<board_core::Step>> =
+            std::collections::BTreeMap::new();
         while found.len() < TIMELINE && seen < TIMELINE_SCAN {
             let batch = read.events_back(before, 500)?;
             let Some(last) = batch.last() else { break };
@@ -342,9 +365,26 @@ impl Context<'_> {
                 let mine = event.card.is_some_and(|card| ids.contains(&card))
                     || event.data["goal"] == goal;
                 if mine {
+                    let mut data = event.data.clone();
+                    if event.kind == "step.reported"
+                        && let Some(card) = event.card
+                    {
+                        if let std::collections::btree_map::Entry::Vacant(e) = steps.entry(card) {
+                            e.insert(read.steps(card)?);
+                        }
+                        if let Some(step) = steps[&card]
+                            .iter()
+                            .find(|step| Some(step.id.0) == data["id"].as_i64())
+                        {
+                            data["title"] = json!(step.title);
+                            data["status"] = json!(step.status);
+                            data["agent"] =
+                                json!(read.session(step.session)?.map(|session| session.agent));
+                        }
+                    }
                     found.push(
                         json!({"id": event.id, "at_ms": event.at_ms, "kind": event.kind,
-                        "node": event.card.map(|card| card.0), "data": event.data,
+                        "node": event.card.map(|card| card.0), "data": data,
                         "ago_s": self.now.saturating_sub(event.at_ms) / 1000}),
                     );
                     if found.len() >= TIMELINE {
@@ -403,6 +443,49 @@ impl Context<'_> {
             vec![]
         };
         Ok((json!({"id": id, "to_run": run.id}), effects))
+    }
+
+    /// The user's answer to a node's open question: the question is closed, the node runs on,
+    /// and its worker is told, as the master's `answer_worker` tells it.
+    fn answer_node(&self, tx: &Tx<'_>, node: CardId, answer: &str) -> Result<(Value, Vec<Effect>)> {
+        if answer.trim().is_empty() || answer.len() > 64 * 1024 {
+            return Err(Error::refused("an answer is 1 byte to 64 KiB"));
+        }
+        let mut card = tx
+            .read()
+            .card(node)?
+            .ok_or_else(|| Error::refused(format!("there is no node {}", node.0)))?;
+        if !tx.answer_question(card.id, answer, self.now)? {
+            return Err(Error::refused(format!("node #{} asked nothing", node.0)));
+        }
+        if card.node == NodeStatus::Blocked {
+            let ready = match &card.deliverable {
+                Some(goal) => crate::goals::ready(&card, &nodes(tx, &card.project, goal)?),
+                None => true,
+            };
+            card.node_go(NodeAction::Answer, Actor::User, ready, self.now)
+                .map_err(|error| Error::refused(error.to_string()))?;
+            tx.save_card(&card)?;
+        }
+        let goal = card.deliverable.clone().unwrap_or_default();
+        let to = live_run(tx, card.id)?;
+        let id = tx.add_message(&NewMessage {
+            project: card.project.clone(),
+            task: goal.clone(),
+            from_run: None,
+            to_run: to.as_ref().map(|run| run.id),
+            body: format!("Answer: {answer}"),
+            at_ms: self.now,
+        })?;
+        tx.log(
+            self.now,
+            node::events::USER_ACTION,
+            None,
+            Some(card.id),
+            &json!({"goal": goal, "action": "answer", "answer": answer, "message": id}),
+        )?;
+        let effects = to.map(|_| Effect::Deliver(id)).into_iter().collect();
+        Ok((json!({"node": card.id.0, "message": id}), effects))
     }
 
     /// The user pauses, resumes, stops or dismisses a run. Restarting is the engine's.
@@ -565,6 +648,12 @@ impl Engine {
             }
             ScreenCommand::Agents { cols, rows } => self.agents(cols.zip(rows)),
             ScreenCommand::Orphan { dir, action } => self.orphan(&dir, &action),
+            ScreenCommand::AnswerNode { node, answer } => {
+                let (said, effects) = self
+                    .lock()
+                    .transaction(|tx| context.answer_node(tx, node, &answer))?;
+                Ok(self.applied(said, effects))
+            }
             ScreenCommand::EditNode {
                 node,
                 title,

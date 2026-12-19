@@ -3803,6 +3803,42 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       the gaps between the screen's parts. A short window now leaves them out with the graph's
       legend, and a test lays the screen out as a client does at 80 by 14 and other small sizes.
       The board's counts say 1 node, 1 worker, 1 goal, 1 master.*
+- [x] The goal screen says what needs you (S) *Done 2026-12-18: the header named only the
+      goal's status, so a node in review (◆ #10) went unseen with the focus on #11. The header
+      now names the first thing that needs you after the chip, with its keys: a node to review
+      (a, b), a question (m, RET), an agent at a dialog (o, SPC), a blocked or failed node
+      (RET, r), the master past its restarts (R); `+N more` and `n` go to the next. A proposed
+      plan keeps its banner with A and b, and counts in the panel. Its words are cut to what
+      the row leaves; RET shows the node whole, with the questions it asks. Opening a goal (RET
+      in the goals list too) and `g` put the focus on what needs you when the focused node
+      needs nothing; the beat never moves it. A failed node counts as needing you in the goals
+      list and the mode line, as on the screen. A worker's `files:` listed the project's own
+      changes when its node's folder was left without its worktree (git answered for the
+      project's checkout): such a folder now lists the planned files.*
+- [x] A worker's question is answered from the goal screen (S) *Done 2026-12-18: a worker's
+      `ask_user` showed in what needs you, but no screen could answer it since the old board
+      went, so the worker waited for ever. `y` answers the question of the node in focus, else
+      the first asked, with the question in the prompt (RET on the node shows it whole, with
+      `y`): `board.answer_node` closes it, runs the node on, and sends the worker `Answer:
+      ...`, as the master's `answer_worker` does, which closes the question too; either way the
+      worker's `complete_card` is accepted. Not done: a completing read of the lettered options
+      a question offers (free text answers them).*
+- [x] What the agents are doing, and panels you can hide (S) *Done 2026-12-18: the master's
+      timeline reads as a log: a worker's step is `agent: what it did` (✖ when it failed),
+      each row is `age #node words`, and the top entry is marked when the timeline has the
+      keys (RET goes to its node). The swarm's cards are replaced by **AGENTS**, one row per
+      agent (the master first, then the workers, newest first): its state, `#node` and title,
+      kind and model, its latest step (else the last line of its screen) and how long ago. With
+      the keys (`TAB`), `j k` choose an agent and focus its node, `RET` goes to it, `o` opens
+      its terminal and `m` messages it. It takes up to 6 rows, scrolls, and is one line in a
+      short window, which keeps the graph. `T t`, `T g` and `T a` hide or show the timeline,
+      the graph and the agents; the keys show each one's state, the rest take the room, and
+      with all hidden the screen says which keys bring them back. The choice is the engine
+      setting `goal_panels` (a comma list of `timeline`, `graph`, `agents`). RET on a row goes
+      to the node in the graph, or to `*board: node*` when the graph is hidden; so does a
+      click on an agent's row or a timeline step, in the window. A button's new `'click-only`
+      option runs on a click and never takes the keyboard, so the mode keeps RET, TAB and
+      `j k`. Not done: clicks in the terminal, which sends a surface no mouse*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
