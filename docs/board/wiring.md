@@ -211,7 +211,8 @@ node. `board.tick` takes the engine's `beat` lock, reconciles, restarts lost mas
   `next_work` offers the node to. The run is started in `board_git::ensure_node(root, goal,
   node)`, which is `.vyne/worktrees/<goal>.nodes/<id>` on `task/<goal>-node-<id>`, made from
   `task/<goal>`. Its role is `worker`, with `VYNE_BOARD_ROLE=worker` and, for claude or codex,
-  the board's MCP server on its command line. A start that fails is a `dispatch.failed` event.
+  the board's MCP server on its command line (for Codex with the variables that bind it to its
+  run, as below). A start that fails is a `dispatch.failed` event.
 - **Overlaps.** Each live worker's changed files (`board_git::node_files`, committed or not)
   are compared between nodes that may run side by side. A new pair is an `overlap` event with
   `when: "running"`, told once per engine. Approving a plan logs the planned overlaps
@@ -404,7 +405,10 @@ need the install ([below](#hooks-and-tools-of-one-run)).
 - **Codex reports idle** with the same two marks. `vyne integrations install --agent codex`
   adds `UserPromptSubmit` and `Stop` hooks (`vyne hook <Event> codex`) to `~/.codex/hooks.json`,
   after any already there; Codex runs them only once trusted with `/hooks`. Its MCP entry has
-  `env_vars = ["VYNE_BOARD_TERMINAL"]`, since Codex gives MCP servers few variables. Vyne
+  `env_vars = ["VYNE_BOARD_TERMINAL"]`, since Codex gives MCP servers few variables. It leaves
+  out `VYNE_BOARD_RUN`: a Codex started by hand in an agent's shell would take that agent's run.
+  The board's own runs, and agents on another machine, are told of the server on the command
+  line, with the run and the role too (`codex_server` in `board-integrations`). Vyne
   starts a local `codex` with `--no-daemon`: Codex's shared daemon would give hooks and the
   MCP server the daemon's environment, not the tab's. The relay names Codex's client
   (`codex-mcp-client`) `codex`. No `PostToolUse` or `SessionEnd` hook is added for Codex, and
@@ -759,7 +763,8 @@ believes neither: a run that does not live is refused, the node and role are tho
 row, and `VYNE_BOARD_ROLE=master` only lists the master's tools, whose calls are refused to a
 session whose run is not a master's. It does not check that the run is of that machine: the
 tunnel carries the engine's whole socket, so a machine that agents run on is trusted with the
-board. Codex hands its MCP servers few variables, so `add_server` names these in `env_vars`.
+board. Codex hands its MCP servers few variables, so `codex_server` names these in `env_vars`,
+here as for a run on this machine.
 `board-ipc`, `board-mcp` and `board-exec` are linked
 always, and `vyne-cli` built with `--no-default-features` (the build a remote gets) has
 no GPUI or SQLite; the `board` feature is only the engine.

@@ -373,19 +373,8 @@ fn add_server(
         project,
     ];
     if program == "codex" {
-        // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
-        let mut told = vec![
-            "-c".to_owned(),
-            format!("mcp_servers.vyne-board.command={}", serde_json::json!(vyne)),
-            "-c".to_owned(),
-            format!("mcp_servers.vyne-board.args={}", serde_json::json!(relay)),
-            // Codex gives an MCP server few variables: these bind it to its run and tab.
-            "-c".to_owned(),
-            "mcp_servers.vyne-board.env_vars=[\"VYNE_BOARD_RUN\",\"VYNE_BOARD_ROLE\",\"VYNE_BOARD_TERMINAL\"]"
-                .to_owned(),
-        ];
-        told.append(&mut args);
-        told
+        args.splice(0..0, board_integrations::others::codex_server(vyne, &relay));
+        args
     } else if board_host::is_opencode(program) {
         let command: Vec<&str> = [vyne].into_iter().chain(relay).collect();
         let config = board_host::opencode_tools(&command);

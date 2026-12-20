@@ -3923,6 +3923,10 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [x] `vyne --help` says what the program does (S) *Done 2026-12-20: the Board is in the default
       build, the menu-bar icon is gone, and `call`, `mcp --editor`, `integrations --editor` and
       `--list-fonts` are described. A test holds it to the subcommands and options that are read.*
+- [x] A Codex agent on this machine is bound to its run (S) *Done 2026-12-20: Codex gives an MCP
+      server only the variables it is told of, and a local master or worker was told of none
+      (seen with Codex 0.160.0). `codex_server` in `board-integrations` is the one place that
+      names them, for runs here and on other machines.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
