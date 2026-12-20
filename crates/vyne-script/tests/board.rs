@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use board_core::CardId;
-use board_core::node::{Actor, NodeAction};
+use board_core::node::{Actor, NodeAction, events};
 use board_store::{NewRun, RunState, Store};
 use board_sync::{Engine, Timing};
 use serde_json::{Value, json};
@@ -1480,6 +1480,55 @@ fn a_new_goal_starts_from_the_branch_chosen_in_its_form() {
         )
         .unwrap();
     assert_eq!(view["base"], "release");
+}
+
+/// What the engine logs of a conflict and an overlap has its own words and mark in the timeline.
+#[test]
+fn the_timeline_names_a_conflict_and_an_overlap() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-timeline", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 50,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+    s.run("C-c b n");
+    until(&mut s, |s| showing(s) == "*board: new goal*");
+    type_in(&mut s, "Shop");
+    s.run("C-c C-c");
+    let goal = "*shop · goal*";
+    until(&mut s, |s| showing(s) == goal);
+    seed(&store, |tx| {
+        for kind in [events::CONFLICT, events::OVERLAP] {
+            tx.log(1_000, kind, None, None, &json!({"goal": "shop"}))
+                .unwrap();
+        }
+    });
+    s.run("g");
+    until(&mut s, |s| {
+        let shown = screen(s, goal);
+        shown.contains("⇄")
+            && shown.contains("Merge conflict")
+            && shown.contains("Overlap of files")
+    });
 }
 
 #[test]

@@ -3917,6 +3917,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       ask that each new hook be trusted. [A second
       instance](docs/site/running.md#a-second-instance) says how to run a build beside the
       installed app.*
+- [x] A conflict and an overlap have their own words and mark in the goal's timeline (S) *Done
+      2026-12-20: the timeline looked for `node.conflict` and `node.overlap`, which the engine never
+      logged; it logs `conflict` and `overlap`, so the events kept in older boards read right too.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
