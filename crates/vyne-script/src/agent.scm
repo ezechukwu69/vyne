@@ -2341,8 +2341,8 @@
       (message! cx "C-] then a key is an editor key; killing this buffer leaves the agent running; C-] k stops it"))))
 
 (define-command "agent-run-stop" "agents"
-  "Stop the board agent whose terminal this is, after asking: it is asked to quit, and its worktree is kept."
-  "C-] k"
+  "Stop the board agent whose terminal this is, after asking, as C-] k in it does: it is asked to quit, and its worktree is kept."
+  "M-x a g e n t - r u n - s t o p RET"
   (lambda (cx)
     (set! %agent-run-stopping (buffer-name cx))
     (prompt! cx "Stop this agent? " "agent-run-stop-chosen" (list "Keep it running" "Stop it"))))

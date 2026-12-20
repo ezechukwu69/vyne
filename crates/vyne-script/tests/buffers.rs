@@ -353,13 +353,13 @@ fn scripts_can_ask_about_buffers() {
 #[test]
 fn alternate_buffer_toggles_between_two_buffers_without_files() {
     let mut s = Server::new();
-    for name in ["one", "two"] {
+    for (name, key) in [("one", "C-c 1"), ("two", "C-c 2")] {
         let code = format!(
             r#"(begin (set-buffer-text! cx "*{name}*" "{name}") (display-buffer cx "*{name}*"))"#
         );
-        s.command(name, &format!("C-c {}", &name[..1]), &code);
+        s.command(name, key, &code);
     }
-    keys(&mut s, A, "C-c o C-c t");
+    keys(&mut s, A, "C-c 1 C-c 2");
     assert_eq!(shown(&s, A), "*two*");
     let alternate = "M-x a l t e r n a t e - b u f f e r RET";
     keys(&mut s, A, alternate);

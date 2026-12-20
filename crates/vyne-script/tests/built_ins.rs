@@ -605,6 +605,8 @@ fn run_example(command: &Command) {
             "notes-rebuild-index" => Some("Notes indexed: 0"),
             // Nothing was trusted where the example runs.
             "project-revoke-trust" => Some("/ was not trusted"),
+            // No board runs an agent where the example runs.
+            "agent-run-open" | "agent-run-open-read" => Some("No agent of the board is running"),
             // No agent panel is open where the example runs.
             "agent-newline" => Some("Open an agent panel first (C-c a a)"),
             // No tests have been run where the example runs.

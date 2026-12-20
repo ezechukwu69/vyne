@@ -829,6 +829,8 @@
                    "The key that begins Evil's leader keys, as bind-key writes it. evil-leader-bind reads it and moves Evil's own leader keys to it, so set it before calling that.")
 (document-setting! 'evil-local-leader
                    "The key that begins the keys evil-local-leader-bind binds in a mode, as bind-key writes it. It is read as each is bound, so set it before them.")
+(document-setting! 'repeat-mode
+                   "Whether repeat maps work: after a command of a map has run, the map's keys alone run its commands until any other key is pressed.")
 (document-setting! 'self-insert
                    "Whether a key that nothing is bound to types its character into the buffer. Evil turns it off in the states whose keys are commands. It can differ by mode or buffer.")
 (document-setting! 'read-only-libraries

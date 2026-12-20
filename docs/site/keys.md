@@ -571,7 +571,7 @@ See [the start screen](start-screen.md). The digit keys and `q` work only in it.
 | `agent-run-open` | `C-c a g` | Open the terminal of one of the board's running agents, a goal's master or a worker: what it shows is replayed, and keys go to it. Leaving or killing the buffer leaves the agent running; C-] k stops it, after asking. |
 | `agent-run-open-chosen` |  | Open the terminal of the agent run the user chose. |
 | `agent-run-open-read` |  | Offer the board's running agents to open, as the task that asks the board read them. |
-| `agent-run-stop` |  | Stop the board agent whose terminal this is, after asking: it is asked to quit, and its worktree is kept. |
+| `agent-run-stop` |  | Stop the board agent whose terminal this is, after asking, as C-] k in it does: it is asked to quit, and its worktree is kept. |
 | `agent-run-stop-chosen` |  | Stop the agent if the user said so. |
 | `start-screen` | `C-c s` | Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board. |
 | `start-screen-close` | `q` | Close the start screen. |
