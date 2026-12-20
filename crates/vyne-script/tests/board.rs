@@ -35,6 +35,26 @@ fn words(node: &UiNode, out: &mut String) {
     node.children.iter().for_each(|child| words(child, out));
 }
 
+/// Runs keys that read the board once no read of it is under way: one begun earlier may end
+/// later, and what it read before would be shown over what is new until the next tick, which
+/// no test sends.
+#[track_caller]
+fn read_after(s: &mut Server, keys: &str) {
+    let end = std::time::Instant::now() + LIMIT;
+    loop {
+        let busy = s.scripts.tasks_busy("board.");
+        // An end reported may begin another read.
+        if let Ok(report) = s.reports.recv_timeout(std::time::Duration::from_millis(20)) {
+            s.send(report);
+            s.settle();
+        } else if !busy {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "the board is still read");
+    }
+    s.run(keys);
+}
+
 /// Clicks the first element of a surface whose `'key` is this, as a window's mouse does.
 fn click(s: &mut Server, name: &str, key: &str) {
     fn find(node: &UiNode, key: &str) -> Option<u64> {
@@ -1517,7 +1537,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
             json!({"project": project, "goal": "shop", "title": "Cart"}),
         )
         .unwrap();
-    s.run("g");
+    read_after(&mut s, "g");
     // No master: the chat has the goal's actions, says why not its words, and has its summary.
     until(&mut s, |s| {
         screen(s, goal).contains("Steps only: no master has run yet")
@@ -1578,14 +1598,14 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     );
     write("said", "I will plan the cart first.");
     // No hook: the session is the one the engine chose as it started the master.
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| {
         screen(s, goal).contains("Steps and screen only: its session is not known")
     });
     seed(&store, |tx| {
         tx.set_run_transcript(run, "s1", None).unwrap();
     });
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| {
         screen(s, goal).contains("I will plan the cart first.")
     });
@@ -1596,13 +1616,13 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     write("tool", "Read");
     write("said", "Reading the store.");
     write("tool", "mcp__vyne-board__report_step");
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| {
         let shown = screen(s, goal);
         shown.contains("Reading the store.") && shown.contains("report_step")
     });
     write("said", "The cart is planned.");
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| screen(s, goal).contains("The cart is planned."));
     let shown = screen(&s, goal);
     assert!(!shown.contains("Reading the store."), "{shown}");
@@ -1619,7 +1639,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     type_in(&mut s, "KRAaj smal");
     s.run("<left>");
     write("said", "Anything else?");
-    s.run("M-x b o a r d - r e f r e s h RET");
+    read_after(&mut s, "M-x b o a r d - r e f r e s h RET");
     until(&mut s, |s| screen(s, goal).contains("Anything else?"));
     s.run("<right>");
     type_in(&mut s, "l");
@@ -1630,7 +1650,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     assert_eq!(focus(&s, goal), before);
     s.run("i");
     clock.store(1_797_667_200_000 + 600_000, Ordering::SeqCst);
-    s.run("RET");
+    read_after(&mut s, "RET");
     until(&mut s, |_| {
         let mut kept = Store::open(&store).unwrap();
         kept.transaction(|tx| {
@@ -1660,7 +1680,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| screen(s, goal).contains("line 60 of the plan"));
     s.run("<prior>");
     s.run("<prior>");
@@ -1674,7 +1694,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     assert!(reading.is_some() && !screen(&s, goal).contains("line 60"));
     assert!(!screen(&s, goal).contains("newer text below"));
     write("said", "Newest words.");
-    s.run("g");
+    read_after(&mut s, "g");
     until(&mut s, |s| screen(s, goal).contains("newer text below · G"));
     assert_eq!(top(&s), reading);
     assert!(!screen(&s, goal).contains("Newest words."));
