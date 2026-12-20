@@ -348,6 +348,9 @@ const SURFACE_INIT: &str = r#"
 (define-command "open-demo" "test" "Opens a surface." "(open-demo cx)"
   (lambda (cx) (ui-open! cx "demo" "*demo*")))
 (bind-key "C-c u" "open-demo")
+(define-command "say-width" "test" "Says how wide the window is." "(say-width cx)"
+  (lambda (cx) (message! cx (string-append "width " (to-string (window-width cx (current-window cx)))))))
+(bind-key "C-c w" "say-width")
 "#;
 
 #[test]
@@ -385,6 +388,11 @@ fn a_surface_is_drawn_in_cells_with_its_canvas_in_braille() {
             .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)),
         "{screen}"
     );
+    // The server is told the surface's own width, not left with that of the text before it,
+    // whose line numbers took some.
+    terminal.key("c", true, false);
+    terminal.key("w", false, false);
+    terminal.seen("width 60");
     terminal.leave();
     let _ = std::fs::remove_dir_all(directory);
 }

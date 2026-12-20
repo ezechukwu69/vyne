@@ -1704,6 +1704,34 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     s.run("c");
     until(&mut s, |s| showing(s) == goal);
 
+    // In a narrow window the large chat wraps at what the window says it shows, less the
+    // padding: no row is cut and no word is lost.
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Columns {
+        session: A,
+        window,
+        columns: 60,
+        margin: 0,
+    });
+    let long: Vec<String> = (1..=40).map(|n| format!("item{n:02}")).collect();
+    write("said", &long.join(" "));
+    s.run("g");
+    s.run("c");
+    until(&mut s, |s| showing(s) == chat);
+    // It was left scrolled up a line.
+    s.run("ESC");
+    s.run("G");
+    until(&mut s, |s| screen(s, chat).contains("item40"));
+    let shown = screen(&s, chat);
+    let wrapped: Vec<&str> = shown.lines().filter(|l| l.contains("item")).collect();
+    assert!(
+        wrapped.len() > 1 && wrapped.iter().all(|l| l.len() <= 58),
+        "{shown}"
+    );
+    assert_eq!(wrapped.join(" "), long.join(" "));
+    s.run("c");
+    until(&mut s, |s| showing(s) == goal);
+
     // A window too short for the chat: i opens it large instead.
     s.send(Event::Viewport {
         session: A,
@@ -2253,4 +2281,32 @@ fn w_marks_a_node_for_review_and_the_rest_wait_for_the_master() {
         s.heard().last().unwrap().contains("is done: it is not"),
         "a done node has no review"
     );
+}
+
+/// A goal made before Vyne was started: RET opens it as soon as the list shows it, with no
+/// move to its row first.
+#[test]
+fn ret_opens_the_goal_of_a_list_just_shown() {
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-goals-ret", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let engine = Arc::new(Engine::new(
+        Store::open(&directory.0.join("board.db")).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    engine
+        .call("board.new_goal", json!({"project": root, "title": "Shop"}))
+        .unwrap();
+    let asked = engine.clone();
+    vyne_script::set_board_call(move |tool, args| asked.call(tool, args));
+    let mut s = Server::new();
+    s.run("C-c b t");
+    until(&mut s, |s| screen(s, "*board: goals*").contains("1 goal"));
+    s.run("RET");
+    assert_eq!(showing(&s), "*shop · goal*");
 }
