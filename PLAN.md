@@ -3920,6 +3920,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
 - [x] A conflict and an overlap have their own words and mark in the goal's timeline (S) *Done
       2026-12-20: the timeline looked for `node.conflict` and `node.overlap`, which the engine never
       logged; it logs `conflict` and `overlap`, so the events kept in older boards read right too.*
+- [x] `vyne --help` says what the program does (S) *Done 2026-12-20: the Board is in the default
+      build, the menu-bar icon is gone, and `call`, `mcp --editor`, `integrations --editor` and
+      `--list-fonts` are described. A test holds it to the subcommands and options that are read.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
