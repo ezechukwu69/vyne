@@ -139,6 +139,22 @@ pub struct Tool {
     pub server: Server,
 }
 
+/// Codex's arguments that add the board's MCP server to one run: `vyne` with `args`. Codex gives
+/// a server few variables, so it is told of those that bind the server to its run and its tab.
+pub fn codex_server(vyne: &str, args: &[&str]) -> [String; 6] {
+    // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
+    let told = |key: &str, value: Value| format!("mcp_servers.{SERVER}.{key}={value}");
+    let variables = ["VYNE_BOARD_RUN", "VYNE_BOARD_ROLE", "VYNE_BOARD_TERMINAL"];
+    [
+        "-c".to_owned(),
+        told("command", json!(vyne)),
+        "-c".to_owned(),
+        told("args", json!(args)),
+        "-c".to_owned(),
+        told("env_vars", json!(variables)),
+    ]
+}
+
 /// Every adapter of this module, for a home, a project and a `vyne`.
 pub fn all(home: &Path, project: &Path, vyne: &Path) -> Vec<Tool> {
     Kind::ALL
@@ -291,7 +307,9 @@ impl Tool {
                     self.server.name(),
                     serde_json::to_string(&self.server.args(self.kind.slug())).unwrap_or_default(),
                     // Codex gives an MCP server few variables: the board needs the Vyne
-                    // terminal's tab (`board_core::TAB_ENV`).
+                    // terminal's tab (`board_core::TAB_ENV`). Not its run: the board's own runs
+                    // have [`codex_server`], and a Codex started by hand in an agent's shell
+                    // would take that agent's run.
                     if self.server == Server::Board {
                         "env_vars = [\"VYNE_BOARD_TERMINAL\"]\n"
                     } else {

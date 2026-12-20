@@ -22,6 +22,7 @@ use board_core::node::{Actor, NodeAction, NodeKind, NodeStatus};
 use board_core::{Card, CardId, PlanOutput, ProjectId, SessionId};
 use board_host::is_opencode;
 use board_integrations::claude_code::{INJECTED, run_hooks};
+use board_integrations::others::codex_server;
 use board_store::{RunRow, RunState, Tx};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -384,27 +385,13 @@ pub(crate) fn with_board(
         .to_str()
         .zip(socket.to_str())
         .and_then(|(vyne, socket)| run_hooks(vyne, socket, false));
-    let vyne = vyne.to_string_lossy();
-    let relay = [
-        "mcp",
-        "--socket",
-        &socket.to_string_lossy(),
-        "--project",
-        project,
-    ]
-    .map(str::to_owned);
+    let (vyne, socket) = (vyne.to_string_lossy(), socket.to_string_lossy());
+    let relay = ["mcp", "--socket", &socket, "--project", project];
     match name {
         "codex" => {
             drop_pairs(&mut args, "-c", "mcp_servers.vyne-board.");
-            // `-c key=value`, the value as TOML, which a JSON string or array of strings is.
-            let mut told = vec![
-                "-c".to_owned(),
-                format!("mcp_servers.vyne-board.command={}", json!(vyne)),
-                "-c".to_owned(),
-                format!("mcp_servers.vyne-board.args={}", json!(relay)),
-            ];
-            told.append(&mut args);
-            told
+            args.splice(0..0, codex_server(&vyne, &relay));
+            args
         }
         "claude" => {
             drop_pairs(&mut args, "--settings", INJECTED);
@@ -1457,7 +1444,14 @@ mod tests {
         let codex = with_board("codex", vyne, socket, "/p", prompt.clone());
         assert_eq!(codex[1], "mcp_servers.vyne-board.command=\"/b/vyne\"");
         assert_eq!(codex.last().unwrap(), "plan goal auth");
-        assert_eq!(codex.len(), 5, "no hooks: Codex would stop to ask");
+        assert_eq!(
+            codex[4..6],
+            [
+                "-c",
+                "mcp_servers.vyne-board.env_vars=[\"VYNE_BOARD_RUN\",\"VYNE_BOARD_ROLE\",\"VYNE_BOARD_TERMINAL\"]"
+            ]
+        );
+        assert_eq!(codex.len(), 7, "no hooks: Codex would stop to ask");
         // Started again by a newer engine: its own, once, and the rest as it was.
         let newer = Path::new("/new/vyne");
         let again = with_board(

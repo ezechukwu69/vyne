@@ -17,15 +17,16 @@ use vyne_server::{connect, default_socket};
 
 const USAGE: &str = "\
 usage: vyne [--socket PATH] [--session NUMBER] [FILE]
+       vyne --list-fonts
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
        vyne health [LANGUAGE]
        vyne server [--socket PATH] [--no-keep]
        vyne board [--socket PATH] [--project FOLDER] [--goal NAME]
-       vyne mcp [--project ID] [--http PORT] [--rotate-token]
-       vyne vyne://board[/PROJECT[/CARD]]
-       vyne hook EVENT [codex|opencode] [--injected [--remote]]
-       vyne engine --background
-       vyne relay --remote [--project PATH]
+       vyne vyne://board[/PROJECT[/GOAL]]
+       vyne mcp [--socket PATH] [--project ID] [--http PORT] [--rotate-token]
+       vyne hook EVENT [codex|opencode] [--socket PATH] [--injected [--remote]]
+       vyne engine --background [--socket PATH]
+       vyne relay --remote [--socket PATH] [--project PATH]
        vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run] [--editor]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
@@ -41,8 +42,8 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
 const BOARD_OFF: &str = "the Board is not in this build: build with `--features board`";
 
 const HELP: &str = "\
-The Board (board, mcp, hook, engine, integrations, vyne://board) is off in the default build while
-it is under review: build with `--features board` to have it.
+The Board (board, vyne://board, mcp, hook, engine, integrations) is in the default build. One
+built with `--no-default-features` has it only with `--features board`.
 
 (none)  Open the window, or ask the running one to open another. `vyne --list-fonts`
         lists the fonts installed. Built with the `gui` feature, which is on by default.
@@ -57,25 +58,31 @@ server  Run the editor's server in this terminal until it is stopped. It stays w
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
 board   The board's goals, as buffers of the running editor (a window is started if none
-        runs): `--goal` opens one, by name, in `--project`, a folder or its name.
+        runs): `--goal` opens one, by name, in `--project`, a folder or its name. A link
+        vyne://board/PROJECT/GOAL does the same.
 mcp     The board's MCP server on standard input and output, which goes in an agent's
         config. It relays to the engine, and starts `vyne engine --background` if none runs.
         `--http PORT` serves it instead at http://127.0.0.1:PORT/mcp for clients that take
         only a URL, with `Authorization: Bearer` and the token kept in the board directory
         of the state directory (mode 0600); nothing starts it but this. `--rotate-token`
-        makes a new token (alone, it only does that).
-engine  `--background`: run the engine, kept up with no window open, and a menu-bar icon
-        showing its sessions, with Open Board, Pause sync and Quit.
-hook    Claude Code's hook: reads the event's JSON on standard input, hands it to the
-        engine and prints the answer. Never fails the agent. The engine itself gives the
-        agents it starts this hook with `--injected` (and `--remote` on another machine, with
-        the forwarded socket): then the installed ones are not counted as well.
+        makes a new token (alone, it only does that). `--editor` is another server: what
+        `vyne call` does, as tools for an agent. `--as` names the grant whose permissions
+        it has, where VYNE_TOKEN holds no token.
+engine  `--background`: run the engine, kept up with no window open.
+hook    An agent's hook (Claude Code's, unless `codex` or `opencode` is named): reads the
+        event's JSON on standard input, hands it to the engine and prints the answer. Never
+        fails the agent. The engine itself gives the agents it starts this hook with
+        `--injected` (and `--remote` on another machine, with the forwarded socket): then
+        the installed ones are not counted as well.
 integrations
         `install`, `uninstall` or `status` of an agent's config (`--agent`: claude-code, the
         default, codex, gemini, copilot, cursor, amp, goose, opencode, aider, or all; `--scope user`,
         the default, or `project`). It prints the diff first; `--dry-run` writes nothing.
+        `--editor` is for the editor's own server, `vyne mcp --editor`, in place of the
+        Board's, and then `--agent` is all unless given.
 relay   `--remote`: the agents' MCP server on a remote host, relaying to the desktop engine
-        through the forwarded socket. It never starts an engine.
+        through the forwarded socket (`--socket`, or ~/.vyne/run/engine.sock). It never starts
+        an engine.
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
@@ -100,7 +107,11 @@ askpass Git's and ssh's askpass, for the commands Vyne runs: asks the running ed
         `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE=force`, with `VYNE_ASKPASS=1`, which makes `vyne
         PROMPT` mean `vyne askpass PROMPT`; nothing is put in your configuration.
 api     List everything Scheme can use and configure, for AI agents and other programs:
-        with words, all about the names that contain one.
+        with words, all about the names that contain one. `--json` prints it as JSON.
+call    Ask the running editor for one thing, from another program: commands, buffers,
+        read BUFFER, open PATH, edit BUFFER OLD NEW, undo, process LINE,
+        run COMMAND [ANSWER...] or eval CODE. Reading needs no permission; the rest needs
+        a token, which M-x grant-outside-access gives, in VYNE_TOKEN.
 
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
 XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text, saved menu
@@ -365,31 +376,32 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     Some((asked, socket))
 }
 
+/// The subcommands that do not open a window: each is in [`USAGE`] and [`HELP`].
+const SUBCOMMANDS: [&str; 15] = [
+    "server",
+    "attach",
+    "stop",
+    "mergetool",
+    "diffedit",
+    "askpass",
+    "api",
+    "health",
+    "call",
+    "board",
+    "mcp",
+    "hook",
+    "engine",
+    "relay",
+    "integrations",
+];
+
 /// Whether the first argument names a subcommand that does not open a window.
 fn is_subcommand(first: Option<&str>) -> bool {
-    first.is_some_and(|first| first.starts_with("vyne://"))
-        || matches!(
-            first,
-            Some(
-                "server"
-                    | "attach"
-                    | "stop"
-                    | "mergetool"
-                    | "diffedit"
-                    | "askpass"
-                    | "api"
-                    | "health"
-                    | "call"
-                    | "board"
-                    | "mcp"
-                    | "hook"
-                    | "engine"
-                    | "relay"
-                    | "integrations"
-                    | "--version"
-                    | "--help"
-            )
-        )
+    first.is_some_and(|first| {
+        first.starts_with("vyne://")
+            || matches!(first, "--version" | "--help")
+            || SUBCOMMANDS.contains(&first)
+    })
 }
 
 /// `vyne board [PROJECT [GOAL]]` and `vyne://board` links: the board's buffers (M56) in the
@@ -604,6 +616,21 @@ mod tests {
     fn read(line: &str) -> Option<(Asked, Option<PathBuf>)> {
         let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
         parse(&args)
+    }
+
+    /// `--help` names every subcommand, and the usage every option that `parse` reads.
+    #[test]
+    fn the_help_names_every_subcommand_and_option() {
+        for verb in SUBCOMMANDS {
+            assert!(USAGE.contains(&format!("       vyne {verb} ")), "{verb}");
+            let entry = |line: &str| line.split(' ').next() == Some(verb);
+            assert!(HELP.lines().any(entry), "{verb}");
+        }
+        let source = include_str!("main.rs").split("\nfn parse(").nth(1).unwrap();
+        let parse = source.split("\n}\n").next().unwrap();
+        for option in parse.split('"').filter(|word| word.starts_with("--")) {
+            assert!(USAGE.contains(option), "{option}");
+        }
     }
 
     #[test]

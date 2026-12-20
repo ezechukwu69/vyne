@@ -3917,6 +3917,19 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       ask that each new hook be trusted. [A second
       instance](docs/site/running.md#a-second-instance) says how to run a build beside the
       installed app.*
+- [x] A conflict and an overlap have their own words and mark in the goal's timeline (S) *Done
+      2026-12-20: the timeline looked for `node.conflict` and `node.overlap`, which the engine never
+      logged; it logs `conflict` and `overlap`, so the events kept in older boards read right too.*
+- [x] `vyne --help` says what the program does (S) *Done 2026-12-20: the Board is in the default
+      build, the menu-bar icon is gone, and `call`, `mcp --editor`, `integrations --editor` and
+      `--list-fonts` are described. A test holds it to the subcommands and options that are read.*
+- [x] A Codex agent on this machine is bound to its run (S) *Done 2026-12-20: Codex gives an MCP
+      server only the variables it is told of, and a local master or worker was told of none
+      (seen with Codex 0.160.0). `codex_server` in `board-integrations` is the one place that
+      names them, for runs here and on other machines.*
+- [x] A slow read of the board no longer shows old content over new (S) *Done 2026-12-20: an answer
+      asked for before one already shown is dropped, on every board screen; a failure is still said.
+      Words the chat could not take, as it had read past their start, are read again at once.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.
