@@ -39,7 +39,7 @@ fn a_path_an_init_file_requires_is_looked_for_beside_it() {
          (require \"./packages/other.scm\")
          (define-command 'tell 'user \"Say another.\" \"(tell cx)\"
            (lambda (cx) (message! cx (other))))
-         (bind-key \"C-c t\" 'tell)",
+         (bind-key \"C-c 9\" 'tell)",
     );
     let options = Options {
         init: Some(init.into()),
@@ -49,7 +49,7 @@ fn a_path_an_init_file_requires_is_looked_for_beside_it() {
     let mut a = TestClient::new(&server);
     a.run("C-c s");
     a.hear("beside");
-    a.run("C-c t");
+    a.run("C-c 9");
     a.hear("dotted");
 }
 
@@ -349,7 +349,7 @@ fn what_changes_packages_takes_effect_at_once() {
          (define-command \"backward-char\" \"user\" \"Say so.\" \"C-b\"
            (lambda (cx) (message! cx \"replaced\")))
          (add-hook! 'asked-hook \"top\" (lambda (cx) (message! cx \"hooked\")))",
-        says("top", "C-c t", "\"top here\"")
+        says("top", "C-c 7", "\"top here\"")
     );
     let (top, _) = package(&d, "top", &top, &code);
     let init = d.file(
@@ -375,7 +375,7 @@ fn what_changes_packages_takes_effect_at_once() {
     command(&mut client, "package-continue", &["yes"]);
     client.hear("Installed ");
     answers(&mut client, "C-c 8", "first");
-    answers(&mut client, "C-c t", "top here");
+    answers(&mut client, "C-c 7", "top here");
     answers(&mut client, "C-f", "top here");
     answers(&mut client, "C-b", "replaced");
     answers(&mut client, "C-c 9", "hooked");
@@ -399,7 +399,7 @@ fn what_changes_packages_takes_effect_at_once() {
     client.hear("base is needed by top");
     command(&mut client, "package-disable", &["top"]);
     client.hear("top is off");
-    answers(&mut client, "C-c t", "undefined");
+    answers(&mut client, "C-c 7", "undefined");
     answers(&mut client, "C-c 9", "asked");
     // What it replaced is as it was.
     client.said.clear();
@@ -416,12 +416,12 @@ fn what_changes_packages_takes_effect_at_once() {
     );
     command(&mut client, "package-enable", &["top"]);
     client.hear("top is on");
-    answers(&mut client, "C-c t", "top here");
+    answers(&mut client, "C-c 7", "top here");
     answers(&mut client, "C-c 9", "hooked");
     command(&mut client, "package-remove", &["top"]);
     client.hear("Removed top");
     assert!(!lock().contains("top ") && lock().contains("base "));
-    answers(&mut client, "C-c t", "undefined");
+    answers(&mut client, "C-c 7", "undefined");
     answers(&mut client, "C-c 8", "first");
 }
 
@@ -446,7 +446,7 @@ fn a_package_of_themes_adds_them() {
         "(require \"midnight.scm\")
          (define-command 'say-themes 'user \"Say the themes.\" \"(say-themes cx)\"
            (lambda (cx) (message! cx (string-join (theme-names) \" \"))))
-         (bind-key \"C-c t\" 'say-themes)",
+         (bind-key \"C-c 9\" 'say-themes)",
     );
     let server = common::isolated(Options {
         init: Some(init.into()),
@@ -463,7 +463,7 @@ fn a_package_of_themes_adds_them() {
     client.hear("Installed ");
     // The built-in themes are there too, so look for these among them.
     client.said.clear();
-    client.run("C-c t");
+    client.run("C-c 9");
     client.until(|client| client.said.iter().any(|said| said.contains("vyne-night")));
     let said = client.said.join(" ");
     for name in [

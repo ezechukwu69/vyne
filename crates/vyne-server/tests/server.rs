@@ -919,11 +919,11 @@ fn drawing() -> Capabilities {
 #[test]
 fn a_switch_of_the_status_lines_style_is_seen_at_once() {
     let d = Directory::new();
-    let init = "(define-command \"classic\" \"user\" \"Classic.\" \"C-c t\"
+    let init = "(define-command \"classic\" \"user\" \"Classic.\" \"C-c 9\"
                   (lambda (cx) (set-setting! 'status-line-style 'classic)))
                 (define-command \"nano\" \"user\" \"Nano.\" \"C-c y\"
                   (lambda (cx) (set-setting! 'status-line-style 'nano)))
-                (bind-key \"C-c t\" \"classic\")
+                (bind-key \"C-c 9\" \"classic\")
                 (bind-key \"C-c y\" \"nano\")";
     let (server, mut a) = started_with(&d, init);
     let mut b = TestClient::declaring(&server, Attach::New, drawing()).unwrap();
@@ -933,7 +933,7 @@ fn a_switch_of_the_status_lines_style_is_seen_at_once() {
     }
     assert!(has(&a, "context") && !has(&a, "modes"));
     for (keys, style, there, gone) in [
-        ("C-c t", "classic", "modes", "context"),
+        ("C-c 9", "classic", "modes", "context"),
         ("C-c y", "nano", "context", "modes"),
     ] {
         // Nothing more is typed or edited after the command.
@@ -1882,6 +1882,8 @@ fn unsaved_changes_of_restored_files_are_told_of_to_whoever_attaches() {
             every: Duration::from_millis(10),
         }),
         workspaces: Some(workspaces.clone()),
+        // The files are brought back as it starts, not once the user asks.
+        scheme: Some("(set-setting! 'session-restore 'always)".to_owned()),
         ..Options::default()
     };
     let lost = |changed: usize| {
