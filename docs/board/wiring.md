@@ -143,8 +143,8 @@ set moves the other, until M57 retires the old one.
   blocks it); an exit goes by `node::on_exit` (a node the agent already completed
   or failed only records it; exit 0 without a report is blocked, "ended without reporting",
   with the log's last lines; any other exit fails it).
-- **`VYNE_BOARD_RUN`.** The engine sets it on an agent it starts. `vyne mcp` passes it to
-  `sync_start`, which binds the session to the live run, gives it the node's claim (kept by the
+- **`VYNE_BOARD_RUN`.** The engine sets it on an agent it starts. `vyne mcp`, and
+  `vyne relay --remote` on another machine, pass it to `sync_start`, which binds the session to the live run, gives it the node's claim (kept by the
   live host, not heartbeats) and answers with the run's node and role; the relay drops a `run` the agent names itself. `vyne hook` passes it as `vyne_run`.
 - **Live state.** `report_status` (only for a session bound to a run), the run's last hook event
   (`tool_use`, `permission`, `stop`) and when its agent last printed (the host's `Status`
@@ -753,7 +753,14 @@ host script`), so there is no SSH library. For a remote it does, in order:
 
 `vyne relay --remote [--socket S]` is the same stdio MCP relay as `vyne mcp` (board-mcp's
 `Relay`), except it never starts an engine and its socket defaults to
-`$HOME/.vyne/run/engine.sock`. `board-ipc`, `board-mcp` and `board-exec` are linked
+`$HOME/.vyne/run/engine.sock`. It reads `VYNE_BOARD_RUN` and `VYNE_BOARD_ROLE` as `vyne mcp`
+does (`own_run` in `vyne-cli/src/engine.rs`), so a worker there is bound to its run. The engine
+believes neither: a run that does not live is refused, the node and role are those of its own
+row, and `VYNE_BOARD_ROLE=master` only lists the master's tools, whose calls are refused to a
+session whose run is not a master's. It does not check that the run is of that machine: the
+tunnel carries the engine's whole socket, so a machine that agents run on is trusted with the
+board. Codex hands its MCP servers few variables, so `add_server` names these in `env_vars`.
+`board-ipc`, `board-mcp` and `board-exec` are linked
 always, and `vyne-cli` built with `--no-default-features` (the build a remote gets) has
 no GPUI or SQLite; the `board` feature is only the engine.
 `vyne mcp` still needs `board`.
