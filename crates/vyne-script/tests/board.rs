@@ -1713,7 +1713,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
         columns: 60,
         margin: 0,
     });
-    let long: Vec<String> = (1..=40).map(|n| format!("word{n:02}")).collect();
+    let long: Vec<String> = (1..=40).map(|n| format!("item{n:02}")).collect();
     write("said", &long.join(" "));
     s.run("g");
     s.run("c");
@@ -1721,9 +1721,9 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     // It was left scrolled up a line.
     s.run("ESC");
     s.run("G");
-    until(&mut s, |s| screen(s, chat).contains("word40"));
+    until(&mut s, |s| screen(s, chat).contains("item40"));
     let shown = screen(&s, chat);
-    let wrapped: Vec<&str> = shown.lines().filter(|l| l.contains("word")).collect();
+    let wrapped: Vec<&str> = shown.lines().filter(|l| l.contains("item")).collect();
     assert!(
         wrapped.len() > 1 && wrapped.iter().all(|l| l.len() <= 58),
         "{shown}"
