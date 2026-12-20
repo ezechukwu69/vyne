@@ -3927,6 +3927,9 @@ there is no conversation panel (one-line messages and the agent's own terminal s
       server only the variables it is told of, and a local master or worker was told of none
       (seen with Codex 0.160.0). `codex_server` in `board-integrations` is the one place that
       names them, for runs here and on other machines.*
+- [x] A slow read of the board no longer shows old content over new (S) *Done 2026-12-20: an answer
+      asked for before one already shown is dropped, on every board screen; a failure is still said.
+      Words the chat could not take, as it had read past their start, are read again at once.*
 
 **Done when:** the board is on by default, no `Stage` is left, remote nodes are accepted like
 local ones, and every follow-up M57 listed is done.

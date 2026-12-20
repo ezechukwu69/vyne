@@ -68,13 +68,27 @@
                                    (list (string-append " " (cadr pair) "    ") "ui-muted")))
               pairs)))
 
-;;; Asking the engine. A task asks; the command it names gets "ok" and the answer's text, or
-;;; "error" and why.
+;;; Asking the engine. A task asks; the command it names gets "ok", the answer's text and the
+;;; ask's number, or "error" and why.
+
+;; The asks so far, and the number of the newest shown of each thing that is read.
+(define %board-asks 0)
+(define %board-shown (hash))
 
 (define (%board-work tool args)
+  (set! %board-asks (+ %board-asks 1))
+  (define ask (number->string %board-asks))
   (lambda ()
     (with-handler (lambda (failure) (list "error" (to-string failure)))
-                  (list "ok" (%board-call tool args)))))
+                  (list "ok" (%board-call tool args) ask))))
+
+;; Whether the answer in data to a read of what was asked for before one shown already: tasks
+;; end in any order. If not, it is the newest now. A failure is never late: it is always said.
+(define (%board-late? what data)
+  (define ask (and (pair? data) (equal? (car data) "ok") (string->number (caddr data))))
+  (cond [(not ask) #f]
+        [(< ask (or (hash-try-get %board-shown what) 0)) #t]
+        [else (set! %board-shown (hash-insert %board-shown what ask)) #f]))
 
 ;; Args with the size of the window the answer is shown in, for the peeks of its agents.
 ;; A table drops RET and SPC while no row of it is chosen: the first is, when the cursor is on none.
@@ -99,6 +113,10 @@
   (cond [(and (pair? data) (equal? (car data) "ok")) (%board-read (cadr data))]
         [(pair? data) (message! cx (%board-why (cadr data))) #f]
         [else #f]))
+
+;; As %board-answer, for a command that shows what it read: #f for a late answer too.
+(define (%board-newest cx what)
+  (if (%board-late? what (command-data cx)) #f (%board-answer cx)))
 
 ;; An engine's refusal without the frames Scheme puts round it: `Error: Generic: "…"`.
 (define (%board-why text)
@@ -212,7 +230,7 @@
   "Show the goals as the task that asked the board read them."
   "M-x b o a r d - g o a l s - r e a d RET"
   (lambda (cx)
-    (define answer (%board-answer cx))
+    (define answer (%board-newest cx "goals"))
     (when answer
       (define goals (%l answer "goals"))
       (set! %board-goal-rows goals)
@@ -492,7 +510,7 @@
   "Show the worktrees left behind as the task that asked the board read them."
   "M-x b o a r d - w o r k t r e e s - r e a d RET"
   (lambda (cx)
-    (define answer (%board-answer cx))
+    (define answer (%board-newest cx "worktrees"))
     (when (and answer (member %board-trees-buffer (buffer-names cx)))
       (set! %board-trees (%l answer "worktrees"))
       (define paths (map (lambda (tree) (%s tree "path")) %board-trees))
@@ -815,7 +833,7 @@
                     (cond [(null? left) 0]
                           [(equal? (car left) (%s answer "default")) i]
                           [else (loop (cdr left) (+ i 1))])))
-    (when (member %board-new-buffer (buffer-names cx))
+    (when (and (member %board-new-buffer (buffer-names cx)) (not (%board-late? "branches" data)))
       (ui-update! cx %board-new-buffer
                   (lambda (state)
                     (hash-insert (hash-insert (hash-insert state 'git (if (and answer (%g answer "git")) "yes" "no"))
@@ -856,7 +874,7 @@
                     (cond [(null? agents) #f]
                           [(equal? (caar agents) agent) i]
                           [else (loop (cdr agents) (+ i 1))])))
-    (when (and index (member %board-new-buffer (buffer-names cx)))
+    (when (and index (member %board-new-buffer (buffer-names cx)) (not (%board-late? "settings" data)))
       (ui-set-state! cx %board-new-buffer (hash-insert (ui-state %board-new-buffer) 'agent index)))))
 
 (%board-command "board-new-goal-file" "board" "Add a file to the new goal's context." "C-c b n C-c f"
@@ -1037,6 +1055,7 @@
       (define buffer (car data))
       (define of (hash-try-get %board-goal-of buffer))
       (cond
+        [(and of (%board-late? (string-append "chat " (%board-chat-key of)) (cdr data))) #f]
         [(and of (equal? (cadr data) "ok"))
          (define key (%board-chat-key of))
          (define was (%board-chat buffer))
@@ -1050,8 +1069,10 @@
                    (buffer-names cx)))
          (unless (equal? (hash-ref was 'version) (hash-ref now 'version))
            (for-each (lambda (name) (ui-update! cx name (lambda (state) (hash-insert state 'rev (+ 1 (hash-ref state 'rev)))))) open))
+         ;; The words of an answer from a place read past since it was asked are not taken.
+         (define missed (not (or (%g answer "why") (equal? (%n answer "to") (hash-ref now 'to)))))
          ;; A long message or a long absence is read a part at a time.
-         (when (and (%g answer "more") (pair? open)) (%board-chat-refresh! cx buffer (ui-state buffer)))]
+         (when (and (or (%g answer "more") missed) (pair? open)) (%board-chat-refresh! cx buffer (ui-state buffer)))]
         [else (message! cx (%board-why (list-ref data 2)))]))))
 
 (define (%board-goal-refresh! cx buffer)
@@ -1081,6 +1102,7 @@
       (define buffer (car data))
       (define rest (cdr data))
       (cond
+        [(%board-late? (string-append "goal " buffer) rest) #f]
         [(and (pair? rest) (equal? (car rest) "ok"))
          (define view (%board-read (cadr rest)))
          (set! %board-views (hash-insert %board-views buffer view))
@@ -2842,7 +2864,7 @@
 
 (%board-command "%board-peek-read" "board" "Show a run's screen as the task read it." "M-x b o a r d - p e e k - r e a d RET"
   (lambda (cx)
-    (define answer (%board-answer cx))
+    (define answer (%board-newest cx "peek"))
     (when answer
       (%board-text! cx "*board: peek*" (cons (string-append "Run " (%s answer "run") " · its screen, last rows") (split-many (%s answer "text") "\n"))))))
 
@@ -2891,7 +2913,7 @@
 
 (%board-command "%board-detail-read" "board" "Show a node's detail as the task read it." "M-x b o a r d - d e t a i l - r e a d RET"
   (lambda (cx)
-    (define answer (%board-answer cx))
+    (define answer (%board-newest cx "detail"))
     (when answer
       (define card (or (%g answer "card") answer))
       (%board-text! cx "*board: node*"
@@ -3373,7 +3395,10 @@
   (define fresh (not (member buffer (buffer-names cx))))
   (define view (%board-view from))
   (set! %board-goal-of (hash-insert %board-goal-of buffer of))
-  (when view (set! %board-views (hash-insert %board-views buffer view)))
+  (when view
+    (set! %board-views (hash-insert %board-views buffer view))
+    (set! %board-shown (hash-insert %board-shown (string-append "goal " buffer)
+                                    (or (hash-try-get %board-shown (string-append "goal " from)) 0))))
   (%board-show! cx "board-goal" buffer)
   (if fresh
       (ui-set-state! cx buffer (hash 'buffer buffer 'large #t 'typing #t 'draft "" 'focus #f 'outline #f 'rev 0 'region "graph" 'timeline 0 'seek #f 'need 0))
@@ -3510,7 +3535,7 @@
   "Show the agents as the task that asked the board read them."
   "M-x b o a r d - a g e n t s - r e a d RET"
   (lambda (cx)
-    (define answer (%board-answer cx))
+    (define answer (%board-newest cx "agents"))
     (when answer
       (define runs (%l answer "runs"))
       ;; Masters first, then the live, then the rest.

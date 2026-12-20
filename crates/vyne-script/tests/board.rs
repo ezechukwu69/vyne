@@ -35,26 +35,6 @@ fn words(node: &UiNode, out: &mut String) {
     node.children.iter().for_each(|child| words(child, out));
 }
 
-/// Runs keys that read the board once no read of it is under way: one begun earlier may end
-/// later, and what it read before would be shown over what is new until the next tick, which
-/// no test sends.
-#[track_caller]
-fn read_after(s: &mut Server, keys: &str) {
-    let end = std::time::Instant::now() + LIMIT;
-    loop {
-        let busy = s.scripts.tasks_busy("board.");
-        // An end reported may begin another read.
-        if let Ok(report) = s.reports.recv_timeout(std::time::Duration::from_millis(20)) {
-            s.send(report);
-            s.settle();
-        } else if !busy {
-            break;
-        }
-        assert!(std::time::Instant::now() < end, "the board is still read");
-    }
-    s.run(keys);
-}
-
 /// Clicks the first element of a surface whose `'key` is this, as a window's mouse does.
 fn click(s: &mut Server, name: &str, key: &str) {
     fn find(node: &UiNode, key: &str) -> Option<u64> {
@@ -1531,6 +1511,265 @@ fn the_timeline_names_a_conflict_and_an_overlap() {
     });
 }
 
+/// Takes reports until no read of the board is under way: the end of one may begin another.
+#[track_caller]
+fn reads_end(s: &mut Server) {
+    let end = std::time::Instant::now() + LIMIT;
+    loop {
+        let busy = s.scripts.tasks_busy("board.");
+        if let Ok(report) = s.reports.recv_timeout(std::time::Duration::from_millis(20)) {
+            s.send(report);
+            s.settle();
+        } else if !busy {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "the board is still read");
+    }
+}
+
+/// A slow read that ends after a newer one changes nothing, on every screen that reads the
+/// board; one that fails is still told, and the screen goes on to read.
+#[test]
+fn an_answer_older_than_the_one_shown_is_dropped() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    let _turn = ONE_ENGINE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let directory = Directory::with("board-late", &["shop/src/lib.rs"]);
+    let root = directory.0.join("shop");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let store = directory.0.join("board.db");
+    let engine = Arc::new(Engine::new(
+        Store::open(&store).unwrap(),
+        None,
+        Arc::new(|| 1_000),
+        Timing::default(),
+    ));
+    // The next read of a tool to hold once it has its answer, whom to tell that it has it, and
+    // whether it ends with that answer or fails.
+    type Held = (&'static str, Sender<()>, Receiver<bool>);
+    let held: Arc<Mutex<Option<Held>>> = Arc::default();
+    let trees = Arc::new(AtomicUsize::new(1));
+    // The master's words, once there are any: the engine's own chat has none here.
+    let words = Arc::new(AtomicUsize::new(0));
+    let (asked, hold, left) = (engine.clone(), held.clone(), trees.clone());
+    let wrote = words.clone();
+    vyne_script::set_board_call(move |tool, args| {
+        let answer = if tool == "board.worktrees" {
+            let tree = |n| json!({"path": format!("/trees/{n}"), "why": "left", "branch": "b"});
+            let all: Vec<Value> = (0..left.load(Ordering::SeqCst)).map(tree).collect();
+            Ok(json!({ "worktrees": all }))
+        } else if tool == "board.goal_chat" && wrote.load(Ordering::SeqCst) > 0 {
+            let (from, to) = (args["from"].as_u64(), wrote.load(Ordering::SeqCst) as u64);
+            let word = |n| json!({"kind": "said", "at_ms": n, "text": format!("Word {n}.")});
+            let said: Vec<Value> = (from.unwrap_or(0) + 1..=to).map(word).collect();
+            Ok(
+                json!({"session": "s", "fresh": from.is_none(), "from": from.unwrap_or(0),
+                      "to": to, "entries": said}),
+            )
+        } else {
+            asked.call(tool, args)
+        };
+        let held = hold.lock().unwrap().take_if(|held| held.0 == tool);
+        if let Some((_, has_it, go_on)) = held {
+            has_it.send(()).unwrap();
+            if !go_on.recv().unwrap() {
+                return Err("the old read failed".to_owned());
+            }
+        }
+        answer
+    });
+    let mut s = Server::new();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 50,
+    });
+    visit(
+        &mut s,
+        root.join("src/lib.rs").to_str().unwrap(),
+        "fn main() {}\n",
+    );
+
+    fn hold_next(held: &Mutex<Option<Held>>, tool: &'static str) -> (Receiver<()>, Sender<bool>) {
+        let (has_it, reached) = channel();
+        let (release, go_on) = channel();
+        *held.lock().unwrap() = Some((tool, has_it, go_on));
+        (reached, release)
+    }
+
+    // The old read is held with `first`; the board changes; the newer, of `second`, is shown.
+    // Then the old one ends, well or not, and what is shown stays.
+    #[track_caller]
+    fn overtaken(
+        s: &mut Server,
+        held: &Mutex<Option<Held>>,
+        (tool, ends_well): (&'static str, bool),
+        (first, second): (&str, &str),
+        change: impl FnOnce(),
+        shown: impl Fn(&Server) -> bool,
+    ) {
+        reads_end(s);
+        let (reached, release) = hold_next(held, tool);
+        s.run(first);
+        reached.recv_timeout(LIMIT).expect("the board is asked");
+        change();
+        s.run(second);
+        until(s, &shown);
+        release.send(ends_well).unwrap();
+        reads_end(s);
+        assert!(shown(s), "the old answer of {tool} is shown over the newer");
+    }
+
+    let project = root.to_str().unwrap();
+    let new_goal = |title: &str| {
+        let goal = json!({"project": project, "title": title});
+        engine.call("board.new_goal", goal).unwrap();
+    };
+    new_goal("Shop");
+    let project = engine.call("board.goals", json!({})).unwrap()["goals"][0]["project"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let add = |title: &str| {
+        let node = json!({"project": project, "goal": "shop", "title": title});
+        engine.call("board.add_node", node).unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+
+    let goals = "*board: goals*";
+    s.run("C-c b t");
+    until(&mut s, |s| screen(s, goals).contains("1 goal "));
+    overtaken(
+        &mut s,
+        &held,
+        ("board.goals", true),
+        ("g", "g"),
+        || new_goal("Till"),
+        |s| screen(s, goals).contains("2 goals"),
+    );
+    s.said.clear();
+    overtaken(
+        &mut s,
+        &held,
+        ("board.goals", false),
+        ("g", "g"),
+        || new_goal("Yard"),
+        |s| screen(s, goals).contains("3 goals"),
+    );
+    said(&mut s, "the old read failed");
+
+    s.run("W");
+    let list = "*board: worktrees*";
+    until(&mut s, |s| screen(s, list).contains("1 worktree "));
+    overtaken(
+        &mut s,
+        &held,
+        ("board.worktrees", true),
+        ("g", "g"),
+        || trees.store(2, Ordering::SeqCst),
+        |s| screen(s, list).contains("2 worktrees"),
+    );
+
+    let cart = add("Cart");
+    s.run("C-c b a");
+    let agents = "*board: agents*";
+    until(&mut s, |s| screen(s, agents).contains("0 ended"));
+    overtaken(
+        &mut s,
+        &held,
+        ("board.agents", true),
+        // g goes to an agent's node here.
+        (
+            "M-x b o a r d - r e f r e s h RET",
+            "M-x b o a r d - r e f r e s h RET",
+        ),
+        || {
+            seed(&store, |tx| {
+                running(tx, cart, "worker");
+            })
+        },
+        // It has no host, so it has ended.
+        |s| screen(s, agents).contains("1 ended"),
+    );
+
+    s.run("C-c b g");
+    answer(&mut s, "Shop");
+    let goal = "*shop · goal*";
+    until(&mut s, |s| screen(s, goal).contains("0 of 1 node done"));
+    overtaken(
+        &mut s,
+        &held,
+        ("board.goal_view", true),
+        ("g", "g"),
+        || {
+            add("Till");
+        },
+        |s| screen(s, goal).contains("0 of 2 nodes done"),
+    );
+    overtaken(
+        &mut s,
+        &held,
+        ("board.goal_chat", true),
+        ("g", "g"),
+        || {
+            seed(&store, |tx| {
+                let files = json!({"goal": "shop", "files": ["till.rs"]});
+                tx.log(1_000, events::CONFLICT, None, None, &files).unwrap();
+            })
+        },
+        |s| screen(s, goal).contains("conflicts with the goal's branch: till.rs"),
+    );
+
+    // A node's detail, asked for on one node and then on the next.
+    let detail = |s: &Server| {
+        let found = s
+            .editor
+            .buffers()
+            .find(|(_, open)| open.name() == "*board: node*");
+        found.map_or(String::new(), |(_, open)| open.buffer().text().to_string())
+    };
+    let (before, at) = (
+        focus(&s, goal),
+        if focus(&s, goal) == Some(cart) {
+            "Till"
+        } else {
+            "Cart"
+        },
+    );
+    overtaken(
+        &mut s,
+        &held,
+        ("board.card", true),
+        ("RET", "j RET"),
+        || {},
+        |s| detail(s).contains(at),
+    );
+    assert_ne!(focus(&s, goal), before);
+
+    // Two reads of the chat from one place: the second has a word more, which is not lost
+    // though the first was taken before it.
+    let write = |n| words.store(n, Ordering::SeqCst);
+    write(1);
+    s.run("g");
+    until(&mut s, |s| screen(s, goal).contains("Word 1."));
+    reads_end(&mut s);
+    let ends = [2, 3].map(|n| {
+        write(n);
+        let (reached, release) = hold_next(&held, "board.goal_chat");
+        s.run("g");
+        reached.recv_timeout(LIMIT).expect("the board is asked");
+        release
+    });
+    ends[0].send(true).unwrap();
+    until(&mut s, |s| screen(s, goal).contains("Word 2."));
+    ends[1].send(true).unwrap();
+    until(&mut s, |s| screen(s, goal).contains("Word 3."));
+}
+
 #[test]
 fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     use std::io::Write as _;
@@ -1586,7 +1825,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
             json!({"project": project, "goal": "shop", "title": "Cart"}),
         )
         .unwrap();
-    read_after(&mut s, "g");
+    s.run("g");
     // No master: the chat has the goal's actions, says why not its words, and has its summary.
     until(&mut s, |s| {
         screen(s, goal).contains("Steps only: no master has run yet")
@@ -1647,14 +1886,14 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     );
     write("said", "I will plan the cart first.");
     // No hook: the session is the one the engine chose as it started the master.
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| {
         screen(s, goal).contains("Steps and screen only: its session is not known")
     });
     seed(&store, |tx| {
         tx.set_run_transcript(run, "s1", None).unwrap();
     });
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| {
         screen(s, goal).contains("I will plan the cart first.")
     });
@@ -1665,13 +1904,13 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     write("tool", "Read");
     write("said", "Reading the store.");
     write("tool", "mcp__vyne-board__report_step");
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| {
         let shown = screen(s, goal);
         shown.contains("Reading the store.") && shown.contains("report_step")
     });
     write("said", "The cart is planned.");
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| screen(s, goal).contains("The cart is planned."));
     let shown = screen(&s, goal);
     assert!(!shown.contains("Reading the store."), "{shown}");
@@ -1688,7 +1927,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     type_in(&mut s, "KRAaj smal");
     s.run("<left>");
     write("said", "Anything else?");
-    read_after(&mut s, "M-x b o a r d - r e f r e s h RET");
+    s.run("M-x b o a r d - r e f r e s h RET");
     until(&mut s, |s| screen(s, goal).contains("Anything else?"));
     s.run("<right>");
     type_in(&mut s, "l");
@@ -1699,7 +1938,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     assert_eq!(focus(&s, goal), before);
     s.run("i");
     clock.store(1_797_667_200_000 + 600_000, Ordering::SeqCst);
-    read_after(&mut s, "RET");
+    s.run("RET");
     until(&mut s, |_| {
         let mut kept = Store::open(&store).unwrap();
         kept.transaction(|tx| {
@@ -1729,7 +1968,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| screen(s, goal).contains("line 60 of the plan"));
     s.run("<prior>");
     s.run("<prior>");
@@ -1743,7 +1982,7 @@ fn the_chat_with_the_master_follows_its_words_and_sends_what_is_typed_to_it() {
     assert!(reading.is_some() && !screen(&s, goal).contains("line 60"));
     assert!(!screen(&s, goal).contains("newer text below"));
     write("said", "Newest words.");
-    read_after(&mut s, "g");
+    s.run("g");
     until(&mut s, |s| screen(s, goal).contains("newer text below · G"));
     assert_eq!(top(&s), reading);
     assert!(!screen(&s, goal).contains("Newest words."));
